@@ -1,3 +1,4 @@
+using Hrm.Modules.Access.Contracts;
 using FluentValidation;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
@@ -186,7 +187,7 @@ internal sealed class GetAccessMatrixHandler(OnboardingDbContext db) : IQueryHan
 
 public sealed record GetReferenceQuery : IQuery<ReferenceDto>;
 
-internal sealed class GetReferenceHandler(OnboardingDbContext db, ISettings settings) : IQueryHandler<GetReferenceQuery, ReferenceDto>
+internal sealed class GetReferenceHandler(OnboardingDbContext db, ISettings settings, IFeatureToggles toggles) : IQueryHandler<GetReferenceQuery, ReferenceDto>
 {
     public async Task<ReferenceDto> Handle(GetReferenceQuery query, CancellationToken ct)
     {
@@ -195,6 +196,25 @@ internal sealed class GetReferenceHandler(OnboardingDbContext db, ISettings sett
             [ProbationDecisions.Passed, ProbationDecisions.Extended, ProbationDecisions.TerminatedEarly],
             checkpoints.Select(d => new ReferenceCheckpointDto(d.Day, d.Title, d.MeetingWith, d.Forms)).ToList(),
             await settings.Get(OnboardingSettings.ProbationDays, OnboardingSettings.DefaultProbationDays, ct),
-            await settings.Get(OnboardingSettings.ProbationMaxDays, OnboardingSettings.DefaultProbationMaxDays, ct));
+            await settings.Get(OnboardingSettings.ProbationMaxDays, OnboardingSettings.DefaultProbationMaxDays, ct),
+            await toggles.IsEnabled(OnboardingModule.ProbationFeature.Key, ct),
+            await toggles.IsEnabled(OnboardingModule.NewcomerCabinetFeature.Key, ct),
+            await toggles.IsEnabled(OnboardingModule.WelcomeAutoSendFeature.Key, ct));
+    }
+}
+
+// ---- Вибір людей (наставник, керівник, обліковий запис новачка) ----
+
+public sealed record PersonDto(Guid UserId, string Name, string? Email);
+
+public sealed record SearchPeopleQuery(string Query) : IQuery<IReadOnlyList<PersonDto>>;
+
+internal sealed class SearchPeopleHandler(IAccessDirectory directory, ICurrentUser user) : IQueryHandler<SearchPeopleQuery, IReadOnlyList<PersonDto>>
+{
+    public async Task<IReadOnlyList<PersonDto>> Handle(SearchPeopleQuery query, CancellationToken ct)
+    {
+        // Каталог людей — лише тим, хто може призначати: кадровик (case.write) або керівник (plan.edit).
+        if (!user.Has(OnboardingPermissions.CaseWrite) && !user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
+        return (await directory.SearchUsers(query.Query, 15, ct)).Select(u => new PersonDto(u.UserId, u.Name, u.Email)).ToList();
     }
 }

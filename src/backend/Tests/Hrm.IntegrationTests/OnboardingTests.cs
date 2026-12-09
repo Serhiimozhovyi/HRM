@@ -260,7 +260,35 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
         (await s.Manager.Post($"{Api}/templates", new { name = "Керівницький", departmentId = s.Org.East, items = Array.Empty<object>() })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await s.Manager.Get($"{Api}/templates")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await s.Hr.Get($"{Api}/access-matrix")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await s.Hr.Get($"{Api}/reference")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var reference = await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Api}/reference"));
+        reference["probationEnabled"]!.GetValue<bool>().ShouldBeTrue();
+        reference["cabinetEnabled"]!.GetValue<bool>().ShouldBeTrue();
+        reference["welcomeAutoSend"]!.GetValueKind().ShouldBeOneOf(System.Text.Json.JsonValueKind.True, System.Text.Json.JsonValueKind.False);
+    }
+
+    [Fact]
+    public async Task People_search_is_for_planners_only_and_needs_two_characters()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var it = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.Subtree, s.Org.Sales));
+        (await it.Get($"{Api}/people?q=ab")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Api}/people?q=a"))).AsArray().ShouldBeEmpty();
+        var mentor = await fx.CreateUser("employee", ScopeKind.Own, null, $"Шукана Людина {Guid.NewGuid():N}"[..24]);
+        var found = await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Api}/people?q={Uri.EscapeDataString(mentor.Name)}"));
+        found.AsArray().Select(p => p!["userId"]!.GetValue<Guid>()).ShouldBe([mentor.Id]);
+        (await s.Manager.Get($"{Api}/people?q=ab")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Case_list_can_be_filtered_by_application_for_the_hiring_card_link()
+    {
+        var h = await Hire();
+        var other = await Hire(h.S);
+        var found = await h.S.Hr.Read<JsonNode>(await h.S.Hr.Get($"{Api}/cases?applicationId={h.Application}"));
+        found["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldBe([h.Case]);
+        var none = await h.S.Hr.Read<JsonNode>(await h.S.Hr.Get($"{Api}/cases?applicationId={Guid.NewGuid()}"));
+        none["items"]!.AsArray().ShouldBeEmpty();
+        other.Case.ShouldNotBe(h.Case);
     }
 
     // ---- Задачі, погодження, доступ ----

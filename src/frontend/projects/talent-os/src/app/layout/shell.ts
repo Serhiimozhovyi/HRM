@@ -6,6 +6,7 @@ import { AuthService } from '../core/auth/auth.service';
 import { AiAvailability } from '../core/ai/ai-availability.service';
 import { PERMISSIONS } from '../core/permissions';
 import { RealtimeService } from '../core/realtime/realtime.service';
+import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
 import { NotificationBell } from './notification-bell';
 
 @Component({
@@ -35,11 +36,13 @@ import { NotificationBell } from './notification-bell';
 export class Shell {
   protected readonly auth = inject(AuthService);
   private readonly i18n = inject(TranslocoService);
+  private readonly onboarding = inject(OnboardingFeatures);
 
   constructor() {
     // SignalR після входу (cookie-сесія) і стан доступності AI-типів для кнопок
     inject(RealtimeService).start();
     void inject(AiAvailability).load();
+    void this.onboarding.load();
   }
 
   /**
@@ -67,7 +70,16 @@ export class Shell {
       ]),
       g('staff', [
         ...slice('file-up', 'orgImport', '/org/import', PERMISSIONS.orgImport),
-        off('log-in', 'onboarding'), off('log-out', 'offboarding'), off('file-text', 'events'), off('shield', 'military'),
+        ...(this.onboarding.moduleOn() ? [
+          ...slice('log-in', 'onboarding', '/onboarding', PERMISSIONS.onboardingCaseRead),
+          ...slice('clipboard-list', 'onboardingTasks', '/onboarding/tasks', PERMISSIONS.onboardingTaskExecute),
+          ...slice('file-text', 'onboardingTemplates', '/onboarding/templates', PERMISSIONS.onboardingTemplateRead),
+          ...(this.onboarding.cabinetOn() ? [
+            ...slice('home', 'myPlan', '/my', PERMISSIONS.onboardingMyPlan),
+            ...(this.onboarding.hasMentees() ? slice('users', 'myMentees', '/my/mentees', PERMISSIONS.onboardingMyPlan) : []),
+          ] : []),
+        ] : []),
+        off('log-out', 'offboarding'), off('file-text', 'events'), off('shield', 'military'),
       ]),
       g('people', [off('network', 'manager'), off('graduation', 'development'), off('heart', 'psychology'), off('medal', 'veterans')]),
       g('analytics', [

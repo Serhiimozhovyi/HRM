@@ -2714,6 +2714,14 @@
               ],
               "format": "int32"
             }
+          },
+          {
+            "name": "applicationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3037,6 +3045,38 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/HistoryItemDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/people": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "searchOnboardingPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonDto"
                   }
                 }
               }
@@ -3577,7 +3617,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DecisionRequest"
+                "$ref": "#/components/schemas/ProbationDecisionRequest"
               }
             }
           },
@@ -6207,7 +6247,7 @@
           "decisions": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/DecisionDto"
+              "$ref": "#/components/schemas/ProbationDecisionDto"
             }
           }
         }
@@ -7387,6 +7427,159 @@
           }
         }
       },
+      "PersonDto": {
+        "required": [
+          "userId",
+          "name",
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ProbationDecisionDto": {
+        "required": [
+          "id",
+          "decision",
+          "previousEndDate",
+          "newEndDate",
+          "readiness",
+          "comment",
+          "decidedBy",
+          "decidedByName",
+          "decidedAt",
+          "acknowledged",
+          "hrAckAt",
+          "hrAckFileId",
+          "orderTaskId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "previousEndDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "newEndDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "readiness": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledged": {
+            "type": "boolean"
+          },
+          "hrAckAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hrAckFileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "orderTaskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ProbationDecisionRequest": {
+        "required": [
+          "decision",
+          "newEndDate",
+          "readiness",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "newEndDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "readiness": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ProcessStepDto": {
         "required": [
           "number",
@@ -8213,7 +8406,10 @@
           "decisions",
           "checkpoints",
           "probationDays",
-          "probationMaxDays"
+          "probationMaxDays",
+          "probationEnabled",
+          "cabinetEnabled",
+          "welcomeAutoSend"
         ],
         "type": "object",
         "properties": {
@@ -8268,6 +8464,15 @@
               "string"
             ],
             "format": "int32"
+          },
+          "probationEnabled": {
+            "type": "boolean"
+          },
+          "cabinetEnabled": {
+            "type": "boolean"
+          },
+          "welcomeAutoSend": {
+            "type": "boolean"
           }
         }
       },

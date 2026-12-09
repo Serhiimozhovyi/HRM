@@ -88,6 +88,16 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             : await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
                 .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<UserRef>> SearchUsers(string query, int take, CancellationToken ct = default)
+    {
+        var q = query.Trim().ToLowerInvariant();
+        if (q.Length < 2) return [];
+        return await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && (u.Name.ToLower().Contains(q) || (u.Email != null && u.Email.ToLower().Contains(q))))
+            .OrderBy(u => u.Name).Take(Math.Clamp(take, 1, 50))
+            .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default)
     {
         var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();

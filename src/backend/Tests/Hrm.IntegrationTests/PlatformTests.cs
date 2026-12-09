@@ -67,6 +67,17 @@ public class PlatformTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Openapi_keeps_onboarding_probation_contract_apart_from_recruiting_decision_schemas()
+    {
+        // Раніше DecisionRequest/DecisionDto Onboarding збігалися за ім'ям з Recruiting, і клієнт отримував чужу схему.
+        var doc = await fx.Anonymous().Read<JsonNode>(await fx.Anonymous().Get("/openapi/v1.json"));
+        var schemas = doc["components"]!["schemas"]!.AsObject();
+        schemas["ProbationDecisionRequest"]!["properties"]!.AsObject().ContainsKey("newEndDate").ShouldBeTrue();
+        schemas["ProbationDecisionDto"]!["properties"]!.AsObject().ContainsKey("readiness").ShouldBeTrue();
+        schemas["DecisionRequest"]!["properties"]!.AsObject().ContainsKey("decision").ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Disabled_toggle_hides_the_feature_and_can_be_switched_back()
     {
         var tag = Guid.NewGuid().ToString("N")[..6];

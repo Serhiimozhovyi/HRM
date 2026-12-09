@@ -76,8 +76,8 @@ internal sealed class ApplicationHiredHandler(
 
 // ---- Список ----
 
-public sealed record ListCasesQuery(string? Status, Guid? DepartmentId, DateOnly? StartFrom, DateOnly? StartTo, bool? Overdue, string? Cursor, int Limit)
-    : IQuery<Page<CaseListItemDto>>;
+public sealed record ListCasesQuery(string? Status, Guid? DepartmentId, DateOnly? StartFrom, DateOnly? StartTo, bool? Overdue, string? Cursor, int Limit,
+    Guid? ApplicationId = null) : IQuery<Page<CaseListItemDto>>;
 
 internal sealed class ListCasesHandler(OnboardingDbContext db, CaseAccess access, TimeProvider time)
     : IQueryHandler<ListCasesQuery, Page<CaseListItemDto>>
@@ -91,6 +91,7 @@ internal sealed class ListCasesHandler(OnboardingDbContext db, CaseAccess access
         var q = (await access.Visible(OnboardingPermissions.CaseRead, ct)).AsNoTracking();
         if (!string.IsNullOrWhiteSpace(query.Status)) q = q.Where(c => c.Status == query.Status);
         if (query.DepartmentId is { } department) q = q.Where(c => c.DepartmentId == department);
+        if (query.ApplicationId is { } application) q = q.Where(c => c.ApplicationId == application);
         if (query.StartFrom is { } from) q = q.Where(c => c.StartDate >= from);
         if (query.StartTo is { } to) q = q.Where(c => c.StartDate <= to);
         if (query.Overdue == true) q = q.Where(c => db.Tasks.Any(t => t.CaseId == c.Id && t.Status == TaskStatuses.Open && t.DueDate < today));

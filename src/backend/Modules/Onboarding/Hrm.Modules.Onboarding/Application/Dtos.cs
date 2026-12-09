@@ -41,11 +41,11 @@ public sealed record ResponseDto(
     Guid Id, Guid CheckpointId, int Day, string FormCode, int FormVersion, string Respondent, Guid AuthorUserId, string? AuthorName,
     bool OnPaper, Guid? EnteredByUserId, JsonElement Answers, string? Comment, DateTimeOffset SubmittedAt);
 
-public sealed record DecisionDto(
+public sealed record ProbationDecisionDto(
     Guid Id, string Decision, DateOnly? PreviousEndDate, DateOnly? NewEndDate, int? Readiness, string? Comment, Guid DecidedBy,
     string? DecidedByName, DateTimeOffset DecidedAt, bool Acknowledged, DateTimeOffset? HrAckAt, Guid? HrAckFileId, Guid? OrderTaskId);
 
-public sealed record FeedbackDto(IReadOnlyList<ResponseDto> Responses, IReadOnlyList<DecisionDto> Decisions);
+public sealed record FeedbackDto(IReadOnlyList<ResponseDto> Responses, IReadOnlyList<ProbationDecisionDto> Decisions);
 
 /// <summary>Рядок черги «Мої задачі»: мінімум даних виконавцю (без особистого email, анкет і чужих коментарів).</summary>
 public sealed record QueueTaskDto(
@@ -84,5 +84,6 @@ public sealed record AccessMatrixDto(IReadOnlyList<MatrixPositionDto> Columns, I
 public sealed record ReferenceCheckpointDto(int Day, string Title, string? MeetingWith, IReadOnlyList<string> Forms);
 public sealed record ReferenceDto(
     IReadOnlyList<string> Phases, IReadOnlyList<string> Categories, IReadOnlyList<string> AssigneeKinds, IReadOnlyList<string> AssigneeRoles,
-    IReadOnlyList<string> Decisions, IReadOnlyList<ReferenceCheckpointDto> Checkpoints, int ProbationDays, int ProbationMaxDays);
+    IReadOnlyList<string> Decisions, IReadOnlyList<ReferenceCheckpointDto> Checkpoints, int ProbationDays, int ProbationMaxDays,
+    bool ProbationEnabled, bool CabinetEnabled, bool WelcomeAutoSend);
 

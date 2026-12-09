@@ -230,7 +230,7 @@ internal sealed class GetFeedbackHandler(OnboardingDbContext db, CaseAccess acce
             responses.Select(r => new ResponseDto(r.Id, r.CheckpointId, days.GetValueOrDefault(r.CheckpointId), r.FormCode, r.FormVersion, r.Respondent,
                 r.AuthorUserId, users.TryGetValue(r.AuthorUserId, out var a) ? a.Name : null, r.OnPaper, r.EnteredByUserId,
                 CaseViews.ParseObject(r.AnswersJson), r.Comment, r.SubmittedAt)).ToList(),
-            decisions.Select(d => new DecisionDto(d.Id, d.Decision, d.PreviousEndDate, d.NewEndDate, d.Readiness, d.Comment, d.DecidedBy,
+            decisions.Select(d => new ProbationDecisionDto(d.Id, d.Decision, d.PreviousEndDate, d.NewEndDate, d.Readiness, d.Comment, d.DecidedBy,
                 users.TryGetValue(d.DecidedBy, out var u) ? u.Name : null, d.DecidedAt, d.Acknowledged, d.HrAckAt, d.HrAckFileId, d.OrderTaskId)).ToList());
     }
 }

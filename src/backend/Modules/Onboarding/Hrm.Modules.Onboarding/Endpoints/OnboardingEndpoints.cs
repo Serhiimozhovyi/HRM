@@ -26,7 +26,7 @@ public sealed record RejectTaskRequest(string Comment);
 public sealed record CompleteTaskRequest(string? Comment, Guid? FileId, string? WorkEmail);
 public sealed record MeetingRequest(DateTimeOffset HeldAt, string? Comment);
 public sealed record SubmitResponseRequest(string FormCode, JsonElement Answers, string? Comment, bool? OnPaper);
-public sealed record DecisionRequest(string Decision, DateOnly? NewEndDate, int? Readiness, string? Comment);
+public sealed record ProbationDecisionRequest(string Decision, DateOnly? NewEndDate, int? Readiness, string? Comment);
 public sealed record AckRequest(Guid? FileId);
 public sealed record SaveTemplateRequest(string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput>? Items);
 
@@ -44,7 +44,8 @@ internal static class OnboardingEndpoints
 
         // ---- Справи ----
         g.MapGet("/cases", (string? status, Guid? departmentId, DateOnly? startFrom, DateOnly? startTo, bool? overdue, string? cursor, int? limit,
-                IDispatcher d, CancellationToken ct) => d.Query(new ListCasesQuery(status, departmentId, startFrom, startTo, overdue, cursor, limit ?? 25), ct))
+                Guid? applicationId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListCasesQuery(status, departmentId, startFrom, startTo, overdue, cursor, limit ?? 25, applicationId), ct))
             .WithName("listOnboardingCases").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseRead);
 
         g.MapPost("/cases", async (CreateCaseRequest body, IDispatcher d, CancellationToken ct) =>
@@ -83,6 +84,9 @@ internal static class OnboardingEndpoints
 
         g.MapGet("/cases/{id:guid}/history", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetHistoryQuery(id), ct))
             .WithName("getOnboardingHistory").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseRead);
+
+        g.MapGet("/people", (string? q, IDispatcher d, CancellationToken ct) => d.Query(new SearchPeopleQuery(q ?? ""), ct))
+            .WithName("searchOnboardingPeople").RequireFeature(module).RequirePermission(OnboardingPermissions.PlanEdit);
 
         // ---- План: редагування, погодження, виконання ----
         g.MapPost("/cases/{id:guid}/tasks", async (Guid id, AddTaskRequest body, IDispatcher d, CancellationToken ct) =>
@@ -148,7 +152,7 @@ internal static class OnboardingEndpoints
         g.MapGet("/cases/{id:guid}/responses", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetFeedbackQuery(id), ct))
             .WithName("getOnboardingFeedback").RequireFeature(module).RequireFeature(probation).RequirePermission(OnboardingPermissions.CaseRead);
 
-        g.MapPost("/cases/{id:guid}/probation-decision", (Guid id, DecisionRequest body, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/cases/{id:guid}/probation-decision", (Guid id, ProbationDecisionRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new DecideProbationCommand(id, body.Decision, body.NewEndDate, body.Readiness, body.Comment), ct))
             .WithName("decideOnboardingProbation").RequireFeature(module).RequireFeature(probation).RequirePermission(OnboardingPermissions.ProbationDecide);
 

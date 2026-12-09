@@ -1,4 +1,4 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { UiToastService } from 'ui';
 import { provideTestI18n } from '../../../testing/test-providers';
 import { AuthService } from '../auth/auth.service';
-import { errorInterceptor } from './error.interceptor';
+import { SILENT_ERRORS, errorInterceptor } from './error.interceptor';
 
 describe('errorInterceptor', () => {
   const redirectToLogin = vi.fn();
@@ -51,5 +51,11 @@ describe('errorInterceptor', () => {
     http.post('/api/v1/recruiting/vacancies/v1/ai/shortlist', {}).subscribe({ error: () => undefined });
     ctrl.expectOne('/api/v1/recruiting/vacancies/v1/ai/shortlist').flush({ title: 'Not Found' }, { status: 404, statusText: 'Not Found' });
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('AI-функція зараз недоступна'), undefined);
+  });
+
+  it('для службових запитів (SILENT_ERRORS) toast не показує', () => {
+    http.get('/api/v1/onboarding/reference', { context: new HttpContext().set(SILENT_ERRORS, true) }).subscribe({ error: () => undefined });
+    ctrl.expectOne('/api/v1/onboarding/reference').flush({ title: 'Not Found' }, { status: 404, statusText: 'Not Found' });
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
