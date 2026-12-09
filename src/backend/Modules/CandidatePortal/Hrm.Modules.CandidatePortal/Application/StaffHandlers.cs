@@ -32,7 +32,7 @@ public sealed record QuestionnaireContentDto(
 
 /// <summary>Для служби безпеки: лише розділ IV й документи.</summary>
 public sealed record SecuritySectionDto(
-    Guid Id, string Status, string SectionId, JsonElement Data, IReadOnlyList<CorrectionDto> Corrections,
+    Guid Id, Guid ApplicationId, string VacancyTitle, string DepartmentName, string Status, string SectionId, JsonElement Data, IReadOnlyList<CorrectionDto> Corrections,
     IReadOnlyList<QuestionnaireDocumentDto> Documents);
 
 public sealed record ExportFile(byte[] Content, string ContentType, string FileName);
@@ -114,6 +114,23 @@ internal sealed class ListQuestionnairesHandler(QuestionnaireAccess access)
     }
 }
 
+/// <summary>Служба безпеки бачить лише список анкет зі статусом (без змісту): інакше їй нема як знайти анкету для розділу IV.</summary>
+public sealed record ListSecurityQuestionnairesQuery(string? Status, int Limit) : IQuery<IReadOnlyList<QuestionnaireStatusDto>>;
+
+internal sealed class ListSecurityQuestionnairesHandler(QuestionnaireAccess access)
+    : IQueryHandler<ListSecurityQuestionnairesQuery, IReadOnlyList<QuestionnaireStatusDto>>
+{
+    public async Task<IReadOnlyList<QuestionnaireStatusDto>> Handle(ListSecurityQuestionnairesQuery query, CancellationToken ct)
+    {
+        var all = await access.Visible(PortalPermissions.QuestionnaireSecurity, ct);
+        // Лише надіслані кандидатом: до того розділу IV ще немає.
+        all = all.Where(q => q.Status != QuestionnaireStatuses.Sent && q.Status != QuestionnaireStatuses.Opened);
+        if (query.Status is { Length: > 0 } status) all = all.Where(q => q.Status == status);
+        var rows = await all.AsNoTracking().OrderByDescending(q => q.CreatedAt).ThenByDescending(q => q.Id).Take(Math.Clamp(query.Limit, 1, 100)).ToListAsync(ct);
+        return rows.Select(q => q.ToStatus()).ToList();
+    }
+}
+
 // ---- Зміст ----
 
 public sealed record GetQuestionnaireQuery(Guid Id) : IQuery<QuestionnaireContentDto>;
@@ -147,7 +164,7 @@ internal sealed class GetSecuritySectionHandler(
         var data = QuestionnaireData.RevealSection(section, stored, protector);
         var documents = await StaffMapping.Documents(db, files, questionnaire.Id, ct);
         await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.View, ct);
-        return new SecuritySectionDto(questionnaire.Id, questionnaire.Status, section.Id, data.ToElement(),
+        return new SecuritySectionDto(questionnaire.Id, questionnaire.ApplicationId, questionnaire.VacancyTitle, questionnaire.DepartmentName, questionnaire.Status, section.Id, data.ToElement(),
             questionnaire.Corrections(section.Id), documents);
     }
 }

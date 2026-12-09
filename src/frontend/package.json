@@ -4,7 +4,10 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve talent-os",
+    "start:portal": "ng serve candidate-portal --port 4300",
     "build": "ng build talent-os",
+    "build:portal": "ng build candidate-portal",
+    "build:all": "npm run build && npm run build:portal",
     "test": "ng test --no-watch",
     "lint": "eslint .",
     "generate:api": "node scripts/generate-api.mjs"

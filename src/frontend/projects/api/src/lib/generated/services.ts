@@ -9,3 +9,4 @@ export { OrgService } from './services/org.service';
 export { FilesService } from './services/files.service';
 export { NotificationsService } from './services/notifications.service';
 export { RecruitingService } from './services/recruiting.service';
+export { PortalService } from './services/portal.service';

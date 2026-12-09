@@ -45,6 +45,7 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `recruiter` | `recruiter-dev` | recruiter, піддерево «Комерційний департамент» |
 | `manager` | `manager-dev` | hiring_manager, піддерево «Комерційний департамент» |
 | `hradmin` | `hradmin-dev` | hr_admin, it_admin, область `all` |
+| `security` | `security-dev` | security, область `all` (розділ IV анкети, висновок СБ) |
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
 
@@ -75,3 +76,18 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 - Хост `Hrm.Public` запускається окремо: `dotnet run --project src/backend/Hosts/Hrm.Public --environment Local` (порт 5090). Він підключається до БД роллю `hrm_public`; міграція CandidatePortal створює її без входу, `./build.sh up` вмикає вхід із локальним паролем `hrm-public-local-dev` (лише для Local; у проді роль створює й вмикає DBA, пароль у Key Vault).
 - Dev-ключі шифрування полів (`Encryption:FieldKey`, `Encryption:BlindIndexKey`) лежать лише в `appsettings.Local.json`; поза Local хост не стартує без них.
 - Сценарій: рекрутер на картці заявки натискає «Надіслати анкету» (або заявка переходить на етап «Перевірка СБ» при ввімкненому `portal.auto-send`), лист із посиланням і кодом видно в Mailpit (http://localhost:8025), далі кандидат працює за посиланням `Portal:PublicBaseUrl/q/<токен>`.
+
+### Фронтенд анкети й повний сценарій
+
+Два застосунки збираються `./build.sh frontend` (або `npm run build` і `npm run build:portal` у `src/frontend`): `dist/talent-os/browser` і `dist/candidate-portal/browser`. Хости віддають їх статикою з `ASPNETCORE_WEBROOT` (абсолютний шлях):
+
+```bash
+export Files__Storage=Disk Files__Disk__Root=/tmp/hrm-files   # без MinIO
+ASPNETCORE_WEBROOT=$PWD/src/frontend/dist/talent-os/browser dotnet run --project src/backend/Hosts/Hrm.Web --environment Local          # 5080
+ASPNETCORE_WEBROOT=$PWD/src/frontend/dist/candidate-portal/browser dotnet run --project src/backend/Hosts/Hrm.Public --environment Local  # 5090
+DOTNET_ENVIRONMENT=Local dotnet run --project src/backend/Hosts/Hrm.Worker                                                          # листи й outbox
+```
+
+Для розробки: `npm run start:portal` у `src/frontend` (порт 4300, `/public` проксується на 5090).
+
+Сценарій: `recruiter` на картці найму натискає «Надіслати анкету» → Worker (до 2 хв: `outbox-dispatch` і `email-send` щохвилини) кладе лист із посиланням `/q/<токен>` у Mailpit → кандидат відкриває посилання, просить код (другий лист), заповнює й надсилає → `hradmin` у «Анкети кандидатів» виправляє, позначає «Перевірено», вивантажує xlsx/JSON, «Внесено в 1С» → `security` у «Перевірка СБ» бачить розділ IV й документи та записує висновок (його видно на картці найму рекрутеру).

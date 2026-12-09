@@ -12,6 +12,8 @@ Angular 22 workspace: standalone, signals, zoneless, SCSS, Vitest. UI text is Uk
   `layout` (shell, bell), `modules/<module>` (lazy routes, one folder per backend module). Texts: `public/i18n/uk.json`.
 - `projects/ui` — design system on Angular CDK + tokens (`src/styles`). Import as `ui`. Lucide icons via `ui-icon`
   (register new icons in `lib/icon/icons.ts`).
+- `projects/candidate-portal` — public candidate questionnaire app (served by `Hrm.Public`, mobile-friendly; the only app exempt from "desktop only").
+  `projects/portal-api` — its generated client (from `openapi/public.json`); `projects/questionnaire` — template-driven form/view shared by both apps.
 - `projects/api` — generated client (`lib/generated`, committed, do not edit). Import as `api`.
   `generate:api` reads `../backend/openapi/hrm.json`, falling back to `projects/api/openapi.placeholder.json`.
 

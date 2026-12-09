@@ -328,6 +328,15 @@ public sealed partial class PortalTests(HrmFixture fx)
         section["data"]!["family"]![0]!["birth_date"]!.GetValue<string>().ShouldBe("1992-02-02");
         section["data"]!.ToJsonString().ShouldNotContain(PassportNumber);
         section["documents"]!.AsArray().Count.ShouldBe(2);
+        section["applicationId"]!.GetValue<Guid>().ShouldBe(f.Application);
+
+        // Список для СБ (без змісту) і шаблон для відображення; рекрутеру й кадровий список СБ недоступні.
+        var queue = await security.Read<JsonNode>(await security.Get($"{Api}/security/questionnaires"));
+        queue.AsArray().Any(q => q!["id"]!.GetValue<Guid>() == f.Questionnaire).ShouldBeTrue();
+        (await security.Get($"{Api}/security/template")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await security.Get($"{Api}/questionnaires")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await recruiter.Get($"{Api}/security/questionnaires")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await f.S.Hr.Get($"{Api}/questionnaires/template")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Документ відкривається службі безпеки через Files, рекрутеру — ні.
         var fileId = section["documents"]![0]!["fileId"]!.GetValue<Guid>();

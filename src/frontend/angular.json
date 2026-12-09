@@ -136,6 +136,137 @@
           "defaultConfiguration": "production"
         }
       }
+    },
+    "candidate-portal": {
+      "projectType": "application",
+      "schematics": {
+        "@schematics/angular:component": {
+          "style": "scss"
+        }
+      },
+      "root": "projects/candidate-portal",
+      "sourceRoot": "projects/candidate-portal/src",
+      "prefix": "portal",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "projects/candidate-portal/src/main.ts",
+            "tsConfig": "projects/candidate-portal/tsconfig.app.json",
+            "inlineStyleLanguage": "scss",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "projects/candidate-portal/public"
+              }
+            ],
+            "styles": [
+              "projects/candidate-portal/src/styles.scss"
+            ],
+            "outputPath": "dist/candidate-portal",
+            "stylePreprocessorOptions": {
+              "includePaths": [
+                "node_modules"
+              ]
+            }
+          },
+          "configurations": {
+            "production": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "500kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "6kB",
+                  "maximumError": "12kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "production": {
+              "buildTarget": "candidate-portal:build:production"
+            },
+            "development": {
+              "buildTarget": "candidate-portal:build:development"
+            }
+          },
+          "defaultConfiguration": "development",
+          "options": {
+            "proxyConfig": "proxy.portal.conf.json"
+          }
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "projects/candidate-portal/tsconfig.spec.json",
+            "buildTarget": "candidate-portal:build:development"
+          }
+        }
+      }
+    },
+    "questionnaire": {
+      "projectType": "library",
+      "root": "projects/questionnaire",
+      "sourceRoot": "projects/questionnaire",
+      "prefix": "ui",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:library",
+          "options": {
+            "tsConfig": "projects/questionnaire/tsconfig.lib.json"
+          },
+          "configurations": {
+            "production": {},
+            "development": {
+              "compilationMode": "full",
+              "declarationMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "projects/questionnaire/tsconfig.spec.json"
+          }
+        }
+      }
+    },
+    "portal-api": {
+      "projectType": "library",
+      "root": "projects/portal-api",
+      "sourceRoot": "projects/portal-api",
+      "prefix": "portal-api",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:library",
+          "options": {
+            "tsConfig": "projects/portal-api/tsconfig.lib.json"
+          },
+          "configurations": {
+            "production": {},
+            "development": {
+              "compilationMode": "full",
+              "declarationMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        }
+      }
     }
   }
 }

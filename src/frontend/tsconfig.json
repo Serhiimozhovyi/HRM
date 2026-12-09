@@ -17,6 +17,8 @@
     "module": "preserve",
     "paths": {
       "api": ["./projects/api/src/public-api.ts"],
+      "portal-api": ["./projects/portal-api/src/public-api.ts"],
+      "questionnaire": ["./projects/questionnaire/src/public-api.ts"],
       "ui": ["./projects/ui/src/public-api.ts"]
     }
   },
@@ -41,6 +43,21 @@
     },
     {
       "path": "./projects/api/tsconfig.lib.json"
+    },
+    {
+      "path": "./projects/portal-api/tsconfig.lib.json"
+    },
+    {
+      "path": "./projects/questionnaire/tsconfig.lib.json"
+    },
+    {
+      "path": "./projects/questionnaire/tsconfig.spec.json"
+    },
+    {
+      "path": "./projects/candidate-portal/tsconfig.app.json"
+    },
+    {
+      "path": "./projects/candidate-portal/tsconfig.spec.json"
     },
     {
       "path": "./projects/api/tsconfig.spec.json"

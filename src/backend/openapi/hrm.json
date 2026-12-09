@@ -1535,6 +1535,26 @@
         }
       }
     },
+    "/api/v1/portal/questionnaires/template": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getStaffQuestionnaireTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireTemplate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/portal/questionnaires/{id}": {
       "get": {
         "tags": [
@@ -1709,6 +1729,70 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/security/questionnaires": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "listSecurityQuestionnaires",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/security/template": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getSecurityQuestionnaireTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireTemplate"
                 }
               }
             }
@@ -2604,6 +2688,47 @@
           }
         }
       },
+      "DocumentKind": {
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "requiredWhen": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequiredWhen"
+              }
+            ]
+          }
+        }
+      },
+      "FieldType": {
+        "enum": [
+          "text",
+          "textArea",
+          "date",
+          "email",
+          "phone",
+          "select",
+          "checkbox",
+          "list"
+        ]
+      },
       "GrantDto": {
         "required": [
           "role",
@@ -3373,6 +3498,50 @@
           }
         }
       },
+      "QuestionnaireTemplate": {
+        "required": [
+          "version",
+          "sections"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSection"
+            }
+          }
+        }
+      },
+      "RequiredWhen": {
+        "required": [
+          "field",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "section": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RequisitionDto": {
         "required": [
           "id",
@@ -3685,6 +3854,9 @@
       "SecuritySectionDto": {
         "required": [
           "id",
+          "applicationId",
+          "vacancyTitle",
+          "departmentName",
           "status",
           "sectionId",
           "data",
@@ -3696,6 +3868,16 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vacancyTitle": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -3880,6 +4062,156 @@
           },
           "hasLetter": {
             "type": "boolean"
+          }
+        }
+      },
+      "TemplateField": {
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxLength": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "protected": {
+            "type": "boolean",
+            "default": false
+          },
+          "options": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TemplateOption"
+            }
+          },
+          "requiredWhen": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequiredWhen"
+              }
+            ]
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TemplateField"
+            }
+          },
+          "minItems": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "maxItems": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "hint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TemplateOption": {
+        "required": [
+          "value",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateSection": {
+        "required": [
+          "id",
+          "title",
+          "fields"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateField"
+            }
+          },
+          "securityOnly": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documents": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DocumentKind"
+            }
           }
         }
       },
