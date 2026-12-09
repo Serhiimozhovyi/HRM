@@ -46,6 +46,10 @@ export const PERMISSIONS = {
   onboardingTemplateManage: 'onboarding.template.manage',
   onboardingMyPlan: 'onboarding.my-plan',
   onboardingCheckpointRespond: 'onboarding.checkpoint.respond',
+  psychBookingSelf: 'psych.booking.self',
+  psychWorkspace: 'psych.workspace',
+  psychStaffManage: 'psych.staff.manage',
+  psychStatsRead: 'psych.stats.read',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
 } as const;

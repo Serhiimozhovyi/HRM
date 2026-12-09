@@ -53,6 +53,13 @@ describe('errorInterceptor', () => {
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('AI-функція зараз недоступна'), undefined);
   });
 
+  it('503 psych_unavailable / psych_isolation_broken: зрозуміле українське повідомлення замість title', async () => {
+    await firstValueFrom(TestBed.inject(TranslocoService).load('uk'));
+    http.get('/api/v1/psych/dashboard').subscribe({ error: () => undefined });
+    ctrl.expectOne('/api/v1/psych/dashboard').flush({ title: 'x', code: 'psych_isolation_broken' }, { status: 503, statusText: 'Service Unavailable' });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('тимчасово недоступна'), expect.stringContaining('ізоляції'));
+  });
+
   it('для службових запитів (SILENT_ERRORS) toast не показує', () => {
     http.get('/api/v1/onboarding/reference', { context: new HttpContext().set(SILENT_ERRORS, true) }).subscribe({ error: () => undefined });
     ctrl.expectOne('/api/v1/onboarding/reference').flush({ title: 'Not Found' }, { status: 404, statusText: 'Not Found' });

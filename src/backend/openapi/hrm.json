@@ -3577,6 +3577,24 @@
       }
     },
     "/api/v1/psych/staff/me": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getMyPsychProfile",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffDto"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "Psychology"

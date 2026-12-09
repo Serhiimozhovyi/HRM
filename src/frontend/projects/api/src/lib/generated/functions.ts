@@ -285,6 +285,8 @@ export type { ListPsychRetentionPending$Params as ListPsychRetentionPending$Para
 export { listPsychRetentionPending as listPsychRetentionPending } from './fn/psychology/list-psych-retention-pending';
 export type { ListPsychTeam$Params as ListPsychTeam$Params } from './fn/psychology/list-psych-team';
 export { listPsychTeam as listPsychTeam } from './fn/psychology/list-psych-team';
+export type { GetMyPsychProfile$Params as GetMyPsychProfile$Params } from './fn/psychology/get-my-psych-profile';
+export { getMyPsychProfile as getMyPsychProfile } from './fn/psychology/get-my-psych-profile';
 export type { UpdateMyPsychProfile$Params as UpdateMyPsychProfile$Params } from './fn/psychology/update-my-psych-profile';
 export { updateMyPsychProfile as updateMyPsychProfile } from './fn/psychology/update-my-psych-profile';
 export type { ListPsychStaff$Params as ListPsychStaff$Params } from './fn/psychology/list-psych-staff';

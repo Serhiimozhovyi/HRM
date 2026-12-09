@@ -6,6 +6,7 @@ import { AuthService } from '../core/auth/auth.service';
 import { AiAvailability } from '../core/ai/ai-availability.service';
 import { PERMISSIONS } from '../core/permissions';
 import { RealtimeService } from '../core/realtime/realtime.service';
+import { PsychFeatures } from '../modules/psych/psych-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
 import { NotificationBell } from './notification-bell';
 
@@ -18,7 +19,7 @@ import { NotificationBell } from './notification-bell';
       <div uiShellTopbar class="topbar">
         <app-notification-bell />
         <span class="user">{{ auth.user()?.name }}</span>
-        <a class="logout" href="/bff/logout" [attr.title]="'auth.logout' | transloco">
+        <a class="logout" href="/bff/logout" (click)="psych.clear()" [attr.title]="'auth.logout' | transloco">
           <ui-icon name="log-out" /><span class="ui-sr-only">{{ 'auth.logout' | transloco }}</span>
         </a>
       </div>
@@ -37,12 +38,14 @@ export class Shell {
   protected readonly auth = inject(AuthService);
   private readonly i18n = inject(TranslocoService);
   private readonly onboarding = inject(OnboardingFeatures);
+  protected readonly psych = inject(PsychFeatures);
 
   constructor() {
     // SignalR після входу (cookie-сесія) і стан доступності AI-типів для кнопок
     inject(RealtimeService).start();
     void inject(AiAvailability).load();
     void this.onboarding.load();
+    void this.psych.load();
   }
 
   /**
@@ -81,9 +84,17 @@ export class Shell {
         ] : []),
         off('log-out', 'offboarding'), off('file-text', 'events'), off('shield', 'military'),
       ]),
-      g('people', [off('network', 'manager'), off('graduation', 'development'), off('heart', 'psychology'), off('medal', 'veterans')]),
+      g('people', [
+        off('network', 'manager'), off('graduation', 'development'),
+        // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
+        ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
+        ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),
+        ...(!this.auth.hasPermission(PERMISSIONS.psychBookingSelf) && !this.auth.hasPermission(PERMISSIONS.psychWorkspace) ? [off('heart', 'psychology')] : []),
+        off('medal', 'veterans'),
+      ]),
       g('analytics', [
         off('chart', 'reports'),
+        ...(this.psych.statsOn() ? slice('chart', 'psychStats', '/reports/psych-stats', PERMISSIONS.psychStatsRead) : []),
         ...slice('toggle', 'toggles', '/admin/toggles', PERMISSIONS.togglesRead),
         ...slice('bot', 'aiAgents', '/admin/ai', PERMISSIONS.aiAgentClientManage),
       ]),

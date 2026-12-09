@@ -36,6 +36,13 @@ public sealed class StaffService(
         return rows.Select(ToDto).ToList();
     }
 
+    /// <summary>Власний профіль психолога (для форми редагування).</summary>
+    public async Task<StaffDto> Me(CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        return ToDto(me);
+    }
+
     /// <summary>Імена колег для вибору розкладу: доступно кожному активному психологу.</summary>
     public async Task<IReadOnlyList<TeamMemberDto>> Team(CancellationToken ct)
     {

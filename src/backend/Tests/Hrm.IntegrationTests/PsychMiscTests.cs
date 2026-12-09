@@ -31,6 +31,18 @@ public class PsychMiscTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Psychologist_reads_own_profile_and_a_plain_employee_gets_404()
+    {
+        var psychologist = await _psych.NewPsychologist("Профіль-Тест");
+        var response = await psychologist.Client.Get($"{PsychHarness.Base}/staff/me");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await psychologist.Client.Read<System.Text.Json.Nodes.JsonNode>(response))["id"]!.GetValue<Guid>().ShouldBe(psychologist.StaffId);
+
+        var (_, employee) = await _psych.NewEmployee();
+        (await employee.Get($"{PsychHarness.Base}/staff/me")).StatusCode.ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task Care_templates_accept_only_date_time_and_format_and_are_deduplicated_per_user()
     {
         var user = await fx.CreateUser("employee", ScopeKind.Own, null);

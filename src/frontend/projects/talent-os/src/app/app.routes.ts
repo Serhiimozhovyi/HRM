@@ -55,6 +55,21 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/portal/portal.routes').then((m) => m.SECURITY_ROUTES),
       },
       {
+        path: 'care',
+        canActivate: [permissionGuard(PERMISSIONS.psychBookingSelf)],
+        loadChildren: () => import('./modules/care/care.routes').then((m) => m.CARE_ROUTES),
+      },
+      {
+        path: 'psych',
+        canActivate: [permissionGuard(PERMISSIONS.psychWorkspace)],
+        loadChildren: () => import('./modules/psych/psych.routes').then((m) => m.PSYCH_ROUTES),
+      },
+      {
+        path: 'reports/psych-stats',
+        canActivate: [permissionGuard(PERMISSIONS.psychStatsRead)],
+        loadComponent: () => import('./modules/psych/stats/psych-stats').then((m) => m.PsychStats),
+      },
+      {
         path: 'org/import',
         canActivate: [permissionGuard(PERMISSIONS.orgImport)],
         loadComponent: () => import('./modules/org/org-import').then((m) => m.OrgImport),

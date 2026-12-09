@@ -39,6 +39,8 @@ import { EmployeeHitDto } from '../models/employee-hit-dto';
 import { finalizePsychConsultation } from '../fn/psychology/finalize-psych-consultation';
 import { FinalizePsychConsultation$Params } from '../fn/psychology/finalize-psych-consultation';
 import { FreeSlotDto } from '../models/free-slot-dto';
+import { getMyPsychProfile } from '../fn/psychology/get-my-psych-profile';
+import { GetMyPsychProfile$Params } from '../fn/psychology/get-my-psych-profile';
 import { getPsychClientHistory } from '../fn/psychology/get-psych-client-history';
 import { GetPsychClientHistory$Params } from '../fn/psychology/get-psych-client-history';
 import { getPsychConsent } from '../fn/psychology/get-psych-consent';
@@ -858,6 +860,33 @@ export class PsychologyService extends BaseService {
     const resp = this.listPsychTeam$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<TeamMemberDto>>): Array<TeamMemberDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyPsychProfile()` */
+  static readonly GetMyPsychProfilePath = '/api/v1/psych/staff/me';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyPsychProfile()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychProfile$Response(params?: GetMyPsychProfile$Params, context?: HttpContext): Observable<StrictHttpResponse<StaffDto>> {
+    const obs = getMyPsychProfile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyPsychProfile$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychProfile(params?: GetMyPsychProfile$Params, context?: HttpContext): Observable<StaffDto> {
+    const resp = this.getMyPsychProfile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<StaffDto>): StaffDto => r.body)
     );
   }
 

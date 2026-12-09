@@ -151,6 +151,8 @@ internal static class PsychEndpoints
             .WithName("listPsychRetentionPending").RequirePermission(perm).RequirePsych();
         g.MapGet("/staff/team", (StaffService s, CancellationToken ct) => s.Team(ct))
             .WithName("listPsychTeam").RequirePermission(perm).RequirePsych();
+        g.MapGet("/staff/me", (StaffService s, CancellationToken ct) => s.Me(ct))
+            .WithName("getMyPsychProfile").RequirePermission(perm).RequirePsych();
         g.MapPut("/staff/me", (UpdateStaffRequest r, StaffService s, CancellationToken ct) => s.UpdateProfile(null, r, ct))
             .WithName("updateMyPsychProfile").RequirePermission(perm).RequirePsych();
     }

@@ -1,0 +1,97 @@
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { MyBookingDto, PsychologyService } from 'api';
+import { UiButton, UiDialog, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { KyivDatePipe } from '../../core/format/format.pipes';
+import { BOOKING_TONE, PSYCH_STYLES, isUnavailable, kyivHm } from '../psych/psych-common';
+import { PsychUnavailable } from '../psych/psych-unavailable';
+
+/** «Мої записи»: лише власні записи працівника; скасування й перенесення — у межах `psych.booking.cancel-min-hours` (`canChange`). */
+@Component({
+  selector: 'app-my-bookings',
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiStatusBadge, UiEmptyState, UiDialog, KyivDatePipe, RouterLink, PsychUnavailable],
+  template: `
+    <ui-page-header [title]="'care.bookings.title' | transloco" [subtitle]="'care.bookings.subtitle' | transloco">
+      <a uiButton variant="primary" routerLink="/care" data-test="to-book">{{ 'care.bookings.book' | transloco }}</a>
+    </ui-page-header>
+
+    @if (unavailable()) {
+      <app-psych-unavailable />
+    } @else {
+      <div class="notice" style="margin-bottom: 12px" data-test="privacy-note">{{ 'care.privacy' | transloco }}</div>
+      @if (loaded() && bookings().length === 0) {
+        <ui-empty-state icon="calendar" [title]="'care.bookings.empty' | transloco" />
+      }
+      <ul class="list">
+        @for (b of bookings(); track b.id) {
+          <li class="booking" data-test="booking">
+            <div class="grow">
+              <strong>{{ b.startsAt | kyivDate: true }}</strong> · {{ 'psych.format.' + b.format | transloco }}
+              <div class="ui-mute small">{{ b.staffName }}@if (b.staffOffice) { · {{ b.staffOffice }} }</div>
+              @if (b.meetingLink; as link) {
+                <div class="small"><a [href]="link" target="_blank" rel="noopener noreferrer" data-test="meeting-link">{{ 'care.bookings.link' | transloco }}</a></div>
+              }
+              @if (b.request) { <div class="ui-mute small">{{ 'care.bookings.myRequest' | transloco }}: {{ b.request }}</div> }
+              @if (b.status === 'booked' && !b.canChange) {
+                <div class="ui-mute small" data-test="too-late">{{ 'care.bookings.tooLate' | transloco }}</div>
+              }
+            </div>
+            <ui-status-badge [tone]="tone(b.status)">{{ 'psych.bookingStatus.' + b.status | transloco }}</ui-status-badge>
+            @if (b.status === 'booked' && b.canChange) {
+              <button uiButton size="sm" type="button" (click)="reschedule(b)" data-test="reschedule">{{ 'care.bookings.reschedule' | transloco }}</button>
+              <button uiButton size="sm" variant="danger" type="button" (click)="confirmCancel.set(b)" data-test="cancel">{{ 'care.bookings.cancel' | transloco }}</button>
+            }
+          </li>
+        }
+      </ul>
+    }
+
+    @if (confirmCancel(); as b) {
+      <ui-dialog [title]="'care.bookings.cancelTitle' | transloco" [closeLabel]="'app.close' | transloco" (closed)="confirmCancel.set(null)">
+        <p>{{ 'care.bookings.cancelText' | transloco: { date: (b.startsAt | kyivDate), time: hm(b.startsAt) } }}</p>
+        <ng-container uiDialogActions>
+          <button uiButton type="button" (click)="confirmCancel.set(null)">{{ 'app.cancel' | transloco }}</button>
+          <button uiButton variant="danger" type="button" (click)="cancel(b)" data-test="cancel-confirm">{{ 'care.bookings.cancel' | transloco }}</button>
+        </ng-container>
+      </ui-dialog>
+    }
+  `,
+  styles: `${PSYCH_STYLES}`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class MyBookings implements OnInit {
+  private readonly api = inject(PsychologyService);
+  private readonly router = inject(Router);
+  private readonly toast = inject(UiToastService);
+  private readonly i18n = inject(TranslocoService);
+
+  protected readonly bookings = signal<MyBookingDto[]>([]);
+  protected readonly loaded = signal(false);
+  protected readonly unavailable = signal(false);
+  protected readonly confirmCancel = signal<MyBookingDto | null>(null);
+  protected readonly hm = kyivHm;
+
+  ngOnInit(): void { this.load(); }
+
+  protected tone(status: string) { return BOOKING_TONE[status] ?? 'neutral'; }
+
+  private load(): void {
+    this.api.listMyPsychBookings().subscribe({
+      next: (b) => { this.bookings.set(b); this.loaded.set(true); },
+      error: (e) => { this.loaded.set(true); this.unavailable.set(isUnavailable(e)); },
+    });
+  }
+
+  protected reschedule(b: MyBookingDto): void {
+    void this.router.navigate(['/care'], { queryParams: { reschedule: b.id } });
+  }
+
+  protected cancel(b: MyBookingDto): void {
+    this.confirmCancel.set(null);
+    this.api.cancelMyPsychBooking({ id: b.id }).subscribe({
+      next: () => { this.toast.success(this.i18n.translate('care.bookings.cancelled')); this.load(); },
+      error: () => this.load(),
+    });
+  }
+}

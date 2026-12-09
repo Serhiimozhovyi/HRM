@@ -1,0 +1,294 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { AccessLogDto, ConsultationDto, PsychologyService, TopicDto } from 'api';
+import { UiButton, UiDialog, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
+import { KyivDatePipe } from '../../core/format/format.pipes';
+import { PERMISSIONS } from '../../core/permissions';
+import { AuthService } from '../../core/auth/auth.service';
+import { CONSULTATION_TONE, FORMATS, PSYCH_STYLES, VETERAN_STAGES, isUnavailable, num, trimOrNull } from './psych-common';
+import { PsychUnavailable } from './psych-unavailable';
+
+const MIN_REASON = 10;
+const AUTOSAVE_MS = 3000;
+
+/**
+ * Картка консультації (екран 02): дані працівника з Org (позначка «1С») або введені вручну, тип, тематика, етап ветерана, тривалість.
+ * Нотатки й опис запиту вантажаться окремо кнопкою (кожне завантаження — запис у журналі доступу); чужі нотатки — лише головному з причиною.
+ * Нотатки лишаються тільки в пам'яті компонента й зберігаються тільки на сервері.
+ */
+@Component({
+  selector: 'app-consultation-card',
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, UiDialog, KyivDatePipe, RouterLink, HasPermissionDirective, PsychUnavailable],
+  template: `
+    @if (unavailable()) {
+      <app-psych-unavailable />
+    } @else if (c(); as c) {
+      <ui-page-header [title]="c.client.fullName" [subtitle]="(c.heldOn | kyivDate) + ' · ' + ('psych.format.' + c.format | transloco)" [crumbs]="'psych.consultations.title' | transloco">
+        <ui-status-badge [tone]="tone(c.status)" data-test="card-status">{{ 'psych.consultationStatus.' + c.status | transloco }}</ui-status-badge>
+        <a uiButton [routerLink]="['/psych/clients', c.client.id]" data-test="to-client">{{ 'psych.card.history' | transloco }}</a>
+        @if (c.isMine && c.status === 'draft') {
+          <button uiButton variant="primary" type="button" (click)="finalize()" data-test="finalize">{{ 'psych.card.finalize' | transloco }}</button>
+        }
+      </ui-page-header>
+
+      <div class="grid2">
+        <div class="stack">
+          <section class="card" data-test="client-data">
+            <h2>{{ 'psych.card.client' | transloco }} @if (c.client.source === '1c') { <span class="chip" data-test="source-1c">{{ 'psych.card.source1c' | transloco }}</span> }</h2>
+            <dl>
+              <dt>{{ 'psych.new.fullName' | transloco }}</dt><dd>{{ c.client.fullName }}</dd>
+              <dt>{{ 'psych.new.enterprise' | transloco }}</dt><dd>{{ c.client.enterprise || '—' }}</dd>
+              <dt>{{ 'psych.card.department' | transloco }}</dt><dd>{{ c.client.department || '—' }}</dd>
+              <dt>{{ 'psych.new.position' | transloco }}</dt><dd>{{ c.client.position || '—' }}</dd>
+              <dt>{{ 'psych.card.psychologist' | transloco }}</dt><dd>{{ c.staffName }}</dd>
+            </dl>
+          </section>
+
+          <section class="card" data-test="meta">
+            <h2>{{ 'psych.card.details' | transloco }}</h2>
+            <div class="row">
+              <ui-form-field #fm [label]="'psych.card.format' | transloco">
+                <select [id]="fm.controlId" [disabled]="!editable()" (change)="format.set($any($event.target).value)" data-test="meta-format">
+                  @for (f of formats; track f) { <option [value]="f" [selected]="format() === f">{{ 'psych.format.' + f | transloco }}</option> }
+                </select>
+              </ui-form-field>
+              <ui-form-field #vt [label]="'psych.card.visitType' | transloco">
+                <select [id]="vt.controlId" [disabled]="!editable()" (change)="visitType.set($any($event.target).value)" data-test="meta-visit">
+                  @for (v of ['primary', 'repeat']; track v) { <option [value]="v" [selected]="visitType() === v">{{ 'psych.visitType.' + v | transloco }}</option> }
+                </select>
+              </ui-form-field>
+              <ui-form-field #ct [label]="'psych.card.category' | transloco">
+                <select [id]="ct.controlId" [disabled]="!editable()" (change)="category.set($any($event.target).value)" data-test="meta-category">
+                  @for (v of ['employee', 'veteran']; track v) { <option [value]="v" [selected]="category() === v">{{ 'psych.category.' + v | transloco }}</option> }
+                </select>
+              </ui-form-field>
+            </div>
+            <div class="row">
+              <ui-form-field #tp [label]="'psych.card.topic' | transloco">
+                <select [id]="tp.controlId" [disabled]="!editable()" (change)="topic.set($any($event.target).value)" data-test="meta-topic">
+                  <option value="">—</option>
+                  @for (t of topics(); track t.code) { <option [value]="t.code" [selected]="topic() === t.code">{{ t.title }}</option> }
+                </select>
+              </ui-form-field>
+              @if (category() === 'veteran') {
+                <ui-form-field #st [label]="'psych.card.stage' | transloco">
+                  <select [id]="st.controlId" [disabled]="!editable()" (change)="stage.set($any($event.target).value)" data-test="meta-stage">
+                    <option value="">—</option>
+                    @for (s of stages; track s) { <option [value]="s" [selected]="stage() === s">{{ 'psych.stage.' + s | transloco }}</option> }
+                  </select>
+                </ui-form-field>
+              }
+              <ui-form-field #du [label]="'psych.card.duration' | transloco">
+                <input [id]="du.controlId" type="number" min="1" max="600" [disabled]="!editable()" [value]="duration()" (input)="duration.set($any($event.target).value)" data-test="meta-duration" />
+              </ui-form-field>
+            </div>
+            @if (editable()) {
+              <div class="row"><button uiButton type="button" (click)="saveMeta()" data-test="save-meta">{{ 'app.save' | transloco }}</button></div>
+            }
+          </section>
+
+          <section class="card" data-test="notes-card">
+            <h2>{{ 'psych.card.notes' | transloco }}</h2>
+            @if (!notesLoaded()) {
+              @if (c.isMine) {
+                <p class="ui-mute">{{ 'psych.card.notesHidden' | transloco }}</p>
+                <div class="row"><button uiButton type="button" (click)="showNotes()" data-test="show-notes">{{ 'psych.card.showNotes' | transloco }}</button></div>
+              } @else {
+                <p class="ui-mute">{{ 'psych.card.notesForeign' | transloco }}</p>
+                <div class="row" *hasPermission="perms.psychStaffManage">
+                  <button uiButton type="button" (click)="reasonOpen.set(true)" data-test="show-foreign-notes">{{ 'psych.card.showForeignNotes' | transloco }}</button>
+                </div>
+              }
+            } @else {
+              @if (request()) {
+                <div><h3>{{ 'psych.card.request' | transloco }}</h3><p data-test="request-text" class="pre">{{ request() }}</p></div>
+              }
+              <ui-form-field #nt [label]="'psych.card.notesField' | transloco" [hint]="c.isMine ? ('psych.card.notesHint' | transloco) : ('psych.card.notesReadonly' | transloco)">
+                <textarea [id]="nt.controlId" [readOnly]="!c.isMine" maxlength="20000" [value]="notes()" (input)="onNotes($any($event.target).value)" data-test="notes"></textarea>
+              </ui-form-field>
+              <div class="row">
+                @if (c.isMine) {
+                  <button uiButton type="button" [disabled]="!dirty()" (click)="saveNotes()" data-test="save-notes">{{ 'psych.card.saveNotes' | transloco }}</button>
+                }
+                <span class="ui-mute small" data-test="notes-state">{{ (dirty() ? 'psych.card.notesDirty' : 'psych.card.notesSaved') | transloco }}</span>
+                <button uiButton variant="ghost" size="sm" type="button" (click)="hideNotes()" data-test="hide-notes">{{ 'psych.card.hideNotes' | transloco }}</button>
+              </div>
+            }
+          </section>
+        </div>
+
+        <div class="stack">
+          <section class="card" data-test="viewers">
+            <h2>{{ 'psych.card.viewers' | transloco }}</h2>
+            <p class="ui-mute small">{{ 'psych.card.viewersHint' | transloco }}</p>
+            <div class="row">@for (v of viewers(); track v) { <span class="chip">{{ v }}</span> }</div>
+          </section>
+          <section class="card" data-test="card-log">
+            <h2>{{ 'psych.card.log' | transloco }}</h2>
+            <ul class="list">
+              @for (l of log(); track l.id) {
+                <li data-test="log-row"><span class="grow">{{ 'psych.action.' + l.action | transloco }} · {{ 'psych.staffKind.' + l.staffKind | transloco }}
+                  @if (l.reason) { <br /><span class="ui-mute small">{{ l.reason }}</span> }</span>
+                  <span class="ui-mute small">{{ l.occurredAt | kyivDate: true }}</span></li>
+              } @empty { <li class="ui-mute">{{ 'psych.log.empty' | transloco }}</li> }
+            </ul>
+          </section>
+        </div>
+      </div>
+    }
+
+    @if (reasonOpen()) {
+      <ui-dialog [title]="'psych.card.reasonTitle' | transloco" [closeLabel]="'app.close' | transloco" (closed)="reasonOpen.set(false)">
+        <p class="ui-mute">{{ 'psych.card.reasonText' | transloco }}</p>
+        <ui-form-field #rs [label]="'psych.card.reason' | transloco" [hint]="'psych.card.reasonHint' | transloco: { min: minReason }">
+          <textarea [id]="rs.controlId" (input)="reason.set($any($event.target).value)" data-test="reason"></textarea>
+        </ui-form-field>
+        <ng-container uiDialogActions>
+          <button uiButton type="button" (click)="reasonOpen.set(false)">{{ 'app.cancel' | transloco }}</button>
+          <button uiButton variant="primary" type="button" [disabled]="reason().trim().length < minReason" (click)="showForeign()" data-test="reason-confirm">{{ 'psych.card.reasonConfirm' | transloco }}</button>
+        </ng-container>
+      </ui-dialog>
+    }
+  `,
+  styles: `${PSYCH_STYLES} .pre { white-space: pre-wrap; }`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ConsultationCard implements OnInit {
+  private readonly api = inject(PsychologyService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly toast = inject(UiToastService);
+  private readonly i18n = inject(TranslocoService);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly auth = inject(AuthService);
+
+  protected readonly perms = PERMISSIONS;
+  protected readonly formats = FORMATS;
+  protected readonly stages = VETERAN_STAGES;
+  protected readonly minReason = MIN_REASON;
+  protected readonly tone = (s: string) => CONSULTATION_TONE[s] ?? 'neutral';
+
+  private id = '';
+  protected readonly c = signal<ConsultationDto | null>(null);
+  protected readonly viewers = signal<string[]>([]);
+  protected readonly log = signal<AccessLogDto[]>([]);
+  protected readonly topics = signal<TopicDto[]>([]);
+  protected readonly unavailable = signal(false);
+
+  protected readonly format = signal('in_person');
+  protected readonly visitType = signal('primary');
+  protected readonly category = signal('employee');
+  protected readonly topic = signal('');
+  protected readonly stage = signal('');
+  protected readonly duration = signal('');
+  protected readonly editable = computed(() => (this.c()?.status === 'draft') && !!this.c()?.isMine);
+
+  protected readonly notesLoaded = signal(false);
+  protected readonly notes = signal('');
+  protected readonly request = signal<string | null>(null);
+  protected readonly dirty = signal(false);
+  protected readonly reasonOpen = signal(false);
+  protected readonly reason = signal('');
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.timer) clearTimeout(this.timer);
+      if (this.dirty() && this.c()?.isMine) this.flush();
+      // Нотатки не лишаються в пам'яті після виходу з картки.
+      this.notes.set('');
+      this.request.set(null);
+    });
+  }
+
+  ngOnInit(): void {
+    this.id = this.route.snapshot.paramMap.get('id') ?? '';
+    this.api.listPsychTopics().subscribe({ next: (t) => this.topics.set(t), error: () => undefined });
+    this.reload();
+    this.loadLog();
+  }
+
+  private reload(keepForm = false): void {
+    this.api.getPsychConsultation({ id: this.id }).subscribe({
+      next: (r) => { if (keepForm) this.c.set(r.consultation); else this.apply(r.consultation); this.viewers.set(r.viewers); },
+      error: (e) => this.unavailable.set(isUnavailable(e)),
+    });
+  }
+
+  private loadLog(): void {
+    this.api.listPsychAccessLog({ entityId: this.id }).subscribe({ next: (l) => this.log.set(l), error: () => undefined });
+  }
+
+  private apply(c: ConsultationDto): void {
+    this.c.set(c);
+    this.format.set(c.format); this.visitType.set(c.visitType); this.category.set(c.category);
+    this.topic.set(c.topicCode ?? ''); this.stage.set(c.veteranStage ?? '');
+    this.duration.set(c.durationMin == null ? '' : String(num(c.durationMin)));
+  }
+
+  protected saveMeta(): void {
+    const c = this.c();
+    if (!c) return;
+    const duration = this.duration().trim();
+    this.api.updatePsychConsultation({
+      id: c.id,
+      body: {
+        version: c.version, format: this.format(), visitType: this.visitType(), category: this.category(), topicCode: trimOrNull(this.topic()),
+        veteranStage: this.category() === 'veteran' ? trimOrNull(this.stage()) : null, durationMin: duration ? Number(duration) : null, startsAt: null,
+      },
+    }).subscribe({ next: (r) => { this.apply(r); this.toast.success(this.i18n.translate('psych.card.saved')); this.loadLog(); }, error: () => this.reload() });
+  }
+
+  protected finalize(): void {
+    this.flushIfDirty(() =>
+      this.api.finalizePsychConsultation({ id: this.id }).subscribe({
+        next: (r) => { this.apply(r); this.toast.success(this.i18n.translate('psych.card.finalized')); this.loadLog(); },
+      }));
+  }
+
+  private flushIfDirty(next: () => void): void {
+    if (!this.dirty()) { next(); return; }
+    this.api.setPsychConsultationNotes({ id: this.id, body: { notes: trimOrNull(this.notes()), version: null } }).subscribe({
+      next: () => { this.dirty.set(false); next(); },
+    });
+  }
+
+  protected showNotes(): void { this.loadNotes(undefined); }
+
+  protected showForeign(): void {
+    const reason = this.reason().trim();
+    this.reasonOpen.set(false);
+    this.loadNotes(reason);
+  }
+
+  private loadNotes(reason: string | undefined): void {
+    this.api.getPsychConsultationNotes({ id: this.id, ...(reason ? { reason } : {}) }).subscribe({
+      next: (n) => { this.notes.set(n.notes ?? ''); this.request.set(n.request); this.notesLoaded.set(true); this.dirty.set(false); this.reason.set(''); this.loadLog(); },
+    });
+  }
+
+  protected hideNotes(): void {
+    this.flushIfDirty(() => { this.notesLoaded.set(false); this.notes.set(''); this.request.set(null); });
+  }
+
+  protected onNotes(value: string): void {
+    this.notes.set(value);
+    this.dirty.set(true);
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.saveNotes(), AUTOSAVE_MS);
+  }
+
+  protected saveNotes(): void {
+    if (!this.dirty() || !this.c()?.isMine) return;
+    if (this.timer) clearTimeout(this.timer);
+    const value = this.notes();
+    this.api.setPsychConsultationNotes({ id: this.id, body: { notes: trimOrNull(value), version: null } }).subscribe({
+      next: () => { if (this.notes() === value) this.dirty.set(false); this.reload(true); },
+    });
+  }
+
+  private flush(): void {
+    this.api.setPsychConsultationNotes({ id: this.id, body: { notes: trimOrNull(this.notes()), version: null } }).subscribe();
+  }
+}

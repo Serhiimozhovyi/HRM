@@ -1,0 +1,95 @@
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { ConsultationListItemDto, PsychologyService, TeamMemberDto, TopicDto } from 'api';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
+import { KyivDatePipe } from '../../core/format/format.pipes';
+import { CONSULTATION_TONE, PSYCH_STYLES, isUnavailable } from './psych-common';
+import { NewConsultationDialog } from './new-consultation-dialog';
+import { PsychUnavailable } from './psych-unavailable';
+
+/** Консультації: список без нотаток із фільтрами (дата, статус, тематика, психолог); «Нова консультація» без запису. */
+@Component({
+  selector: 'app-consultation-list',
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiStatusBadge, KyivDatePipe, NewConsultationDialog, PsychUnavailable],
+  template: `
+    <ui-page-header [title]="'psych.consultations.title' | transloco" [subtitle]="'psych.consultations.subtitle' | transloco">
+      <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="new-consultation">{{ 'psych.consultations.new' | transloco }}</button>
+    </ui-page-header>
+    @if (unavailable()) {
+      <app-psych-unavailable />
+    } @else {
+      <div class="filters">
+        <ui-form-field #a [label]="'psych.filter.from' | transloco"><input [id]="a.controlId" type="date" (change)="set('from', $any($event.target).value)" data-test="filter-from" /></ui-form-field>
+        <ui-form-field #b [label]="'psych.filter.to' | transloco"><input [id]="b.controlId" type="date" (change)="set('to', $any($event.target).value)" data-test="filter-to" /></ui-form-field>
+        <ui-form-field #s [label]="'psych.filter.status' | transloco">
+          <select [id]="s.controlId" (change)="set('status', $any($event.target).value)" data-test="filter-status">
+            <option value="">{{ 'psych.filter.any' | transloco }}</option>
+            <option value="draft">{{ 'psych.consultationStatus.draft' | transloco }}</option>
+            <option value="final">{{ 'psych.consultationStatus.final' | transloco }}</option>
+          </select>
+        </ui-form-field>
+        <ui-form-field #t [label]="'psych.filter.topic' | transloco">
+          <select [id]="t.controlId" (change)="set('topic', $any($event.target).value)" data-test="filter-topic">
+            <option value="">{{ 'psych.filter.any' | transloco }}</option>
+            @for (x of topics(); track x.code) { <option [value]="x.code">{{ x.title }}</option> }
+          </select>
+        </ui-form-field>
+        @if (team().length > 1) {
+          <ui-form-field #p [label]="'psych.filter.staff' | transloco">
+            <select [id]="p.controlId" (change)="set('staffId', $any($event.target).value)" data-test="filter-staff">
+              <option value="">{{ 'psych.filter.any' | transloco }}</option>
+              @for (m of team(); track m.id) { <option [value]="m.id">{{ m.name }}</option> }
+            </select>
+          </ui-form-field>
+        }
+      </div>
+      <ui-data-table [columns]="columns" [rows]="rows()" [caption]="'psych.consultations.title' | transloco" [clickable]="true"
+                     [emptyTitle]="'psych.consultations.empty' | transloco" (rowActivate)="open($event)">
+        <ng-template uiCell="heldOn" let-r>{{ r.heldOn | kyivDate }}</ng-template>
+        <ng-template uiCell="visitType" let-r>{{ 'psych.visitType.' + r.visitType | transloco }}</ng-template>
+        <ng-template uiCell="topic" let-r>{{ topicTitle(r.topicCode) }}</ng-template>
+        <ng-template uiCell="status" let-r><ui-status-badge [tone]="tone(r.status)">{{ 'psych.consultationStatus.' + r.status | transloco }}</ui-status-badge></ng-template>
+      </ui-data-table>
+    }
+    @if (creating()) { <app-new-consultation-dialog (closed)="creating.set(false)" /> }
+  `,
+  styles: PSYCH_STYLES,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ConsultationList implements OnInit {
+  private readonly api = inject(PsychologyService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+
+  protected readonly rows = signal<ConsultationListItemDto[]>([]);
+  protected readonly topics = signal<TopicDto[]>([]);
+  protected readonly team = signal<TeamMemberDto[]>([]);
+  protected readonly creating = signal(false);
+  protected readonly unavailable = signal(false);
+  private filter: Record<string, string> = {};
+  protected readonly tone = (s: string) => CONSULTATION_TONE[s] ?? 'neutral';
+  private readonly i18n = inject(TranslocoService);
+  protected readonly columns: UiColumn[] = ['heldOn', 'clientName', 'visitType', 'topic', 'staffName', 'status']
+    .map((key) => ({ key, header: this.i18n.translate(`psych.consultations.col.${key}`) }));
+
+  ngOnInit(): void {
+    this.creating.set(this.route.snapshot.queryParamMap.has('new'));
+    this.api.listPsychTopics().subscribe({ next: (t) => this.topics.set(t), error: () => undefined });
+    this.api.listPsychTeam().subscribe({ next: (t) => this.team.set(t), error: () => undefined });
+    this.load();
+  }
+
+  protected set(key: string, value: string): void { this.filter = { ...this.filter, [key]: value }; this.load(); }
+
+  private load(): void {
+    const f = this.filter;
+    this.api.listPsychConsultations({
+      ...(f['from'] ? { from: f['from'] } : {}), ...(f['to'] ? { to: f['to'] } : {}), ...(f['status'] ? { status: f['status'] } : {}),
+      ...(f['topic'] ? { topic: f['topic'] } : {}), ...(f['staffId'] ? { staffId: f['staffId'] } : {}),
+    }).subscribe({ next: (r) => this.rows.set(r), error: (e) => this.unavailable.set(isUnavailable(e)) });
+  }
+
+  protected topicTitle(code: string | null): string { return this.topics().find((t) => t.code === code)?.title ?? ''; }
+  protected open(row: ConsultationListItemDto): void { void this.router.navigate(['/psych/consultations', row.id]); }
+}
