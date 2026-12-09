@@ -13,6 +13,7 @@ dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # Hangfi
 | Сервіс | Адреса |
 |---|---|
 | Hrm.Web (BFF + API, Scalar на `/scalar`) | http://localhost:5080 |
+| Hrm.Public (анкета кандидата, `/public/v1/questionnaire/*`, `/health`) | http://localhost:5090 |
 | Keycloak (адмінка `admin` / `admin-local-dev`) | http://localhost:8080 |
 | Mailpit (усі листи) | http://localhost:8025 |
 | PostgreSQL (`hrm` / `hrm-local-dev`, БД `hrm`) | localhost:5432 |
@@ -68,3 +69,9 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 
 `samples/org-import.xlsx` — вигадані дані; аркуші `departments`, `positions`, `staffing_units`, `employees`. Згенерований
 тестом: `GENERATE_SAMPLES=1 dotnet test --project src/backend/Tests/Hrm.IntegrationTests` (з каталогу `src/backend`).
+
+## Анкета кандидата (зріз 2)
+
+- Хост `Hrm.Public` запускається окремо: `dotnet run --project src/backend/Hosts/Hrm.Public --environment Local` (порт 5090). Він підключається до БД роллю `hrm_public`; міграція CandidatePortal створює її без входу, `./build.sh up` вмикає вхід із локальним паролем `hrm-public-local-dev` (лише для Local; у проді роль створює й вмикає DBA, пароль у Key Vault).
+- Dev-ключі шифрування полів (`Encryption:FieldKey`, `Encryption:BlindIndexKey`) лежать лише в `appsettings.Local.json`; поза Local хост не стартує без них.
+- Сценарій: рекрутер на картці заявки натискає «Надіслати анкету» (або заявка переходить на етап «Перевірка СБ» при ввімкненому `portal.auto-send`), лист із посиланням і кодом видно в Mailpit (http://localhost:8025), далі кандидат працює за посиланням `Portal:PublicBaseUrl/q/<токен>`.

@@ -22,6 +22,10 @@ frontend() {
 up() {
   docker compose -f "$ROOT/deploy/local/docker-compose.yml" up -d --wait postgres mailpit keycloak minio
   (cd "$BACKEND" && ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local dotnet run --project Hosts/Hrm.Migrator)
+  # Міграція створює роль hrm_public (хост кандидатської анкети) без входу; у Local вмикаємо вхід з паролем з appsettings.Local.json.
+  docker compose -f "$ROOT/deploy/local/docker-compose.yml" exec -T postgres \
+    psql -U hrm -d hrm -v ON_ERROR_STOP=1 -c "alter role hrm_public login password 'hrm-public-local-dev'"
+  echo "Далі: dotnet run --project src/backend/Hosts/Hrm.Web --environment Local (5080) і Hrm.Public (5090)"
 }
 
 case "${1:-}" in

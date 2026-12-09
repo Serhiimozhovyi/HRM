@@ -1355,6 +1355,397 @@
           }
         }
       }
+    },
+    "/api/v1/recruiting/applications/{id}/security-check": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "recordSecurityCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecurityCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityCheckDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "listSecurityChecks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecurityCheckDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/applications/{applicationId}/questionnaire/send": {
+      "post": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "sendQuestionnaire",
+        "parameters": [
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/applications/{applicationId}/questionnaire": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getQuestionnaireStatus",
+        "parameters": [
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "listQuestionnaires",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires/{id}": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getQuestionnaire",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireContentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires/{id}/sections/{sectionId}": {
+      "put": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "correctQuestionnaireSection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireContentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires/{id}/verify": {
+      "post": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "verifyQuestionnaire",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires/{id}/export": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "exportQuestionnaire",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires/{id}/transferred": {
+      "post": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "markQuestionnaireTransferred",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireStatusDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/questionnaires/{id}/security": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getQuestionnaireSecuritySection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySectionDto"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2021,6 +2412,30 @@
           }
         }
       },
+      "CorrectionDto": {
+        "required": [
+          "path",
+          "by",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "by": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "CreateCandidateRequest": {
         "required": [
           "fullName",
@@ -2260,7 +2675,9 @@
           "scorecards",
           "comments",
           "decisions",
-          "decision"
+          "decision",
+          "securityConclusion",
+          "questionnaire"
         ],
         "type": "object",
         "properties": {
@@ -2313,6 +2730,26 @@
               },
               {
                 "$ref": "#/components/schemas/DecisionDto"
+              }
+            ]
+          },
+          "securityConclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SecurityConclusionDto"
+              }
+            ]
+          },
+          "questionnaire": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QuestionnaireStatusInfo"
               }
             ]
           }
@@ -2736,6 +3173,206 @@
           }
         }
       },
+      "QuestionnaireContentDto": {
+        "required": [
+          "status",
+          "templateVersion",
+          "data",
+          "corrections",
+          "documents",
+          "futurePersonId"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/QuestionnaireStatusDto"
+          },
+          "templateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectionDto"
+            }
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionnaireDocumentDto"
+            }
+          },
+          "futurePersonId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "QuestionnaireDocumentDto": {
+        "required": [
+          "fileId",
+          "kind",
+          "name",
+          "size",
+          "scanStatus",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "scanStatus": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "QuestionnaireStatusDto": {
+        "required": [
+          "id",
+          "applicationId",
+          "candidateId",
+          "vacancyTitle",
+          "departmentName",
+          "status",
+          "sentAt",
+          "openedAt",
+          "submittedAt",
+          "verifiedAt",
+          "transferredAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "candidateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vacancyTitle": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "transferredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "QuestionnaireStatusInfo": {
+        "required": [
+          "id",
+          "status",
+          "sentAt",
+          "openedAt",
+          "submittedAt",
+          "verifiedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "RequisitionDto": {
         "required": [
           "id",
@@ -2954,6 +3591,132 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "SectionRequest": {
+        "required": [
+          "data"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "SecurityCheckDto": {
+        "required": [
+          "id",
+          "conclusion",
+          "comment",
+          "byId",
+          "byName",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conclusion": {
+            "type": "string"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SecurityCheckRequest": {
+        "required": [
+          "conclusion",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "conclusion": {
+            "type": "string"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SecurityConclusionDto": {
+        "required": [
+          "conclusion",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "conclusion": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SecuritySectionDto": {
+        "required": [
+          "id",
+          "status",
+          "sectionId",
+          "data",
+          "corrections",
+          "documents"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "sectionId": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectionDto"
+            }
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionnaireDocumentDto"
+            }
           }
         }
       },
@@ -3380,6 +4143,9 @@
     },
     {
       "name": "Recruiting"
+    },
+    {
+      "name": "Portal"
     }
   ]
 }

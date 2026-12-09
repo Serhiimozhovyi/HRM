@@ -21,6 +21,7 @@ public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter
 public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Scores, string Recommendation, string? Comment);
 public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
+public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 
 internal static class RecruitingEndpoints
@@ -176,5 +177,14 @@ internal static class RecruitingEndpoints
         g.MapPost("/applications/{id:guid}/decision", async (Guid id, ApplicationDecisionRequest body, IDispatcher d, CancellationToken ct) =>
                 TypedResults.Created($"/api/v1/recruiting/applications/{id}", await d.Send(new DecideCommand(id, body.Decision, body.Comment), ct)))
             .WithName("decideApplication").RequireFeature(feature).RequirePermission(RecruitingPermissions.DecisionWrite);
+
+        g.MapPost("/applications/{id:guid}/security-check", async (Guid id, SecurityCheckRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Created($"/api/v1/recruiting/applications/{id}/security-check",
+                    await d.Send(new RecordSecurityCheckCommand(id, body.Conclusion, body.Comment), ct)))
+            .WithName("recordSecurityCheck").RequireFeature(feature).RequirePermission(RecruitingPermissions.SecurityCheckWrite);
+
+        g.MapGet("/applications/{id:guid}/security-check", (Guid id, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListSecurityChecksQuery(id), ct))
+            .WithName("listSecurityChecks").RequireFeature(feature).RequirePermission(RecruitingPermissions.SecurityCheckWrite);
     }
 }

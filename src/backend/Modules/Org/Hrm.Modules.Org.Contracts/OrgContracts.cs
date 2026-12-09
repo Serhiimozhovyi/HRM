@@ -24,3 +24,19 @@ public interface IOrgDirectory
 
 [IntegrationEvent("org.imported")]
 public sealed record OrgImported(Guid ImportId, string Source, int Processed, int Failed) : IIntegrationEvent;
+
+/// <summary>
+/// «Майбутній працівник» (RFC, розділ 2): особа з джерелом <c>hrm</c>, створена з перевіреної анкети кандидата, поки
+/// 1С не знає її. Команда ідемпотентна за <see cref="SourceRef"/> (id анкети) і за <see cref="TaxIdHash"/>. Відкритий
+/// РНОКПП в Org не передається й не зберігається: лише blind index (HMAC), за яким синхронізація з 1С зв'яже особу.
+/// Повертає id особи.
+/// </summary>
+public sealed record RegisterFutureEmployeeCommand(
+    string SourceRef, string LastName, string FirstName, string? MiddleName, string? Email, string? TaxIdHash)
+    : ICommand<Guid>;
+
+public static class OrgSources
+{
+    /// <summary>Значення <c>source</c> для осіб, створених у HRM.</summary>
+    public const string Hrm = "hrm";
+}

@@ -22,6 +22,7 @@ public static class RecruitingPermissions
     public const string ScorecardWrite = "recruiting.scorecard.write";
     public const string DecisionWrite = "recruiting.decision.write";
     public const string PublicationWrite = "recruiting.publication.write";
+    public const string SecurityCheckWrite = "recruiting.security-check.write";
 }
 
 /// <summary>Еталонний модуль: нові модулі копіюють його структуру.</summary>
@@ -57,7 +58,8 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.ApplicationMove, "Переміщення кандидатів між етапами воронки"),
         new(RecruitingPermissions.ScorecardWrite, "Оцінки інтерв'юера й коментарі в карті найму"),
         new(RecruitingPermissions.DecisionWrite, "Рішення керівника за кандидатом"),
-        new(RecruitingPermissions.PublicationWrite, "Фіксація публікацій вакансії на сайтах")
+        new(RecruitingPermissions.PublicationWrite, "Фіксація публікацій вакансії на сайтах"),
+        new(RecruitingPermissions.SecurityCheckWrite, "Висновок служби безпеки за заявкою кандидата")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -69,6 +71,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<Application.ApplicationStarter>();
         services.AddScoped<IFileAccessPolicy, CandidateFileAccessPolicy>();
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
+        services.AddScoped<IApplicationDirectory, ApplicationDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddHandlersFrom(typeof(RecruitingModule).Assembly);
     }

@@ -3,6 +3,8 @@ using Hrm.Modules.Access;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Audit;
 using Hrm.Modules.Audit.Contracts;
+using Hrm.Modules.CandidatePortal;
+using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Files;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Notifications;
@@ -30,7 +32,8 @@ internal static class Modules
         new("Org", typeof(OrgModule).Assembly, typeof(IOrgDirectory).Assembly),
         new("Files", typeof(FilesModule).Assembly, typeof(IFileStore).Assembly),
         new("Notifications", typeof(NotificationsModule).Assembly, typeof(IEmailQueueProcessor).Assembly),
-        new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly)
+        new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly),
+        new("CandidatePortal", typeof(CandidatePortalModule).Assembly, typeof(QuestionnaireSubmitted).Assembly)
     ];
 
     public static Assembly[] Implementations => All.Select(m => m.Implementation).ToArray();

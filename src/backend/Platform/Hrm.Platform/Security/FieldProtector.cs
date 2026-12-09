@@ -1,0 +1,180 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+
+namespace Hrm.Platform.Security;
+
+/// <summary>
+/// Шифрування полів у застосунку (SDR-0001, п. 2) і blind index для зіставлення без розшифрування.
+/// Шифротекст має вигляд <c>v{версія ключа}:{base64(nonce|tag|шифротекст)}</c>: версія дозволяє ротацію ключа.
+/// </summary>
+public interface IFieldProtector
+{
+    /// <summary>Поточна версія ключа шифрування (її отримують нові значення).</summary>
+    int CurrentVersion { get; }
+
+    /// <summary>AES-GCM поточним ключем. Для порожнього значення повертає порожній рядок.</summary>
+    string Protect(string plaintext);
+
+    /// <summary>Розшифровує значення будь-якої відомої версії ключа; чужий або пошкоджений шифротекст — CryptographicException.</summary>
+    string Unprotect(string protectedValue);
+
+    /// <summary>true, якщо значення є шифротекстом цього протектора (префікс версії).</summary>
+    bool IsProtected(string value);
+
+    /// <summary>true, якщо значення зашифровано не поточним ключем (кандидат на перешифрування).</summary>
+    bool NeedsRotation(string protectedValue);
+
+    /// <summary>HMAC-SHA256 (hex, нижній регістр) з ключем Encryption:BlindIndexKey: детермінований, не розшифровується.</summary>
+    string BlindIndex(string value);
+}
+
+public sealed class FieldProtectionOptions
+{
+    public const string Section = "Encryption";
+
+    /// <summary>Поточний ключ AES-256, base64 (32 байти).</summary>
+    public string? FieldKey { get; set; }
+
+    /// <summary>Версія поточного ключа (за замовчуванням 1).</summary>
+    public int FieldKeyVersion { get; set; } = 1;
+
+    /// <summary>Попередні ключі для розшифрування: версія → base64. Ротація: старий ключ переїжджає сюди.</summary>
+    public Dictionary<string, string> RetiredFieldKeys { get; set; } = [];
+
+    /// <summary>Ключ HMAC для blind index, base64 (щонайменше 32 байти).</summary>
+    public string? BlindIndexKey { get; set; }
+}
+
+public sealed class FieldProtector : IFieldProtector
+{
+    private const int NonceSize = 12;
+    private const int TagSize = 16;
+    private readonly Dictionary<int, byte[]> _keys;
+    private readonly byte[] _blindKey;
+
+    public FieldProtector(FieldProtectionOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(options.FieldKey))
+            throw new InvalidOperationException("Не задано Encryption:FieldKey (base64, 32 байти).");
+        if (string.IsNullOrWhiteSpace(options.BlindIndexKey))
+            throw new InvalidOperationException("Не задано Encryption:BlindIndexKey (base64, щонайменше 32 байти).");
+        if (options.FieldKeyVersion < 1)
+            throw new InvalidOperationException("Encryption:FieldKeyVersion має бути додатним числом.");
+
+        _keys = [];
+        foreach (var (version, value) in options.RetiredFieldKeys)
+        {
+            if (!int.TryParse(version, out var number) || number < 1)
+                throw new InvalidOperationException($"Encryption:RetiredFieldKeys: некоректна версія «{version}».");
+            _keys[number] = ParseKey(value, 32, $"Encryption:RetiredFieldKeys:{version}");
+        }
+        _keys[options.FieldKeyVersion] = ParseKey(options.FieldKey, 32, "Encryption:FieldKey");
+        _blindKey = ParseKey(options.BlindIndexKey, 32, "Encryption:BlindIndexKey", minimumOnly: true);
+        CurrentVersion = options.FieldKeyVersion;
+    }
+
+    public int CurrentVersion { get; }
+
+    public string Protect(string plaintext)
+    {
+        if (plaintext.Length == 0) return "";
+        var data = Encoding.UTF8.GetBytes(plaintext);
+        var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+        var cipher = new byte[data.Length];
+        var tag = new byte[TagSize];
+        using (var aes = new AesGcm(_keys[CurrentVersion], TagSize))
+            aes.Encrypt(nonce, data, cipher, tag, Aad(CurrentVersion));
+        var payload = new byte[NonceSize + TagSize + cipher.Length];
+        nonce.CopyTo(payload, 0);
+        tag.CopyTo(payload, NonceSize);
+        cipher.CopyTo(payload, NonceSize + TagSize);
+        return $"v{CurrentVersion}:{Convert.ToBase64String(payload)}";
+    }
+
+    public string Unprotect(string protectedValue)
+    {
+        if (protectedValue.Length == 0) return "";
+        var (version, payload) = Parse(protectedValue);
+        if (!_keys.TryGetValue(version, out var key))
+            throw new CryptographicException($"Невідома версія ключа шифрування: v{version}.");
+        if (payload.Length < NonceSize + TagSize) throw new CryptographicException("Шифротекст пошкоджено.");
+        var nonce = payload.AsSpan(0, NonceSize);
+        var tag = payload.AsSpan(NonceSize, TagSize);
+        var cipher = payload.AsSpan(NonceSize + TagSize);
+        var data = new byte[cipher.Length];
+        using var aes = new AesGcm(key, TagSize);
+        aes.Decrypt(nonce, cipher, tag, data, Aad(version));
+        return Encoding.UTF8.GetString(data);
+    }
+
+    public bool IsProtected(string value) => TryParse(value, out _, out _);
+
+    public bool NeedsRotation(string protectedValue) =>
+        TryParse(protectedValue, out var version, out _) && version != CurrentVersion;
+
+    public string BlindIndex(string value) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(_blindKey, Encoding.UTF8.GetBytes(value)));
+
+    // Версія входить у додаткові дані AEAD: підміна префікса не дає розшифрувати значення іншим ключем.
+    private static byte[] Aad(int version) => Encoding.ASCII.GetBytes($"hrm-field:v{version}");
+
+    private static (int Version, byte[] Payload) Parse(string value) =>
+        TryParse(value, out var version, out var payload)
+            ? (version, payload)
+            : throw new CryptographicException("Значення не є шифротекстом поля.");
+
+    private static bool TryParse(string value, out int version, out byte[] payload)
+    {
+        version = 0;
+        payload = [];
+        if (value.Length < 4 || value[0] != 'v') return false;
+        var colon = value.IndexOf(':');
+        if (colon < 2 || !int.TryParse(value.AsSpan(1, colon - 1), out version)) return false;
+        try { payload = Convert.FromBase64String(value[(colon + 1)..]); }
+        catch (FormatException) { return false; }
+        return true;
+    }
+
+    private static byte[] ParseKey(string base64, int size, string name, bool minimumOnly = false)
+    {
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(base64.Trim()); }
+        catch (FormatException) { throw new InvalidOperationException($"{name}: не base64."); }
+        if (minimumOnly ? bytes.Length < size : bytes.Length != size)
+            throw new InvalidOperationException($"{name}: потрібно {(minimumOnly ? "щонайменше " : "")}{size} байтів, задано {bytes.Length}.");
+        return bytes;
+    }
+}
+
+public static class FieldProtectionRegistration
+{
+    /// <summary>
+    /// Реєструє <see cref="IFieldProtector"/>. Ключі лише з конфігурації (Key Vault; у Local — appsettings.Local.json).
+    /// Відсутній або некоректний ключ зупиняє старт хоста.
+    /// </summary>
+    public static IServiceCollection AddFieldProtection(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<FieldProtectionOptions>(configuration.GetSection(FieldProtectionOptions.Section));
+        services.TryAddSingleton<IFieldProtector>(sp =>
+            new FieldProtector(configuration.GetSection(FieldProtectionOptions.Section).Get<FieldProtectionOptions>() ?? new()));
+        services.AddHostedService<FieldProtectionStartupCheck>();
+        return services;
+    }
+
+    private sealed class FieldProtectionStartupCheck(IServiceProvider services, IHostEnvironment env) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            // Збірка генерує OpenAPI, запускаючи хост без секретів (GetDocument.Insider): ключі там не потрібні.
+            if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") return Task.CompletedTask;
+            var protector = services.GetRequiredService<IFieldProtector>();
+            if (protector.Unprotect(protector.Protect("hrm")) != "hrm")
+                throw new InvalidOperationException($"Шифрування полів не працює в середовищі {env.EnvironmentName}.");
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}

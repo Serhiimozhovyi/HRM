@@ -214,3 +214,32 @@ public sealed class VacancyPublication : Entity
         PublishedOn = publishedOn;
     }
 }
+
+public static class SecurityConclusions
+{
+    public const string Recommended = "recommended";
+    public const string NotRecommended = "not_recommended";
+    public const string Conditional = "conditional";
+
+    public static readonly IReadOnlyList<string> All = [Recommended, NotRecommended, Conditional];
+}
+
+/// <summary>
+/// Висновок служби безпеки за заявкою (БВ-21 рекрутингу). Записи не змінюються: новий висновок — новий запис, чинний —
+/// останній. Коментар — лише для ролі security; автор і час — CreatedBy / CreatedAt.
+/// </summary>
+public sealed class SecurityCheck : Entity
+{
+    public Guid ApplicationId { get; private set; }
+    public string Conclusion { get; private set; } = "";
+    [Sensitive] public string? Comment { get; private set; }
+
+    private SecurityCheck() { }
+
+    public SecurityCheck(Guid applicationId, string conclusion, string? comment)
+    {
+        ApplicationId = applicationId;
+        Conclusion = conclusion;
+        Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+    }
+}

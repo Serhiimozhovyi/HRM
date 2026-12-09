@@ -55,6 +55,9 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.Property(x => x.MiddleName).HasMaxLength(100);
             b.Property(x => x.Email).HasMaxLength(300);
             b.Property(x => x.TaxId).HasMaxLength(12);
+            b.Property(x => x.TaxIdHash).HasMaxLength(64);
+            // Одна фізособа — один РНОКПП: повторне створення «майбутнього працівника» знаходить наявного за хешем.
+            b.HasIndex(x => x.TaxIdHash).IsUnique().HasFilter("tax_id_hash is not null").HasDatabaseName("ux_person_tax_id_hash");
             b.Ignore(x => x.FullName);
         });
         modelBuilder.Entity<Employment>(b =>

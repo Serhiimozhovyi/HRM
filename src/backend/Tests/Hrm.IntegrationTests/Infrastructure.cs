@@ -1,3 +1,4 @@
+extern alias publichost;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -21,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Hrm.IntegrationTests;
@@ -81,7 +83,18 @@ public sealed class HrmFixture : IAsyncLifetime
     private readonly string _filesRoot = Path.Combine(Path.GetTempPath(), $"hrm-test-files-{Guid.NewGuid():N}");
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
+    public WebApplicationFactory<publichost::Program> PublicFactory { get; private set; } = null!;
     public FakeEmailTransport Email { get; } = new();
+
+    /// <summary>Вигадані ключі лише для тестів.</summary>
+    public static readonly string FieldKey = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 11)).ToArray());
+    public static readonly string BlindKey = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 61)).ToArray());
+    public const string PublicRole = "hrm_public";
+    public const string PublicRolePassword = "hrm-public-test-pwd";
+    public const string PublicBaseUrl = "http://portal.test";
+    public string FilesRoot => _filesRoot;
+    public string PublicConnectionString => new NpgsqlConnectionStringBuilder(_db.GetConnectionString())
+        { Username = PublicRole, Password = PublicRolePassword }.ConnectionString;
 
     public async ValueTask InitializeAsync()
     {
@@ -95,6 +108,9 @@ public sealed class HrmFixture : IAsyncLifetime
             b.UseSetting("Auth:CookieSecure", "false");
             b.UseSetting("Files:Storage", "Disk");
             b.UseSetting("Files:Disk:Root", _filesRoot);
+            b.UseSetting("Encryption:FieldKey", FieldKey);
+            b.UseSetting("Encryption:BlindIndexKey", BlindKey);
+            b.UseSetting("Portal:PublicBaseUrl", PublicBaseUrl);
             b.ConfigureTestServices(services =>
             {
                 services.PostConfigure<AuthenticationOptions>(o =>
@@ -113,10 +129,33 @@ public sealed class HrmFixture : IAsyncLifetime
         });
         await MigrationRunner.Run(Factory.Services);
         await EnableAllToggles();
+        // Міграція створює роль hrm_public без входу (як у проді до DBA); тут вмикаємо вхід, щоб Hrm.Public працював
+        // справжньою роллю з грантами SDR-0001, а не привілейованим користувачем.
+        await this.Exec($"alter role {PublicRole} login password '{PublicRolePassword}'");
+        PublicFactory = CreatePublicFactory();
+        _ = PublicFactory.Server;
     }
+
+    /// <summary>Hrm.Public на тій самій БД під роллю hrm_public; <paramref name="settings"/> перекривають конфігурацію (ліміти тощо).</summary>
+    public WebApplicationFactory<publichost::Program> CreatePublicFactory(Dictionary<string, string?>? settings = null) =>
+        new WebApplicationFactory<publichost::Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Test");
+            b.UseSetting("ConnectionStrings:HrmPublic", PublicConnectionString);
+            b.UseSetting("Auth:CookieSecure", "false");
+            b.UseSetting("Files:Storage", "Disk");
+            b.UseSetting("Files:Disk:Root", _filesRoot);
+            b.UseSetting("Encryption:FieldKey", FieldKey);
+            b.UseSetting("Encryption:BlindIndexKey", BlindKey);
+            b.UseSetting("Public:RateLimit:IpPerMinute", "100000");
+            b.UseSetting("Public:RateLimit:TokenPerMinute", "100000");
+            foreach (var (key, value) in settings ?? []) b.UseSetting(key, value);
+            b.ConfigureTestServices(services => services.AddScoped<IVirusScanner, FakeVirusScanner>());
+        });
 
     public async ValueTask DisposeAsync()
     {
+        await PublicFactory.DisposeAsync();
         await Factory.DisposeAsync();
         await _db.DisposeAsync();
         if (Directory.Exists(_filesRoot)) Directory.Delete(_filesRoot, true);
@@ -129,9 +168,11 @@ public sealed class HrmFixture : IAsyncLifetime
         var rows = await db.FeatureToggles.ToListAsync();
         foreach (var f in ModuleCatalog.All.SelectMany(m => m.Features))
         {
+            // Автонадсилання анкети на етапі security_check тести зрізу 1 не очікують: portal-тести вмикають його самі.
+            var enabled = f.Key != "portal.auto-send";
             var row = rows.FirstOrDefault(r => r.Key == f.Key);
-            if (row is null) db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, true));
-            else row.SetEnabled(true);
+            if (row is null) db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enabled));
+            else row.SetEnabled(enabled);
         }
         await db.SaveChangesAsync();
     }

@@ -15,6 +15,8 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
         jobs.AddOrUpdate<RecruitingSlaJob>("recruiting-sla", j => j.Run(CancellationToken.None), "0 8 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<VacancyAgeJob>("vacancy-age", j => j.Run(CancellationToken.None), "5 8 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Щодня о 03:00 за Києвом: ретенція анкет кандидатів (SDR-0001, п. 8).
+        jobs.AddOrUpdate<PortalRetentionJob>("portal-retention", j => j.Run(CancellationToken.None), "0 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         return Task.CompletedTask;
     }
 

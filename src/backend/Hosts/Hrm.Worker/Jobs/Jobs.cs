@@ -1,4 +1,6 @@
 using Hangfire;
+using Hrm.Modules.CandidatePortal;
+using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Recruiting;
@@ -57,5 +59,17 @@ public sealed class VacancyAgeJob(IFeatureToggles toggles, IRecruitingJobs jobs,
         if (!await toggles.IsEnabled(RecruitingModule.CandidatesFeature.Key, ct)) return;
         var count = await jobs.NotifyAgedVacancies(ct);
         if (count > 0) log.LogInformation("Вакансій за порогом віку: {Count}", count);
+    }
+}
+
+/// <summary>Щодня: анкети кандидатів без найму після строку Settings portal.retention-days і їхні документи видаляються (знеособлення).</summary>
+public sealed class PortalRetentionJob(IFeatureToggles toggles, IPortalJobs jobs, ILogger<PortalRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(CandidatePortalModule.RetentionFeature.Key, ct)) return;
+        var count = await jobs.PurgeExpired(ct);
+        if (count > 0) log.LogInformation("Знеособлено анкет кандидатів: {Count}", count);
     }
 }

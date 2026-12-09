@@ -1,0 +1,155 @@
+namespace Hrm.Modules.CandidatePortal.Domain;
+
+public enum FieldType { Text, TextArea, Date, Email, Phone, Select, Checkbox, List }
+
+public sealed record TemplateOption(string Value, string Label);
+
+/// <summary>Поле стає обов'язковим, коли поле <see cref="Field"/> (того самого розділу, або розділу <see cref="Section"/>) дорівнює <see cref="Value"/>.</summary>
+public sealed record RequiredWhen(string Field, string Value, string? Section = null);
+
+/// <summary>
+/// Поле шаблону. <see cref="Protected"/> — значення шифрується в БД (AES-GCM) і ніколи не потрапляє в журнали й аудит.
+/// Для <see cref="FieldType.List"/> вкладені поля — в <see cref="Items"/>, кількість записів — <see cref="MinItems"/>…<see cref="MaxItems"/>.
+/// </summary>
+public sealed record TemplateField(
+    string Key,
+    string Label,
+    FieldType Type,
+    bool Required = false,
+    string? Format = null,
+    int MaxLength = 0,
+    bool Protected = false,
+    IReadOnlyList<TemplateOption>? Options = null,
+    RequiredWhen? RequiredWhen = null,
+    IReadOnlyList<TemplateField>? Items = null,
+    int MinItems = 0,
+    int MaxItems = 0,
+    string? Hint = null);
+
+/// <summary>Вид документа розділу «Документи» (БВ-11): <see cref="Required"/> або умовна обов'язковість.</summary>
+public sealed record DocumentKind(string Code, string Label, bool Required = false, RequiredWhen? RequiredWhen = null);
+
+/// <summary>Розділ анкети. <see cref="SecurityOnly"/> — розділ СБ (IV): його зміст бачить лише роль security і кадровик.</summary>
+public sealed record TemplateSection(
+    string Id, string Title, IReadOnlyList<TemplateField> Fields, bool SecurityOnly = false, string? Description = null,
+    IReadOnlyList<DocumentKind>? Documents = null);
+
+public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSection> Sections)
+{
+    public const int CurrentVersion = 1;
+
+    public TemplateSection? Section(string id) => Sections.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>Шаблон версії 1: Шапка (БВ-2), I–V (БВ-3…БВ-7), Документи (БВ-11). Покриває поля «Особового листка» (БВ-8).</summary>
+    public static QuestionnaireTemplate V1 { get; } = Build();
+
+    public static IReadOnlyList<TemplateField> Walk(IEnumerable<TemplateField> fields) =>
+        fields.SelectMany(f => new[] { f }.Concat(f.Items is null ? [] : Walk(f.Items))).ToList();
+
+    private static QuestionnaireTemplate Build()
+    {
+        TemplateOption[] YesNo = [new("no", "Ні"), new("yes", "Так")];
+        var header = new TemplateSection("header", "Шапка", [
+            new("enterprise", "Підприємство", FieldType.Text, MaxLength: 300),
+            new("department", "Підрозділ", FieldType.Text, MaxLength: 300),
+            new("manager_name", "ПІБ керівника", FieldType.Text, MaxLength: 300),
+            new("manager_position", "Посада керівника", FieldType.Text, MaxLength: 300),
+            new("vacancy", "Вакантна посада", FieldType.Text, Required: true, MaxLength: 300)
+        ], Description: "Підрозділ і посада заповнені з вакансії; перевірте їх. Фото додайте в розділі «Документи».");
+
+        var personal = new TemplateSection("personal", "I. Персональні дані", [
+            new("last_name", "Прізвище", FieldType.Text, Required: true, MaxLength: 100),
+            new("first_name", "Ім'я", FieldType.Text, Required: true, MaxLength: 100),
+            new("middle_name", "По батькові", FieldType.Text, MaxLength: 100),
+            new("birth_date", "Дата народження", FieldType.Date, Required: true, Format: "birth_date", Protected: true),
+            new("birth_place", "Місце народження", FieldType.Text, Required: true, MaxLength: 300),
+            new("gender", "Стать", FieldType.Select, Required: true, Options: [new("male", "Чоловіча"), new("female", "Жіноча")]),
+            new("marital_status", "Сімейний стан", FieldType.Select, Required: true, Options: [
+                new("single", "Неодружений / незаміжня"), new("married", "Одружений / заміжня"), new("divorced", "Розлучений / розлучена"),
+                new("widowed", "Удівець / удова"), new("other", "Інше")]),
+            new("citizenship", "Громадянство", FieldType.Text, Required: true, MaxLength: 100),
+            new("registration_address", "Адреса реєстрації", FieldType.TextArea, Required: true, MaxLength: 500, Protected: true),
+            new("residence_address", "Адреса проживання", FieldType.TextArea, Required: true, MaxLength: 500, Protected: true),
+            new("criminal_record", "Чи були судимості", FieldType.Select, Required: true, Options: YesNo),
+            new("criminal_details", "Відомості про судимість", FieldType.TextArea, MaxLength: 1000, RequiredWhen: new("criminal_record", "yes")),
+            new("phone_mobile", "Мобільний телефон", FieldType.Phone, Required: true),
+            new("phone_other", "Додатковий телефон", FieldType.Phone),
+            new("email", "Електронна пошта", FieldType.Email, Required: true),
+            new("passport_type", "Документ, що посвідчує особу", FieldType.Select, Required: true, Options: [
+                new("id_card", "ID-картка"), new("paper", "Паспорт-книжечка")]),
+            new("passport_series", "Серія паспорта", FieldType.Text, Format: "passport_series", Protected: true,
+                RequiredWhen: new("passport_type", "paper"), Hint: "Дві літери, лише для паспорта-книжечки"),
+            new("passport_number", "Номер паспорта / ID-картки", FieldType.Text, Required: true, Format: "passport_number", Protected: true,
+                Hint: "6 цифр для книжечки, 9 цифр для ID-картки"),
+            new("passport_issued_by", "Ким виданий", FieldType.Text, Required: true, MaxLength: 300),
+            new("passport_issued_on", "Дата видачі", FieldType.Date, Required: true, Format: "past_date"),
+            new("tax_id", "РНОКПП (ІПН)", FieldType.Text, Required: true, Format: "tax_id", Protected: true, Hint: "10 цифр"),
+            new("military_registration", "Військовий облік (категорія, звання, придатність)", FieldType.Text, MaxLength: 300),
+            new("foreign_languages", "Знання іноземних мов", FieldType.Text, MaxLength: 300),
+            new("awards", "Державні нагороди, почесні звання", FieldType.Text, MaxLength: 500)
+        ]);
+
+        var education = new TemplateSection("education", "II. Освіта", [
+            new("education", "Навчальні заклади", FieldType.List, Required: true, MinItems: 1, MaxItems: 10, Items: [
+                new("institution", "Навчальний заклад", FieldType.Text, Required: true, MaxLength: 300),
+                new("faculty", "Факультет", FieldType.Text, MaxLength: 300),
+                new("city", "Місто", FieldType.Text, Required: true, MaxLength: 100),
+                new("specialty", "Спеціальність", FieldType.Text, Required: true, MaxLength: 300),
+                new("study_form", "Форма навчання", FieldType.Select, Required: true, Options: [
+                    new("full_time", "Денна"), new("part_time", "Заочна"), new("evening", "Вечірня"), new("distance", "Дистанційна")]),
+                new("started_on", "Початок навчання", FieldType.Date, Required: true, Format: "past_date"),
+                new("ended_on", "Закінчення навчання", FieldType.Date, Format: "date_any"),
+                new("diploma", "Документ про освіту (серія, номер)", FieldType.Text, MaxLength: 100)
+            ])
+        ]);
+
+        var experience = new TemplateSection("experience", "III. Досвід роботи", [
+            new("jobs", "Місця роботи (від останнього)", FieldType.List, MaxItems: 20, Items: [
+                new("started_on", "Початок роботи", FieldType.Date, Required: true, Format: "past_date"),
+                new("ended_on", "Закінчення роботи (порожньо — працюєте зараз)", FieldType.Date, Format: "date_any"),
+                new("employer", "Юридична назва роботодавця", FieldType.Text, Required: true, MaxLength: 300),
+                new("edrpou", "ЄДРПОУ", FieldType.Text, Format: "edrpou"),
+                new("position", "Посада", FieldType.Text, Required: true, MaxLength: 300),
+                new("department", "Підрозділ", FieldType.Text, MaxLength: 300),
+                new("dismissal_reason", "Причина звільнення", FieldType.Text, MaxLength: 300),
+                new("reference_name", "Контакт для рекомендацій (ПІБ)", FieldType.Text, MaxLength: 300),
+                new("reference_phone", "Телефон для рекомендацій", FieldType.Phone)
+            ])
+        ]);
+
+        var family = new TemplateSection("family", "IV. Родина й перевірка", [
+            new("family", "Члени родини", FieldType.List, MaxItems: 20, Items: [
+                new("relation", "Ступінь спорідненості", FieldType.Select, Required: true, Options: [
+                    new("spouse", "Чоловік / дружина"), new("child", "Син / дочка"), new("father", "Батько"), new("mother", "Мати"),
+                    new("sibling", "Брат / сестра"), new("other", "Інше")]),
+                new("full_name", "ПІБ", FieldType.Text, Required: true, MaxLength: 300),
+                new("birth_date", "Дата народження", FieldType.Date, Format: "past_date", Protected: true),
+                new("tax_id", "РНОКПП (ІПН)", FieldType.Text, Format: "tax_id", Protected: true),
+                new("workplace", "Місце роботи / навчання", FieldType.Text, MaxLength: 300),
+                new("residence", "Місце проживання", FieldType.TextArea, MaxLength: 500, Protected: true)
+            ]),
+            new("gaps", "Періоди без роботи понад місяць", FieldType.List, MaxItems: 20, Items: [
+                new("from", "З", FieldType.Date, Required: true, Format: "past_date"),
+                new("to", "По", FieldType.Date, Required: true, Format: "past_date"),
+                new("reason", "Причина", FieldType.Text, Required: true, MaxLength: 500)
+            ]),
+            new("verification_consent", "Погоджуюсь на перевірку наданих даних службою безпеки", FieldType.Checkbox, Required: true)
+        ], SecurityOnly: true, Description: "Цей розділ бачить лише служба безпеки й кадрова служба.");
+
+        var consent = new TemplateSection("consent", "V. Згода", [
+            new("personal_data_consent", "Даю згоду на обробку моїх персональних даних для цілей відбору та прийняття на роботу", FieldType.Checkbox, Required: true),
+            new("accuracy_confirmed", "Підтверджую достовірність наданих відомостей", FieldType.Checkbox, Required: true),
+            new("signature_name", "Підпис (введіть ПІБ)", FieldType.Text, Required: true, MaxLength: 300)
+        ]);
+
+        var documents = new TemplateSection("documents", "Документи", [], Description: "Скани або фото документів: PDF, JPG або PNG.", Documents: [
+            new("passport", "Паспорт-книжечка", RequiredWhen: new("passport_type", "paper", "personal")),
+            new("id_card", "ID-картка (обидва боки)", RequiredWhen: new("passport_type", "id_card", "personal")),
+            new("tax_id", "Довідка про РНОКПП (ІПН)", Required: true),
+            new("photo", "Фото"),
+            new("other", "Інші документи")
+        ]);
+
+        return new QuestionnaireTemplate(CurrentVersion, [header, personal, education, experience, family, consent, documents]);
+    }
+}

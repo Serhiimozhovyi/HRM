@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentValidation;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
 using Hrm.Platform.Domain;
@@ -206,7 +207,8 @@ internal sealed class MoveApplicationHandler(
 public sealed record GetHiringCardQuery(Guid Id) : IQuery<HiringCardDto>;
 
 internal sealed class GetHiringCardHandler(
-    RecruitingDbContext db, Visibility visibility, IAccessDirectory access, TimeProvider time)
+    RecruitingDbContext db, Visibility visibility, IAccessDirectory access, TimeProvider time,
+    IEnumerable<IQuestionnaireStatusSource> questionnaires)
     : IQueryHandler<GetHiringCardQuery, HiringCardDto>
 {
     public async Task<HiringCardDto> Handle(GetHiringCardQuery query, CancellationToken ct)
@@ -233,6 +235,11 @@ internal sealed class GetHiringCardHandler(
         var now = time.GetUtcNow();
         var decisionDtos = decisions.Select(d => new DecisionDto(d.Id, d.Decision, d.Comment, d.CreatedBy, Name(d.CreatedBy), d.CreatedAt)).ToList();
         var hired = await db.Applications.CountAsync(a => a.VacancyId == vacancy.Id && a.Status == ApplicationStatus.Hired, ct);
+        var security = await db.SecurityChecks.AsNoTracking().Where(c => c.ApplicationId == application.Id)
+            .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).FirstOrDefaultAsync(ct);
+        QuestionnaireStatusInfo? questionnaire = null;
+        foreach (var source in questionnaires)
+            if ((questionnaire = await source.Get(application.Id, ct)) is not null) break;
 
         return new HiringCardDto(
             application.ToDto(now, StageName(application.StageCode)),
@@ -246,7 +253,9 @@ internal sealed class GetHiringCardHandler(
                 JsonSerializer.Deserialize<Dictionary<string, int>>(s.ScoresJson) ?? [], s.Recommendation, s.Comment, s.CreatedAt)).ToList(),
             comments.Select(c => new CommentDto(c.Id, c.CreatedBy, Name(c.CreatedBy), c.Text, c.CreatedAt)).ToList(),
             decisionDtos,
-            decisionDtos.LastOrDefault());
+            decisionDtos.LastOrDefault(),
+            security is null ? null : new SecurityConclusionDto(security.Conclusion, security.CreatedAt),
+            questionnaire);
     }
 }
 
@@ -354,5 +363,51 @@ internal sealed class DecideHandler(RecruitingDbContext db, Visibility visibilit
         db.Decisions.Add(decision);
         await db.SaveChangesAsync(ct);
         return new DecisionDto(decision.Id, decision.Decision, decision.Comment, user.UserId, user.Name, time.GetUtcNow());
+    }
+}
+
+// ---- Висновок служби безпеки (БВ-21) ----
+
+public sealed record RecordSecurityCheckCommand(Guid ApplicationId, string Conclusion, string? Comment) : ICommand<SecurityCheckDto>;
+
+internal sealed class RecordSecurityCheckValidator : AbstractValidator<RecordSecurityCheckCommand>
+{
+    public RecordSecurityCheckValidator()
+    {
+        RuleFor(x => x.Conclusion).Must(c => SecurityConclusions.All.Contains(c))
+            .WithMessage("Висновок: recommended, not_recommended або conditional.");
+        RuleFor(x => x.Comment).MaximumLength(2000).WithMessage("Коментар не може бути довшим за 2000 символів.");
+        RuleFor(x => x.Comment).NotEmpty().When(x => x.Conclusion != SecurityConclusions.Recommended)
+            .WithMessage("Для висновку «не рекомендовано» або «умовно» вкажіть коментар.");
+    }
+}
+
+internal sealed class RecordSecurityCheckHandler(RecruitingDbContext db, Visibility visibility, ICurrentUser user, TimeProvider time)
+    : ICommandHandler<RecordSecurityCheckCommand, SecurityCheckDto>
+{
+    public async Task<SecurityCheckDto> Handle(RecordSecurityCheckCommand command, CancellationToken ct)
+    {
+        var application = await visibility.Application(command.ApplicationId, RecruitingPermissions.SecurityCheckWrite, ct);
+        var record = new SecurityCheck(application.Id, command.Conclusion, command.Comment);
+        db.SecurityChecks.Add(record);
+        await db.SaveChangesAsync(ct);
+        return new SecurityCheckDto(record.Id, record.Conclusion, record.Comment, user.UserId, user.Name, time.GetUtcNow());
+    }
+}
+
+public sealed record ListSecurityChecksQuery(Guid ApplicationId) : IQuery<IReadOnlyList<SecurityCheckDto>>;
+
+internal sealed class ListSecurityChecksHandler(RecruitingDbContext db, Visibility visibility, IAccessDirectory access)
+    : IQueryHandler<ListSecurityChecksQuery, IReadOnlyList<SecurityCheckDto>>
+{
+    public async Task<IReadOnlyList<SecurityCheckDto>> Handle(ListSecurityChecksQuery query, CancellationToken ct)
+    {
+        var application = await visibility.Application(query.ApplicationId, RecruitingPermissions.SecurityCheckWrite, ct);
+        var rows = await db.SecurityChecks.AsNoTracking().Where(c => c.ApplicationId == application.Id)
+            .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).ToListAsync(ct);
+        var names = (await access.GetUsers(rows.Where(r => r.CreatedBy is not null).Select(r => r.CreatedBy!.Value).Distinct().ToList(), ct))
+            .ToDictionary(u => u.UserId, u => u.Name);
+        return rows.Select(r => new SecurityCheckDto(r.Id, r.Conclusion, r.Comment, r.CreatedBy,
+            r.CreatedBy is { } id ? names.GetValueOrDefault(id) : null, r.CreatedAt)).ToList();
     }
 }
