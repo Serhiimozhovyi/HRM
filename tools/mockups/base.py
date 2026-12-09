@@ -278,7 +278,7 @@ def page(title, kicker, h1, lede, approve, sections, questions, endnote):
               '<span><i style="background:#d97706"></i>потребує уваги / SLA</span></div>')
     return f"""<!DOCTYPE html>
 <html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title><style>{CSS}</style></head>
+<title>{title}</title><meta name="claude:search" content="Прототип екранів HR-системи Talent OS: рамки браузера з інтерфейсом на темній дошці, під кожним екраном вимоги BRD, які він закриває. Mockup, wireframe, UI-прототип."><style>{CSS}</style></head>
 <body>{sprite()}<div class="wrap">
 <header><div class="kicker">{kicker}</div><h1>{h1}</h1><p class="lede">{lede}</p>
 <div class="approve">{ap}</div>{legend}</header>
