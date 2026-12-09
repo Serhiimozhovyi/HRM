@@ -1,0 +1,10 @@
+bin/
+obj/
+node_modules/
+dist/
+.angular/
+*.user
+.vs/
+.idea/
+TestResults/
+src/backend/Hosts/Hrm.Web/wwwroot/

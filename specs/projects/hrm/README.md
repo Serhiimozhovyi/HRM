@@ -10,9 +10,9 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | Бізнес-процеси | AI BPMS (`Serhiimozhovyi/AI_BPMS`) |
 | AI-агенти | AgriChain Агенти (`Serhiimozhovyi/agrichain-agents-platform`) |
 | Jira | ще немає |
-| Власники технічних рішень (RFC, ADR, SDR, TDD) | Serhii Mozhovyi |
+| Власники технічних рішень (RFC, ADR, SDR, TDD) | Serhii Mozhovyi; з 2026-12-09 технічне рев'ю й злиття PR доручено Claude (merge = затвердження) |
 | Прототип | https://claude.ai/artifact/C57bRzq8ZFn4WcKYwbxzLh (загальний); по ініціативах — `initiatives/*/assets/mockup/index.html`, генератор `tools/mockups/` |
-| План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (потребує оновлення під ADR-0002…0007) |
+| План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (станом на 2026-12-09 застарів: порядок робіт — розділ 11 RFC архітектури) |
 
 ## Ініціативи
 
@@ -29,6 +29,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) · [прототип](initiatives/2026-12-people-development/assets/mockup/index.html) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD, прототип | draft |
 | [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) · [прототип](initiatives/2026-12-psychological-support/assets/mockup/index.html) | Модулі «Психолог» і «Користувач» | BRD, прототип | draft |
 | [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) · [прототип](initiatives/2026-12-veterans-agent/assets/mockup/index.html) | AI-агент новин для військовослужбовців і ветеранів | BRD, прототип | draft |
+| [`2026-12-platform-architecture`](initiatives/2026-12-platform-architecture/rfc.md) | Архітектура Talent OS: контекст, модулі, дані, інтеграції, безпека; каркас рішення | RFC, [TDD каркаса](initiatives/2026-12-platform-architecture/tdd/platform-skeleton.md) | RFC closed, TDD in-dev |
 
 ## Рішення (ADR)
 
@@ -43,6 +44,16 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0007](adr/0007-ai-via-hooks.md) | AI лише через хуки агентів | accepted |
 | [0008](adr/0008-1c-api-exchange-read-first.md) | 1С — обміни через API, спочатку лише читання | accepted |
 | [0009](adr/0009-multichannel-notifications.md) | Мультиканальні повідомлення через адаптери | accepted |
+| [0010](adr/0010-modular-monolith.md) | Модульний моноліт: модуль на схему, чотири хости, межі в тестах | accepted |
+| [0011](adr/0011-integration-ports-manual-fallback.md) | Зовнішні системи через порти; ручна заглушка, поки немає доступу | accepted |
+| [0012](adr/0012-allowed-libraries.md) | Лише дозвільні ліцензії; без MediatR, AutoMapper, PDFsharp | accepted |
+| [0013](adr/0013-bff-auth-scoped-tokens.md) | BFF з cookie для SPA; токени агентів на одну задачу | accepted |
+
+## Рішення з безпеки (SDR)
+
+| № | Рішення | Статус |
+|---|---|---|
+| [0001](sdr/0001-sensitive-data-protection.md) | Захист чутливих даних; психологія ізольована, шифрування полів | accepted |
 
 ## Обмеження продукту
 

@@ -1,0 +1,271 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Talent OS API (PLACEHOLDER)",
+    "version": "v1",
+    "description": "ПЛЕЙСХОЛДЕР: ручна мінімальна специфікація за таблицею ендпоінтів з TDD platform-skeleton. Використовується, доки бекенд не згенерував src/backend/openapi/hrm.json. Не редагувати для зміни контракту: контракт задає бекенд."
+  },
+  "paths": {
+    "/api/v1/me": {
+      "get": {
+        "tags": ["Access"], "operationId": "getMe",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MeResponse" } } } } }
+      }
+    },
+    "/api/v1/recruiting/requisitions": {
+      "get": {
+        "tags": ["Requisitions"], "operationId": "listRequisitions",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "$ref": "#/components/schemas/RequisitionStatus" } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string", "nullable": true } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "format": "int32", "default": 20 } }
+        ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequisitionPage" } } } } }
+      },
+      "post": {
+        "tags": ["Requisitions"], "operationId": "createRequisition",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateRequisitionRequest" } } } },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requisition" } } } },
+          "400": { "description": "Bad Request", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } }
+        }
+      }
+    },
+    "/api/v1/recruiting/requisitions/{id}": {
+      "get": {
+        "tags": ["Requisitions"], "operationId": "getRequisition",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requisition" } } } },
+          "404": { "description": "Not Found", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } }
+        }
+      }
+    },
+    "/api/v1/recruiting/requisitions/{id}/submit": {
+      "post": {
+        "tags": ["Requisitions"], "operationId": "submitRequisition",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requisition" } } } } }
+      }
+    },
+    "/api/v1/recruiting/requisitions/{id}/approve": {
+      "post": {
+        "tags": ["Requisitions"], "operationId": "approveRequisition",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requisition" } } } } }
+      }
+    },
+    "/api/v1/recruiting/requisitions/{id}/reject": {
+      "post": {
+        "tags": ["Requisitions"], "operationId": "rejectRequisition",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RejectRequisitionRequest" } } } },
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requisition" } } } } }
+      }
+    },
+    "/api/v1/recruiting/vacancies": {
+      "get": {
+        "tags": ["Vacancies"], "operationId": "listVacancies",
+        "parameters": [
+          { "name": "cursor", "in": "query", "schema": { "type": "string", "nullable": true } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "format": "int32", "default": 20 } }
+        ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VacancyPage" } } } } }
+      }
+    },
+    "/api/v1/org/import": {
+      "post": {
+        "tags": ["Org"], "operationId": "importOrg",
+        "requestBody": { "required": true, "content": { "multipart/form-data": { "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "binary" } }, "required": ["file"] } } } },
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrgImportReport" } } } } }
+      }
+    },
+    "/api/v1/org/departments": {
+      "get": {
+        "tags": ["Org"], "operationId": "listDepartments",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Department" } } } } } }
+      }
+    },
+    "/api/v1/org/staffing-units": {
+      "get": {
+        "tags": ["Org"], "operationId": "listStaffingUnits",
+        "parameters": [ { "name": "departmentId", "in": "query", "schema": { "type": "string", "format": "uuid" } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/StaffingUnit" } } } } } }
+      }
+    },
+    "/api/v1/settings/toggles": {
+      "get": {
+        "tags": ["Settings"], "operationId": "listToggles",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/FeatureToggle" } } } } } }
+      }
+    },
+    "/api/v1/settings/toggles/{key}": {
+      "put": {
+        "tags": ["Settings"], "operationId": "setToggle",
+        "parameters": [ { "name": "key", "in": "path", "required": true, "schema": { "type": "string" } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetToggleRequest" } } } },
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FeatureToggle" } } } } }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": ["Notifications"], "operationId": "listNotifications",
+        "parameters": [ { "name": "unreadOnly", "in": "query", "schema": { "type": "boolean" } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/NotificationItem" } } } } } }
+      }
+    },
+    "/api/v1/notifications/{id}/read": {
+      "post": {
+        "tags": ["Notifications"], "operationId": "markNotificationRead",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "responses": { "204": { "description": "No Content" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "nullable": true },
+          "title": { "type": "string", "nullable": true },
+          "status": { "type": "integer", "format": "int32", "nullable": true },
+          "detail": { "type": "string", "nullable": true },
+          "instance": { "type": "string", "nullable": true }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "required": ["name", "permissions", "scopes"],
+        "properties": {
+          "name": { "type": "string" },
+          "permissions": { "type": "array", "items": { "type": "string" } },
+          "scopes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "RequisitionStatus": { "type": "string", "enum": ["Draft", "Submitted", "Approved", "Rejected"] },
+      "Requisition": {
+        "type": "object",
+        "required": ["id", "status", "departmentId", "staffingUnitId", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "$ref": "#/components/schemas/RequisitionStatus" },
+          "departmentId": { "type": "string", "format": "uuid" },
+          "departmentName": { "type": "string", "nullable": true },
+          "staffingUnitId": { "type": "string", "format": "uuid" },
+          "positionTitle": { "type": "string", "nullable": true },
+          "salary": { "type": "number", "format": "double", "nullable": true },
+          "managerName": { "type": "string", "nullable": true },
+          "rejectReason": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RequisitionPage": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Requisition" } },
+          "nextCursor": { "type": "string", "nullable": true }
+        }
+      },
+      "CreateRequisitionRequest": {
+        "type": "object",
+        "required": ["staffingUnitId"],
+        "properties": {
+          "staffingUnitId": { "type": "string", "format": "uuid" },
+          "comment": { "type": "string", "nullable": true }
+        }
+      },
+      "RejectRequisitionRequest": {
+        "type": "object",
+        "properties": { "reason": { "type": "string", "nullable": true } }
+      },
+      "Vacancy": {
+        "type": "object",
+        "required": ["id", "requisitionId", "title", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "requisitionId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "departmentName": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "VacancyPage": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Vacancy" } },
+          "nextCursor": { "type": "string", "nullable": true }
+        }
+      },
+      "Department": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "parentId": { "type": "string", "format": "uuid", "nullable": true }
+        }
+      },
+      "StaffingUnit": {
+        "type": "object",
+        "required": ["id", "departmentId", "positionTitle"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "departmentId": { "type": "string", "format": "uuid" },
+          "positionTitle": { "type": "string" },
+          "salary": { "type": "number", "format": "double", "nullable": true },
+          "managerName": { "type": "string", "nullable": true },
+          "vacant": { "type": "boolean" }
+        }
+      },
+      "OrgImportError": {
+        "type": "object",
+        "required": ["sheet", "row", "message"],
+        "properties": {
+          "sheet": { "type": "string" },
+          "row": { "type": "integer", "format": "int32" },
+          "message": { "type": "string" }
+        }
+      },
+      "OrgImportReport": {
+        "type": "object",
+        "required": ["created", "updated", "errors"],
+        "properties": {
+          "created": { "type": "integer", "format": "int32" },
+          "updated": { "type": "integer", "format": "int32" },
+          "errors": { "type": "array", "items": { "$ref": "#/components/schemas/OrgImportError" } }
+        }
+      },
+      "FeatureToggle": {
+        "type": "object",
+        "required": ["key", "title", "enabled"],
+        "properties": {
+          "key": { "type": "string" },
+          "title": { "type": "string" },
+          "purpose": { "type": "string", "nullable": true },
+          "ticket": { "type": "string", "nullable": true },
+          "enabled": { "type": "boolean" }
+        }
+      },
+      "SetToggleRequest": {
+        "type": "object",
+        "required": ["enabled"],
+        "properties": { "enabled": { "type": "boolean" } }
+      },
+      "NotificationItem": {
+        "type": "object",
+        "required": ["id", "title", "read", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "body": { "type": "string", "nullable": true },
+          "link": { "type": "string", "nullable": true },
+          "read": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

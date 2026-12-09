@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="SixLabors.Fonts" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Hosts/Hrm.Web/Hrm.Web.csproj" />
+    <ProjectReference Include="../../Hosts/Hrm.Worker/Hrm.Worker.csproj" Aliases="worker" />
+  </ItemGroup>
+</Project>

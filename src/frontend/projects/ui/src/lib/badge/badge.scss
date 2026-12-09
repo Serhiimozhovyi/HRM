@@ -1,0 +1,19 @@
+:host {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--ui-bg-3);
+  color: var(--ui-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+:host(.tone-accent) { background: var(--ui-acc-2); color: var(--ui-acc); }
+:host(.tone-ai) { background: var(--ui-ai-2); color: var(--ui-ai); }
+:host(.tone-ok) { background: var(--ui-ok-2); color: var(--ui-ok); }
+:host(.tone-warn) { background: var(--ui-warn-2); color: var(--ui-warn); }
+:host(.tone-bad) { background: var(--ui-bad-2); color: var(--ui-bad); }

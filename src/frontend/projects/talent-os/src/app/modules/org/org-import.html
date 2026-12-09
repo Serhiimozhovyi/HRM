@@ -1,0 +1,45 @@
+<ui-page-header [title]="'orgImport.title' | transloco" [subtitle]="'orgImport.subtitle' | transloco" />
+
+<form class="form" (submit)="$event.preventDefault(); upload()">
+  <ui-form-field #f [label]="'orgImport.file' | transloco" [error]="fileError()">
+    <input [id]="f.controlId" type="file"
+           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="pick($event)" />
+  </ui-form-field>
+  <div>
+    <button uiButton variant="primary" type="submit" [disabled]="uploading()">
+      {{ (uploading() ? 'orgImport.uploading' : 'orgImport.upload') | transloco }}
+    </button>
+  </div>
+</form>
+
+@if (report(); as r) {
+  <section class="report" aria-live="polite">
+    <h2>{{ 'orgImport.report' | transloco }}</h2>
+    <div class="counts">
+      <ui-status-badge tone="ok">{{ 'orgImport.created' | transloco }}: {{ created() }}</ui-status-badge>
+      <ui-status-badge tone="accent">{{ 'orgImport.updated' | transloco }}: {{ updated() }}</ui-status-badge>
+      <ui-status-badge [tone]="r.errors.length ? 'bad' : 'neutral'">
+        {{ 'orgImport.errorsTitle' | transloco }}: {{ r.errors.length }}
+      </ui-status-badge>
+    </div>
+    @if (r.errors.length) {
+      <table>
+        <caption class="ui-sr-only">{{ 'orgImport.errorsTitle' | transloco }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'orgImport.sheet' | transloco }}</th>
+            <th scope="col">{{ 'orgImport.row' | transloco }}</th>
+            <th scope="col">{{ 'orgImport.message' | transloco }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (e of r.errors; track $index) {
+            <tr><td class="ui-mono">{{ e.sheet }}</td><td class="ui-mono">{{ e.row }}</td><td>{{ e.message }}</td></tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="ui-mute">{{ 'orgImport.noErrors' | transloco }}</p>
+    }
+  </section>
+}

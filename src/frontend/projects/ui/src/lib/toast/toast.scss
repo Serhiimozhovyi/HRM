@@ -1,0 +1,9 @@
+.host { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 1000; width: 360px; }
+.toast { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--ui-r-2); background: var(--ui-bg); border: 1px solid var(--ui-line); box-shadow: var(--ui-shadow-pop); font-size: 13px; }
+.toast.error { border-color: #fca5a5; color: var(--ui-bad); }
+.toast.ok { color: var(--ui-ok); }
+.toast.info { color: var(--ui-acc); }
+.body { flex: 1; display: flex; flex-direction: column; color: var(--ui-ink); }
+.body span { color: var(--ui-mute); }
+.close { border: 0; background: transparent; color: var(--ui-mute); cursor: pointer; padding: 2px; border-radius: 4px; }
+.close:hover { color: var(--ui-ink); }

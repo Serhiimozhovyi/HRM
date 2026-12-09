@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <ProjectReference Include="../../Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />
+  </ItemGroup>
+</Project>

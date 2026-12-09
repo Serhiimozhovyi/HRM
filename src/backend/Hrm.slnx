@@ -1,0 +1,43 @@
+<Solution>
+  <Folder Name="/Platform/">
+    <Project Path="Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <Project Path="Platform/Hrm.Platform.Web/Hrm.Platform.Web.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Access/">
+    <Project Path="Modules/Access/Hrm.Modules.Access/Hrm.Modules.Access.csproj" />
+    <Project Path="Modules/Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Audit/">
+    <Project Path="Modules/Audit/Hrm.Modules.Audit/Hrm.Modules.Audit.csproj" />
+    <Project Path="Modules/Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Settings/">
+    <Project Path="Modules/Settings/Hrm.Modules.Settings/Hrm.Modules.Settings.csproj" />
+    <Project Path="Modules/Settings/Hrm.Modules.Settings.Contracts/Hrm.Modules.Settings.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Org/">
+    <Project Path="Modules/Org/Hrm.Modules.Org/Hrm.Modules.Org.csproj" />
+    <Project Path="Modules/Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Notifications/">
+    <Project Path="Modules/Notifications/Hrm.Modules.Notifications/Hrm.Modules.Notifications.csproj" />
+    <Project Path="Modules/Notifications/Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Recruiting/">
+    <Project Path="Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />
+    <Project Path="Modules/Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/Hosts/">
+    <Project Path="Hosts/Hrm.Web/Hrm.Web.csproj" />
+    <Project Path="Hosts/Hrm.Worker/Hrm.Worker.csproj" />
+    <Project Path="Hosts/Hrm.Migrator/Hrm.Migrator.csproj" />
+  </Folder>
+  <Folder Name="/Configuration/">
+    <Project Path="Configuration/Hrm.Configuration/Hrm.Configuration.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/Hrm.ArchitectureTests/Hrm.ArchitectureTests.csproj" />
+    <Project Path="Tests/Hrm.UnitTests/Hrm.UnitTests.csproj" />
+    <Project Path="Tests/Hrm.IntegrationTests/Hrm.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

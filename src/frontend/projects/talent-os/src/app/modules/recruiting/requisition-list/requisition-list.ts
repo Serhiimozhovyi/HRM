@@ -1,0 +1,65 @@
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { RecruitingService, RequisitionDto } from 'api';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiPageHeader } from 'ui';
+import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
+import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
+import { PERMISSIONS } from '../../../core/permissions';
+import { RequisitionStatusBadge } from '../requisition-status-badge';
+
+const PAGE_SIZE = 20;
+
+@Component({
+  selector: 'app-requisition-list',
+  imports: [
+    UiPageHeader, UiButton, UiDataTable, UiCell, RouterLink, TranslocoPipe, HasPermissionDirective,
+    RequisitionStatusBadge, KyivDatePipe, UahPipe,
+  ],
+  templateUrl: './requisition-list.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class RequisitionList implements OnInit {
+  private readonly api = inject(RecruitingService);
+  private readonly router = inject(Router);
+  private readonly i18n = inject(TranslocoService);
+
+  protected readonly perms = PERMISSIONS;
+  protected readonly rows = signal<RequisitionDto[]>([]);
+  protected readonly nextCursor = signal<string | null>(null);
+  protected readonly loading = signal(false);
+
+  protected readonly columns: UiColumn[] = (() => {
+    const t = (k: string) => this.i18n.translate(`requisitions.columns.${k}`);
+    return [
+      { key: 'positionName', header: t('position') },
+      { key: 'departmentName', header: t('department') },
+      { key: 'managerName', header: t('manager') },
+      { key: 'salary', header: t('salary'), mono: true },
+      { key: 'status', header: t('status') },
+      { key: 'createdAt', header: t('created'), mono: true },
+    ];
+  })();
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  /** Keyset-пагінація: курсор із попередньої відповіді, рядки додаються до наявних. */
+  protected load(): void {
+    if (this.loading()) return;
+    this.loading.set(true);
+    this.api.listRequisitions({ cursor: this.nextCursor() ?? undefined, limit: PAGE_SIZE }).subscribe({
+      next: (page) => {
+        this.rows.update((r) => [...r, ...page.items]);
+        this.nextCursor.set(page.nextCursor ?? null);
+        this.loading.set(false);
+      },
+      error: () => this.loading.set(false),
+    });
+  }
+
+  protected open(row: RequisitionDto): void {
+    void this.router.navigate(['/recruiting/requisitions', row.id]);
+  }
+}

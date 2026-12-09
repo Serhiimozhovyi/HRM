@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <ItemGroup>
+    <PackageReference Include="Hangfire.Core" />
+    <PackageReference Include="Hangfire.AspNetCore" />
+    <PackageReference Include="Hangfire.PostgreSql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Platform/Hrm.Platform.Web/Hrm.Platform.Web.csproj" />
+    <ProjectReference Include="../../Configuration/Hrm.Configuration/Hrm.Configuration.csproj" />
+  </ItemGroup>
+</Project>

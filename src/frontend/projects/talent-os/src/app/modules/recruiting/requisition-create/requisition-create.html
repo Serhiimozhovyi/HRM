@@ -1,0 +1,48 @@
+<ui-page-header [title]="'requisitions.form.title' | transloco" [crumbs]="'requisitions.title' | transloco" />
+
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <ui-form-field #dep [label]="'requisitions.form.department' | transloco" [required]="true" [error]="err('departmentId')">
+    <select [id]="dep.controlId" formControlName="departmentId" [attr.aria-invalid]="!!err('departmentId')">
+      <option value="">{{ 'requisitions.form.departmentPlaceholder' | transloco }}</option>
+      @for (d of departments(); track d.id) {
+        <option [value]="d.id">{{ d.name }}</option>
+      }
+    </select>
+  </ui-form-field>
+
+  <ui-form-field #unit [label]="'requisitions.form.staffingUnit' | transloco" [required]="true" [error]="err('staffingUnitId')">
+    <select [id]="unit.controlId" formControlName="staffingUnitId" [attr.aria-invalid]="!!err('staffingUnitId')">
+      <option value="">{{ 'requisitions.form.staffingUnitPlaceholder' | transloco }}</option>
+      @for (u of units(); track u.id) {
+        <option [value]="u.id">
+          {{ u.positionName }} ({{ (free(u) > 0 ? 'requisitions.form.vacant' : 'requisitions.form.occupied') | transloco }})
+        </option>
+      }
+    </select>
+  </ui-form-field>
+
+  @if (selectedUnit(); as u) {
+    <section class="snapshot" aria-live="polite">
+      <h2>{{ 'requisitions.form.snapshot' | transloco }}</h2>
+      <dl>
+        <dt>{{ 'requisitions.form.position' | transloco }}</dt><dd>{{ u.positionName }}</dd>
+        <dt>{{ 'requisitions.form.salary' | transloco }}</dt><dd class="ui-mono">{{ u.salary | uah }}</dd>
+        <dt>{{ 'requisitions.form.department' | transloco }}</dt><dd>{{ u.departmentName }}</dd>
+        <dt>{{ 'requisitions.form.rate' | transloco }}</dt><dd class="ui-mono">{{ u.occupied }} / {{ u.rate }}</dd>
+      </dl>
+    </section>
+  }
+
+  <ui-form-field #hc [label]="'requisitions.form.headcount' | transloco" [required]="true" [error]="err('headcount')">
+    <input [id]="hc.controlId" type="number" min="1" max="100" formControlName="headcount" />
+  </ui-form-field>
+
+  <ui-form-field #cmt [label]="'requisitions.form.comment' | transloco">
+    <textarea [id]="cmt.controlId" formControlName="comment" rows="3"></textarea>
+  </ui-form-field>
+
+  <div class="actions">
+    <button uiButton type="submit" variant="primary" [disabled]="saving()">{{ 'requisitions.form.submit' | transloco }}</button>
+    <a uiButton variant="ghost" routerLink="/recruiting/requisitions">{{ 'app.cancel' | transloco }}</a>
+  </div>
+</form>
