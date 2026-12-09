@@ -194,7 +194,8 @@ internal sealed class CurrentUserMiddleware(RequestDelegate next)
             if (subject is not null)
             {
                 var (name, email) = WebSetup.ProfileOf(ctx.User, subject);
-                current.Set(await resolver.Resolve(subject, name, email, ctx.RequestAborted));
+                var verified = ctx.User.FindFirst("email_verified")?.Value is { } flag && bool.TryParse(flag, out var ok) && ok;
+                current.Set(await resolver.Resolve(subject, name, email, ctx.RequestAborted), verified ? email : null);
             }
         }
         await next(ctx);

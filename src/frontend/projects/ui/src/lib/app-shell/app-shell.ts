@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { UiIcon } from '../icon/icon';
 import type { UiIconName } from '../icon/icons';
@@ -37,4 +37,13 @@ export class UiAppShell {
   readonly brandMark = input('Hr');
   readonly navLabel = input('Головне меню');
   readonly skipLabel = input('Перейти до вмісту');
+
+  /**
+   * Пункт активний лише за точним збігом, якщо це «/» або в меню є вкладений маршрут
+   * (`/onboarding` і `/onboarding/tasks`): інакше підсвічуються обидва.
+   */
+  protected readonly exactLinks = computed(() => {
+    const links = this.groups().flatMap((g) => g.items.map((i) => i.link).filter((l): l is string => !!l));
+    return new Set(links.filter((l) => l === '/' || links.some((o) => o.startsWith(`${l}/`))));
+  });
 }

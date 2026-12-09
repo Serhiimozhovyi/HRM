@@ -6,6 +6,7 @@ export interface StaffingUnitDto {
   departmentName: string;
   id: string;
   occupied: (number | string);
+  positionId?: (string | null);
   positionName: string;
   rate: (number | string);
   salary: (number | string | null);

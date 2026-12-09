@@ -21,5 +21,12 @@ internal static class NotificationEndpoints
             })
             .WithName("markNotificationRead")
             .RequirePermission(NotificationsPermissions.Read);
+
+        // Перегляд welcome-листа адаптації: рендер шаблону живе тут, Onboarding на Notifications не посилається (TDD зрізу 4).
+        var onboarding = api.MapGroup("/onboarding").WithTags("Onboarding");
+        onboarding.MapGet("/cases/{id:guid}/welcome-letter", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetWelcomePreviewQuery(id), ct))
+            .WithName("getOnboardingWelcomeLetter")
+            .RequireFeature("onboarding")
+            .RequirePermission("onboarding.case.write");
     }
 }

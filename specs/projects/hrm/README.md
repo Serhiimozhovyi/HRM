@@ -14,6 +14,8 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | Прототип | https://claude.ai/artifact/C57bRzq8ZFn4WcKYwbxzLh (загальний); по ініціативах — `initiatives/*/assets/mockup/index.html`, генератор `tools/mockups/` |
 | План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (станом на 2026-12-09 застарів: порядок робіт — розділ 11 RFC архітектури) |
 
+Відкриті питання: [open-questions.md](open-questions.md)
+
 ## Ініціативи
 
 Кожна відповідає ТЗ відділу. Усі BRD — чернетки, зібрані з ТЗ; спонсорів і відкриті питання треба підтвердити з
@@ -23,7 +25,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 |---|---|---|---|
 | [`2026-12-recruiting-ats`](initiatives/2026-12-recruiting-ats/brd.md) · [прототип](initiatives/2026-12-recruiting-ats/assets/mockup/index.html) | Заявка на підбір, ATS, AI-відбір, календар, листи, карта найму, аналітика | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-recruiting-ats/tdd/candidates-pipeline.md), [TDD зрізу 3](initiatives/2026-12-recruiting-ats/tdd/recruiting-ai.md) | BRD draft, TDD in-dev |
 | [`2026-12-candidate-questionnaire`](initiatives/2026-12-candidate-questionnaire/brd.md) · [прототип](initiatives/2026-12-candidate-questionnaire/assets/mockup/index.html) | Електронна анкета кандидата з передачею в 1С | BRD, прототип, [TDD зрізу 2](initiatives/2026-12-candidate-questionnaire/tdd/candidate-questionnaire.md) | BRD draft, TDD in-dev |
-| [`2026-12-onboarding-offboarding`](initiatives/2026-12-onboarding-offboarding/brd.md) · [прототип](initiatives/2026-12-onboarding-offboarding/assets/mockup/index.html) | Preboarding, робоче місце, випробувальний термін, exit-процес | BRD, прототип | draft |
+| [`2026-12-onboarding-offboarding`](initiatives/2026-12-onboarding-offboarding/brd.md) · [прототип](initiatives/2026-12-onboarding-offboarding/assets/mockup/index.html) | Preboarding, робоче місце, випробувальний термін, exit-процес | BRD, прототип, [TDD зрізу 4](initiatives/2026-12-onboarding-offboarding/tdd/onboarding-plan.md) | BRD draft, TDD in-dev |
 | [`2026-12-hr-admin-automation`](initiatives/2026-12-hr-admin-automation/brd.md) · [прототип](initiatives/2026-12-hr-admin-automation/assets/mockup/index.html) | Кадрові події, військовий облік, ФОП, якість даних 1С, HR-метрики | BRD, прототип | draft |
 | [`2026-12-manager-cabinet`](initiatives/2026-12-manager-cabinet/brd.md) · [прототип](initiatives/2026-12-manager-cabinet/assets/mockup/index.html) | Кабінет керівника з питань HR | BRD, прототип | draft |
 | [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) · [прототип](initiatives/2026-12-people-development/assets/mockup/index.html) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD, прототип | draft |

@@ -12,7 +12,7 @@ internal sealed class OrgDirectory(OrgDbContext db) : IOrgDirectory
             join d in db.Departments on s.DepartmentId equals d.Id
             join p in db.Positions on s.PositionId equals p.Id
             where s.Id == staffingUnitId
-            select new { s.Id, s.DepartmentId, DepartmentName = d.Name, PositionName = p.Name, s.Salary, s.Rate, d.HeadPersonId })
+            select new { s.Id, s.DepartmentId, s.PositionId, DepartmentName = d.Name, PositionName = p.Name, s.Salary, s.Rate, d.HeadPersonId })
             .FirstOrDefaultAsync(ct);
         if (row is null) return null;
 
@@ -23,11 +23,14 @@ internal sealed class OrgDirectory(OrgDbContext db) : IOrgDirectory
             managerName = person?.FullName;
         }
         return new StaffingUnitInfo(row.Id, row.DepartmentId, row.DepartmentName, row.PositionName,
-            row.Salary, row.Rate, row.HeadPersonId, managerName);
+            row.Salary, row.Rate, row.HeadPersonId, managerName) { PositionId = row.PositionId };
     }
 
     public Task<bool> DepartmentExists(Guid departmentId, CancellationToken ct = default) =>
         db.Departments.AsNoTracking().AnyAsync(d => d.Id == departmentId, ct);
+
+    public async Task<string?> GetPositionName(Guid positionId, CancellationToken ct = default) =>
+        await db.Positions.AsNoTracking().Where(p => p.Id == positionId).Select(p => p.Name).FirstOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<Guid>> GetSubtree(Guid departmentId, CancellationToken ct = default)
     {

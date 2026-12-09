@@ -1,10 +1,13 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { UiToastService } from 'ui';
 import { catchError, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
+
+/** Службові запити (перевірка доступності функції): помилку обробляє викликач, toast не потрібен. 401 усе одно веде на вхід. */
+export const SILENT_ERRORS = new HttpContextToken<boolean>(() => false);
 
 /** Запуск AI-задачі: 404 тут означає «тип вимкнено» (тогл), а не «не знайдено». */
 const AI_START_URL = /\/ai\/(resume-parse|shortlist|interview-questions)(\/|\?|$)/;
@@ -21,7 +24,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
       if (err instanceof HttpErrorResponse && !req.url.startsWith('/bff/user')) {
         if (err.status === 401) {
           auth.redirectToLogin(router.url || '/');
-        } else {
+        } else if (!req.context.get(SILENT_ERRORS)) {
           const title = (err.error as { title?: string } | null)?.title;
           const aiOff = err.status === 404 && AI_START_URL.test(req.url);
           const fallback = aiOff ? 'ai.unavailable' : err.status === 0 ? 'errors.network' : err.status === 403 ? 'errors.forbidden'

@@ -4,6 +4,7 @@ using Hrm.Modules.Audit;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.Files;
 using Hrm.Modules.Notifications;
+using Hrm.Modules.Onboarding;
 using Hrm.Modules.Org;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Settings;
@@ -27,7 +28,8 @@ public static class ModuleCatalog
         new NotificationsModule(),
         new AiTasksModule(),
         new RecruitingModule(),
-        new CandidatePortalModule()
+        new CandidatePortalModule(),
+        new OnboardingModule()
     ];
 
     public static IServiceCollection AddHrmModules(this IServiceCollection services, IConfiguration configuration)

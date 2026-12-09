@@ -10,6 +10,7 @@ using Hrm.Modules.Files;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Onboarding;
 using Hrm.Modules.Org;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting;
@@ -35,7 +36,8 @@ internal static class Modules
         new("Files", typeof(FilesModule).Assembly, typeof(IFileStore).Assembly),
         new("Notifications", typeof(NotificationsModule).Assembly, typeof(IEmailQueueProcessor).Assembly),
         new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly),
-        new("CandidatePortal", typeof(CandidatePortalModule).Assembly, typeof(QuestionnaireSubmitted).Assembly)
+        new("CandidatePortal", typeof(CandidatePortalModule).Assembly, typeof(QuestionnaireSubmitted).Assembly),
+        new("Onboarding", typeof(OnboardingModule).Assembly, typeof(Hrm.Modules.Onboarding.Contracts.AssemblyMarker).Assembly)
     ];
 
     public static Assembly[] Implementations => All.Select(m => m.Implementation).ToArray();
