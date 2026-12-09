@@ -7,8 +7,14 @@ using Npgsql;
 
 namespace Hrm.Platform.Messaging;
 
-public sealed class OutboxDispatcher(
-    IServiceProvider services, PlatformDbContext db, TimeProvider time, ILogger<OutboxDispatcher> logger)
+/// <summary>
+/// Диспетчер outbox контексту: таблиці outbox_message / inbox_message беруться з моделі <typeparamref name="TContext"/>
+/// (спільна <c>platform</c> або власна схема модуля), імена подій — з реєстру контексту
+/// (<see cref="IOutboxEventRegistry{TContext}"/>): події модуля з власним outbox не потрапляють у глобальний реєстр.
+/// </summary>
+public class OutboxDispatcher<TContext>(
+    IServiceProvider services, TContext db, TimeProvider time, IOutboxEventRegistry<TContext> registry, ILogger logger)
+    where TContext : HrmDbContext
 {
     public const int BatchSize = 100;
     public const int MaxAttempts = 10;
@@ -38,19 +44,28 @@ public sealed class OutboxDispatcher(
 
     private sealed record Claimed(Guid Id, string Type, string Payload);
 
+    private string OutboxTable()
+    {
+        var entity = db.Model.FindEntityType(typeof(OutboxMessage))!;
+        return $"\"{entity.GetSchema()}\".\"{entity.GetTableName()}\"";
+    }
+
     private async Task<List<Claimed>> Claim(CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var now = time.GetUtcNow();
+        // Ім'я таблиці — з моделі EF (константа модуля), не користувацький ввід; значення — параметри.
+#pragma warning disable EF1002
         var batch = await db.OutboxMessages
-            .FromSql($"""
-                select * from platform.outbox_message
-                where status in ('pending', 'processing') and next_attempt_at <= {now}
+            .FromSqlRaw($$"""
+                select * from {{OutboxTable()}}
+                where status in ('pending', 'processing') and next_attempt_at <= {0}
                 order by created_at, id
-                limit {BatchSize}
+                limit {{BatchSize}}
                 for update skip locked
-                """)
+                """, now)
             .ToListAsync(ct);
+#pragma warning restore EF1002
         foreach (var message in batch)
         {
             message.Status = OutboxStatus.Processing;
@@ -93,7 +108,7 @@ public sealed class OutboxDispatcher(
 
     private async Task Deliver(Claimed message, CancellationToken ct)
     {
-        var eventType = IntegrationEventRegistry.Resolve(message.Type)
+        var eventType = registry.Resolve(message.Type)
             ?? throw new InvalidOperationException($"Невідома подія {message.Type}.");
         var evt = JsonSerializer.Deserialize(message.Payload, eventType)!;
         var handlerType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
@@ -152,3 +167,9 @@ public sealed class OutboxDispatcher(
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: InboxPrimaryKey }
         || ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: InboxPrimaryKey };
 }
+
+/// <summary>Диспетчер спільного outbox (<c>platform.outbox_message</c>); події — з глобального реєстру Contracts.</summary>
+public sealed class OutboxDispatcher(
+    IServiceProvider services, PlatformDbContext db, TimeProvider time,
+    IOutboxEventRegistry<PlatformDbContext> registry, ILogger<OutboxDispatcher> logger)
+    : OutboxDispatcher<PlatformDbContext>(services, db, time, registry, logger);

@@ -16,6 +16,48 @@ public interface IIntegrationEventHandler<in TEvent> where TEvent : IIntegration
     Task Handle(TEvent integrationEvent, CancellationToken ct);
 }
 
+/// <summary>
+/// Подія, яка живе лише в outbox свого модуля (не в Contracts): вона не потрапляє в глобальний
+/// <see cref="IntegrationEventRegistry"/>, тож спільний диспетчер <c>platform.outbox_message</c> її не розпізнає.
+/// </summary>
+public interface ILocalIntegrationEvent : IIntegrationEvent;
+
+/// <summary>Реєстр подій одного outbox: ім'я ↔ тип.</summary>
+public interface IOutboxEventRegistry<TContext>
+{
+    string NameOf(Type type);
+    Type? Resolve(string name);
+}
+
+/// <summary>Спільний outbox: події з глобального реєстру Contracts.</summary>
+public sealed class GlobalEventRegistry<TContext> : IOutboxEventRegistry<TContext>
+{
+    public string NameOf(Type type) => IntegrationEventRegistry.NameOf(type);
+    public Type? Resolve(string name) => IntegrationEventRegistry.Resolve(name);
+}
+
+/// <summary>Окремий реєстр подій модуля з власним outbox (Psychology): ізольований від глобального.</summary>
+public sealed class LocalEventRegistry<TContext> : IOutboxEventRegistry<TContext>
+{
+    private readonly Dictionary<string, Type> _byName = new(StringComparer.Ordinal);
+    private readonly Dictionary<Type, string> _byType = [];
+
+    public LocalEventRegistry(System.Reflection.Assembly assembly)
+    {
+        foreach (var type in assembly.GetTypes().Where(t => t is { IsAbstract: false, IsInterface: false } && typeof(ILocalIntegrationEvent).IsAssignableFrom(t)))
+        {
+            var name = type.GetCustomAttribute<IntegrationEventAttribute>()?.Name ?? type.Name;
+            _byName[name] = type;
+            _byType[type] = name;
+        }
+    }
+
+    public string NameOf(Type type) =>
+        _byType.TryGetValue(type, out var name) ? name : throw new InvalidOperationException($"Подію {type.FullName} не зареєстровано в реєстрі модуля.");
+
+    public Type? Resolve(string name) => _byName.GetValueOrDefault(name);
+}
+
 /// <summary>Стабільне ім'я події в outbox. Без атрибута береться Type.Name.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
 public sealed class IntegrationEventAttribute(string name) : Attribute
@@ -33,7 +75,8 @@ public static class IntegrationEventRegistry
     public static void Register(Assembly assembly)
     {
         foreach (var type in assembly.GetTypes()
-                     .Where(t => t is { IsAbstract: false, IsInterface: false } && typeof(IIntegrationEvent).IsAssignableFrom(t)))
+                     .Where(t => t is { IsAbstract: false, IsInterface: false }
+                         && typeof(IIntegrationEvent).IsAssignableFrom(t) && !typeof(ILocalIntegrationEvent).IsAssignableFrom(t)))
             Register(type);
     }
 

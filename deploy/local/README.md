@@ -46,8 +46,19 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `manager` | `manager-dev` | hiring_manager, піддерево «Комерційний департамент» |
 | `hradmin` | `hradmin-dev` | hr_admin, it_admin, область `all` |
 | `security` | `security-dev` | security, область `all` (розділ IV анкети, висновок СБ) |
+| `employee` | `employee-dev` | employee, область `own` (самозапис до психолога) |
+| `psychologist` | `psychologist-dev` | psychologist (роль видає лише Psychology) + рядок у `psych.staff`, кілька вільних слотів |
+| `psychlead` | `psychlead-dev` | psych_lead + рядок `psych.staff` (також у `Psychology:BootstrapLeads` Local) |
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
+
+## Ролі БД і Psychology (Local)
+
+- Hrm.Migrator працює роллю власника (`ConnectionStrings:HrmMigrator`, у Local `hrm`/`hrm-local-dev`); Hrm.Web і Hrm.Worker — роллю `hrm_app` (`ConnectionStrings:Hrm`, пароль `hrm-app-local-dev`): DML у всіх схемах модулів, окрім `psych`, `audit.*` лише select/insert, без DDL. Модуль психологічної підтримки працює роллю `hrm_psych` (`ConnectionStrings:HrmPsych`, пароль `hrm-psych-local-dev`) і бачить лише схему `psych`. Усі dev-паролі лише для Local.
+- `./build.sh up` після Мігратора вмикає вхід для `hrm_app`, `hrm_psych`, `hrm_public`. Нові модулі з іншої гілки (напр. `onboard`) окремих грантів для `hrm_app` не потребують: скрипт Мігратора обходить усі схеми.
+- Окремі dev-ключі шифрування Psychology — `Psychology:Encryption:*` в `appsettings.Local.json` (не ті, що `Encryption:*`).
+- Сід Psychology: користувачі `psychologist`, `psychlead`, `employee` (вигадані, без жодного змісту консультацій); вхід `employee` → «Записатися на консультацію» (самозапис), `psychologist` → кабінет психолога (розклад, картки). Тогли `psych*` у Local вмикає сід.
+- Якщо матриця ролей порушена (напр. `hrm_app` отримав право на `psych`), ендпоінти `/api/v1/psych` відповідають 503 `psych_isolation_broken`; Мігратор поза Local зупиняє деплой.
 
 ## Сценарій перевірки
 

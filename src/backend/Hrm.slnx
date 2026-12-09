@@ -40,6 +40,10 @@
     <Project Path="Modules/CandidatePortal/Hrm.Modules.CandidatePortal/Hrm.Modules.CandidatePortal.csproj" />
     <Project Path="Modules/CandidatePortal/Hrm.Modules.CandidatePortal.Contracts/Hrm.Modules.CandidatePortal.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/Psychology/">
+    <Project Path="Modules/Psychology/Hrm.Modules.Psychology/Hrm.Modules.Psychology.csproj" />
+    <Project Path="Modules/Psychology/Hrm.Modules.Psychology.Contracts/Hrm.Modules.Psychology.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Hosts/">
     <Project Path="Hosts/Hrm.Public/Hrm.Public.csproj" />
     <Project Path="Hosts/Hrm.Web/Hrm.Web.csproj" />

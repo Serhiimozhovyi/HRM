@@ -11,6 +11,9 @@ public static class DbRegistration
 {
     public const string ConnectionStringName = "Hrm";
 
+    /// <summary>Рядок підключення ролі-власника схем (hrm_migrator): його читає лише Hrm.Migrator (SDR-0001, п. 1).</summary>
+    public const string MigratorConnectionStringName = "HrmMigrator";
+
     /// <summary>Деталі помилок Postgres (значення полів) потрапляють у виняток лише в Local.</summary>
     public static string WithErrorDetail(string connectionString, bool includeErrorDetail) =>
         new NpgsqlConnectionStringBuilder(connectionString) { IncludeErrorDetail = includeErrorDetail }.ConnectionString;
@@ -22,13 +25,24 @@ public static class DbRegistration
 
     public static IServiceCollection AddHrmDbContext<TContext>(
         this IServiceCollection services, IConfiguration configuration, string schema)
+        where TContext : HrmDbContext =>
+        services.AddHrmDbContext<TContext>(configuration, schema, ConnectionStringName);
+
+    /// <summary>
+    /// Контекст з власним рядком підключення (напр. <c>HrmPsych</c> для ролі hrm_psych). У Hrm.Migrator
+    /// (<see cref="MigratorHostMarker"/>) усі контексти, зокрема з власним рядком, працюють під рядком <c>HrmMigrator</c>:
+    /// міграції виконує роль-власник схем.
+    /// </summary>
+    public static IServiceCollection AddHrmDbContext<TContext>(
+        this IServiceCollection services, IConfiguration configuration, string schema, string connectionStringName)
         where TContext : HrmDbContext
     {
         services.TryAddHrmInterceptors();
         services.AddDbContext<TContext>((sp, o) =>
         {
-            var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(ConnectionStringName)
-                ?? throw new InvalidOperationException($"Не задано ConnectionStrings:{ConnectionStringName}.");
+            var name = sp.GetService<MigratorHostMarker>() is null ? connectionStringName : MigratorConnectionStringName;
+            var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(name)
+                ?? throw new InvalidOperationException($"Не задано ConnectionStrings:{name}.");
             var local = sp.GetService<IHostEnvironment>()?.IsEnvironment("Local") == true;
             Configure(o, WithErrorDetail(connectionString, local), schema);
             o.AddInterceptors(sp.GetRequiredService<HrmSaveChangesInterceptor>());
@@ -42,6 +56,9 @@ public static class DbRegistration
         services.AddScoped<HrmSaveChangesInterceptor>();
     }
 }
+
+/// <summary>Реєструється лише в Hrm.Migrator: усі DbContext хоста підключаються рядком HrmMigrator.</summary>
+public sealed class MigratorHostMarker;
 
 /// <summary>Для фабрик design-time (dotnet ef): без інтерцепторів і реального підключення.</summary>
 public static class DesignTime

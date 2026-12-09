@@ -156,7 +156,7 @@ public sealed partial class PortalTests
     public async Task Public_role_grants_are_restored_by_every_migrator_run()
     {
         await fx.Exec("grant select on portal.\"__ef_migrations_history\" to hrm_public; revoke select on portal.questionnaire from hrm_public");
-        await MigrationRunner.Run(fx.Factory.Services);
+        await MigrationRunner.Run(fx.BuildMigrator());
 
         await using var connection = new NpgsqlConnection(fx.PublicConnectionString);
         await connection.OpenAsync();

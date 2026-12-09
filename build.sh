@@ -23,9 +23,13 @@ frontend() {
 up() {
   docker compose -f "$ROOT/deploy/local/docker-compose.yml" up -d --wait postgres mailpit keycloak minio
   (cd "$BACKEND" && ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local dotnet run --project Hosts/Hrm.Migrator)
-  # Hrm.Migrator створює роль hrm_public (хост кандидатської анкети) без входу й видає їй гранти; у Local вмикаємо вхід з паролем з appsettings.Local.json.
+  # Hrm.Migrator (роль hrm — власник схем) створює ролі без входу й видає їм гранти: hrm_app (Web, Worker), hrm_psych (схема psych),
+  # hrm_public (хост кандидатської анкети). У Local вмикаємо вхід із dev-паролями з appsettings.Local.json (лише Local).
   docker compose -f "$ROOT/deploy/local/docker-compose.yml" exec -T postgres \
-    psql -U hrm -d hrm -v ON_ERROR_STOP=1 -c "alter role hrm_public login password 'hrm-public-local-dev'"
+    psql -U hrm -d hrm -v ON_ERROR_STOP=1 \
+    -c "alter role hrm_app login password 'hrm-app-local-dev'" \
+    -c "alter role hrm_psych login password 'hrm-psych-local-dev'" \
+    -c "alter role hrm_public login password 'hrm-public-local-dev'"
   echo "Далі (SPA віддаються з dist після ./build.sh frontend; без збірки працюють лише API):"
   echo "  ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local ASPNETCORE_WEBROOT=$FRONTEND/dist/talent-os/browser dotnet run --project src/backend/Hosts/Hrm.Web   # 5080"
   echo "  ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local ASPNETCORE_WEBROOT=$FRONTEND/dist/candidate-portal/browser dotnet run --project src/backend/Hosts/Hrm.Public   # 5090"

@@ -1,0 +1,127 @@
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace Hrm.Modules.Psychology.Infrastructure;
+
+/// <summary>
+/// Єдиний DbContext схеми <c>psych</c>: підключення ролі hrm_psych (<c>ConnectionStrings:HrmPsych</c>), власні outbox/inbox і
+/// журнал змін у <c>psych</c> (SDR-0001, ADR-0014). У <c>psych.change_log</c> пишуться лише назви змінених полів — без значень.
+/// </summary>
+public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOutboxEventRegistry<PsychDbContext> events)
+    : HrmDbContext(options, "psych")
+{
+    public const string SchemaName = "psych";
+
+    protected override bool OwnsPlatformTables => true;
+    protected override bool OwnsAuditTable => true;
+    public override string MessagingSchema => SchemaName;
+    public override string AuditSchema => SchemaName;
+    public override bool AuditValues => false;
+    protected override string EventName(Type eventType) => events.NameOf(eventType);
+
+    public DbSet<Staff> Staff => Set<Staff>();
+    public DbSet<Client> Clients => Set<Client>();
+    public DbSet<Slot> Slots => Set<Slot>();
+    public DbSet<Booking> Bookings => Set<Booking>();
+    public DbSet<Consultation> Consultations => Set<Consultation>();
+    public DbSet<Topic> Topics => Set<Topic>();
+    public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
+
+    protected override void ConfigureModule(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Staff>(b =>
+        {
+            b.ToTable("staff");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.DisplayName).HasMaxLength(200);
+            b.Property(x => x.OfficeLocation).HasMaxLength(300);
+            b.Property(x => x.About).HasMaxLength(2000);
+            b.HasIndex(x => x.UserId).IsUnique().HasDatabaseName("ux_staff_user");
+        });
+        modelBuilder.Entity<Client>(b =>
+        {
+            b.ToTable("client");
+            b.Property(x => x.UserHash).HasMaxLength(64);
+            b.Property(x => x.PersonHash).HasMaxLength(64);
+            b.Property(x => x.IdentityProtected).HasColumnType("text");
+            b.Property(x => x.NameProtected).HasColumnType("text");
+            b.Property(x => x.OrgSnapshotProtected).HasColumnType("text");
+            b.Property(x => x.Category).HasMaxLength(16);
+            b.Property(x => x.ConsentSource).HasMaxLength(16);
+            b.HasIndex(x => x.UserHash).IsUnique().HasFilter("user_hash is not null").HasDatabaseName("ux_client_user_hash");
+            b.HasIndex(x => x.PersonHash).IsUnique().HasFilter("person_hash is not null").HasDatabaseName("ux_client_person_hash");
+            b.HasIndex(x => x.EnterpriseId);
+        });
+        modelBuilder.Entity<Slot>(b =>
+        {
+            b.ToTable("slot");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.StaffId, x.StartsAt }).IsUnique().HasDatabaseName("ux_slot_staff_start");
+            b.HasIndex(x => x.StartsAt);
+        });
+        modelBuilder.Entity<Booking>(b =>
+        {
+            b.ToTable("booking");
+            b.Property(x => x.Format).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(24);
+            b.Property(x => x.RequestProtected).HasColumnType("text");
+            b.Property(x => x.MeetingLinkProtected).HasColumnType("text");
+            b.HasOne<Slot>().WithMany().HasForeignKey(x => x.SlotId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Client>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            // Один активний запис на слот: гонку двох одночасних записів вирішує БД.
+            b.HasIndex(x => x.SlotId).IsUnique().HasFilter("status = 'booked'").HasDatabaseName(BookingSlotIndex);
+            b.HasIndex(x => x.ClientId);
+            b.HasIndex(x => new { x.Status, x.StartsAt });
+        });
+        modelBuilder.Entity<Consultation>(b =>
+        {
+            b.ToTable("consultation");
+            b.Property(x => x.Format).HasMaxLength(16);
+            b.Property(x => x.VisitType).HasMaxLength(16);
+            b.Property(x => x.Category).HasMaxLength(16);
+            b.Property(x => x.TopicCode).HasMaxLength(50);
+            b.Property(x => x.VeteranStage).HasMaxLength(32);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.NotesProtected).HasColumnType("text");
+            b.HasOne<Client>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Booking>().WithMany().HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.BookingId).IsUnique().HasFilter("booking_id is not null").HasDatabaseName("ux_consultation_booking");
+            b.HasIndex(x => x.HeldOn);
+            b.HasIndex(x => x.ClientId);
+            b.HasIndex(x => new { x.EnterpriseId, x.HeldOn });
+        });
+        modelBuilder.Entity<Topic>(b =>
+        {
+            b.ToTable("topic");
+            b.Property(x => x.Code).HasMaxLength(50);
+            b.Property(x => x.Title).HasMaxLength(200);
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+        modelBuilder.Entity<PsychAccessLogEntry>(b =>
+        {
+            b.ToTable("access_log");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.StaffKind).HasMaxLength(16);
+            b.Property(x => x.Action).HasMaxLength(16);
+            b.Property(x => x.EntityType).HasMaxLength(50);
+            b.Property(x => x.Reason).HasMaxLength(1000);
+            b.Property(x => x.Ip).HasMaxLength(64);
+            b.HasIndex(x => new { x.UserId, x.OccurredAt });
+            b.HasIndex(x => x.OccurredAt);
+        });
+    }
+
+    public const string BookingSlotIndex = "ux_booking_slot_booked";
+}
+
+public sealed class PsychDbContextFactory : IDesignTimeDbContextFactory<PsychDbContext>
+{
+    public PsychDbContext CreateDbContext(string[] args) =>
+        new(DesignTime.Options<PsychDbContext>("psych"), new LocalEventRegistry<PsychDbContext>(typeof(PsychDbContext).Assembly));
+}

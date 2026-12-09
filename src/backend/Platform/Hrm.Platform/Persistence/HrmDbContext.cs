@@ -8,11 +8,26 @@ public abstract class HrmDbContext(DbContextOptions options, string schema) : Db
 {
     public string Schema { get; } = schema;
 
-    /// <summary>true лише в PlatformDbContext: він створює platform.outbox_message / inbox_message.</summary>
+    /// <summary>true в PlatformDbContext (platform.*) і в модулі з власним outbox/inbox (psych.*): контекст створює таблиці outbox_message / inbox_message.</summary>
     protected virtual bool OwnsPlatformTables => false;
 
-    /// <summary>true лише в контексті Audit: він створює audit.change_log.</summary>
+    /// <summary>true в контексті Audit (audit.change_log) і в модулі з власним журналом змін (psych.change_log).</summary>
     protected virtual bool OwnsAuditTable => false;
+
+    /// <summary>Схема таблиць outbox_message / inbox_message контексту (за замовчуванням спільна <c>platform</c>).</summary>
+    public virtual string MessagingSchema => "platform";
+
+    /// <summary>Схема таблиці change_log контексту (за замовчуванням спільна <c>audit</c>).</summary>
+    public virtual string AuditSchema => "audit";
+
+    /// <summary>
+    /// false — у change_log потрапляють лише назви змінених полів, без значень (психологія: навіть статус чи тематика
+    /// розкривають зміст). За замовчуванням значення пишуться, окрім [Sensitive] (там маска).
+    /// </summary>
+    public virtual bool AuditValues => true;
+
+    /// <summary>Ім'я події в outbox контексту; за замовчуванням — глобальний реєстр подій Contracts.</summary>
+    protected internal virtual string EventName(Type eventType) => IntegrationEventRegistry.NameOf(eventType);
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
@@ -27,7 +42,7 @@ public abstract class HrmDbContext(DbContextOptions options, string schema) : Db
 
         modelBuilder.Entity<OutboxMessage>(b =>
         {
-            b.ToTable("outbox_message", "platform", t => { if (!OwnsPlatformTables) t.ExcludeFromMigrations(); });
+            b.ToTable("outbox_message", MessagingSchema, t => { if (!OwnsPlatformTables) t.ExcludeFromMigrations(); });
             b.HasKey(x => x.Id);
             b.Property(x => x.Type).HasMaxLength(300).IsRequired();
             b.Property(x => x.Payload).HasColumnType("jsonb");
@@ -36,13 +51,13 @@ public abstract class HrmDbContext(DbContextOptions options, string schema) : Db
         });
         modelBuilder.Entity<InboxMessage>(b =>
         {
-            b.ToTable("inbox_message", "platform", t => { if (!OwnsPlatformTables) t.ExcludeFromMigrations(); });
+            b.ToTable("inbox_message", MessagingSchema, t => { if (!OwnsPlatformTables) t.ExcludeFromMigrations(); });
             b.HasKey(x => new { x.MessageId, x.Handler });
             b.Property(x => x.Handler).HasMaxLength(300);
         });
         modelBuilder.Entity<AuditEntry>(b =>
         {
-            b.ToTable("change_log", "audit", t => { if (!OwnsAuditTable) t.ExcludeFromMigrations(); });
+            b.ToTable("change_log", AuditSchema, t => { if (!OwnsAuditTable) t.ExcludeFromMigrations(); });
             b.HasKey(x => x.Id);
             b.Property(x => x.Module).HasMaxLength(50);
             b.Property(x => x.EntityType).HasMaxLength(200);
@@ -64,5 +79,5 @@ public abstract class HrmDbContext(DbContextOptions options, string schema) : Db
 
     /// <summary>Додає подію в outbox у поточній транзакції (для дій, які не належать сутності).</summary>
     public void Publish(IIntegrationEvent evt, TimeProvider time, string? correlationId = null) =>
-        OutboxMessages.Add(OutboxMessage.From(evt, time.GetUtcNow(), correlationId));
+        OutboxMessages.Add(OutboxMessage.From(evt, time.GetUtcNow(), correlationId, EventName(evt.GetType())));
 }

@@ -22,7 +22,10 @@ public class ModuleGraphRules
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
         // Notifications (лист кандидату), Audit (журнал доступу).
-        ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"]
+        ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],
+        // Psychology → Org (картка працівника, пошук), Access (видача ролей психологам), Notifications (сигнали без змісту).
+        // Ні Audit, ні Files, ні AiTasks, ні Calendar: власні журнали й жодних документів/агентів (ADR-0014).
+        ["Psychology"] = ["Org", "Access", "Notifications"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>

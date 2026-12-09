@@ -113,6 +113,57 @@ public sealed class HrmFixture : IAsyncLifetime
     public static readonly string BlindKey = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 61)).ToArray());
     public const string PublicRole = "hrm_public";
     public const string PublicRolePassword = "hrm-public-test-pwd";
+    public const string AppRole = "hrm_app";
+    public const string AppRolePassword = "hrm-app-test-pwd";
+    public const string PsychRole = "hrm_psych";
+    public const string PsychRolePassword = "hrm-psych-test-pwd";
+    public static readonly string PsychFieldKey = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 31)).ToArray());
+    public static readonly string PsychBlindKey = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 81)).ToArray());
+    /// <summary>sub вигаданого головного психолога з Psychology:BootstrapLeads (створюється при старті Hrm.Web).</summary>
+    public const string BootstrapLeadSub = "00000000-0000-4000-8000-00000000b001";
+
+    /// <summary>Підключення власника БД (у тестах — superuser контейнера): міграції, гранти, прямі SQL «як DBA».</summary>
+    public string AdminConnectionString => _db.GetConnectionString();
+    public string AppConnectionString => RoleConnection(AppRole, AppRolePassword);
+    public string PsychConnectionString => RoleConnection(PsychRole, PsychRolePassword);
+
+    public string RoleConnection(string role, string password) =>
+        new NpgsqlConnectionStringBuilder(_db.GetConnectionString()) { Username = role, Password = password }.ConnectionString;
+
+    /// <summary>Налаштування Hrm.Web/Worker у тестах: Web працює роллю hrm_app, Psychology — роллю hrm_psych з окремими ключами.</summary>
+    public IReadOnlyDictionary<string, string?> HostSettings => new Dictionary<string, string?>
+    {
+        ["ConnectionStrings:Hrm"] = AppConnectionString,
+        ["ConnectionStrings:HrmPsych"] = PsychConnectionString,
+        ["Auth:Authority"] = "http://keycloak.invalid/realms/test",
+        ["Auth:RequireHttpsMetadata"] = "false",
+        ["Auth:CookieSecure"] = "false",
+        ["Files:Storage"] = "Disk",
+        ["Files:Disk:Root"] = _filesRoot,
+        ["Encryption:FieldKey"] = FieldKey,
+        ["Encryption:BlindIndexKey"] = BlindKey,
+        ["Psychology:Encryption:FieldKey"] = PsychFieldKey,
+        ["Psychology:Encryption:BlindIndexKey"] = PsychBlindKey,
+        ["Psychology:BootstrapLeads:0"] = BootstrapLeadSub,
+        ["Portal:PublicBaseUrl"] = PublicBaseUrl
+    };
+
+    /// <summary>Hrm.Migrator у тестах: той самий код, що й консоль (рядок HrmMigrator, роль-власник); без hosted-сервісів.</summary>
+    public IServiceProvider BuildMigrator(IReadOnlyDictionary<string, string?>? overrides = null, string environment = "Testing")
+    {
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(
+            new Microsoft.Extensions.Hosting.HostApplicationBuilderSettings { EnvironmentName = environment });
+        foreach (var (key, value) in HostSettings.Where(kv => kv.Key is not ("ConnectionStrings:Hrm" or "ConnectionStrings:HrmPsych")))
+            builder.Configuration[key] = value;
+        builder.Configuration["ConnectionStrings:HrmMigrator"] = AdminConnectionString;
+        foreach (var (key, value) in overrides ?? new Dictionary<string, string?>()) builder.Configuration[key] = value;
+        builder.Services.AddSingleton<Serilog.Core.ILogEventSink>(Log);
+        builder.AddHrmLogging();
+        builder.UseMigratorConnection();
+        builder.Services.AddHrmModules(builder.Configuration);
+        return builder.Build().Services;
+    }
+
     public const string PublicBaseUrl = "http://portal.test";
     public string FilesRoot => _filesRoot;
     public string PublicConnectionString => new NpgsqlConnectionStringBuilder(_db.GetConnectionString())
@@ -121,18 +172,15 @@ public sealed class HrmFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await _db.StartAsync();
+        // Міграції й гранти — роллю-власником (як Hrm.Migrator); потім Web/Worker підключаються роллю hrm_app (SDR-0001, п. 1).
+        await MigrationRunner.Run(BuildMigrator());
+        await this.Exec($"alter role {AppRole} login password '{AppRolePassword}'");
+        await this.Exec($"do $$ begin if exists (select 1 from pg_roles where rolname = '{PsychRole}') then alter role {PsychRole} login password '{PsychRolePassword}'; end if; end $$");
+        await this.Exec($"alter role {PublicRole} login password '{PublicRolePassword}'");
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
-            b.UseSetting("ConnectionStrings:Hrm", _db.GetConnectionString());
-            b.UseSetting("Auth:Authority", "http://keycloak.invalid/realms/test");
-            b.UseSetting("Auth:RequireHttpsMetadata", "false");
-            b.UseSetting("Auth:CookieSecure", "false");
-            b.UseSetting("Files:Storage", "Disk");
-            b.UseSetting("Files:Disk:Root", _filesRoot);
-            b.UseSetting("Encryption:FieldKey", FieldKey);
-            b.UseSetting("Encryption:BlindIndexKey", BlindKey);
-            b.UseSetting("Portal:PublicBaseUrl", PublicBaseUrl);
+            foreach (var (key, value) in HostSettings) b.UseSetting(key, value);
             b.ConfigureTestServices(services =>
             {
                 services.PostConfigure<AuthenticationOptions>(o =>
@@ -150,11 +198,7 @@ public sealed class HrmFixture : IAsyncLifetime
                 services.AddScoped<IIntegrationEventHandler<TestPing>, TestPingSecondHandler>();
             });
         });
-        await MigrationRunner.Run(Factory.Services);
         await EnableAllToggles();
-        // Міграція створює роль hrm_public без входу (як у проді до DBA); тут вмикаємо вхід, щоб Hrm.Public працював
-        // справжньою роллю з грантами SDR-0001, а не привілейованим користувачем.
-        await this.Exec($"alter role {PublicRole} login password '{PublicRolePassword}'");
         PublicFactory = CreatePublicFactory();
         _ = PublicFactory.Server;
     }
@@ -289,6 +333,12 @@ public sealed class ApiClient(HttpClient http)
     {
         await EnsureAntiforgery();
         return await http.PostAsJsonAsync(url, body ?? new { }, Json);
+    }
+
+    public async Task<HttpResponseMessage> Delete(string url)
+    {
+        await EnsureAntiforgery();
+        return await http.DeleteAsync(url);
     }
 
     public async Task<HttpResponseMessage> Put(string url, object body)

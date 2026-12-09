@@ -24,9 +24,12 @@ public sealed class OutboxMessage
     public DateTimeOffset NextAttemptAt { get; set; }
     public DateTimeOffset? ProcessedAt { get; set; }
 
-    public static OutboxMessage From(IIntegrationEvent evt, DateTimeOffset now, string? correlationId) => new()
+    public static OutboxMessage From(IIntegrationEvent evt, DateTimeOffset now, string? correlationId) =>
+        From(evt, now, correlationId, IntegrationEventRegistry.NameOf(evt.GetType()));
+
+    public static OutboxMessage From(IIntegrationEvent evt, DateTimeOffset now, string? correlationId, string typeName) => new()
     {
-        Type = IntegrationEventRegistry.NameOf(evt.GetType()),
+        Type = typeName,
         Payload = JsonSerializer.Serialize(evt, evt.GetType()),
         CreatedAt = now,
         NextAttemptAt = now,

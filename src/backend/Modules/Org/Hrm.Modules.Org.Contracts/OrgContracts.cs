@@ -47,3 +47,26 @@ public static class OrgSources
     /// <summary>Значення <c>source</c> для осіб, створених у HRM.</summary>
     public const string Hrm = "hrm";
 }
+
+public sealed record EmployeeCard(
+    Guid PersonId, string FullName, Guid? EnterpriseId, string? EnterpriseName, string? DepartmentName, string? PositionName);
+
+public sealed record EmployeeSearchHit(
+    Guid PersonId, string FullName, string? EnterpriseName, string? DepartmentName, string? PositionName);
+
+/// <summary>Підприємство й усі його підрозділи (для порівняння з областю видимості).</summary>
+public sealed record EnterpriseInfo(Guid Id, string Name, IReadOnlyList<Guid> DepartmentIds);
+
+/// <summary>
+/// Картка працівника з копії 1С (ПІБ, підприємство, підрозділ, посада) для модулів, яким потрібен довідковий знімок
+/// (Psychology). Лише читання; Org не знає, хто й навіщо питає.
+/// </summary>
+public interface IEmployeeDirectory
+{
+    /// <summary>Пошук за ПІБ (підрядок, без урахування регістру); найновіше призначення. Порожній результат для коротшого за 3 символи запиту.</summary>
+    Task<IReadOnlyList<EmployeeSearchHit>> Search(string query, int limit, CancellationToken ct = default);
+
+    Task<EmployeeCard?> GetCard(Guid personId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<EnterpriseInfo>> ListEnterprises(CancellationToken ct = default);
+}

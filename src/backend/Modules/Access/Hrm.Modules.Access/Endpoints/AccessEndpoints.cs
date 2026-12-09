@@ -4,6 +4,7 @@ using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Access.Endpoints;
 
+public sealed record AddRolePermissionRequest(string Permission);
 public sealed record AssignRoleRequest(Guid UserId, string RoleCode, ScopeKind Scope, Guid? RootDepartmentId);
 
 internal static class AccessEndpoints
@@ -19,6 +20,14 @@ internal static class AccessEndpoints
         g.MapGet("/roles", (IDispatcher d, CancellationToken ct) => d.Query(new ListRolesQuery(), ct))
             .WithName("listRoles")
             .RequirePermission(AccessPermissions.RoleRead);
+
+        g.MapPost("/roles/{code}/permissions", async (string code, AddRolePermissionRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                await d.Send(new AddRolePermissionCommand(code, body.Permission), ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("addRolePermission")
+            .RequirePermission(AccessPermissions.RoleWrite);
 
         g.MapPost("/assignments", async (AssignRoleRequest body, IDispatcher d, CancellationToken ct) =>
             {

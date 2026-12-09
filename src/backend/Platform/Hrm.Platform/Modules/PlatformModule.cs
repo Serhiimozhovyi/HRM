@@ -27,6 +27,7 @@ public sealed class PlatformModule : ModuleBase
         services.AddDispatcher();
         services.AddFieldProtection(configuration);
         services.AddHrmDbContext<PlatformDbContext>(configuration, Schema);
+        services.AddSingleton<IOutboxEventRegistry<PlatformDbContext>, GlobalEventRegistry<PlatformDbContext>>();
         services.AddScoped<OutboxDispatcher>();
     }
 }

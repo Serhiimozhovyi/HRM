@@ -4,6 +4,8 @@ using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -76,6 +78,11 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
         if (command.RootDepartmentId is { } root && !await org.DepartmentExists(root, ct))
             throw new NotFoundException("department_not_found", "Підрозділ не знайдено.");
 
+        // Роль, закріплену за модулем (психолог, головний психолог), видає лише модуль-власник; адміністратор — ні.
+        if (role.ManagedBy is not null)
+            throw new AppException("role_managed_by_module",
+                "Цю роль видає лише модуль-власник; адміністратор її призначити не може.");
+
         var rolePermissions = await db.RolePermissions.AsNoTracking()
             .Where(p => p.RoleId == role.Id).Select(p => p.PermissionCode).ToListAsync(ct);
         if (!rolePermissions.All(caller.Permissions.Contains))
@@ -111,5 +118,41 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
                 && (await org.GetSubtree(callerRoot, ct)).Contains(rootId)) return true;
         }
         return false;
+    }
+}
+
+public sealed record AddRolePermissionCommand(string RoleCode, string Permission) : ICommand<bool>;
+
+/// <summary>
+/// Додає дозвіл до ролі в редакторі матриці. Ізольований дозвіл (<c>Permission.Isolated</c>, напр. <c>psych.*</c>) не додається
+/// до жодної ролі, крім закріплених за модулем (422 <c>permission_isolated</c>); ролі модуля не редагуються адміністратором;
+/// виконавець може додати лише дозвіл, який має сам (як і при призначенні ролі).
+/// </summary>
+internal sealed class AddRolePermissionHandler(AccessDbContext db, ICurrentUser caller, PermissionCatalog catalog, TimeProvider time, ICorrelation correlation)
+    : ICommandHandler<AddRolePermissionCommand, bool>
+{
+    public async Task<bool> Handle(AddRolePermissionCommand command, CancellationToken ct)
+    {
+        var permission = catalog.All.FirstOrDefault(p => p.Code == command.Permission)
+            ?? throw new AppException("permission_unknown", $"Дозвіл «{command.Permission}» не існує.");
+        var role = await db.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Code == command.RoleCode, ct)
+            ?? throw new NotFoundException("role_not_found", $"Роль «{command.RoleCode}» не знайдено.");
+        if (role.ManagedBy is not null)
+            throw new AppException("role_managed_by_module", "Дозволи цієї ролі змінює лише модуль-власник.");
+        if (permission.Isolated)
+            throw new AppException("permission_isolated", "Ізольований дозвіл не можна додати до цієї ролі.");
+        if (!caller.Has(command.Permission))
+            throw new AppException("role_exceeds_permissions", "Не можна додати дозвіл, якого немає у вас.", StatusCodes.Status403Forbidden);
+
+        if (await db.RolePermissions.AnyAsync(p => p.RoleId == role.Id && p.PermissionCode == command.Permission, ct)) return true;
+        db.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionCode = command.Permission });
+        db.AuditEntries.Add(new AuditEntry
+        {
+            Module = db.Schema, EntityType = nameof(RolePermission), EntityId = role.Id, Action = "create",
+            Changes = new System.Text.Json.Nodes.JsonObject { ["permission"] = new System.Text.Json.Nodes.JsonObject { ["new"] = command.Permission } }.ToJsonString(),
+            UserId = caller.UserId?.ToString() ?? "system", OccurredAt = time.GetUtcNow(), CorrelationId = correlation.Id
+        });
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 }

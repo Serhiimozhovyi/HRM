@@ -111,3 +111,27 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             .ToList();
     }
 }
+
+internal sealed class ModuleRoleAssignments(AccessDbContext db, IAccessResolver resolver) : IModuleRoleAssignments
+{
+    public async Task Set(string module, Guid userId, string roleCode, bool on, CancellationToken ct = default)
+    {
+        var role = await db.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Code == roleCode, ct)
+            ?? throw new InvalidOperationException($"Роль «{roleCode}» не знайдено.");
+        if (!string.Equals(role.ManagedBy, module, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Роль «{roleCode}» не закріплена за модулем {module}.");
+        if (!await db.Users.AnyAsync(u => u.Id == userId, ct))
+            throw new InvalidOperationException("Користувача не знайдено.");
+
+        var existing = await db.RoleAssignments.Where(a => a.UserId == userId && a.RoleId == role.Id).ToListAsync(ct);
+        if (on)
+        {
+            if (existing.Count == 0) db.RoleAssignments.Add(new RoleAssignment(userId, role.Id, ScopeKind.Own, null));
+        }
+        else db.RoleAssignments.RemoveRange(existing);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<Guid> EnsureUser(string subject, string displayName, CancellationToken ct = default) =>
+        (await resolver.Resolve(subject, displayName, null, ct)).UserId;
+}

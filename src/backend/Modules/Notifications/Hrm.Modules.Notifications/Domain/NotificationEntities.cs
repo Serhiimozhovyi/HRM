@@ -36,10 +36,14 @@ public sealed class InboxItem : Entity
     /// <summary>Захист від дублів: одна подія — одне повідомлення користувачу.</summary>
     public string DedupeKey { get; private set; } = "";
 
+    /// <summary>Код шаблону (для ретенції за префіксом <c>care.</c>); null — повідомлення без шаблону.</summary>
+    public string? TemplateCode { get; private set; }
+
     private InboxItem() { }
 
-    public InboxItem(Guid userId, string title, string body, string? link, string dedupeKey)
+    public InboxItem(Guid userId, string title, string body, string? link, string dedupeKey, string? templateCode = null)
     {
+        TemplateCode = templateCode;
         UserId = userId;
         Title = title;
         Body = body;
@@ -65,6 +69,9 @@ public sealed class EmailOutboxItem : Entity
     public DateTimeOffset? SentAt { get; private set; }
     public string DedupeKey { get; private set; } = "";
 
+    /// <summary>Код шаблону (для ретенції за префіксом <c>care.</c>); null — лист без шаблону.</summary>
+    public string? TemplateCode { get; private set; }
+
     /// <summary><see cref="RecipientKinds.User"/> або <see cref="RecipientKinds.ExternalEmail"/> (кандидат без облікового запису).</summary>
     public string RecipientKind { get; private set; } = RecipientKinds.User;
 
@@ -87,8 +94,9 @@ public sealed class EmailOutboxItem : Entity
     /// <summary>Додаткові дані AEAD тіла: шифротекст не переноситься в інший лист.</summary>
     public string BodyContext => $"notify.email_outbox:{Id:N}:body";
 
-    public EmailOutboxItem(Guid? userId, string toEmail, string subject, string body, string dedupeKey, string recipientKind = RecipientKinds.User)
+    public EmailOutboxItem(Guid? userId, string toEmail, string subject, string body, string dedupeKey, string recipientKind = RecipientKinds.User, string? templateCode = null)
     {
+        TemplateCode = templateCode;
         RecipientKind = recipientKind;
         UserId = userId;
         ToEmail = toEmail;

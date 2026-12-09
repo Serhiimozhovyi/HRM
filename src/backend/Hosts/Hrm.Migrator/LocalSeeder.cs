@@ -5,6 +5,9 @@ using Hrm.Modules.Files;
 using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Org.Application;
 using Hrm.Modules.Org.Infrastructure;
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Modules.Settings.Domain;
 using Hrm.Modules.Settings.Infrastructure;
 using Hrm.Platform.Messaging;
@@ -28,8 +31,14 @@ internal static class LocalSeeder
         new("11111111-1111-4111-8111-111111111111", "Рекрутер Тестовий", [("recruiter", ScopeKind.Subtree)]),
         new("22222222-2222-4222-8222-222222222222", "Керівник Тестовий", [("hiring_manager", ScopeKind.Subtree)]),
         new("33333333-3333-4333-8333-333333333333", "Кадровик Тестовий", [("hr_admin", ScopeKind.All), ("it_admin", ScopeKind.All)]),
-        new("44444444-4444-4444-8444-444444444444", "Безпека Тестова", [("security", ScopeKind.All)])
+        new("44444444-4444-4444-8444-444444444444", "Безпека Тестова", [("security", ScopeKind.All)]),
+        new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)])
     ];
+
+    // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
+    private const string EmployeeSubject = "77777777-7777-4777-8777-777777777777";
+    private const string PsychologistSubject = "55555555-5555-4555-8555-555555555555";
+    private const string PsychLeadSubject = "66666666-6666-4666-8666-666666666666";
 
     public static async Task Run(IServiceProvider services, CancellationToken ct = default)
     {
@@ -42,6 +51,42 @@ internal static class LocalSeeder
             .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, ct);
+        await SeedPsychology(sp, ct);
+    }
+
+    /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>
+    private static async Task SeedPsychology(IServiceProvider sp, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<PsychDbContext>();
+        var roles = sp.GetRequiredService<IModuleRoleAssignments>();
+        var people = new[] { (PsychLeadSubject, "Головний психолог Тестовий", StaffKinds.Lead, "psych_lead"), (PsychologistSubject, "Психолог Тестовий", StaffKinds.Psychologist, "psychologist") };
+        Staff? psychologist = null;
+        foreach (var (subject, name, kind, role) in people)
+        {
+            var userId = await roles.EnsureUser(subject, name, ct);
+            var staff = await db.Staff.FirstOrDefaultAsync(s => s.UserId == userId, ct);
+            if (staff is null)
+            {
+                staff = new Staff(userId, kind, name, null);
+                db.Staff.Add(staff);
+                await db.SaveChangesAsync(ct);
+            }
+            await roles.Set("Psychology", userId, role, true, ct);
+            if (kind == StaffKinds.Psychologist) psychologist = staff;
+        }
+        if (psychologist is null || await db.Slots.AnyAsync(s => s.StaffId == psychologist.Id, ct)) return;
+        var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, kyiv).DateTime).AddDays(2);
+        for (var i = 0; i < 5; i++, day = day.AddDays(1))
+        {
+            if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) { i--; continue; }
+            foreach (var hour in new[] { 10, 11, 14 })
+            {
+                var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(hour, 0)), kyiv), TimeSpan.Zero);
+                db.Slots.Add(new Slot(psychologist.Id, start, start.AddMinutes(50), Formats.All));
+            }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Підрозділи потрібні для областей ролей, тож зразок оргструктури імпортується до видачі ролей.</summary>

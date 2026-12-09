@@ -57,6 +57,11 @@ public static class PublicHost
         if (string.IsNullOrWhiteSpace(connection))
             throw new InvalidOperationException("Не задано ConnectionStrings:HrmPublic (підключення ролі hrm_public).");
         configuration[$"ConnectionStrings:{DbRegistration.ConnectionStringName}"] = connection;
+        // Рядки ролей інших хостів (hrm_psych, hrm_migrator) спільні файли конфігурації не повинні віддавати публічному хосту.
+        configuration["ConnectionStrings:HrmPsych"] = null;
+        configuration[$"ConnectionStrings:{DbRegistration.MigratorConnectionStringName}"] = null;
+        configuration["Psychology:Encryption:FieldKey"] = null;
+        configuration["Psychology:Encryption:BlindIndexKey"] = null;
 
         configuration["Files:S3:AccessKey"] = null;
         configuration["Files:S3:SecretKey"] = null;

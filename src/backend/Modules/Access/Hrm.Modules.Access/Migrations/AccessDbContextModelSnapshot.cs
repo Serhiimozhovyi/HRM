@@ -112,6 +112,11 @@ namespace Hrm.Modules.Access.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_system");
 
+                    b.Property<string>("ManagedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("managed_by");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)

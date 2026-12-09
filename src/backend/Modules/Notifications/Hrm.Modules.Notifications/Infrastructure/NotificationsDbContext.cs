@@ -27,7 +27,9 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             b.Property(x => x.Title).HasMaxLength(500);
             b.Property(x => x.Link).HasMaxLength(500);
             b.Property(x => x.DedupeKey).HasMaxLength(200);
+            b.Property(x => x.TemplateCode).HasMaxLength(100);
             b.HasIndex(x => new { x.UserId, x.DedupeKey }).IsUnique();
+            b.HasIndex(x => x.TemplateCode).HasFilter("template_code is not null");
         });
         modelBuilder.Entity<EmailOutboxItem>(b =>
         {
@@ -36,6 +38,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             b.Property(x => x.Subject).HasMaxLength(500);
             b.Property(x => x.Status).HasMaxLength(16);
             b.Property(x => x.DedupeKey).HasMaxLength(200);
+            b.Property(x => x.TemplateCode).HasMaxLength(100);
             b.Property(x => x.RecipientKind).HasMaxLength(16).HasDefaultValue(RecipientKinds.User);
             b.Ignore(x => x.BodyContext);
             b.HasIndex(x => x.DedupeKey);

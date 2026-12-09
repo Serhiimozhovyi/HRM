@@ -171,6 +171,39 @@
         }
       }
     },
+    "/api/v1/access/roles/{code}/permissions": {
+      "post": {
+        "tags": [
+          "Access"
+        ],
+        "operationId": "addRolePermission",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRolePermissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/access/assignments": {
       "post": {
         "tags": [
@@ -2620,6 +2653,1079 @@
         }
       }
     },
+    "/api/v1/psych/my/consent": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychConsent",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/staff": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychStaffPublic",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicStaffDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/slots": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychFreeSlots",
+        "parameters": [
+          {
+            "name": "staffId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FreeSlotDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/bookings": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listMyPsychBookings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyBookingDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "createPsychBooking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyBookingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/bookings/{id}/reschedule": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "reschedulePsychBooking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyBookingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/bookings/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "cancelMyPsychBooking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/dashboard": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychDashboard",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/schedule": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychSchedule",
+        "parameters": [
+          {
+            "name": "staffId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleItemDtoList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/slots": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "createPsychSlot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSlotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/slots/pattern": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "createPsychSlotPattern",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotPatternRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/slots/{id}": {
+      "delete": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "deletePsychSlot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/bookings/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "cancelPsychBookingByStaff",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/bookings/{id}/no-show": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "markPsychBookingNoShow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/bookings/{id}/meeting-link": {
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "setPsychMeetingLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/org/employees": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "searchPsychOrgEmployees",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeeHitDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/topics": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychTopics",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TopicDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/consultations": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "createPsychConsultation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConsultationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychConsultations",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "staffId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConsultationListItemDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/consultations/{id}": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychConsultation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationCardDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "updatePsychConsultation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConsultationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/consultations/{id}/notes": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychConsultationNotes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "setPsychConsultationNotes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/consultations/{id}/finalize": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "finalizePsychConsultation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/clients/{id}/history": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychClientHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientHistoryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/access-log": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychAccessLog",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccessLogDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/retention/pending": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychRetentionPending",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PendingRetentionDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/staff/team": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychTeam",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamMemberDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/staff/me": {
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "updateMyPsychProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/staff": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "listPsychStaff",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StaffDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "addPsychStaff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddStaffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/staff/{id}": {
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "updatePsychStaff",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "deactivatePsychStaff",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/stats": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "getPsychStats",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/v1/tasks": {
       "get": {
         "tags": [
@@ -2770,6 +3876,89 @@
   },
   "components": {
     "schemas": {
+      "AccessLogDto": {
+        "required": [
+          "id",
+          "userId",
+          "staffKind",
+          "action",
+          "entityType",
+          "entityIds",
+          "reason",
+          "occurredAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffKind": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "entityType": {
+            "type": "string"
+          },
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AddRolePermissionRequest": {
+        "required": [
+          "permission"
+        ],
+        "type": "object",
+        "properties": {
+          "permission": {
+            "type": "string"
+          }
+        }
+      },
+      "AddStaffRequest": {
+        "required": [
+          "userId",
+          "kind",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AdminTaskDto": {
         "required": [
           "id",
@@ -3787,6 +4976,77 @@
           }
         }
       },
+      "ClientHistoryDto": {
+        "required": [
+          "client",
+          "consultations"
+        ],
+        "type": "object",
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ClientView"
+          },
+          "consultations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryItemDto"
+            }
+          }
+        }
+      },
+      "ClientView": {
+        "required": [
+          "id",
+          "fullName",
+          "category",
+          "enterprise",
+          "department",
+          "position",
+          "source",
+          "enterpriseId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "enterprise": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "position": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CommentDto": {
         "required": [
           "id",
@@ -3831,6 +5091,202 @@
         "properties": {
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "ConsentDto": {
+        "required": [
+          "version",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsultationCardDto": {
+        "required": [
+          "consultation",
+          "viewers"
+        ],
+        "type": "object",
+        "properties": {
+          "consultation": {
+            "$ref": "#/components/schemas/ConsultationDto"
+          },
+          "viewers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ConsultationDto": {
+        "required": [
+          "id",
+          "bookingId",
+          "client",
+          "staffId",
+          "staffName",
+          "heldOn",
+          "startsAt",
+          "format",
+          "visitType",
+          "category",
+          "topicCode",
+          "veteranStage",
+          "durationMin",
+          "status",
+          "hasNotes",
+          "isMine",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookingId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientView"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "visitType": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "topicCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "veteranStage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "durationMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "hasNotes": {
+            "type": "boolean"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "ConsultationListItemDto": {
+        "required": [
+          "id",
+          "clientId",
+          "clientName",
+          "staffId",
+          "staffName",
+          "heldOn",
+          "format",
+          "visitType",
+          "topicCode",
+          "status",
+          "isMine"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "format": {
+            "type": "string"
+          },
+          "visitType": {
+            "type": "string"
+          },
+          "topicCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
           }
         }
       },
@@ -3900,6 +5356,38 @@
           }
         }
       },
+      "CreateBookingRequest": {
+        "required": [
+          "slotId",
+          "format",
+          "request",
+          "consentVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "format": {
+            "type": "string"
+          },
+          "request": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "consentVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "CreateCandidateRequest": {
         "required": [
           "fullName",
@@ -3941,6 +5429,63 @@
           "consentGivenOn": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "CreateConsultationRequest": {
+        "required": [
+          "bookingId",
+          "clientId",
+          "personId",
+          "manualClient",
+          "startsAt",
+          "format"
+        ],
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "manualClient": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManualClientRequest"
+              }
+            ]
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3998,6 +5543,41 @@
           }
         }
       },
+      "CreateSlotRequest": {
+        "required": [
+          "staffId",
+          "startsAt",
+          "endsAt",
+          "formats"
+        ],
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "formats": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "CriterionItem": {
         "required": [
           "key",
@@ -4016,6 +5596,57 @@
           "description": {
             "maxLength": 300,
             "type": "string"
+          }
+        }
+      },
+      "DashboardDto": {
+        "required": [
+          "todayBookings",
+          "upcomingBookings",
+          "draftConsultations",
+          "freeSlots",
+          "nextStartsAt"
+        ],
+        "type": "object",
+        "properties": {
+          "todayBookings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "upcomingBookings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "draftConsultations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSlots": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextStartsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -4189,6 +5820,130 @@
           }
         }
       },
+      "EmployeeHitDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "enterprise",
+          "department",
+          "position"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "enterprise": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "position": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "EnterpriseStatsDto": {
+        "required": [
+          "enterpriseId",
+          "enterprise",
+          "suppressed",
+          "display",
+          "consultations",
+          "uniqueClients",
+          "repeat",
+          "byFormat",
+          "byCategory",
+          "topics"
+        ],
+        "type": "object",
+        "properties": {
+          "enterpriseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterprise": {
+            "type": "string"
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "display": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "consultations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "uniqueClients": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "repeat": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byFormat": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StatCell"
+            }
+          },
+          "byCategory": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StatCell"
+            }
+          },
+          "topics": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TopicShareDto"
+            }
+          }
+        }
+      },
       "ExperienceItem": {
         "type": "object",
         "properties": {
@@ -4243,6 +5998,44 @@
           "checkbox",
           "list"
         ]
+      },
+      "FreeSlotDto": {
+        "required": [
+          "id",
+          "staffId",
+          "staffName",
+          "startsAt",
+          "endsAt",
+          "formats"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "GrantDto": {
         "required": [
@@ -4392,6 +6185,49 @@
                 "$ref": "#/components/schemas/QuestionnaireStatusInfo"
               }
             ]
+          }
+        }
+      },
+      "HistoryItemDto": {
+        "required": [
+          "id",
+          "heldOn",
+          "visitType",
+          "veteranStage",
+          "topicCode",
+          "format",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "visitType": {
+            "type": "string"
+          },
+          "veteranStage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "topicCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "format": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -4659,6 +6495,53 @@
           }
         }
       },
+      "ManualClientRequest": {
+        "required": [
+          "fullName",
+          "enterprise",
+          "department",
+          "position",
+          "category",
+          "enterpriseId"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "enterprise": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "position": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "MatchCandidatesRequest": {
         "required": [
           "fullName",
@@ -4735,6 +6618,20 @@
           }
         }
       },
+      "MeetingLinkRequest": {
+        "required": [
+          "link"
+        ],
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "MergeCandidateRequest": {
         "required": [
           "sourceId"
@@ -4776,6 +6673,118 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "MyBookingDto": {
+        "required": [
+          "id",
+          "startsAt",
+          "format",
+          "status",
+          "staffId",
+          "staffName",
+          "staffOffice",
+          "meetingLink",
+          "request",
+          "canChange",
+          "rescheduledFromId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "staffOffice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "request": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canChange": {
+            "type": "boolean"
+          },
+          "rescheduledFromId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "NotesDto": {
+        "required": [
+          "notes",
+          "request"
+        ],
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "request": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "NotesRequest": {
+        "required": [
+          "notes",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },
@@ -4877,6 +6886,73 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PatternResult": {
+        "required": [
+          "created",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "created": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skipped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PendingRetentionDto": {
+        "required": [
+          "id",
+          "staffId",
+          "heldOn",
+          "purgeOn",
+          "status",
+          "topicCode",
+          "isMine"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "purgeOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "topicCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isMine": {
+            "type": "boolean"
           }
         }
       },
@@ -5117,6 +7193,43 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "PublicStaffDto": {
+        "required": [
+          "id",
+          "name",
+          "formats",
+          "about",
+          "officeLocation"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officeLocation": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5647,6 +7760,18 @@
           }
         }
       },
+      "RescheduleRequest": {
+        "required": [
+          "slotId"
+        ],
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ResumeCurrentDto": {
         "required": [
           "fullName",
@@ -5843,6 +7968,110 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "ScheduleBookingDto": {
+        "required": [
+          "id",
+          "clientId",
+          "clientName",
+          "format",
+          "status",
+          "hasMeetingLink",
+          "consultationId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "hasMeetingLink": {
+            "type": "boolean"
+          },
+          "consultationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ScheduleItemDto": {
+        "required": [
+          "slotId",
+          "startsAt",
+          "endsAt",
+          "formats",
+          "slotStatus",
+          "booking"
+        ],
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slotStatus": {
+            "type": "string"
+          },
+          "booking": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleBookingDto"
+              }
+            ]
+          }
+        }
+      },
+      "ScheduleItemDtoList": {
+        "required": [
+          "staffId",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleItemDto"
             }
           }
         }
@@ -6306,6 +8535,108 @@
           }
         }
       },
+      "SlotDto": {
+        "required": [
+          "id",
+          "staffId",
+          "startsAt",
+          "endsAt",
+          "formats",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "SlotPatternRequest": {
+        "required": [
+          "staffId",
+          "weekdays",
+          "from",
+          "to",
+          "times",
+          "durationMin",
+          "formats"
+        ],
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "durationMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "formats": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "SourceDto": {
         "required": [
           "code",
@@ -6318,6 +8649,56 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "StaffDto": {
+        "required": [
+          "id",
+          "userId",
+          "kind",
+          "displayName",
+          "formats",
+          "officeLocation",
+          "about",
+          "active"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "officeLocation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "active": {
+            "type": "boolean"
           }
         }
       },
@@ -6452,6 +8833,64 @@
           }
         }
       },
+      "StatCell": {
+        "required": [
+          "value",
+          "suppressed"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StatsDto": {
+        "required": [
+          "period",
+          "from",
+          "to",
+          "minGroup",
+          "enterprises"
+        ],
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enterprises": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseStatsDto"
+            }
+          }
+        }
+      },
       "TaskStateDto": {
         "required": [
           "taskId",
@@ -6478,6 +8917,26 @@
           "deadlineAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TeamMemberDto": {
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
           }
         }
       },
@@ -6715,6 +9174,45 @@
           }
         }
       },
+      "TopicDto": {
+        "required": [
+          "code",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "TopicShareDto": {
+        "required": [
+          "code",
+          "title",
+          "share"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "share": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "TransitionDto": {
         "required": [
           "id",
@@ -6770,6 +9268,107 @@
           },
           "letterSent": {
             "type": "boolean"
+          }
+        }
+      },
+      "UpdateConsultationRequest": {
+        "required": [
+          "startsAt",
+          "format",
+          "visitType",
+          "category",
+          "topicCode",
+          "veteranStage",
+          "durationMin",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "visitType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "topicCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "veteranStage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "durationMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "UpdateStaffRequest": {
+        "required": [
+          "displayName",
+          "formats",
+          "officeLocation",
+          "about"
+        ],
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "officeLocation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6954,6 +9553,9 @@
     },
     {
       "name": "Portal"
+    },
+    {
+      "name": "Psychology"
     },
     {
       "name": "Agent"

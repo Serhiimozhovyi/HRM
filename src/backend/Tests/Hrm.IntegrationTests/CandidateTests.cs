@@ -19,7 +19,7 @@ public class CandidateTests(HrmFixture fx)
     [Fact]
     public async Task Migrations_are_idempotent_and_seed_stages_sources_and_pg_trgm()
     {
-        await MigrationRunner.Run(fx.Factory.Services);
+        await MigrationRunner.Run(fx.BuildMigrator());
 
         (await fx.Sql<int>("select count(*)::int as \"Value\" from recruit.pipeline_stage")).ShouldBe(9);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from recruit.candidate_source")).ShouldBe(10);

@@ -5,6 +5,7 @@ using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Persistence;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Hrm.IntegrationTests;
 
@@ -45,22 +46,34 @@ public static class Helpers
         return total;
     }
 
+    /// <summary>Скаляр першого рядка від імені власника БД (як DBA): стан таблиць, які закриті від hrm_app.</summary>
     public static async Task<T> Sql<T>(this HrmFixture fx, string sql)
     {
-        await using var scope = fx.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
-#pragma warning disable EF1002
-        return (await db.Database.SqlQueryRaw<T>(sql).ToListAsync()).Single();
-#pragma warning restore EF1002
+        await using var connection = new NpgsqlConnection(fx.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var cmd = new NpgsqlCommand(sql, connection);
+        var value = await cmd.ExecuteScalarAsync();
+        if (value is null or DBNull) return default!;
+        if (value is T typed) return typed;
+        var target = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        return (T)Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public static async Task Exec(this HrmFixture fx, string sql)
     {
-        await using var scope = fx.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
-#pragma warning disable EF1002
-        await db.Database.ExecuteSqlRawAsync(sql);
-#pragma warning restore EF1002
+        await using var connection = new NpgsqlConnection(fx.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var cmd = new NpgsqlCommand(sql, connection);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>SQL від імені заданої ролі БД (перевірка прав: permission denied).</summary>
+    public static async Task ExecAs(this HrmFixture fx, string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var cmd = new NpgsqlCommand(sql, connection);
+        await cmd.ExecuteNonQueryAsync();
     }
 }
 

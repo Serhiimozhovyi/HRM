@@ -1,0 +1,112 @@
+using Microsoft.Extensions.Logging;
+using Hrm.Modules.Psychology.Application;
+using Hrm.Modules.Psychology.Endpoints;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Security;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Hrm.Modules.Psychology;
+
+public static class PsychologyPermissions
+{
+    public const string Workspace = "psych.workspace";
+    public const string StaffManage = "psych.staff.manage";
+    public const string BookingSelf = "psych.booking.self";
+    public const string StatsRead = "psych.stats.read";
+}
+
+/// <summary>
+/// Психологічна підтримка: запис працівника на консультацію й картка консультації (ADR-0014, SDR-0001). Окрема схема <c>psych</c>,
+/// окрема роль БД <c>hrm_psych</c>, окремі ключі шифрування, власні журнали й outbox. Жодна інша схема й жоден інший модуль не
+/// бачать її даних; назовні — лише сигнали без змісту (<see cref="Hrm.Modules.Notifications.Contracts.IUserNotifications"/>).
+/// </summary>
+public sealed class PsychologyModule : ModuleBase
+{
+    public const string StatsRead = PsychologyPermissions.StatsRead;
+
+    public static readonly IsolatedSchemaRole Isolation = new("hrm_psych", "psych", ["change_log", "access_log"]);
+
+    public static readonly FeatureDefinition Main = new(
+        "psych", "—", "Психологічна підтримка",
+        "Вмикає кабінет психолога й запис працівників: розклад, картки консультацій. Вимкнено — ендпоінти /api/v1/psych відповідають 404. Вмикати лише після перевірки ролей БД (deploy/README.md).");
+
+    public static readonly FeatureDefinition SelfBooking = new(
+        "psych.self-booking", "—", "Самозапис працівників на консультацію",
+        "Дозволяє працівнику бачити вільні слоти й записуватись, переносити та скасовувати запис. Вимкнено — записує лише психолог.");
+
+    public static readonly FeatureDefinition Reminders = new(
+        "psych.reminders", "—", "Нагадування про консультації",
+        "Вмикає джобу psych-reminders: нагадування за день і за 2 години (лише дата, час і формат). Вимкнено — джоба нічого не робить.");
+
+    public static readonly FeatureDefinition Stats = new(
+        "psych.stats", "—", "Агрегована статистика для HR",
+        "Показує HR і керівництву агрегати по підприємствах (без імен; групи менше за поріг приховано). Вимкнено — ендпоінт відповідає 404.");
+
+    public static readonly FeatureDefinition Retention = new(
+        "psych.retention", "—", "Ретенція даних психологічної підтримки",
+        "Вмикає нічну джобу psych-retention: знищує картки старші за Settings psych.retention.years (3 роки) і журнали. Вимкнено — джоба лише попереджає в логах.");
+
+    public override string Name => "Psychology";
+    public override string Schema => "psych";
+    public override Type DbContextType => typeof(PsychDbContext);
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention];
+
+    public override IReadOnlyList<Permission> Permissions =>
+    [
+        new(PsychologyPermissions.Workspace, "Кабінет психолога: розклад, картки консультацій", Isolated: true),
+        new(PsychologyPermissions.StaffManage, "Керування складом психологів (головний психолог)", Isolated: true),
+        new(PsychologyPermissions.BookingSelf, "Запис працівника на консультацію психолога"),
+        new(PsychologyPermissions.StatsRead, "Агрегована статистика психологічної підтримки")
+    ];
+
+    public override void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddHrmDbContext<PsychDbContext>(configuration, Schema, "HrmPsych");
+        services.TryAddSingleton<IOutboxEventRegistry<PsychDbContext>>(new LocalEventRegistry<PsychDbContext>(typeof(PsychologyModule).Assembly));
+        services.AddScoped(sp => new OutboxDispatcher<PsychDbContext>(
+            sp, sp.GetRequiredService<PsychDbContext>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IOutboxEventRegistry<PsychDbContext>>(), sp.GetRequiredService<ILogger<OutboxDispatcher<PsychDbContext>>>()));
+        services.AddDomainFieldProtection(configuration, FieldProtectionRegistration.PsychKey, "Psychology:Encryption", "psych");
+        services.AddSingleton(Isolation);
+        services.AddSingleton(PsychRoleGrants.Script);
+
+        services.AddSingleton<PsychAvailability>();
+        services.AddScoped<PsychCrypto>();
+        services.AddScoped<PsychGate>();
+        services.AddScoped<PsychAccessLogger>();
+        services.AddScoped<PsychSettings>();
+        services.AddScoped<ClientService>();
+        services.AddScoped<SelfBookingService>();
+        services.AddScoped<ScheduleService>();
+        services.AddScoped<ConsultationService>();
+        services.AddScoped<StaffService>();
+        services.AddScoped<StatsService>();
+        services.AddScoped<PsychNotifier>();
+        services.AddScoped<PsychReadService>();
+        services.AddScoped<IPsychJobs, PsychJobs>();
+        services.AddSingleton<PsychBootstrap>();
+        services.AddScoped<IFeatureGuard, PsychFeatureGuard>();
+        services.AddHandlersFrom(typeof(PsychologyModule).Assembly);
+    }
+
+    public override void AddWebServices(IServiceCollection services, IConfiguration configuration) =>
+        services.AddHostedService<PsychBootstrapService>();
+
+    public override void MapEndpoints(IEndpointRouteBuilder endpoints) => PsychEndpoints.Map(endpoints);
+}
+
+/// <summary>Тогли <c>psych*</c> не вмикаються, поки модуль недоступний (ключі, рядок HrmPsych, ізоляція ролей БД).</summary>
+internal sealed class PsychFeatureGuard(PsychAvailability availability) : IFeatureGuard
+{
+    public async Task EnsureCanEnable(string key, CancellationToken ct = default)
+    {
+        if (!key.StartsWith("psych", StringComparison.Ordinal)) return;
+        availability.Invalidate();
+        if (await availability.Problem(ct) is { } problem)
+            throw new Hrm.Platform.Domain.AppException(problem, "Психологічна підтримка недоступна: перевірте ключі шифрування, рядок HrmPsych і ролі БД.");
+    }
+}

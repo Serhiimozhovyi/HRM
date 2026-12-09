@@ -3,6 +3,46 @@
 Локальний стенд — [`local/README.md`](local/README.md). Тут — що потрібно від DBA та адміністратора Key Vault у
 PredProd/Prod для хостів, особливо для публічного `Hrm.Public` (анкета кандидата, SDR-0001 п. 1, ADR-0010).
 
+## Ролі БД `hrm_migrator`, `hrm_app`, `hrm_psych` (для DBA)
+
+Застосунок працює не від імені власника схем (SDR-0001 п. 1, ADR-0014). Три ролі, три рядки підключення:
+
+| Роль | Хто використовує | Рядок (Key Vault) | Права |
+|---|---|---|---|
+| `hrm_migrator` | лише Hrm.Migrator | `hrm--ConnectionStrings--HrmMigrator` | власник усіх схем і таблиць; DDL, `CREATE ROLE` бажано |
+| `hrm_app` | Hrm.Web, Hrm.Worker | `hrm--ConnectionStrings--Hrm` | `usage` на схеми, `select/insert/update/delete` на таблиці всіх схем модулів, окрім `psych`; `audit.*` — лише `select, insert`; `__ef_migrations_history` — нічого; жодних прав у `psych` |
+| `hrm_psych` | модуль Psychology у Web і Worker | `hrm--ConnectionStrings--HrmPsych` | лише схема `psych`: DML на таблиці, `psych.change_log` і `psych.access_log` — лише `select, insert`; `execute` на `psych.purge_logs`; нічого поза `psych` |
+
+Скрипти грантів (`AppRoleGrants`, `PsychRoleGrants`) Мігратор виконує при кожному запуску й одразу перевіряє матрицю через
+`has_schema_privilege`/`has_table_privilege`; порушення (напр. `hrm_app` має права на `psych`, `hrm_psych` бачить `recruit`,
+роль — власник таблиць чи superuser) **зупиняють деплой**. Hrm.Web і Worker повторюють перевірку під своїми підключеннями:
+при порушенні ендпоінти `/api/v1/psych` відповідають 503 `psych_isolation_broken`, джоби Psychology не працюють, решта
+застосунку працює. Скрипт `hrm_app` обходить усі схеми, тож нові модулі (напр. `onboard`) не потребують окремих грантів.
+
+Що робить DBA один раз на середовище (без `CREATEROLE` у `hrm_migrator` — ролі створює DBA, інакше Мігратор створить їх сам без входу):
+
+```sql
+create role hrm_app   login password '<з генератора, лише Key Vault>';
+create role hrm_psych login password '<інший пароль>';
+grant connect on database <db> to hrm_app, hrm_psych;
+-- hrm_migrator: власник БД/схем; без SUPERUSER
+```
+
+Секрети Psychology (Key Vault, префікс `hrm--`, ті самі хости Web/Worker/Migrator; `Hrm.Public` їх не отримує):
+
+| Секрет | Що це |
+|---|---|
+| `hrm--ConnectionStrings--HrmPsych` | Рядок ролі `hrm_psych` |
+| `hrm--ConnectionStrings--HrmMigrator` | Рядок ролі `hrm_migrator` (лише Migrator) |
+| `hrm--Psychology--Encryption--FieldKey`, `...FieldKeyVersion`, `...RetiredFieldKeys--<версія>`, `...BlindIndexKey` | Власні ключі модуля, **інші**, ніж `hrm--Encryption--*` (HKDF-домен `psych`) |
+| `hrm--Psychology--BootstrapLeads--0`, `--1`, … | `sub` із Keycloak перших головних психологів (зміна лише PR з рев'ю) |
+
+Без `HrmPsych` або ключів модуль недоступний (503 `psych_unavailable`), решта застосунку працює; тогли `psych*` не вмикаються.
+
+Перевірка після розгортання (під відповідною роллю; усі три мають завершитися `permission denied`):
+`select count(*) from psych.client;` під `hrm_app`; `select count(*) from recruit.application;` під `hrm_psych`;
+`update psych.access_log set reason = null;` під `hrm_psych`. Матрицю також видно в журналі Мігратора.
+
 ## Роль БД `hrm_public` (для DBA)
 
 `Hrm.Public` працює з інтернету й підключається до PostgreSQL окремою роллю `hrm_public` з мінімальними правами.

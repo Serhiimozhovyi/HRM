@@ -72,7 +72,7 @@ public static class HandlerRegistration
             foreach (var itf in type.GetInterfaces().Where(i => i.IsGenericType))
             {
                 var def = itf.GetGenericTypeDefinition();
-                if (def == typeof(IIntegrationEventHandler<>))
+                if (def == typeof(IIntegrationEventHandler<>) && !typeof(ILocalIntegrationEvent).IsAssignableFrom(itf.GetGenericArguments()[0]))
                     IntegrationEventRegistry.Register(itf.GetGenericArguments()[0]);
                 if (def == typeof(ICommandHandler<,>) || def == typeof(IQueryHandler<,>)
                     || def == typeof(IIntegrationEventHandler<>) || def == typeof(IValidator<>))

@@ -5,9 +5,11 @@ using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.Files;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Org;
+using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Settings;
 using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
 
 namespace Hrm.Platform.Web;
 
@@ -27,7 +29,8 @@ public static class ModuleCatalog
         new NotificationsModule(),
         new AiTasksModule(),
         new RecruitingModule(),
-        new CandidatePortalModule()
+        new CandidatePortalModule(),
+        new PsychologyModule()
     ];
 
     public static IServiceCollection AddHrmModules(this IServiceCollection services, IConfiguration configuration)
@@ -35,6 +38,8 @@ public static class ModuleCatalog
         services.AddSingleton(new PermissionCatalog(All.SelectMany(m => m.Permissions).ToList()));
         services.AddSingleton(new FeatureCatalog(All.SelectMany(m => m.Features).ToList()));
         foreach (var module in All) module.AddServices(services, configuration);
+        // Гранти hrm_app обходять усі схеми БД, окрім ізольованих: новий модуль не потребує правок тут.
+        services.AddSingleton(sp => AppRoleGrants.Create(sp.GetServices<IsolatedSchemaRole>()));
         return services;
     }
 

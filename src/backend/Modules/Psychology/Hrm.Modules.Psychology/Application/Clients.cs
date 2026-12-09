@@ -1,0 +1,117 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Psychology.Application;
+
+public sealed record ManualClientRequest(string FullName, string? Enterprise, string? Department, string? Position, string? Category, Guid? EnterpriseId);
+
+public sealed record ClientView(Guid Id, string FullName, string Category, string? Enterprise, string? Department, string? Position, string Source, Guid? EnterpriseId);
+
+/// <summary>Клієнти служби: прив'язка до користувача/особи Org лише через HMAC; ім'я, ідентичність і знімок Org — шифротекст.</summary>
+public sealed class ClientService(
+    PsychDbContext db, PsychCrypto crypto, IAccessDirectory access, IEmployeeDirectory org, TimeProvider time)
+{
+    public const string SourceOneC = "1c";
+    public const string SourceManual = "manual";
+
+    public Task<Client?> FindByUser(Guid userId, CancellationToken ct) =>
+        db.Clients.FirstOrDefaultAsync(c => c.UserHash == crypto.UserHash(userId), ct);
+
+    /// <summary>Клієнт-працівник за користувачем HRM; створюється при першому записі зі згодою (версія перевіряється викликачем).</summary>
+    public async Task<Client> EnsureForUser(Guid userId, Guid? employeeId, int consentVersion, CancellationToken ct)
+    {
+        var existing = await FindByUser(userId, ct);
+        var now = time.GetUtcNow();
+        if (existing is not null)
+        {
+            if (existing.ConsentVersion < consentVersion)
+            {
+                existing.AcceptConsent(consentVersion, now, ConsentSources.SelfService);
+                await db.SaveChangesAsync(ct);
+            }
+            return existing;
+        }
+
+        var name = (await access.GetUsers([userId], ct)).FirstOrDefault()?.Name ?? "Працівник";
+        var card = employeeId is { } person ? await org.GetCard(person, ct) : null;
+        var client = new Client(crypto.UserHash(userId), person_hash(employeeId), card?.EnterpriseId, ClientCategories.Employee, consentVersion, now, ConsentSources.SelfService);
+        client.SetProtected(
+            crypto.ProtectJson("client", client.Id, "identity", new ClientIdentity(userId, employeeId)),
+            crypto.Protect("client", client.Id, "name", card?.FullName ?? name),
+            crypto.ProtectJson("client", client.Id, "org", Snapshot(card)));
+        db.Clients.Add(client);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return client;
+        }
+        catch (Exception ex) when (PsychErrors.IsUnique(ex))
+        {
+            // Дві одночасні перші спроби одного користувача: другий бере вже створеного клієнта.
+            db.Entry(client).State = EntityState.Detached;
+            var winner = await FindByUser(userId, ct);
+            if (winner is null) throw;
+            return winner;
+        }
+
+        string? person_hash(Guid? id) => id is { } p ? crypto.PersonHash(p) : null;
+    }
+
+    /// <summary>Клієнт за особою Org (звернення без запису): згода усна, її фіксує психолог.</summary>
+    public async Task<Client> EnsureForPerson(Guid personId, int consentVersion, CancellationToken ct)
+    {
+        var hash = crypto.PersonHash(personId);
+        var existing = await db.Clients.FirstOrDefaultAsync(c => c.PersonHash == hash, ct);
+        if (existing is not null) return existing;
+        var card = await org.GetCard(personId, ct) ?? throw new NotFoundException("person_not_found", "Працівника в Org не знайдено.");
+        var client = new Client(null, hash, card.EnterpriseId, ClientCategories.Employee, consentVersion, time.GetUtcNow(), ConsentSources.Psychologist);
+        client.SetProtected(
+            crypto.ProtectJson("client", client.Id, "identity", new ClientIdentity(null, personId)),
+            crypto.Protect("client", client.Id, "name", card.FullName),
+            crypto.ProtectJson("client", client.Id, "org", Snapshot(card)));
+        db.Clients.Add(client);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return client;
+        }
+        catch (Exception ex) when (PsychErrors.IsUnique(ex))
+        {
+            db.Entry(client).State = EntityState.Detached;
+            return await db.Clients.FirstAsync(c => c.PersonHash == hash, ct);
+        }
+    }
+
+    public async Task<Client> CreateManual(ManualClientRequest request, int consentVersion, CancellationToken ct)
+    {
+        var name = request.FullName?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 300) throw PsychErrors.Invalid("Вкажіть ПІБ (до 300 символів).");
+        var category = request.Category ?? ClientCategories.Employee;
+        if (category is not (ClientCategories.Employee or ClientCategories.Veteran)) throw PsychErrors.Invalid("Категорія: employee або veteran.");
+        var client = new Client(null, null, request.EnterpriseId, category, consentVersion, time.GetUtcNow(), ConsentSources.Psychologist);
+        client.SetProtected(
+            crypto.ProtectJson("client", client.Id, "identity", new ClientIdentity(null, null)),
+            crypto.Protect("client", client.Id, "name", name),
+            crypto.ProtectJson("client", client.Id, "org", new OrgSnapshot(request.Enterprise, request.Department, request.Position, SourceManual)));
+        db.Clients.Add(client);
+        await db.SaveChangesAsync(ct);
+        return client;
+    }
+
+    public ClientView Describe(Client c)
+    {
+        var snapshot = crypto.UnprotectJson<OrgSnapshot>("client", c.Id, "org", c.OrgSnapshotProtected) ?? new OrgSnapshot(null, null, null, SourceManual);
+        return new ClientView(c.Id, crypto.Unprotect("client", c.Id, "name", c.NameProtected), c.Category,
+            snapshot.Enterprise, snapshot.Department, snapshot.Position, snapshot.Source, c.EnterpriseId);
+    }
+
+    public ClientIdentity Identity(Client c) =>
+        crypto.UnprotectJson<ClientIdentity>("client", c.Id, "identity", c.IdentityProtected) ?? new ClientIdentity(null, null);
+
+    private static OrgSnapshot Snapshot(EmployeeCard? card) =>
+        card is null ? new OrgSnapshot(null, null, null, SourceManual) : new OrgSnapshot(card.EnterpriseName, card.DepartmentName, card.PositionName, SourceOneC);
+}

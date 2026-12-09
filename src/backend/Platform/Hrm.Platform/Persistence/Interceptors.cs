@@ -105,7 +105,7 @@ public sealed class HrmSaveChangesInterceptor(
 
             foreach (var evt in entry.Entity.IntegrationEvents)
             {
-                var message = OutboxMessage.From(evt, now, correlation.Id);
+                var message = OutboxMessage.From(evt, now, correlation.Id, db.EventName(evt.GetType()));
                 db.OutboxMessages.Add(message);
                 added.Add(message);
             }
@@ -149,7 +149,7 @@ public sealed class HrmSaveChangesInterceptor(
                 EntityState.Deleted => "delete",
                 _ => "update"
             },
-            Changes = AuditDiff.Build(fields),
+            Changes = db.AuditValues ? AuditDiff.Build(fields) : AuditDiff.BuildNames(fields),
             UserId = actor.AgentClientId is { } agent ? $"agent:{agent}" : user.UserId?.ToString() ?? "system",
             OccurredAt = now,
             CorrelationId = correlation.Id
