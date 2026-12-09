@@ -20,6 +20,21 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/recruiting/recruiting.routes').then((m) => m.RECRUITING_ROUTES),
       },
       {
+        path: 'recruiting/vacancies',
+        canActivate: [permissionGuard(PERMISSIONS.vacancyRead)],
+        loadChildren: () => import('./modules/recruiting/vacancies/vacancies.routes').then((m) => m.VACANCY_ROUTES),
+      },
+      {
+        path: 'recruiting/candidates',
+        canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
+        loadChildren: () => import('./modules/recruiting/candidates/candidates.routes').then((m) => m.CANDIDATE_ROUTES),
+      },
+      {
+        path: 'recruiting/applications/:id',
+        canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
+        loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
+      },
+      {
         path: 'org/import',
         canActivate: [permissionGuard(PERMISSIONS.orgImport)],
         loadComponent: () => import('./modules/org/org-import').then((m) => m.OrgImport),

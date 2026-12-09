@@ -51,7 +51,9 @@ export class Shell {
       g('work', [{ label: t('nav.items.home'), icon: 'home', link: '/' }, off('bell', 'inbox')]),
       g('recruiting', [
         ...slice('file-text', 'requisitions', '/recruiting/requisitions', PERMISSIONS.requisitionRead),
-        off('briefcase', 'vacancies'), off('users', 'candidates'), off('calendar', 'interviews'),
+        ...slice('briefcase', 'vacancies', '/recruiting/vacancies', PERMISSIONS.vacancyRead),
+        ...slice('users', 'candidates', '/recruiting/candidates', PERMISSIONS.candidateRead),
+        off('calendar', 'interviews'),
       ]),
       g('staff', [
         ...slice('file-up', 'orgImport', '/org/import', PERMISSIONS.orgImport),

@@ -10,22 +10,76 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { addApplicationComment } from '../fn/recruiting/add-application-comment';
+import { AddApplicationComment$Params } from '../fn/recruiting/add-application-comment';
+import { addPublication } from '../fn/recruiting/add-publication';
+import { AddPublication$Params } from '../fn/recruiting/add-publication';
+import { addScorecard } from '../fn/recruiting/add-scorecard';
+import { AddScorecard$Params } from '../fn/recruiting/add-scorecard';
+import { ApplicationDto } from '../models/application-dto';
+import { applyCandidate } from '../fn/recruiting/apply-candidate';
+import { ApplyCandidate$Params } from '../fn/recruiting/apply-candidate';
 import { approveRequisition } from '../fn/recruiting/approve-requisition';
 import { ApproveRequisition$Params } from '../fn/recruiting/approve-requisition';
+import { BoardDto } from '../models/board-dto';
+import { CandidateDto } from '../models/candidate-dto';
+import { CandidateFileDto } from '../models/candidate-file-dto';
+import { CandidateMatchDto } from '../models/candidate-match-dto';
+import { CommentDto } from '../models/comment-dto';
+import { createCandidate } from '../fn/recruiting/create-candidate';
+import { CreateCandidate$Params } from '../fn/recruiting/create-candidate';
 import { createRequisition } from '../fn/recruiting/create-requisition';
 import { CreateRequisition$Params } from '../fn/recruiting/create-requisition';
+import { decideApplication } from '../fn/recruiting/decide-application';
+import { DecideApplication$Params } from '../fn/recruiting/decide-application';
+import { DecisionDto } from '../models/decision-dto';
+import { getApplication } from '../fn/recruiting/get-application';
+import { GetApplication$Params } from '../fn/recruiting/get-application';
+import { getCandidate } from '../fn/recruiting/get-candidate';
+import { GetCandidate$Params } from '../fn/recruiting/get-candidate';
+import { getPublicationText } from '../fn/recruiting/get-publication-text';
+import { GetPublicationText$Params } from '../fn/recruiting/get-publication-text';
 import { getRequisition } from '../fn/recruiting/get-requisition';
 import { GetRequisition$Params } from '../fn/recruiting/get-requisition';
+import { getVacancy } from '../fn/recruiting/get-vacancy';
+import { GetVacancy$Params } from '../fn/recruiting/get-vacancy';
+import { getVacancyBoard } from '../fn/recruiting/get-vacancy-board';
+import { GetVacancyBoard$Params } from '../fn/recruiting/get-vacancy-board';
+import { HiringCardDto } from '../models/hiring-card-dto';
+import { LetterPreviewDto } from '../models/letter-preview-dto';
+import { listCandidates } from '../fn/recruiting/list-candidates';
+import { ListCandidates$Params } from '../fn/recruiting/list-candidates';
 import { listRequisitions } from '../fn/recruiting/list-requisitions';
 import { ListRequisitions$Params } from '../fn/recruiting/list-requisitions';
+import { listSources } from '../fn/recruiting/list-sources';
+import { ListSources$Params } from '../fn/recruiting/list-sources';
+import { listStages } from '../fn/recruiting/list-stages';
+import { ListStages$Params } from '../fn/recruiting/list-stages';
 import { listVacancies } from '../fn/recruiting/list-vacancies';
 import { ListVacancies$Params } from '../fn/recruiting/list-vacancies';
+import { matchCandidates } from '../fn/recruiting/match-candidates';
+import { MatchCandidates$Params } from '../fn/recruiting/match-candidates';
+import { mergeCandidates } from '../fn/recruiting/merge-candidates';
+import { MergeCandidates$Params } from '../fn/recruiting/merge-candidates';
+import { moveApplication } from '../fn/recruiting/move-application';
+import { MoveApplication$Params } from '../fn/recruiting/move-application';
+import { PageOfCandidateListItemDto } from '../models/page-of-candidate-list-item-dto';
 import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
+import { previewLetter } from '../fn/recruiting/preview-letter';
+import { PreviewLetter$Params } from '../fn/recruiting/preview-letter';
+import { PublicationDto } from '../models/publication-dto';
+import { PublicationTextDto } from '../models/publication-text-dto';
 import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
+import { ScorecardDto } from '../models/scorecard-dto';
+import { SourceDto } from '../models/source-dto';
+import { StageDto } from '../models/stage-dto';
 import { submitRequisition } from '../fn/recruiting/submit-requisition';
 import { SubmitRequisition$Params } from '../fn/recruiting/submit-requisition';
+import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
+import { UploadCandidateFile$Params } from '../fn/recruiting/upload-candidate-file';
+import { VacancyDetailDto } from '../models/vacancy-detail-dto';
 import { VacancyDto } from '../models/vacancy-dto';
 
 @Injectable({ providedIn: 'root' })
@@ -220,6 +274,519 @@ export class RecruitingService extends BaseService {
     const resp = this.listVacancies$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<VacancyDto>>): Array<VacancyDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listStages()` */
+  static readonly ListStagesPath = '/api/v1/recruiting/stages';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listStages()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listStages$Response(params?: ListStages$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StageDto>>> {
+    const obs = listStages(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listStages$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listStages(params?: ListStages$Params, context?: HttpContext): Observable<Array<StageDto>> {
+    const resp = this.listStages$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StageDto>>): Array<StageDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listSources()` */
+  static readonly ListSourcesPath = '/api/v1/recruiting/sources';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listSources()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listSources$Response(params?: ListSources$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<SourceDto>>> {
+    const obs = listSources(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listSources$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listSources(params?: ListSources$Params, context?: HttpContext): Observable<Array<SourceDto>> {
+    const resp = this.listSources$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<SourceDto>>): Array<SourceDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listCandidates()` */
+  static readonly ListCandidatesPath = '/api/v1/recruiting/candidates';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listCandidates()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCandidates$Response(params?: ListCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<PageOfCandidateListItemDto>> {
+    const obs = listCandidates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listCandidates$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCandidates(params?: ListCandidates$Params, context?: HttpContext): Observable<PageOfCandidateListItemDto> {
+    const resp = this.listCandidates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PageOfCandidateListItemDto>): PageOfCandidateListItemDto => r.body)
+    );
+  }
+
+  /** Path part for operation `createCandidate()` */
+  static readonly CreateCandidatePath = '/api/v1/recruiting/candidates';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createCandidate()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createCandidate$Response(params: CreateCandidate$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = createCandidate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createCandidate$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createCandidate(params: CreateCandidate$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.createCandidate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getCandidate()` */
+  static readonly GetCandidatePath = '/api/v1/recruiting/candidates/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getCandidate()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCandidate$Response(params: GetCandidate$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = getCandidate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getCandidate$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCandidate(params: GetCandidate$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.getCandidate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `matchCandidates()` */
+  static readonly MatchCandidatesPath = '/api/v1/recruiting/candidates/match';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `matchCandidates()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  matchCandidates$Response(params: MatchCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<CandidateMatchDto>>> {
+    const obs = matchCandidates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `matchCandidates$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  matchCandidates(params: MatchCandidates$Params, context?: HttpContext): Observable<Array<CandidateMatchDto>> {
+    const resp = this.matchCandidates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<CandidateMatchDto>>): Array<CandidateMatchDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `mergeCandidates()` */
+  static readonly MergeCandidatesPath = '/api/v1/recruiting/candidates/{id}/merge';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `mergeCandidates()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  mergeCandidates$Response(params: MergeCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = mergeCandidates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `mergeCandidates$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  mergeCandidates(params: MergeCandidates$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.mergeCandidates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `uploadCandidateFile()` */
+  static readonly UploadCandidateFilePath = '/api/v1/recruiting/candidates/{id}/files';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `uploadCandidateFile()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  uploadCandidateFile$Response(params: UploadCandidateFile$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateFileDto>> {
+    const obs = uploadCandidateFile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `uploadCandidateFile$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  uploadCandidateFile(params: UploadCandidateFile$Params, context?: HttpContext): Observable<CandidateFileDto> {
+    const resp = this.uploadCandidateFile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateFileDto>): CandidateFileDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getVacancy()` */
+  static readonly GetVacancyPath = '/api/v1/recruiting/vacancies/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getVacancy()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getVacancy$Response(params: GetVacancy$Params, context?: HttpContext): Observable<StrictHttpResponse<VacancyDetailDto>> {
+    const obs = getVacancy(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getVacancy$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getVacancy(params: GetVacancy$Params, context?: HttpContext): Observable<VacancyDetailDto> {
+    const resp = this.getVacancy$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<VacancyDetailDto>): VacancyDetailDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getVacancyBoard()` */
+  static readonly GetVacancyBoardPath = '/api/v1/recruiting/vacancies/{id}/board';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getVacancyBoard()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getVacancyBoard$Response(params: GetVacancyBoard$Params, context?: HttpContext): Observable<StrictHttpResponse<BoardDto>> {
+    const obs = getVacancyBoard(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getVacancyBoard$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getVacancyBoard(params: GetVacancyBoard$Params, context?: HttpContext): Observable<BoardDto> {
+    const resp = this.getVacancyBoard$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<BoardDto>): BoardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `applyCandidate()` */
+  static readonly ApplyCandidatePath = '/api/v1/recruiting/vacancies/{id}/applications';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `applyCandidate()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applyCandidate$Response(params: ApplyCandidate$Params, context?: HttpContext): Observable<StrictHttpResponse<ApplicationDto>> {
+    const obs = applyCandidate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `applyCandidate$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applyCandidate(params: ApplyCandidate$Params, context?: HttpContext): Observable<ApplicationDto> {
+    const resp = this.applyCandidate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ApplicationDto>): ApplicationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `addPublication()` */
+  static readonly AddPublicationPath = '/api/v1/recruiting/vacancies/{id}/publications';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addPublication()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addPublication$Response(params: AddPublication$Params, context?: HttpContext): Observable<StrictHttpResponse<PublicationDto>> {
+    const obs = addPublication(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addPublication$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addPublication(params: AddPublication$Params, context?: HttpContext): Observable<PublicationDto> {
+    const resp = this.addPublication$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PublicationDto>): PublicationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPublicationText()` */
+  static readonly GetPublicationTextPath = '/api/v1/recruiting/vacancies/{id}/publication-text';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPublicationText()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPublicationText$Response(params: GetPublicationText$Params, context?: HttpContext): Observable<StrictHttpResponse<PublicationTextDto>> {
+    const obs = getPublicationText(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPublicationText$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPublicationText(params: GetPublicationText$Params, context?: HttpContext): Observable<PublicationTextDto> {
+    const resp = this.getPublicationText$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PublicationTextDto>): PublicationTextDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getApplication()` */
+  static readonly GetApplicationPath = '/api/v1/recruiting/applications/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getApplication()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getApplication$Response(params: GetApplication$Params, context?: HttpContext): Observable<StrictHttpResponse<HiringCardDto>> {
+    const obs = getApplication(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getApplication$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getApplication(params: GetApplication$Params, context?: HttpContext): Observable<HiringCardDto> {
+    const resp = this.getApplication$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<HiringCardDto>): HiringCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `moveApplication()` */
+  static readonly MoveApplicationPath = '/api/v1/recruiting/applications/{id}/move';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `moveApplication()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  moveApplication$Response(params: MoveApplication$Params, context?: HttpContext): Observable<StrictHttpResponse<ApplicationDto>> {
+    const obs = moveApplication(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `moveApplication$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  moveApplication(params: MoveApplication$Params, context?: HttpContext): Observable<ApplicationDto> {
+    const resp = this.moveApplication$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ApplicationDto>): ApplicationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `previewLetter()` */
+  static readonly PreviewLetterPath = '/api/v1/recruiting/applications/{id}/letter-preview';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `previewLetter()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  previewLetter$Response(params: PreviewLetter$Params, context?: HttpContext): Observable<StrictHttpResponse<LetterPreviewDto>> {
+    const obs = previewLetter(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `previewLetter$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  previewLetter(params: PreviewLetter$Params, context?: HttpContext): Observable<LetterPreviewDto> {
+    const resp = this.previewLetter$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LetterPreviewDto>): LetterPreviewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `addScorecard()` */
+  static readonly AddScorecardPath = '/api/v1/recruiting/applications/{id}/scorecards';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addScorecard()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addScorecard$Response(params: AddScorecard$Params, context?: HttpContext): Observable<StrictHttpResponse<ScorecardDto>> {
+    const obs = addScorecard(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addScorecard$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addScorecard(params: AddScorecard$Params, context?: HttpContext): Observable<ScorecardDto> {
+    const resp = this.addScorecard$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ScorecardDto>): ScorecardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `addApplicationComment()` */
+  static readonly AddApplicationCommentPath = '/api/v1/recruiting/applications/{id}/comments';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addApplicationComment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addApplicationComment$Response(params: AddApplicationComment$Params, context?: HttpContext): Observable<StrictHttpResponse<CommentDto>> {
+    const obs = addApplicationComment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addApplicationComment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addApplicationComment(params: AddApplicationComment$Params, context?: HttpContext): Observable<CommentDto> {
+    const resp = this.addApplicationComment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CommentDto>): CommentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `decideApplication()` */
+  static readonly DecideApplicationPath = '/api/v1/recruiting/applications/{id}/decision';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `decideApplication()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  decideApplication$Response(params: DecideApplication$Params, context?: HttpContext): Observable<StrictHttpResponse<DecisionDto>> {
+    const obs = decideApplication(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `decideApplication$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  decideApplication(params: DecideApplication$Params, context?: HttpContext): Observable<DecisionDto> {
+    const resp = this.decideApplication$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DecisionDto>): DecisionDto => r.body)
     );
   }
 
