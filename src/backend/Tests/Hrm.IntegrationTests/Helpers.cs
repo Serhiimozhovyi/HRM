@@ -33,8 +33,16 @@ public static class Helpers
 
     public static async Task<int> Dispatch(this HrmFixture fx)
     {
-        await using var scope = fx.Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchBatch(CancellationToken.None);
+        // Тести ділять одну БД: забираємо пачки, доки черга не спорожніє, а не одну пачку.
+        var total = 0;
+        for (var i = 0; i < 50; i++)
+        {
+            await using var scope = fx.Factory.Services.CreateAsyncScope();
+            var count = await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchBatch(CancellationToken.None);
+            total += count;
+            if (count < OutboxDispatcher.BatchSize) break;
+        }
+        return total;
     }
 
     public static async Task<T> Sql<T>(this HrmFixture fx, string sql)

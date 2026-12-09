@@ -129,8 +129,9 @@ public class PlatformTests(HrmFixture fx)
     public async Task Undeliverable_outbox_message_is_retried_with_backoff_and_then_marked_dead()
     {
         var id = Guid.CreateVersion7();
-        await fx.Exec($"insert into platform.outbox_message (id, type, payload, status, attempts, created_at, next_attempt_at) values ('{id}', 'No.Such.Event, Nowhere', '[]', 'pending', 0, now(), now())");
+        await fx.Exec($"insert into platform.outbox_message (id, type, payload, status, attempts, created_at, next_attempt_at) values ('{id}', 'No.Such.Event, Nowhere', '[]', 'pending', 0, now() - interval '1 year', now())");
 
+        // Спільна тестова БД може мати понад пачку (100) інших подій; найстаріша дата ставить нашу першою в пачці.
         await fx.Dispatch();
         (await fx.Sql<int>($"select attempts as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBe(1);
         (await fx.Sql<bool>($"select next_attempt_at > now() + interval '10 seconds' as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBeTrue();
