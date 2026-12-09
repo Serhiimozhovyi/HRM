@@ -8,7 +8,7 @@ namespace Hrm.Modules.Org.Application;
 public sealed record DepartmentDto(Guid Id, Guid? ParentId, string Name, string Path, string? HeadName);
 
 public sealed record StaffingUnitDto(
-    Guid Id, Guid DepartmentId, string DepartmentName, string PositionName, decimal Rate, decimal? Salary, int Occupied);
+    Guid Id, Guid DepartmentId, string DepartmentName, string PositionName, decimal Rate, decimal? Salary, int Occupied, Guid? PositionId = null);
 
 public sealed record ListDepartmentsQuery : IQuery<IReadOnlyList<DepartmentDto>>;
 
@@ -58,11 +58,11 @@ internal sealed class ListStaffingUnitsHandler(OrgDbContext db, IDataScope scope
             orderby d.Path, p.Name
             select new
             {
-                u.Id, DepartmentId = d.Id, DepartmentName = d.Name, PositionName = p.Name, u.Rate, u.Salary,
+                u.Id, DepartmentId = d.Id, DepartmentName = d.Name, PositionName = p.Name, PositionId = (Guid?)p.Id, u.Rate, u.Salary,
                 Occupied = db.Employments.Count(e => e.StaffingUnitId == u.Id && e.EndDate == null)
             })
             .ToListAsync(ct);
         return rows.Select(r => new StaffingUnitDto(r.Id, r.DepartmentId, r.DepartmentName, r.PositionName, r.Rate,
-            salaryScope.Allows(r.DepartmentId) ? r.Salary : null, r.Occupied)).ToList();
+            salaryScope.Allows(r.DepartmentId) ? r.Salary : null, r.Occupied, r.PositionId)).ToList();
     }
 }

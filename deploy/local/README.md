@@ -46,6 +46,10 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `manager` | `manager-dev` | hiring_manager, піддерево «Комерційний департамент» |
 | `hradmin` | `hradmin-dev` | hr_admin, it_admin, область `all` |
 | `security` | `security-dev` | security, область `all` (розділ IV анкети, висновок СБ) |
+| `mentor` | `mentor-dev` | employee, область `own` (наставник у сідових справах адаптації) |
+| `it` | `it-dev` | it_admin, піддерево «Комерційний департамент» (задачі ІТ адаптації) |
+| `facilities` | `facilities-dev` | facilities, піддерево «Комерційний департамент» (задачі АГС адаптації) |
+| `newcomer` | `newcomer-dev` | employee, область `own`; підтверджений email `newcomer@talent-os.local` прив'язує до сідової справи |
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
 

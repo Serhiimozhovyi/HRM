@@ -78,11 +78,12 @@ public static class ApplicationStatuses
 
 /// <summary>
 /// Заявка кандидата на вакансію без персональних даних: достатньо, щоб прив'язати до неї форму. <see cref="CreatedBy"/> —
-/// автор заявки (область видимості own), <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>.
+/// автор заявки (область видимості own), <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>,
+/// <see cref="StaffingUnitId"/> — штатна одиниця заявки на підбір (null, якщо заявку не знайдено).
 /// </summary>
 public sealed record ApplicationRef(
     Guid ApplicationId, Guid CandidateId, Guid VacancyId, Guid DepartmentId, string VacancyTitle, string DepartmentName,
-    string StageCode, string Status, Guid? CreatedBy = null);
+    string StageCode, string Status, Guid? CreatedBy = null, Guid? StaffingUnitId = null);
 
 /// <summary>
 /// Пошук заявки за id без перевірки прав: викликач (інший модуль) сам перевіряє дозвіл і область підрозділу

@@ -34,6 +34,7 @@ public sealed class NotificationsModule : ModuleBase
         services.AddScoped<IEmailQueueProcessor, EmailQueueProcessor>();
         services.AddScoped<ILetterRenderer, LetterRenderer>();
         services.AddScoped<IExternalEmailQueue, ExternalEmailQueue>();
+        services.AddScoped<OnboardingNotifier>();
         services.AddHandlersFrom(typeof(NotificationsModule).Assembly);
     }
 

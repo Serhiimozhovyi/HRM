@@ -1,0 +1,141 @@
+using Hrm.Platform.Messaging;
+
+namespace Hrm.Modules.Onboarding.Contracts;
+
+/// <summary>Статуси справи новачка (<c>onboard.onboarding_case.status</c>).</summary>
+public static class CaseStatuses
+{
+    public const string Preboarding = "preboarding";
+    public const string Probation = "probation";
+    public const string Extended = "extended";
+    public const string Completed = "completed";
+    public const string Terminated = "terminated";
+    public const string Cancelled = "cancelled";
+
+    public static readonly IReadOnlyList<string> Active = [Preboarding, Probation, Extended];
+}
+
+/// <summary>Хто виконує задачу: роль (ІТ, АГВ, кадровик), керівник справи, наставник чи новачок.</summary>
+public static class AssigneeKinds
+{
+    public const string Role = "role";
+    public const string Manager = "manager";
+    public const string Mentor = "mentor";
+    public const string Newcomer = "newcomer";
+
+    public static readonly IReadOnlyList<string> All = [Role, Manager, Mentor, Newcomer];
+}
+
+public static class OnboardingRoles
+{
+    /// <summary>Нова роль «АГВ» (адміністративно-господарський відділ): робоче місце, пропуск, спецодяг.</summary>
+    public const string Facilities = "facilities";
+}
+
+public static class ProbationDecisions
+{
+    public const string Passed = "passed";
+    public const string Extended = "extended";
+    public const string TerminatedEarly = "terminated_early";
+}
+
+// ---- Події (лише id, коди й дати: без ПІБ, email, оцінок і коментарів) ----
+
+[IntegrationEvent("onboarding.case-created")]
+public sealed record OnboardingCaseCreated(Guid CaseId, Guid DepartmentId) : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.welcome-requested")]
+public sealed record WelcomeRequested(Guid CaseId, int Version) : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.task-assigned")]
+public sealed record OnboardingTaskAssigned(
+    Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly? DueDate)
+    : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.task-approval-requested")]
+public sealed record OnboardingTaskApprovalRequested(Guid TaskId, Guid CaseId, Guid DepartmentId, Guid? ManagerUserId) : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.task-due-soon")]
+public sealed record OnboardingTaskDueSoon(
+    Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly DueDate)
+    : IIntegrationEvent;
+
+/// <summary><see cref="Escalate"/> — прострочено понад поріг: повідомлення йде HRBP підрозділу.</summary>
+[IntegrationEvent("onboarding.task-overdue")]
+public sealed record OnboardingTaskOverdue(
+    Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly DueDate, bool Escalate)
+    : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.newcomer-started")]
+public sealed record NewcomerStarted(Guid CaseId, Guid? PersonId, Guid DepartmentId, DateOnly StartDate) : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.checkpoint-due")]
+public sealed record OnboardingCheckpointDue(Guid CheckpointId, Guid CaseId, Guid DepartmentId, int Day) : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.checkpoint-missed")]
+public sealed record OnboardingCheckpointMissed(Guid CheckpointId, Guid CaseId, Guid DepartmentId, int Day) : IIntegrationEvent;
+
+/// <summary>Нагадування керівнику про рішення по ВТ (за 14 і 3 дні до кінця); за 3 дні — ще HRBP.</summary>
+[IntegrationEvent("onboarding.probation-decision-due")]
+public sealed record ProbationDecisionDue(Guid CaseId, Guid DepartmentId, int DaysLeft) : IIntegrationEvent;
+
+[IntegrationEvent("onboarding.probation-decided")]
+public sealed record ProbationDecided(Guid CaseId, Guid DepartmentId, string Decision, DateOnly? NewEndDate) : IIntegrationEvent;
+
+// ---- Порти для Notifications (Onboarding не посилається на Notifications) ----
+
+/// <summary>Контакти справи для сповіщень: ПІБ і email не йдуть у подіях (SDR-0001).</summary>
+public sealed record NewcomerContact(
+    Guid CaseId, Guid DepartmentId, string FullName, string? PersonalEmail, string PositionName, string DepartmentName,
+    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId);
+
+/// <summary>Назва й строк задачі для тексту повідомлення (без коментарів і вкладень).</summary>
+public sealed record NewcomerTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);
+
+public interface INewcomerContactDirectory
+{
+    /// <summary>Без перевірки прав: викликає лише підписник подій (Notifications).</summary>
+    Task<NewcomerContact?> Get(Guid caseId, CancellationToken ct = default);
+
+    Task<NewcomerTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default);
+}
+
+/// <summary>Дані welcome-листа (шаблон <c>onboarding.welcome</c> рендерить Notifications).</summary>
+public sealed record WelcomeLetter(
+    Guid CaseId, int Version, bool IsComplete, string NewcomerName, string? PersonalEmail, string PositionName, string DepartmentName,
+    DateOnly? StartDate, string? StartTime, string? Address, string? MeetBy, string? ContactName, string? ContactEmail,
+    IReadOnlyList<string> Bring);
+
+public interface IWelcomeLetterSource
+{
+    /// <summary>Для обробника події (без користувача й області).</summary>
+    Task<WelcomeLetter?> Get(Guid caseId, CancellationToken ct = default);
+
+    /// <summary>Для перегляду кадровиком: лише справа в області <c>onboarding.case.write</c>, інакше null (404).</summary>
+    Task<WelcomeLetter?> GetVisible(Guid caseId, CancellationToken ct = default);
+}
+
+/// <summary>Щоденні задачі Worker (джоби onboarding-daily, onboarding-reminders, onboarding-retention).</summary>
+public interface IOnboardingJobs
+{
+    /// <summary>
+    /// Справи з початком не пізніше сьогодні переходять у випробувальний термін; точки scheduled → due → missed;
+    /// <c>person_id</c> для справ без нього. Повертає кількість змін.
+    /// </summary>
+    Task<int> RunDaily(CancellationToken ct = default);
+
+    /// <summary>Нагадування й ескалації задач, нагадування про рішення по ВТ (по одному на поріг). Повертає кількість подій.</summary>
+    Task<int> SendReminders(CancellationToken ct = default);
+
+    /// <summary>Знеособлює скасовані справи старші за <c>onboarding.retention-days</c>, видаляє файли задач. Повертає кількість.</summary>
+    Task<int> PurgeCancelled(CancellationToken ct = default);
+}
+
+/// <summary>Шаблони листів Onboarding у Notifications (сідяться міграцією Notifications).</summary>
+public static class OnboardingTemplateCodes
+{
+    public const string Welcome = "onboarding.welcome";
+}
+
+/// <summary>Маркер збірки для тестів меж модулів.</summary>
+public static class AssemblyMarker;

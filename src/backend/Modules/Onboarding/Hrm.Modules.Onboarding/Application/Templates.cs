@@ -1,0 +1,200 @@
+using FluentValidation;
+using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Onboarding.Domain;
+using Hrm.Modules.Onboarding.Infrastructure;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Onboarding.Application;
+
+public sealed record TemplateItemInput(
+    string Phase, string Category, string Title, string? Description, string AssigneeKind, string? AssigneeRole, int? OffsetDays,
+    bool RequiresApproval, int? ProcessStep);
+
+internal static class TemplateMapping
+{
+    public static TemplateItemDto ToDto(ChecklistItem i) =>
+        new(i.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind, i.AssigneeRole, i.OffsetDays, i.RequiresApproval, i.SortOrder, i.ProcessStep);
+
+    public static TemplateDto ToDto(ChecklistTemplate t, IReadOnlyList<ChecklistItem> items) =>
+        new(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault, t.Active, items.Count, items.OrderBy(i => i.SortOrder).Select(ToDto).ToList());
+
+    public static void ValidateItems<T>(AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, IEnumerable<TemplateItemInput>>> items)
+    {
+        v.RuleFor(items).NotNull().Must(i => i.Count() <= 100).WithMessage("У шаблоні має бути до 100 пунктів.");
+        v.RuleForEach(items).ChildRules(item =>
+        {
+            item.RuleFor(i => i.Phase).Must(Phases.All.Contains).WithMessage("Невідома фаза.");
+            item.RuleFor(i => i.Category).Must(Categories.All.Contains).WithMessage("Невідома категорія.");
+            item.RuleFor(i => i.Title).NotEmpty().MaximumLength(300).WithMessage("Вкажіть назву пункту (до 300 символів).");
+            item.RuleFor(i => i.Description).MaximumLength(2000).WithMessage("Опис не може бути довшим за 2000 символів.");
+            item.RuleFor(i => i.AssigneeKind).Must(AssigneeKinds.All.Contains).WithMessage("Невідомий тип виконавця.");
+            item.RuleFor(i => i.AssigneeRole).Must((i, r) => i.AssigneeKind != AssigneeKinds.Role ? r is null : r is not null && ExecutorRoles.All.Contains(r))
+                .WithMessage("Для виконавця-ролі вкажіть роль: hr_admin, it_admin або facilities.");
+            item.RuleFor(i => i.OffsetDays).InclusiveBetween(-60, 365).When(i => i.OffsetDays is not null)
+                .WithMessage("Строк від дати виходу — від −60 до 365 днів.");
+            item.RuleFor(i => i.ProcessStep).InclusiveBetween(4, 7).When(i => i.ProcessStep is not null).WithMessage("Крок процесу — від 4 до 7.");
+        });
+    }
+}
+
+internal sealed class TemplateScope(IDataScope scope, IOrgDirectory org)
+{
+    /// <summary>
+    /// Шаблон підрозділу керує той, чия область охоплює підрозділ; шаблон без підрозділу (за посадою) — лише область «все».
+    /// Чужий підрозділ не відрізняється від неіснуючого.
+    /// </summary>
+    public async Task EnsureCanManage(Guid? departmentId, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(OnboardingPermissions.TemplateManage, ct);
+        if (departmentId is null)
+        {
+            if (!allowed.Unrestricted) throw new ForbiddenException("Шаблон без підрозділу може змінювати лише користувач з областю «все».");
+            return;
+        }
+        if (!allowed.Allows(departmentId.Value) || !await org.DepartmentExists(departmentId.Value, ct))
+            throw new NotFoundException("department_not_found", "Підрозділ не знайдено.");
+    }
+
+    public async Task<string?> PositionName(Guid? positionId, CancellationToken ct)
+    {
+        if (positionId is null) return null;
+        return await org.GetPositionName(positionId.Value, ct)
+            ?? throw new NotFoundException("position_not_found", "Посаду не знайдено.");
+    }
+}
+
+public sealed record ListTemplatesQuery(bool IncludeArchived) : IQuery<IReadOnlyList<TemplateDto>>;
+
+internal sealed class ListTemplatesHandler(OnboardingDbContext db) : IQueryHandler<ListTemplatesQuery, IReadOnlyList<TemplateDto>>
+{
+    public async Task<IReadOnlyList<TemplateDto>> Handle(ListTemplatesQuery query, CancellationToken ct)
+    {
+        var templates = await db.Templates.AsNoTracking().Where(t => query.IncludeArchived || t.Active).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(ct);
+        var ids = templates.Select(t => t.Id).ToList();
+        var counts = await db.Items.AsNoTracking().Where(i => ids.Contains(i.TemplateId)).GroupBy(i => i.TemplateId)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+        return templates.Select(t => new TemplateDto(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault, t.Active,
+            counts.GetValueOrDefault(t.Id), [])).ToList();
+    }
+}
+
+public sealed record GetTemplateQuery(Guid Id) : IQuery<TemplateDto>;
+
+internal sealed class GetTemplateHandler(OnboardingDbContext db) : IQueryHandler<GetTemplateQuery, TemplateDto>
+{
+    public async Task<TemplateDto> Handle(GetTemplateQuery query, CancellationToken ct)
+    {
+        var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == query.Id, ct)
+            ?? throw new NotFoundException("template_not_found", "Шаблон не знайдено.");
+        return TemplateMapping.ToDto(template, await db.Items.AsNoTracking().Where(i => i.TemplateId == template.Id).ToListAsync(ct));
+    }
+}
+
+public sealed record SaveTemplateCommand(Guid? Id, string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput> Items)
+    : ICommand<TemplateDto>;
+
+internal sealed class SaveTemplateValidator : AbstractValidator<SaveTemplateCommand>
+{
+    public SaveTemplateValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithMessage("Вкажіть назву шаблону (до 200 символів).");
+        TemplateMapping.ValidateItems(this, x => x.Items);
+    }
+}
+
+internal sealed class SaveTemplateHandler(OnboardingDbContext db, TemplateScope scope) : ICommandHandler<SaveTemplateCommand, TemplateDto>
+{
+    public async Task<TemplateDto> Handle(SaveTemplateCommand command, CancellationToken ct)
+    {
+        ChecklistTemplate? template = null;
+        if (command.Id is { } id)
+            template = await db.Templates.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new NotFoundException("template_not_found", "Шаблон не знайдено.");
+        var isDefault = template?.IsDefault ?? false;
+        if (isDefault && (command.PositionId is not null || command.DepartmentId is not null))
+            throw new AppException("template_default", "Шаблон за замовчуванням не прив'язується до посади чи підрозділу.");
+        if (!isDefault && command.PositionId is null && command.DepartmentId is null)
+            throw new AppException("template_target_required", "Вкажіть посаду або підрозділ шаблону.");
+        if (template is { DepartmentId: { } old }) await scope.EnsureCanManage(old, ct);
+        await scope.EnsureCanManage(command.DepartmentId, ct);
+        var positionName = await scope.PositionName(command.PositionId, ct);
+        if (template is { Active: false }) throw new AppException("template_archived", "Архівний шаблон змінювати не можна.", 409);
+
+        if (await db.Templates.AnyAsync(t => t.Active && t.PositionId == command.PositionId && t.DepartmentId == command.DepartmentId && t.Id != command.Id, ct))
+            throw new AppException("template_exists", "Для цієї посади й підрозділу вже є активний шаблон.", 409);
+
+        if (template is null)
+        {
+            template = new ChecklistTemplate(command.Name, command.PositionId, positionName, command.DepartmentId, false);
+            db.Templates.Add(template);
+        }
+        else
+        {
+            template.Update(command.Name, command.PositionId, positionName, command.DepartmentId);
+            db.Items.RemoveRange(await db.Items.Where(i => i.TemplateId == template.Id).ToListAsync(ct));
+        }
+        var items = command.Items.Select((i, index) => new ChecklistItem(template.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind,
+            i.AssigneeRole, i.OffsetDays, i.RequiresApproval, index + 1, i.ProcessStep)).ToList();
+        db.Items.AddRange(items);
+        await db.SaveChangesAsync(ct);
+        return TemplateMapping.ToDto(template, items);
+    }
+}
+
+public sealed record ArchiveTemplateCommand(Guid Id) : ICommand<TemplateDto>;
+
+internal sealed class ArchiveTemplateHandler(OnboardingDbContext db, TemplateScope scope) : ICommandHandler<ArchiveTemplateCommand, TemplateDto>
+{
+    public async Task<TemplateDto> Handle(ArchiveTemplateCommand command, CancellationToken ct)
+    {
+        var template = await db.Templates.FirstOrDefaultAsync(t => t.Id == command.Id, ct)
+            ?? throw new NotFoundException("template_not_found", "Шаблон не знайдено.");
+        await scope.EnsureCanManage(template.DepartmentId, ct);
+        template.Archive();
+        await db.SaveChangesAsync(ct);
+        return TemplateMapping.ToDto(template, await db.Items.AsNoTracking().Where(i => i.TemplateId == template.Id).ToListAsync(ct));
+    }
+}
+
+// ---- Матриця доступів (подання пунктів шаблонів, екран 02) ----
+
+public sealed record GetAccessMatrixQuery : IQuery<AccessMatrixDto>;
+
+internal sealed class GetAccessMatrixHandler(OnboardingDbContext db) : IQueryHandler<GetAccessMatrixQuery, AccessMatrixDto>
+{
+    public async Task<AccessMatrixDto> Handle(GetAccessMatrixQuery query, CancellationToken ct)
+    {
+        var templates = await db.Templates.AsNoTracking().Where(t => t.Active).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(ct);
+        var ids = templates.Select(t => t.Id).ToList();
+        var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.TemplateId) && Categories.Matrix.Contains(i.Category)).ToListAsync(ct);
+        var rows = items.GroupBy(i => (i.Category, i.Title)).OrderBy(g => Categories.Matrix.ToList().IndexOf(g.Key.Category)).ThenBy(g => g.Key.Title)
+            .Select(g => new MatrixRowDto(g.Key.Category, g.Key.Title, templates.Select(t =>
+            {
+                var item = g.FirstOrDefault(i => i.TemplateId == t.Id);
+                return new MatrixCellDto(t.Id, item is not null, item?.RequiresApproval ?? false, item?.AssigneeRole);
+            }).ToList())).ToList();
+        return new AccessMatrixDto(
+            templates.Select(t => new MatrixPositionDto(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault)).ToList(), rows);
+    }
+}
+
+// ---- Довідник ----
+
+public sealed record GetReferenceQuery : IQuery<ReferenceDto>;
+
+internal sealed class GetReferenceHandler(OnboardingDbContext db, ISettings settings) : IQueryHandler<GetReferenceQuery, ReferenceDto>
+{
+    public async Task<ReferenceDto> Handle(GetReferenceQuery query, CancellationToken ct)
+    {
+        var checkpoints = await db.CheckpointDefinitions.AsNoTracking().Where(d => d.Active).OrderBy(d => d.Day).ToListAsync(ct);
+        return new ReferenceDto(Phases.All, Categories.All, AssigneeKinds.All, ExecutorRoles.All,
+            [ProbationDecisions.Passed, ProbationDecisions.Extended, ProbationDecisions.TerminatedEarly],
+            checkpoints.Select(d => new ReferenceCheckpointDto(d.Day, d.Title, d.MeetingWith, d.Forms)).ToList(),
+            await settings.Get(OnboardingSettings.ProbationDays, OnboardingSettings.DefaultProbationDays, ct),
+            await settings.Get(OnboardingSettings.ProbationMaxDays, OnboardingSettings.DefaultProbationMaxDays, ct));
+    }
+}

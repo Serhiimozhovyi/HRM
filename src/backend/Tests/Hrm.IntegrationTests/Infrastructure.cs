@@ -43,6 +43,7 @@ public sealed class TestAuthHandler(
             new("name", Request.Headers["X-Test-Name"].ToString()),
             new("email", Request.Headers["X-Test-Email"].ToString())
         };
+        if (Request.Headers.TryGetValue("X-Test-Email-Verified", out var verified)) claims.Add(new Claim("email_verified", verified.ToString()));
         var identity = new ClaimsIdentity(claims, TestScheme, "name", "role");
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), TestScheme)));
     }
@@ -242,9 +243,10 @@ public sealed class HrmFixture : IAsyncLifetime
         return new TestUser(sub, displayName, email, user.Id);
     }
 
-    public ApiClient ClientFor(TestUser user)
+    public ApiClient ClientFor(TestUser user, bool emailVerified = false)
     {
         var http = Factory.CreateClient();
+        if (emailVerified) http.DefaultRequestHeaders.Add("X-Test-Email-Verified", "true");
         http.DefaultRequestHeaders.Add("X-Test-Sub", user.Subject);
         http.DefaultRequestHeaders.Add("X-Test-Name", user.Name);
         http.DefaultRequestHeaders.Add("X-Test-Email", user.Email);
@@ -295,6 +297,12 @@ public sealed class ApiClient(HttpClient http)
     {
         await EnsureAntiforgery();
         return await http.PutAsJsonAsync(url, body, Json);
+    }
+
+    public async Task<HttpResponseMessage> Delete(string url)
+    {
+        await EnsureAntiforgery();
+        return await http.DeleteAsync(url);
     }
 
     public async Task<HttpResponseMessage> PostFile(string url, byte[] file, string fileName)

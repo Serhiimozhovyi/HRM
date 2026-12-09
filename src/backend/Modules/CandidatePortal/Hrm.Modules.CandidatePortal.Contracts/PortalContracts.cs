@@ -37,3 +37,12 @@ public interface IPortalJobs
     /// </summary>
     Task<int> PurgeExpired(CancellationToken ct = default);
 }
+
+/// <summary>
+/// Порт, який реалізує Candidate Portal: <c>person_id</c> («майбутній працівник» в Org) за заявкою, якщо анкету вже
+/// зареєстровано. Без перевірки прав: викликач (Onboarding) сам обмежує доступ. Null — анкети чи особи ще немає.
+/// </summary>
+public interface IFutureEmployeeLookup
+{
+    Task<Guid?> Get(Guid applicationId, CancellationToken ct = default);
+}

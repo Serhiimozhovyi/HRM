@@ -5,6 +5,8 @@ using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Onboarding;
+using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
@@ -97,5 +99,41 @@ public sealed class AiRetentionJob(IFeatureToggles toggles, IAiTaskJobs jobs, IL
         if (!await toggles.IsEnabled(AiTasksModule.TasksFeature.Key, ct)) return;
         var count = await jobs.Retention(ct);
         if (count > 0) log.LogInformation("AI-задач знеособлено за строком зберігання: {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 07:00: справи з початком не пізніше сьогодні стають «випробувальний термін», точки scheduled → due → missed.</summary>
+public sealed class OnboardingDailyJob(IFeatureToggles toggles, IOnboardingJobs jobs, ILogger<OnboardingDailyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunDaily(ct);
+        if (count > 0) log.LogInformation("Змін у справах адаптації: {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 08:10: нагадування й ескалації задач адаптації, нагадування про рішення по випробувальному терміну.</summary>
+public sealed class OnboardingRemindersJob(IFeatureToggles toggles, IOnboardingJobs jobs, ILogger<OnboardingRemindersJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingModule.RemindersFeature.Key, ct)) return;
+        var count = await jobs.SendReminders(ct);
+        if (count > 0) log.LogInformation("Нагадувань адаптації: {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 03:40: скасовані справи адаптації знеособлюються після строку Settings onboarding.retention-days.</summary>
+public sealed class OnboardingRetentionJob(IFeatureToggles toggles, IOnboardingJobs jobs, ILogger<OnboardingRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingModule.RetentionFeature.Key, ct)) return;
+        var count = await jobs.PurgeCancelled(ct);
+        if (count > 0) log.LogInformation("Знеособлено справ адаптації: {Count}", count);
     }
 }

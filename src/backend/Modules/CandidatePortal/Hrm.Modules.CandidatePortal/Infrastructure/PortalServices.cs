@@ -1,4 +1,5 @@
 using Hrm.Modules.CandidatePortal.Application;
+using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
@@ -47,4 +48,12 @@ internal sealed class QuestionnaireStatusSource(PortalDbContext db, IDataScope s
         if (!(allowed.Allows(q.DepartmentId) || (allowed.Own && user.UserId is { } me && q.CreatedBy == me))) return null;
         return new QuestionnaireStatusInfo(q.Id, q.Status, q.SentAt, q.OpenedAt, q.SubmittedAt, q.VerifiedAt);
     }
+}
+
+/// <summary><c>person_id</c> з анкети заявки для Onboarding: без ПІБ і без перевірки прав (їх перевіряє викликач).</summary>
+internal sealed class FutureEmployeeLookup(PortalDbContext db) : IFutureEmployeeLookup
+{
+    public async Task<Guid?> Get(Guid applicationId, CancellationToken ct = default) =>
+        await db.Questionnaires.AsNoTracking().Where(q => q.ApplicationId == applicationId && q.PurgedAt == null)
+            .Select(q => q.FuturePersonId).FirstOrDefaultAsync(ct);
 }
