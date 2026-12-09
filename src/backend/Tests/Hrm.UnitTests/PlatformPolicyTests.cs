@@ -27,6 +27,8 @@ public class IntegrationEventRegistryTests
     [Fact]
     public void Unregistered_event_and_name_clash_are_errors()
     {
+        // Реєстр статичний, а порядок тестів не гарантований: реєструємо власника назви тут же.
+        IntegrationEventRegistry.Register(typeof(NamedEvent));
         Should.Throw<InvalidOperationException>(() => IntegrationEventRegistry.NameOf(typeof(string)));
         Should.Throw<InvalidOperationException>(() => IntegrationEventRegistry.Register(typeof(Clash.NamedEvent)));
     }
