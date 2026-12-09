@@ -625,6 +625,26 @@
         }
       }
     },
+    "/api/v1/ai/availability": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "getAiAvailability",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAvailabilityDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/legal-gate": {
       "get": {
         "tags": [
@@ -2897,6 +2917,20 @@
           }
         }
       },
+      "AiAvailabilityDto": {
+        "required": [
+          "types"
+        ],
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiTypeAvailabilityDto"
+            }
+          }
+        }
+      },
       "AiTaskDto": {
         "required": [
           "id",
@@ -3038,6 +3072,28 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AiTypeAvailabilityDto": {
+        "required": [
+          "type",
+          "subjectType",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "subjectType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
           }
         }
       },

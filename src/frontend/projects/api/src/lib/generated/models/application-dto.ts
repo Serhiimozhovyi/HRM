@@ -7,6 +7,7 @@ export interface ApplicationDto {
   isOverdue: boolean;
   recruiterId: (string | null);
   rejectReason: (string | null);
+  shortlisted?: boolean;
   slaDueAt: (string | null);
   stage: string;
   stageEnteredAt: string;

@@ -71,4 +71,28 @@ describe('Board', () => {
     await f.whenStable();
     expect((f.nativeElement as HTMLElement).querySelector('[data-test="next"]')).toBeNull();
   });
+
+  it('short list: позначка на картці, фільтр «лише short list», ручне перемикання без AI', async () => {
+    const cols: BoardColumnDto[] = [{ stage: STAGES[0], cards: [
+      { ...columns[0].cards[0], shortlisted: true, shortlistSource: 'ai', aiScore: 87 },
+      columns[0].cards[1],
+    ] }];
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n()] });
+    const f = TestBed.createComponent(Board);
+    f.componentRef.setInput('columns', cols);
+    f.componentRef.setInput('stages', STAGES);
+    f.componentRef.setInput('canShortlist', true);
+    f.componentRef.setInput('now', NOW);
+    const requests: unknown[] = [];
+    f.componentInstance.shortlist.subscribe((r) => requests.push(r));
+    await f.whenStable();
+    const el: HTMLElement = f.nativeElement;
+    expect(el.querySelectorAll('[data-test="card"]').length).toBe(2);
+    expect(el.querySelector('[data-test="shortlisted"] ui-ai-badge')!.textContent).toContain('87');
+    (el.querySelectorAll('[data-test="shortlist-toggle"]')[1] as HTMLButtonElement).click();
+    expect(requests).toEqual([{ card: cols[0].cards[1], shortlisted: true }]);
+    f.componentRef.setInput('onlyShortlist', true);
+    await f.whenStable();
+    expect(el.querySelectorAll('[data-test="card"]').length).toBe(1);
+  });
 });

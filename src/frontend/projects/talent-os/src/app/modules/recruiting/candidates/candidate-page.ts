@@ -1,11 +1,15 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CandidateDto, CandidateFileDto, FilesService, RecruitingService } from 'api';
+import { AuthService } from '../../../core/auth/auth.service';
 import { UiButton, UiIcon, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
+import { AI_TYPES, AiAvailability } from '../../../core/ai/ai-availability.service';
+import { ProfileCard } from '../ai/profile-card';
+import { ResumeParsePanel } from '../ai/resume-parse-panel';
 import { SlaBadge } from '../sla';
 import { MergeDialog } from './merge-dialog';
 
@@ -13,7 +17,7 @@ import { MergeDialog } from './merge-dialog';
   selector: 'app-candidate-page',
   imports: [
     RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, SlaBadge,
-    MergeDialog,
+    MergeDialog, ProfileCard, ResumeParsePanel,
   ],
   template: `
     @if (candidate(); as c) {
@@ -52,6 +56,11 @@ import { MergeDialog } from './merge-dialog';
                 @if (f.scanStatus === 'infected') {
                   <ui-status-badge tone="bad">{{ 'candidates.infected' | transloco }}</ui-status-badge>
                 } @else {
+                  @if (canParse() && f.kind === 'resume' && (f.scanStatus === 'clean' || f.scanStatus === 'skipped') && !c.mergedIntoId) {
+                    <button uiButton size="sm" type="button" class="ai-btn" [disabled]="starting()" (click)="parseResume(c.id, f)" data-test="parse-resume">
+                      <ui-icon name="sparkles" [size]="14" /> {{ 'ai.resume.start' | transloco }}
+                    </button>
+                  }
                   <button *hasPermission="perms.filesRead" uiButton size="sm" type="button" (click)="download(f)" data-test="download">
                     <ui-icon name="download" /> {{ 'candidates.download' | transloco }}
                   </button>
@@ -60,6 +69,14 @@ import { MergeDialog } from './merge-dialog';
             }
           </ul>
         </section>
+
+        @if (resumeTask(); as t) {
+          <app-resume-parse-panel class="wide" [candidateId]="c.id" [taskId]="t" (applied)="onApplied($event)" (retry)="retryParse(c)" />
+        } @else if (resumeNotApproved()) {
+          <p class="wide ui-mute" data-test="ai-not-approved">{{ 'ai.notApproved' | transloco }}</p>
+        }
+
+        <app-profile-card class="wide" [candidateId]="c.id" [version]="profileVersion()" />
 
         <section class="card wide">
           <h2>{{ 'candidates.applications' | transloco }}</h2>
@@ -91,6 +108,7 @@ import { MergeDialog } from './merge-dialog';
     dt { color: var(--ui-mute); } dd { margin: 0; }
     ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
     li { display: flex; gap: 10px; align-items: center; }
+    .ai-btn { color: var(--ui-ai); border-color: var(--ui-ai-3); }
     .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -106,8 +124,47 @@ export class CandidatePage implements OnInit {
   protected readonly perms = PERMISSIONS;
   protected readonly candidate = signal<CandidateDto | null>(null);
   protected readonly merging = signal(false);
+  protected readonly starting = signal(false);
+  protected readonly resumeTask = signal<string | null>(null);
+  protected readonly profileVersion = signal(0);
+  private readonly ai = inject(AiAvailability);
+  private readonly canRequest = inject(AuthService).hasPermission(PERMISSIONS.aiRequest);
+  /** Кнопку «Розібрати резюме» бачить лише той, хто має дозвіл, коли тип увімкнено й юридичний замок відкрито. */
+  protected readonly canParse = computed(() => this.canRequest && this.ai.isAvailable(AI_TYPES.resumeParse));
+  protected readonly resumeNotApproved = computed(() => this.canRequest && this.ai.status(AI_TYPES.resumeParse) === 'not_approved');
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.load();
+    // id задачі (не ПД) пам'ятаємо в сесії, щоб після оновлення сторінки повернутися до пропозиції
+    this.resumeTask.set(sessionStorage.getItem(this.storageKey()));
+  }
+
+  private storageKey(): string { return `ai.resume-parse.${this.id()}`; }
+
+  protected parseResume(candidateId: string, f: CandidateFileDto): void {
+    if (this.starting()) return;
+    this.starting.set(true);
+    this.api.startResumeParse({ id: candidateId, body: { fileId: f.fileId } }).subscribe({
+      next: (r) => {
+        this.starting.set(false);
+        sessionStorage.setItem(this.storageKey(), r.taskId);
+        this.resumeTask.set(r.taskId);
+      },
+      // 404/409 (тогл вимкнено, замок): повідомлення показав interceptor; ховаємо кнопки за актуальним станом
+      error: () => { this.starting.set(false); void this.ai.refresh(); },
+    });
+  }
+
+  protected retryParse(c: CandidateDto): void {
+    const resume = c.files.find((f) => f.kind === 'resume' && (f.scanStatus === 'clean' || f.scanStatus === 'skipped'));
+    if (resume) this.parseResume(c.id, resume);
+  }
+
+  protected onApplied(c: CandidateDto): void {
+    this.candidate.set(c);
+    this.profileVersion.update((v) => v + 1);
+    this.toast.success(this.i18n.translate('ai.resume.applied'));
+  }
 
   private load(): void { this.api.getCandidate({ id: this.id() }).subscribe((c) => this.candidate.set(c)); }
 

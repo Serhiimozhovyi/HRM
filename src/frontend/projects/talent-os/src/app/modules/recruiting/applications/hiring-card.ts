@@ -3,8 +3,8 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { HiringCardDto, RecruitingService, StageDto } from 'api';
-import { UiBadgeTone, UiButton, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { CriterionItem, HiringCardDto, RecruitingService, StageDto } from 'api';
+import { UiBadgeTone, UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
@@ -12,6 +12,7 @@ import { PERMISSIONS } from '../../../core/permissions';
 import { MoveDialog } from '../move-dialog';
 import { SlaBadge } from '../sla';
 import { QuestionnaireCard } from '../../portal/questionnaire-card';
+import { InterviewQuestions } from '../ai/interview-questions';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
 const SECTIONS = ['description', 'responsibilities', 'requirements', 'conditions'] as const;
@@ -34,14 +35,20 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon,
   ],
   template: `
     @if (card(); as c) {
       <ui-page-header [title]="c.candidate.fullName" [crumbs]="'hiring.title' | transloco" [subtitle]="c.vacancy.title">
         <ui-status-badge [tone]="statusTone(c.application.status)" data-test="stage-badge">{{ c.application.stageName }}</ui-status-badge>
         <app-sla-badge [slaDueAt]="c.application.slaDueAt" [isOverdue]="c.application.isOverdue" [status]="c.application.status" [showOk]="true" />
+        @if (c.application.shortlisted) {
+          <ui-status-badge tone="accent" data-test="shortlisted"><ui-icon name="star" [size]="12" /> {{ 'board.shortlist' | transloco }}</ui-status-badge>
+        }
         @if (c.application.status === 'active') {
+          <button *hasPermission="perms.shortlistWrite" uiButton type="button" (click)="toggleShortlist(c.application.shortlisted ?? false)" data-test="shortlist-toggle">
+            {{ (c.application.shortlisted ? 'board.shortlistRemove' : 'board.shortlistAdd') | transloco }}
+          </button>
           <button *hasPermission="perms.applicationMove" uiButton variant="primary" type="button" (click)="moving.set(true)" data-test="move">
             {{ 'hiring.move' | transloco }}
           </button>
@@ -138,10 +145,10 @@ export function requirementSections(fields: unknown): RequirementSection[] {
           <form *hasPermission="perms.scorecardWrite" [formGroup]="scoreForm" class="stack" (ngSubmit)="addScorecard()" novalidate>
             <h3>{{ 'hiring.addScorecard' | transloco }}</h3>
             <div class="criteria">
-              @for (k of criteria; track k) {
-                <ui-form-field #cf [label]="'hiring.criteria.' + k | transloco">
-                  <select [id]="cf.controlId" [formControlName]="k" [attr.data-test]="'score-' + k">
-                    @for (n of [1, 2, 3, 4, 5]; track n) { <option [value]="n">{{ n }}</option> }
+              @for (k of scoreCriteria(); track k.key) {
+                <ui-form-field #cf [label]="k.label">
+                  <select [id]="cf.controlId" [attr.data-test]="'score-' + k.key" (change)="setScore(k.key, $any($event.target).value)">
+                    @for (n of [1, 2, 3, 4, 5]; track n) { <option [value]="n" [selected]="(scoreValues()[k.key] ?? '3') === '' + n">{{ n }}</option> }
                   </select>
                 </ui-form-field>
               }
@@ -157,6 +164,8 @@ export function requirementSections(fields: unknown): RequirementSection[] {
             <div class="row"><button uiButton variant="primary" type="submit" [disabled]="busy()" data-test="score-add">{{ 'hiring.saveScorecard' | transloco }}</button></div>
           </form>
         </section>
+
+        <app-interview-questions class="wide" [vacancyId]="c.vacancy.id" [applicationId]="c.application.id" (saved)="loadCriteria()" />
 
         <section class="card wide">
           <h2>{{ 'hiring.comments' | transloco }}</h2>
@@ -196,7 +205,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
     .sc header { display: flex; gap: 10px; align-items: center; }
     .scores { display: flex; gap: 6px; flex-wrap: wrap; }
     .stack { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--ui-line); padding-top: 12px; max-width: 640px; }
-    .criteria { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .criteria { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
     .row { display: flex; gap: 8px; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -218,11 +227,17 @@ export class HiringCard implements OnInit {
   protected readonly busy = signal(false);
   protected readonly sections = computed(() => requirementSections(this.card()?.requirements));
 
+  /** Критерії оцінки: збереженого набору питань заявки (інакше вакансії), інакше стандартні чотири. */
+  private readonly savedCriteria = signal<CriterionItem[]>([]);
+  protected readonly scoreValues = signal<Record<string, string>>({});
+  protected readonly scoreCriteria = computed<{ key: string; label: string }[]>(() => {
+    const saved = this.savedCriteria().filter((x) => x.key);
+    return saved.length > 0
+      ? saved.map((x) => ({ key: x.key!, label: x.name || x.key! }))
+      : CRITERIA.map((k) => ({ key: k, label: this.i18n.translate(`hiring.criteria.${k}`) }));
+  });
+
   protected readonly scoreForm = new FormGroup({
-    professional: new FormControl('3', { nonNullable: true }),
-    communication: new FormControl('3', { nonNullable: true }),
-    motivation: new FormControl('3', { nonNullable: true }),
-    culture: new FormControl('3', { nonNullable: true }),
     recommendation: new FormControl('yes', { nonNullable: true }),
     comment: new FormControl('', { nonNullable: true }),
   });
@@ -236,11 +251,30 @@ export class HiringCard implements OnInit {
     }
   }
 
-  protected load(): void { this.api.getApplication({ id: this.id() }).subscribe((c) => this.card.set(c)); }
+  protected load(): void {
+    this.api.getApplication({ id: this.id() }).subscribe((c) => { this.card.set(c); this.loadCriteria(); });
+  }
+
+  protected setScore(key: string, value: string): void { this.scoreValues.update((v) => ({ ...v, [key]: value })); }
+
+  protected loadCriteria(): void {
+    const vacancyId = this.card()?.vacancy.id;
+    if (!vacancyId) return;
+    this.api.getInterviewQuestions({ id: vacancyId, applicationId: this.id() }).subscribe((own) => {
+      if (own.set?.criteria.length) { this.savedCriteria.set(own.set.criteria); return; }
+      this.api.getInterviewQuestions({ id: vacancyId }).subscribe((v) => this.savedCriteria.set(v.set?.criteria ?? []));
+    });
+  }
+
+  protected toggleShortlist(current: boolean): void {
+    this.run(this.api.setApplicationShortlist({ id: this.id(), body: { shortlisted: !current } }), 'board.shortlistSaved', () => undefined);
+  }
 
   protected statusTone(status: string): UiBadgeTone { return status === 'hired' ? 'ok' : status === 'rejected' ? 'bad' : 'accent'; }
   protected entries(scores: Record<string, number | string>): [string, number | string][] { return Object.entries(scores); }
   protected criterionLabel(code: string): string {
+    const saved = this.savedCriteria().find((x) => x.key === code);
+    if (saved?.name) return saved.name;
     return (CRITERIA as readonly string[]).includes(code) ? this.i18n.translate(`hiring.criteria.${code}`) : code;
   }
 
@@ -255,7 +289,7 @@ export class HiringCard implements OnInit {
 
   protected addScorecard(): void {
     const v = this.scoreForm.getRawValue();
-    const scores = Object.fromEntries(CRITERIA.map((k) => [k, Number(v[k])]));
+    const scores = Object.fromEntries(this.scoreCriteria().map((k) => [k.key, Number(this.scoreValues()[k.key] ?? 3)]));
     this.run(
       this.api.addScorecard({ id: this.id(), body: { stage: null, scores, recommendation: v.recommendation, comment: v.comment.trim() || null } }),
       'hiring.scorecardSaved', () => this.scoreForm.controls.comment.reset(''),

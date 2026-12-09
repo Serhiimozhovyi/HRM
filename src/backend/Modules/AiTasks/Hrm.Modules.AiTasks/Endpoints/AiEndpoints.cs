@@ -46,6 +46,10 @@ internal static class AiEndpoints
                 d.Query(new ListToolCallsQuery(taskId, clientId, limit ?? 100), ct))
             .WithName("listAiToolCalls").RequireFeature(feature).RequirePermission(AiPermissions.ToolLogRead);
 
+        // Для UI (кожна роль має access.me.read): які типи задач доступні зараз. Працює й при вимкненому ai.tasks; лише стани.
+        g.MapGet("/availability", (IDispatcher d, CancellationToken ct) => d.Query(new GetAiAvailabilityQuery(), ct))
+            .WithName("getAiAvailability").RequirePermission("access.me.read");
+
         // Сторінка тоглів показує стан юридичного замка (не залежить від ai.tasks: замок потрібен саме до вмикання).
         g.MapGet("/legal-gate", (IDispatcher d, CancellationToken ct) => d.Query(new GetLegalGateQuery(), ct))
             .WithName("getAiLegalGate").RequirePermission("settings.toggle.read");

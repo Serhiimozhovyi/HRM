@@ -3,6 +3,7 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using Hrm.Modules.Files.Contracts;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace Hrm.Modules.Files.Application;
 
@@ -40,7 +41,8 @@ internal sealed class FileTextExtractor : IFileTextExtractor
         foreach (var page in document.GetPages().Take(MaxPdfPages))
         {
             ct.ThrowIfCancellationRequested();
-            text.AppendLine(page.Text);
+            // page.Text склеює рядки без розділювачів («ПетрівнаБухгалтерEmail»): зберігаємо переноси рядків, щоб агент розрізняв поля.
+            text.AppendLine(ContentOrderTextExtractor.GetText(page));
             if (text.Length > MaxChars) break;
         }
         return text.ToString();

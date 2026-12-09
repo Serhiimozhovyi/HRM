@@ -9,9 +9,12 @@ import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
 import { MoveDialog } from '../move-dialog';
 import { ApplyDialog } from './apply-dialog';
-import { Board, MoveRequest } from './board';
+import { AI_TYPES, AiAvailability } from '../../../core/ai/ai-availability.service';
+import { InterviewQuestions } from '../ai/interview-questions';
+import { ShortlistPanel } from '../ai/shortlist-panel';
+import { Board, MoveRequest, ShortlistRequest } from './board';
 
-type Tab = 'board' | 'publications';
+type Tab = 'board' | 'shortlist' | 'questions' | 'publications';
 
 const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
 
@@ -19,7 +22,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
   selector: 'app-vacancy-page',
   imports: [
     ReactiveFormsModule, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiIcon, UiStatusBadge,
-    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe,
+    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions,
   ],
   template: `
     @if (detail(); as d) {
@@ -40,15 +43,30 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
         <button role="tab" type="button" [attr.aria-selected]="tab() === 'board'" (click)="tab.set('board')">
           {{ 'vacancies.tabs.board' | transloco }}
         </button>
+        @if (showShortlist()) {
+          <button role="tab" type="button" [attr.aria-selected]="tab() === 'shortlist'" (click)="tab.set('shortlist')" data-test="tab-shortlist">
+            {{ 'vacancies.tabs.shortlist' | transloco }}
+          </button>
+        }
+        <button role="tab" type="button" [attr.aria-selected]="tab() === 'questions'" (click)="tab.set('questions')" data-test="tab-questions">
+          {{ 'vacancies.tabs.questions' | transloco }}
+        </button>
         <button role="tab" type="button" [attr.aria-selected]="tab() === 'publications'" (click)="openPublications()" data-test="tab-publications">
           {{ 'vacancies.tabs.publications' | transloco }}
         </button>
       </div>
 
       @if (tab() === 'board') {
+        <label class="only"><input type="checkbox" [checked]="onlyShortlist()" (change)="onlyShortlist.set(!onlyShortlist())" data-test="only-shortlist" />
+          {{ 'board.onlyShortlist' | transloco }}</label>
         @if (board(); as b) {
-          <app-board [columns]="b.columns" [stages]="stages()" [canMove]="canMove" (move)="startMove($event)" />
+          <app-board [columns]="b.columns" [stages]="stages()" [canMove]="canMove" [canShortlist]="canShortlist" [onlyShortlist]="onlyShortlist()"
+                     (move)="startMove($event)" (shortlist)="toggleShortlist($event)" />
         }
+      } @else if (tab() === 'shortlist') {
+        <app-shortlist-panel [vacancyId]="id()" [stages]="stages()" (changed)="loadBoard()" />
+      } @else if (tab() === 'questions') {
+        <app-interview-questions [vacancyId]="id()" />
       } @else {
         <section class="pubs">
           <div class="card">
@@ -105,6 +123,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
     .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ui-line); margin-bottom: 14px; }
     .tabs button { border: 0; background: none; padding: 8px 12px; cursor: pointer; font: 500 13px var(--ui-sans); color: var(--ui-mute); border-bottom: 2px solid transparent; }
     .tabs button[aria-selected='true'] { color: var(--ui-ink); border-bottom-color: var(--ui-acc); }
+    .only { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; margin-bottom: 10px; }
     .pubs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
     h2 { font-size: 14px; font-weight: 600; }
@@ -132,7 +151,13 @@ export class VacancyPage implements OnInit {
   protected readonly applying = signal(false);
   protected readonly moving = signal<MoveRequest | null>(null);
   protected readonly busy = signal(false);
-  protected readonly canMove = inject(AuthService).hasPermission(PERMISSIONS.applicationMove);
+  private readonly auth = inject(AuthService);
+  private readonly ai = inject(AiAvailability);
+  protected readonly canMove = this.auth.hasPermission(PERMISSIONS.applicationMove);
+  protected readonly canShortlist = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
+  protected readonly onlyShortlist = signal(false);
+  /** Вкладка «AI short list»: тип увімкнено (або лише замок не відкрито — тоді всередині підказка). */
+  protected readonly showShortlist = computed(() => this.ai.status(AI_TYPES.shortlist) !== 'disabled');
 
   protected readonly pubForm = new FormGroup({
     site: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -156,7 +181,11 @@ export class VacancyPage implements OnInit {
   protected currentStageOf(card: BoardCardDto): string { return this.stageByCard().get(card.applicationId) ?? ''; }
 
   private loadDetail(): void { this.api.getVacancy({ id: this.id() }).subscribe((d) => this.detail.set(d)); }
-  private loadBoard(): void { this.api.getVacancyBoard({ id: this.id() }).subscribe((b) => this.board.set(b)); }
+  protected loadBoard(): void { this.api.getVacancyBoard({ id: this.id() }).subscribe((b) => this.board.set(b)); }
+
+  protected toggleShortlist(r: ShortlistRequest): void {
+    this.api.setApplicationShortlist({ id: r.card.applicationId, body: { shortlisted: r.shortlisted } }).subscribe(() => this.loadBoard());
+  }
 
   protected startMove(r: MoveRequest): void { this.moving.set(r); }
 

@@ -15,3 +15,4 @@ export * from './lib/data-table/data-table';
 export * from './lib/toast/toast';
 export * from './lib/app-shell/app-shell';
 export * from './lib/dialog/dialog';
+export * from './lib/ai-badge/ai-badge';

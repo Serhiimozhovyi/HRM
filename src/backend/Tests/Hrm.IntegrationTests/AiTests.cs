@@ -560,6 +560,82 @@ public class AiTests(HrmFixture fx)
         }
     }
 
+    /// <summary>Мінімальний PDF із двома текстовими рядками (Helvetica, ASCII) для перевірки витягу тексту.</summary>
+    private static byte[] TwoLinePdf()
+    {
+        const string stream = "BT /F1 12 Tf 72 720 Td (Ivan Test) Tj ET\nBT /F1 12 Tf 72 700 Td (Accountant) Tj ET";
+        var objects = new[]
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            $"<< /Length {stream.Length} >>\nstream\n{stream}\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        };
+        var pdf = new System.Text.StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xref = pdf.Length;
+        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (var o in offsets) pdf.Append($"{o:D10} 00000 n \n");
+        pdf.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF");
+        return System.Text.Encoding.ASCII.GetBytes(pdf.ToString());
+    }
+
+    [Fact]
+    public async Task Pdf_text_keeps_line_breaks_so_the_agent_can_tell_fields_apart()
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var extractor = scope.ServiceProvider.GetRequiredService<Hrm.Modules.Files.Contracts.IFileTextExtractor>();
+
+        var text = await extractor.Extract(new MemoryStream(TwoLinePdf()), "resume.pdf", "application/pdf");
+
+        text.ShouldNotBeNull();
+        text.ShouldContain("Ivan Test");
+        text.ShouldNotContain("TestAccountant");
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ShouldBe(["Ivan Test", "Accountant"]);
+    }
+
+    [Fact]
+    public async Task Availability_reports_toggles_and_legal_gate_for_any_worker()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        async Task<Dictionary<string, string>> Read(ApiClient client)
+        {
+            var response = await client.Get("/api/v1/ai/availability");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return (await client.Read<JsonNode>(response))["types"]!.AsArray()
+                .ToDictionary(x => $"{x!["type"]}|{x["subjectType"]}", x => x!["status"]!.GetValue<string>());
+        }
+
+        var open = await Read(s.RecruiterEast);
+        open[$"{Resume}|"].ShouldBe("available");
+        open[$"{Questions}|"].ShouldBe("available");
+
+        try
+        {
+            await SetToggle("recruiting.ai.shortlist", false);
+            (await Read(s.RecruiterEast))[$"{Shortlist}|"].ShouldBe("disabled");
+        }
+        finally
+        {
+            await SetToggle("recruiting.ai.shortlist", true);
+        }
+
+        // Юридичний замок: типи з ПД — not_approved; питання за вакансією (без ПД) доступні, за заявкою — окремий запис not_approved.
+        using var locked = fx.Factory.WithWebHostBuilder(b => b.UseSetting("AiTasks:CandidatePersonalData:Enforce", "true"));
+        var recruiter = new ApiClient(locked.CreateClient());
+        recruiter.Http.DefaultRequestHeaders.Add("X-Test-Sub", await fx.Sql<string>($"select keycloak_id as \"Value\" from access.\"user\" where id = '{s.RecruiterEastUser.Id}'"));
+        var gated = await Read(recruiter);
+        gated[$"{Resume}|"].ShouldBe("not_approved");
+        gated[$"{Questions}|"].ShouldBe("available");
+        gated[$"{Questions}|application"].ShouldBe("not_approved");
+    }
+
     [Fact]
     public async Task Type_toggle_off_hides_that_type_only()
     {

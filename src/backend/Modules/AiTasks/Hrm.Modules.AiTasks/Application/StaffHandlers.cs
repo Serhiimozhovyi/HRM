@@ -210,3 +210,39 @@ internal sealed class GetLegalGateHandler(CandidateDataGate gate, AiAvailability
             availability.All.Where(t => t.ContainsCandidatePersonalData).Select(t => new LegalGateTypeDto(t.Type, t.FeatureKey)).ToList()));
     }
 }
+
+/// <summary>Стан доступності типу задач: <c>available</c>, <c>disabled</c> (вимкнено тогл) чи <c>not_approved</c> (юридичний замок).</summary>
+public sealed record AiTypeAvailabilityDto(string Type, string? SubjectType, string Status);
+
+public sealed record AiAvailabilityDto(IReadOnlyList<AiTypeAvailabilityDto> Types);
+
+public sealed record GetAiAvailabilityQuery : IQuery<AiAvailabilityDto>;
+
+/// <summary>
+/// Для UI: які типи задач зараз доступні (тогли + юридичний замок), щоб не показувати кнопки AI, які відповідять 404/409.
+/// Лише стани, без прав: дозвіл на запуск перевіряє сам ендпоінт запуску.
+/// </summary>
+internal sealed class GetAiAvailabilityHandler(AiAvailability availability) : IQueryHandler<GetAiAvailabilityQuery, AiAvailabilityDto>
+{
+    // Типи, що залежать від предмета (питання за вакансією без ПД, за заявкою — з ПД), віддаємо окремо за предметом.
+    private static readonly string[] Subjects = ["vacancy", "application"];
+
+    public async Task<AiAvailabilityDto> Handle(GetAiAvailabilityQuery query, CancellationToken ct)
+    {
+        var items = new List<AiTypeAvailabilityDto>();
+        foreach (var type in availability.All)
+        {
+            items.Add(new(type.Type, null, Name(await availability.Check(type, null, ct))));
+            foreach (var subject in Subjects.Where(x => type.ReadsCandidateData(x) != type.ContainsCandidatePersonalData))
+                items.Add(new(type.Type, subject, Name(await availability.Check(type, subject, ct))));
+        }
+        return new AiAvailabilityDto(items);
+    }
+
+    private static string Name(Availability a) => a switch
+    {
+        Availability.Available => "available",
+        Availability.NotApproved => "not_approved",
+        _ => "disabled"
+    };
+}
