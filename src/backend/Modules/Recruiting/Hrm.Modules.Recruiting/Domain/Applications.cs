@@ -26,7 +26,36 @@ public sealed class JobApplication : Entity
     /// <summary>Коли рекрутера повідомили про прострочення поточного етапу; скидається при переході.</summary>
     public DateTimeOffset? SlaNotifiedAt { get; private set; }
 
+    /// <summary>Позначка short list: ставить рекрутер (вручну чи прийнявши пропозицію AI). AI заявку не рухає й не відхиляє.</summary>
+    public DateTimeOffset? ShortlistedAt { get; private set; }
+    public Guid? ShortlistedBy { get; private set; }
+    public string? ShortlistSource { get; private set; }
+    public int? AiScore { get; private set; }
+    public Guid? AiTaskId { get; private set; }
+
     private JobApplication() { }
+
+    public bool IsShortlisted => ShortlistedAt is not null;
+
+    public void Shortlist(DateTimeOffset now, Guid? by, string source, int? aiScore, Guid? aiTaskId)
+    {
+        if (Status != ApplicationStatus.Active)
+            throw new AppException("application_not_active", "Заявка вже закрита: до short list додати не можна.", 409);
+        ShortlistedAt = now;
+        ShortlistedBy = by;
+        ShortlistSource = source;
+        AiScore = aiScore;
+        AiTaskId = aiTaskId;
+    }
+
+    public void RemoveFromShortlist()
+    {
+        ShortlistedAt = null;
+        ShortlistedBy = null;
+        ShortlistSource = null;
+        AiScore = null;
+        AiTaskId = null;
+    }
 
     public static JobApplication Start(Guid candidateId, Vacancy vacancy, Guid? recruiterId) => new()
     {

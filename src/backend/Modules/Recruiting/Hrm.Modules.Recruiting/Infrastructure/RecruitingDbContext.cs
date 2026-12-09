@@ -21,6 +21,9 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<ManagerDecision> Decisions => Set<ManagerDecision>();
     public DbSet<VacancyPublication> Publications => Set<VacancyPublication>();
     public DbSet<SecurityCheck> SecurityChecks => Set<SecurityCheck>();
+    public DbSet<CandidateProfile> CandidateProfiles => Set<CandidateProfile>();
+    public DbSet<InterviewQuestionSet> QuestionSets => Set<InterviewQuestionSet>();
+    public DbSet<AiSuggestionDecision> AiDecisions => Set<AiSuggestionDecision>();
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -109,6 +112,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.HasIndex(x => new { x.CandidateId, x.VacancyId }).IsUnique();
             b.HasIndex(x => new { x.VacancyId, x.StageCode });
             b.HasIndex(x => x.DepartmentId);
+            b.Property(x => x.ShortlistSource).HasMaxLength(16);
+            b.HasIndex(x => x.VacancyId).HasFilter("shortlisted_at is not null").HasDatabaseName("ix_application_shortlist");
             b.HasIndex(x => x.SlaDueAt).HasFilter("status = 'Active' and sla_notified_at is null")
                 .HasDatabaseName("ix_application_sla_pending");
         });
@@ -153,6 +158,38 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Comment).HasMaxLength(2000);
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.ApplicationId);
+        });
+        modelBuilder.Entity<CandidateProfile>(b =>
+        {
+            b.ToTable("candidate_profile");
+            b.Property(x => x.Summary).HasMaxLength(4000);
+            b.Property(x => x.TotalExperienceYears).HasPrecision(4, 1);
+            b.Property(x => x.LanguagesJson).HasColumnName("languages").HasColumnType("jsonb");
+            b.Property(x => x.ExperienceJson).HasColumnName("experience").HasColumnType("jsonb");
+            b.Property(x => x.EducationJson).HasColumnName("education").HasColumnType("jsonb");
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.Model).HasMaxLength(100);
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.CandidateId).IsUnique();
+        });
+        modelBuilder.Entity<InterviewQuestionSet>(b =>
+        {
+            b.ToTable("interview_question_set");
+            b.Property(x => x.QuestionsJson).HasColumnName("questions").HasColumnType("jsonb");
+            b.Property(x => x.CriteriaJson).HasColumnName("criteria").HasColumnType("jsonb");
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.Model).HasMaxLength(100);
+            b.HasOne<Vacancy>().WithMany().HasForeignKey(x => x.VacancyId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.VacancyId, x.ApplicationId }).IsUnique().AreNullsDistinct(false);
+        });
+        modelBuilder.Entity<AiSuggestionDecision>(b =>
+        {
+            b.ToTable("ai_suggestion_decision");
+            b.Property(x => x.ItemKind).HasMaxLength(20);
+            b.Property(x => x.ItemKey).HasMaxLength(100);
+            b.Property(x => x.Decision).HasMaxLength(16);
+            b.HasIndex(x => new { x.AiTaskId, x.ItemKind, x.ItemKey }).IsUnique();
         });
         modelBuilder.Entity<VacancyPublication>(b =>
         {

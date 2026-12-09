@@ -2,6 +2,7 @@ using FluentValidation;
 using Hrm.Modules.Settings.Domain;
 using Hrm.Modules.Settings.Infrastructure;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Microsoft.EntityFrameworkCore;
@@ -32,13 +33,16 @@ internal sealed class SetToggleValidator : AbstractValidator<SetToggleCommand>
     public SetToggleValidator() => RuleFor(x => x.Key).NotEmpty().WithMessage("Ключ тоглу обов'язковий.");
 }
 
-internal sealed class SetToggleHandler(SettingsDbContext db, FeatureCatalog catalog)
+internal sealed class SetToggleHandler(SettingsDbContext db, FeatureCatalog catalog, IEnumerable<IFeatureGuard> guards)
     : ICommandHandler<SetToggleCommand, ToggleDto>
 {
     public async Task<ToggleDto> Handle(SetToggleCommand command, CancellationToken ct)
     {
         var definition = catalog.All.FirstOrDefault(d => d.Key == command.Key)
             ?? throw new NotFoundException("toggle_not_found", $"Тогл «{command.Key}» не знайдено.");
+        // Модулі можуть заборонити вмикання (напр. юридичний замок AI Tasks): 409 до будь-якої зміни.
+        if (command.Enabled)
+            foreach (var guard in guards) await guard.EnsureCanEnable(command.Key, ct);
         var row = await db.FeatureToggles.FirstOrDefaultAsync(t => t.Key == command.Key, ct);
         if (row is null)
         {

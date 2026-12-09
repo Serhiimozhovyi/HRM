@@ -54,6 +54,11 @@ export const routes: Routes = [
         canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
         loadComponent: () => import('./modules/admin/toggles').then((m) => m.Toggles),
       },
+      {
+        path: 'admin/ai',
+        canActivate: [permissionGuard(PERMISSIONS.aiAgentClientManage)],
+        loadComponent: () => import('./modules/admin/ai-agents').then((m) => m.AiAgents),
+      },
       { path: 'forbidden', loadComponent: () => import('./modules/forbidden').then((m) => m.Forbidden) },
     ],
   },

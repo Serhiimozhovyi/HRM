@@ -21,6 +21,9 @@ public sealed class PlatformModule : ModuleBase
         services.AddScoped<CurrentUser>();
         services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUser>());
         services.AddScoped<ICorrelation, Correlation>();
+        services.AddScoped<CurrentActor>();
+        services.AddScoped<ICurrentActor>(sp => sp.GetRequiredService<CurrentActor>());
+        services.AddSingleton<Realtime.IRealtimePublisher, Realtime.RealtimePublisher>();
         services.AddDispatcher();
         services.AddFieldProtection(configuration);
         services.AddHrmDbContext<PlatformDbContext>(configuration, Schema);

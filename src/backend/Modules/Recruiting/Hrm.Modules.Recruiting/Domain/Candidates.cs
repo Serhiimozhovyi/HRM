@@ -31,6 +31,15 @@ public sealed class Candidate : Entity
         string.Join(' ', new string(value.Select(c => char.IsControl(c) ? ' ' : c).ToArray())
             .Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>Прийняті пропозиції AI: змінюються лише передані поля (null — не чіпати).</summary>
+    public void ApplyContacts(string? fullName, bool setEmail, string? email, IReadOnlyList<string>? phones, string? city)
+    {
+        if (fullName is not null) FullName = CleanName(fullName);
+        if (setEmail) Email = email;
+        if (phones is not null) Phones = phones.ToList();
+        if (city is not null) City = string.IsNullOrWhiteSpace(city) ? null : city.Trim();
+    }
+
     /// <summary>Об'єднання: цей запис лишається, джерело (<paramref name="source"/>) стає посиланням на нього.</summary>
     public void AbsorbDuplicate(Candidate source)
     {
@@ -99,4 +108,64 @@ public sealed class CandidateFile : Entity
     }
 
     public void ReassignTo(Guid candidateId) => CandidateId = candidateId;
+}
+
+public static class ProfileSources
+{
+    public const string Manual = "manual";
+    public const string Ai = "ai";
+    public const string AiEdited = "ai_edited";
+}
+
+/// <summary>
+/// Профіль кандидата (досвід, освіта, навички): заповнюється вручну чи прийнятою пропозицією AI (ADR-0011: ручний екран —
+/// основний). Джерело й модель позначають «AI» в інтерфейсі.
+/// </summary>
+public sealed class CandidateProfile : Entity
+{
+    public Guid CandidateId { get; private set; }
+    [Sensitive] public string? Summary { get; private set; }
+    public decimal? TotalExperienceYears { get; private set; }
+    public List<string> Skills { get; private set; } = [];
+    public string LanguagesJson { get; private set; } = "[]";
+    [Sensitive] public string ExperienceJson { get; private set; } = "[]";
+    [Sensitive] public string EducationJson { get; private set; } = "[]";
+    public string Source { get; private set; } = ProfileSources.Manual;
+    public Guid? AiTaskId { get; private set; }
+    public string? Model { get; private set; }
+
+    private CandidateProfile() { }
+
+    public CandidateProfile(Guid candidateId) => CandidateId = candidateId;
+
+    public void Replace(
+        string? summary, decimal? years, IEnumerable<string> skills, string languagesJson, string experienceJson, string educationJson,
+        string source, Guid? aiTaskId, string? model)
+    {
+        Summary = string.IsNullOrWhiteSpace(summary) ? null : summary.Trim();
+        TotalExperienceYears = years;
+        Skills = skills.ToList();
+        LanguagesJson = languagesJson;
+        ExperienceJson = experienceJson;
+        EducationJson = educationJson;
+        Source = source;
+        AiTaskId = aiTaskId;
+        Model = model;
+    }
+
+    public void ReassignTo(Guid candidateId) => CandidateId = candidateId;
+
+    public void SetSummary(string? value) => Summary = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    public void SetYears(decimal? value) => TotalExperienceYears = value;
+    public void SetSkills(IEnumerable<string> value) => Skills = value.ToList();
+    public void SetLanguages(string json) => LanguagesJson = json;
+    public void SetExperience(string json) => ExperienceJson = json;
+    public void SetEducation(string json) => EducationJson = json;
+
+    public void MarkSource(string source, Guid? aiTaskId, string? model)
+    {
+        Source = source;
+        AiTaskId = aiTaskId;
+        Model = model;
+    }
 }

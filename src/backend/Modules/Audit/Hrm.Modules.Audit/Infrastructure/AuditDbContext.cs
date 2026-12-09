@@ -19,6 +19,8 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : H
             b.Property(x => x.UserId).HasMaxLength(64);
             b.Property(x => x.EntityType).HasMaxLength(100);
             b.Property(x => x.Action).HasMaxLength(16);
+            b.Property(x => x.ActorKind).HasMaxLength(16).HasDefaultValue("user");
+            b.HasIndex(x => x.AiTaskId).HasFilter("ai_task_id is not null");
             b.Property(x => x.Ip).HasMaxLength(64);
             b.HasIndex(x => new { x.EntityType, x.EntityId, x.OccurredAt });
             b.HasIndex(x => new { x.UserId, x.OccurredAt });

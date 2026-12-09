@@ -36,6 +36,18 @@ namespace Hrm.Modules.Audit.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("action");
 
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("user")
+                        .HasColumnName("actor_kind");
+
+                    b.Property<Guid?>("AiTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_task_id");
+
                     b.Property<Guid>("EntityId")
                         .HasColumnType("uuid")
                         .HasColumnName("entity_id");
@@ -63,6 +75,10 @@ namespace Hrm.Modules.Audit.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_access_log");
+
+                    b.HasIndex("AiTaskId")
+                        .HasDatabaseName("ix_access_log_ai_task_id")
+                        .HasFilter("ai_task_id is not null");
 
                     b.HasIndex("UserId", "OccurredAt")
                         .HasDatabaseName("ix_access_log_user_id_occurred_at");

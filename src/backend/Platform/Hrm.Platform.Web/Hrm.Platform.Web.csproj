@@ -9,6 +9,7 @@
     <ProjectReference Include="../Hrm.Platform/Hrm.Platform.csproj" />
     <ProjectReference Include="../Hrm.Platform.Hosting/Hrm.Platform.Hosting.csproj" />
     <ProjectReference Include="../../Modules/Access/Hrm.Modules.Access/Hrm.Modules.Access.csproj" />
+    <ProjectReference Include="../../Modules/AiTasks/Hrm.Modules.AiTasks/Hrm.Modules.AiTasks.csproj" />
     <ProjectReference Include="../../Modules/Audit/Hrm.Modules.Audit/Hrm.Modules.Audit.csproj" />
     <ProjectReference Include="../../Modules/CandidatePortal/Hrm.Modules.CandidatePortal/Hrm.Modules.CandidatePortal.csproj" />
     <ProjectReference Include="../../Modules/Files/Hrm.Modules.Files/Hrm.Modules.Files.csproj" />

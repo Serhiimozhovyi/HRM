@@ -5,6 +5,7 @@ using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Realtime;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Notifications.Application;
@@ -26,7 +27,7 @@ public static class RecruitingTemplateCodes
 /// </summary>
 internal sealed class ApplicationStageChangedHandler(
     NotificationsDbContext db, ICandidateContactDirectory contacts, IAccessDirectory access,
-    ILetterRenderer letters, IFeatureToggles toggles)
+    ILetterRenderer letters, IFeatureToggles toggles, IRealtimePublisher realtime)
     : IIntegrationEventHandler<ApplicationStageChanged>
 {
     public async Task Handle(ApplicationStageChanged evt, CancellationToken ct)
@@ -37,7 +38,7 @@ internal sealed class ApplicationStageChangedHandler(
             await QueueCandidateLetter(evt, contact, ct);
             await NotifyManager(evt, contact, ct);
         }
-        await db.SaveChangesAsync(ct);
+        await InboxSaver.Save(db, realtime, ct);
     }
 
     private async Task QueueCandidateLetter(ApplicationStageChanged evt, CandidateContact contact, CancellationToken ct)
@@ -75,7 +76,7 @@ internal sealed class ApplicationStageChangedHandler(
 }
 
 /// <summary>Прострочений SLA етапу: повідомлення рекрутеру заявки (один раз на етап).</summary>
-internal sealed class ApplicationSlaOverdueHandler(NotificationsDbContext db, ICandidateContactDirectory contacts)
+internal sealed class ApplicationSlaOverdueHandler(NotificationsDbContext db, ICandidateContactDirectory contacts, IRealtimePublisher realtime)
     : IIntegrationEventHandler<ApplicationSlaOverdue>
 {
     public async Task Handle(ApplicationSlaOverdue evt, CancellationToken ct)
@@ -99,12 +100,12 @@ internal sealed class ApplicationSlaOverdueHandler(NotificationsDbContext db, IC
                 db.InboxItems.Add(new InboxItem(recruiterId, Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model), link, dedupe));
             }
         }
-        await db.SaveChangesAsync(ct);
+        await InboxSaver.Save(db, realtime, ct);
     }
 }
 
 /// <summary>Вакансія відкрита понад поріг днів (60/90): повідомлення рекрутерам і HRBP області (один раз на поріг).</summary>
-internal sealed class VacancyAgeThresholdHandler(NotificationsDbContext db, IAccessDirectory access)
+internal sealed class VacancyAgeThresholdHandler(NotificationsDbContext db, IAccessDirectory access, IRealtimePublisher realtime)
     : IIntegrationEventHandler<VacancyAgeThresholdReached>
 {
     public async Task Handle(VacancyAgeThresholdReached evt, CancellationToken ct)
@@ -123,6 +124,6 @@ internal sealed class VacancyAgeThresholdHandler(NotificationsDbContext db, IAcc
                 if (!await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
                     db.InboxItems.Add(new InboxItem(user.UserId, Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model), link, dedupe));
         }
-        await db.SaveChangesAsync(ct);
+        await InboxSaver.Save(db, realtime, ct);
     }
 }

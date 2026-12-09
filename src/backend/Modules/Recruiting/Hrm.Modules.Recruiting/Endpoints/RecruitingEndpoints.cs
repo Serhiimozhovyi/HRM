@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.Recruiting.Application;
+using Hrm.Modules.Recruiting.Application.Ai;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Platform.Domain;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +25,17 @@ public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
+public sealed record ResumeParseRequest(Guid FileId);
+public sealed record ApplyResumeParseRequest(IReadOnlyList<ItemDecisionDto>? Fields, IReadOnlyList<ItemDecisionDto>? Profile);
+public sealed record ProfileRequest(
+    string? Summary, decimal? TotalExperienceYears, IReadOnlyList<string>? Skills, IReadOnlyList<LanguageItem>? Languages,
+    IReadOnlyList<ExperienceItem>? Experience, IReadOnlyList<EducationItem>? Education);
+public sealed record StartShortlistRequest(IReadOnlyList<string>? Stages);
+public sealed record ShortlistDecisionsRequest(IReadOnlyList<ShortlistDecisionItem> Items);
+public sealed record ShortlistRequest(bool Shortlisted);
+public sealed record StartQuestionsRequest(Guid? ApplicationId);
+public sealed record QuestionSetRequest(
+    IReadOnlyList<QuestionItem>? Questions, IReadOnlyList<CriterionItem>? Criteria, Guid? AiTaskId, IReadOnlyList<QuestionDecisionItem>? Decisions);
 
 internal static class RecruitingEndpoints
 {
@@ -76,6 +89,7 @@ internal static class RecruitingEndpoints
             .RequirePermission(RecruitingPermissions.VacancyRead);
 
         MapCandidates(g);
+        MapAi(g);
     }
 
     private static void MapCandidates(RouteGroupBuilder g)
@@ -186,5 +200,68 @@ internal static class RecruitingEndpoints
         g.MapGet("/applications/{id:guid}/security-check", (Guid id, IDispatcher d, CancellationToken ct) =>
                 d.Query(new ListSecurityChecksQuery(id), ct))
             .WithName("listSecurityChecks").RequireFeature(feature).RequirePermission(RecruitingPermissions.SecurityCheckWrite);
+    }
+
+    /// <summary>
+    /// AI в рекрутингу (зріз 3) і ручні екрани-заглушки (ADR-0011): профіль, short list, набір питань. AI-ендпоінти — 404, поки
+    /// вимкнено ai.tasks чи тогл типу; ручні працюють за тоглом кандидатів.
+    /// </summary>
+    private static void MapAi(RouteGroupBuilder g)
+    {
+        var feature = RecruitingModule.CandidatesFeature.Key;
+        var tasks = AiFeatureKeys.Tasks;
+
+        g.MapPost("/candidates/{id:guid}/ai/resume-parse", async (Guid id, ResumeParseRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Accepted((string?)null, await d.Send(new StartResumeParseCommand(id, body.FileId), ct)))
+            .WithName("startResumeParse").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiResumeParseFeature.Key)
+            .RequirePermission(RecruitingPermissions.AiRequest);
+
+        g.MapGet("/candidates/{id:guid}/ai/resume-parse/{taskId:guid}", (Guid id, Guid taskId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new GetResumeParseQuery(id, taskId), ct))
+            .WithName("getResumeParse").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiResumeParseFeature.Key)
+            .RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/candidates/{id:guid}/ai/resume-parse/{taskId:guid}/apply", (Guid id, Guid taskId, ApplyResumeParseRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ApplyResumeParseCommand(id, taskId, body.Fields ?? [], body.Profile ?? []), ct))
+            .WithName("applyResumeParse").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiResumeParseFeature.Key)
+            .RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapGet("/candidates/{id:guid}/profile", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetProfileQuery(id), ct))
+            .WithName("getCandidateProfile").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPut("/candidates/{id:guid}/profile", (Guid id, ProfileRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new PutProfileCommand(id, body.Summary, body.TotalExperienceYears, body.Skills, body.Languages, body.Experience, body.Education), ct))
+            .WithName("putCandidateProfile").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapPost("/vacancies/{id:guid}/ai/shortlist", async (Guid id, StartShortlistRequest? body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Accepted((string?)null, await d.Send(new StartShortlistCommand(id, body?.Stages), ct)))
+            .WithName("startShortlist").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiShortlistFeature.Key)
+            .RequirePermission(RecruitingPermissions.AiRequest);
+
+        g.MapGet("/vacancies/{id:guid}/ai/shortlist", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetShortlistQuery(id), ct))
+            .WithName("getShortlist").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiShortlistFeature.Key)
+            .RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/vacancies/{id:guid}/ai/shortlist/{taskId:guid}/decisions", (Guid id, Guid taskId, ShortlistDecisionsRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new DecideShortlistCommand(id, taskId, body.Items ?? []), ct))
+            .WithName("decideShortlist").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiShortlistFeature.Key)
+            .RequirePermission(RecruitingPermissions.ShortlistWrite);
+
+        g.MapPost("/applications/{id:guid}/shortlist", (Guid id, ShortlistRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SetShortlistCommand(id, body.Shortlisted), ct))
+            .WithName("setApplicationShortlist").RequireFeature(feature).RequirePermission(RecruitingPermissions.ShortlistWrite);
+
+        g.MapPost("/vacancies/{id:guid}/ai/interview-questions", async (Guid id, StartQuestionsRequest? body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Accepted((string?)null, await d.Send(new StartInterviewQuestionsCommand(id, body?.ApplicationId), ct)))
+            .WithName("startInterviewQuestions").RequireFeature(feature).RequireFeature(tasks).RequireFeature(RecruitingModule.AiInterviewQuestionsFeature.Key)
+            .RequirePermission(RecruitingPermissions.AiRequest);
+
+        g.MapGet("/vacancies/{id:guid}/interview-questions", (Guid id, Guid? applicationId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new GetInterviewQuestionsQuery(id, applicationId), ct))
+            .WithName("getInterviewQuestions").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPut("/vacancies/{id:guid}/interview-questions", (Guid id, Guid? applicationId, QuestionSetRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new PutInterviewQuestionsCommand(id, applicationId, body.Questions ?? [], body.Criteria ?? [], body.AiTaskId, body.Decisions), ct))
+            .WithName("putInterviewQuestions").RequireFeature(feature).RequirePermission(RecruitingPermissions.InterviewQuestionsWrite);
     }
 }

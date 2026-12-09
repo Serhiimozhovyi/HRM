@@ -377,6 +377,294 @@
         }
       }
     },
+    "/api/v1/ai/tasks/{id}": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "getAiTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/tasks/{id}/cancel": {
+      "post": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "cancelAiTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/admin/tasks": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "listAiAdminTasks",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminTaskDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/agent-clients": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "listAgentClients",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentClientDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "createAgentClient",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentClientRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedAgentClientDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/agent-clients/{id}/revoke": {
+      "post": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "revokeAgentClient",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentClientDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/tool-calls": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "listAiToolCalls",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "clientId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ToolCallDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/availability": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "getAiAvailability",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAvailabilityDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/legal-gate": {
+      "get": {
+        "tags": [
+          "AiTasks"
+        ],
+        "operationId": "getAiLegalGate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalGateDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/requisitions": {
       "get": {
         "tags": [
@@ -1429,6 +1717,507 @@
         }
       }
     },
+    "/api/v1/recruiting/candidates/{id}/ai/resume-parse": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "startResumeParse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeParseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskStartedDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/{id}/ai/resume-parse/{taskId}": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "getResumeParse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeParseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/{id}/ai/resume-parse/{taskId}/apply": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "applyResumeParse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyResumeParseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/{id}/profile": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "getCandidateProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "putCandidateProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/ai/shortlist": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "startShortlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartShortlistRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskStartedDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "getShortlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortlistDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/ai/shortlist/{taskId}/decisions": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "decideShortlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortlistDecisionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortlistDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/shortlist": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "setApplicationShortlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortlistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortlistMarkDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/ai/interview-questions": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "startInterviewQuestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartQuestionsRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskStartedDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/interview-questions": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "getInterviewQuestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "applicationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewQuestionsDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "putInterviewQuestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "applicationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionSetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionSetDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/portal/applications/{applicationId}/questionnaire/send": {
       "post": {
         "tags": [
@@ -1830,10 +2619,484 @@
           }
         }
       }
+    },
+    "/agent/v1/tasks": {
+      "get": {
+        "tags": [
+          "Agent"
+        ],
+        "operationId": "agentListTasks",
+        "parameters": [
+          {
+            "name": "types",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QueuedTaskDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/v1/tasks/claim": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "operationId": "agentClaimTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ClaimRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/agent/v1/task": {
+      "get": {
+        "tags": [
+          "Agent"
+        ],
+        "operationId": "agentGetTask",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskStateDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/v1/task/lease": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "operationId": "agentExtendLease",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/v1/task/resources/{reference}": {
+      "get": {
+        "tags": [
+          "Agent"
+        ],
+        "operationId": "agentGetResource",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/agent/v1/task/failure": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "operationId": "agentReportFailure",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AdminTaskDto": {
+        "required": [
+          "id",
+          "type",
+          "status",
+          "subjectType",
+          "departmentId",
+          "attempts",
+          "maxAttempts",
+          "createdAt",
+          "claimedAt",
+          "finishedAt",
+          "deadlineAt",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subjectType": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "attempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maxAttempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AgentClientDto": {
+        "required": [
+          "id",
+          "name",
+          "tokenPrefix",
+          "allowedTypes",
+          "expiresAt",
+          "revokedAt",
+          "lastUsedAt",
+          "webhookUrl",
+          "hasWebhookSecret",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tokenPrefix": {
+            "type": "string"
+          },
+          "allowedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "webhookUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasWebhookSecret": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AiAvailabilityDto": {
+        "required": [
+          "types"
+        ],
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiTypeAvailabilityDto"
+            }
+          }
+        }
+      },
+      "AiTaskDto": {
+        "required": [
+          "id",
+          "type",
+          "status",
+          "subjectType",
+          "subjectId",
+          "attempts",
+          "maxAttempts",
+          "createdAt",
+          "claimedAt",
+          "finishedAt",
+          "deadlineAt",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subjectType": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maxAttempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AiTaskStartedDto": {
+        "required": [
+          "taskId",
+          "status",
+          "created"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AiTaskStateDto": {
+        "required": [
+          "taskId",
+          "status",
+          "errorCode",
+          "finishedAt",
+          "model"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AiTypeAvailabilityDto": {
+        "required": [
+          "type",
+          "subjectType",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "subjectType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "AnonymousTypeOfGuid": {
         "required": [
           "id"
@@ -1927,6 +3190,10 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "shortlisted": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -1974,6 +3241,33 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "ApplyResumeParseRequest": {
+        "required": [
+          "fields",
+          "profile"
+        ],
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemDecisionDto"
+            }
+          },
+          "profile": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemDecisionDto"
+            }
           }
         }
       },
@@ -2141,6 +3435,25 @@
           },
           "isOverdue": {
             "type": "boolean"
+          },
+          "shortlisted": {
+            "type": "boolean",
+            "default": false
+          },
+          "shortlistSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aiScore": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -2449,6 +3762,31 @@
           }
         }
       },
+      "ClaimRequest": {
+        "required": [
+          "types",
+          "taskId"
+        ],
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "taskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CommentDto": {
         "required": [
           "id",
@@ -2520,6 +3858,48 @@
           }
         }
       },
+      "CreateAgentClientRequest": {
+        "required": [
+          "name",
+          "allowedTypes",
+          "expiresInDays",
+          "webhookUrl",
+          "webhookSecret"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "allowedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresInDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "webhookUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "webhookSecret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CreateCandidateRequest": {
         "required": [
           "fullName",
@@ -2564,6 +3944,28 @@
           }
         }
       },
+      "CreatedAgentClientDto": {
+        "required": [
+          "client",
+          "token",
+          "webhookSecret"
+        ],
+        "type": "object",
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/AgentClientDto"
+          },
+          "token": {
+            "type": "string"
+          },
+          "webhookSecret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CreateRequisitionRequest": {
         "required": [
           "staffingUnitId",
@@ -2593,6 +3995,27 @@
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
+          }
+        }
+      },
+      "CriterionItem": {
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 300,
+            "type": "string"
           }
         }
       },
@@ -2632,6 +4055,38 @@
               "null",
               "string"
             ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DecisionRecordDto": {
+        "required": [
+          "kind",
+          "key",
+          "decision",
+          "byId",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "byId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           },
           "at": {
             "type": "string",
@@ -2714,6 +4169,66 @@
                 "$ref": "#/components/schemas/RequiredWhen"
               }
             ]
+          }
+        }
+      },
+      "EducationItem": {
+        "type": "object",
+        "properties": {
+          "institution": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "speciality": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "years": {
+            "maxLength": 50,
+            "type": "string"
+          }
+        }
+      },
+      "ExperienceItem": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "company": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "years": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        }
+      },
+      "FailureRequest": {
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
           }
         }
       },
@@ -2954,7 +4469,159 @@
           }
         }
       },
+      "InterviewQuestionsDto": {
+        "required": [
+          "set",
+          "task",
+          "suggestion"
+        ],
+        "type": "object",
+        "properties": {
+          "set": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QuestionSetDto"
+              }
+            ]
+          },
+          "task": {
+            "$ref": "#/components/schemas/AiTaskStateDto"
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterviewQuestionsResult"
+              }
+            ]
+          }
+        }
+      },
+      "InterviewQuestionsResult": {
+        "required": [
+          "questions"
+        ],
+        "type": "object",
+        "properties": {
+          "questions": {
+            "maxItems": 30,
+            "minItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionItem"
+            }
+          },
+          "criteria": {
+            "maxItems": 15,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CriterionItem"
+            }
+          }
+        }
+      },
+      "ItemDecisionDto": {
+        "required": [
+          "key",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "value": { }
+        }
+      },
       "JsonElement": { },
+      "LanguageItem": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "level": {
+            "maxLength": 50,
+            "type": "string"
+          }
+        }
+      },
+      "LeaseDto": {
+        "required": [
+          "leaseUntil"
+        ],
+        "type": "object",
+        "properties": {
+          "leaseUntil": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LegalGateDto": {
+        "required": [
+          "required",
+          "open",
+          "approved",
+          "approvalRef",
+          "approvedOn",
+          "types"
+        ],
+        "type": "object",
+        "properties": {
+          "required": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "approvalRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalGateTypeDto"
+            }
+          }
+        }
+      },
+      "LegalGateTypeDto": {
+        "required": [
+          "type",
+          "featureKey"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "featureKey": {
+            "type": "string"
+          }
+        }
+      },
       "LetterPreviewDto": {
         "required": [
           "stage",
@@ -3213,6 +4880,161 @@
           }
         }
       },
+      "ProfileDto": {
+        "required": [
+          "candidateId",
+          "exists",
+          "summary",
+          "totalExperienceYears",
+          "skills",
+          "languages",
+          "experience",
+          "education",
+          "source",
+          "aiTaskId",
+          "model",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "candidateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totalExperienceYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LanguageItem"
+            }
+          },
+          "experience": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceItem"
+            }
+          },
+          "education": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EducationItem"
+            }
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aiTaskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ProfileRequest": {
+        "required": [
+          "summary",
+          "totalExperienceYears",
+          "skills",
+          "languages",
+          "experience",
+          "education"
+        ],
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totalExperienceYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "skills": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LanguageItem"
+            }
+          },
+          "experience": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ExperienceItem"
+            }
+          },
+          "education": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EducationItem"
+            }
+          }
+        }
+      },
       "PublicationDto": {
         "required": [
           "id",
@@ -3294,6 +5116,51 @@
             "type": "string"
           },
           "text": {
+            "type": "string"
+          }
+        }
+      },
+      "QuestionDecisionItem": {
+        "required": [
+          "kind",
+          "key",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          }
+        }
+      },
+      "QuestionItem": {
+        "required": [
+          "competency",
+          "question",
+          "type"
+        ],
+        "type": "object",
+        "properties": {
+          "competency": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 600,
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "listenFor": {
+            "maxLength": 600,
             "type": "string"
           }
         }
@@ -3529,6 +5396,144 @@
           }
         }
       },
+      "QuestionSetDto": {
+        "required": [
+          "vacancyId",
+          "applicationId",
+          "questions",
+          "criteria",
+          "source",
+          "aiTaskId",
+          "model",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "vacancyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "applicationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionItem"
+            }
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CriterionItem"
+            }
+          },
+          "source": {
+            "type": "string"
+          },
+          "aiTaskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "QuestionSetRequest": {
+        "required": [
+          "questions",
+          "criteria",
+          "aiTaskId",
+          "decisions"
+        ],
+        "type": "object",
+        "properties": {
+          "questions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuestionItem"
+            }
+          },
+          "criteria": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CriterionItem"
+            }
+          },
+          "aiTaskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "decisions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuestionDecisionItem"
+            }
+          }
+        }
+      },
+      "QueuedTaskDto": {
+        "required": [
+          "taskId",
+          "type",
+          "typeVersion",
+          "createdAt",
+          "deadlineAt"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "typeVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RequiredWhen": {
         "required": [
           "field",
@@ -3639,6 +5644,184 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ResumeCurrentDto": {
+        "required": [
+          "fullName",
+          "email",
+          "phones",
+          "city",
+          "profile"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileDto"
+          }
+        }
+      },
+      "ResumeParseDto": {
+        "required": [
+          "task",
+          "current",
+          "suggestion",
+          "decisions"
+        ],
+        "type": "object",
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/AiTaskStateDto"
+          },
+          "current": {
+            "$ref": "#/components/schemas/ResumeCurrentDto"
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ResumeParseResult"
+              }
+            ]
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionRecordDto"
+            }
+          }
+        }
+      },
+      "ResumeParseRequest": {
+        "required": [
+          "fileId"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ResumeParseResult": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "maxLength": 300,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "emails": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "phones": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "city": {
+            "maxLength": 100,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "maxLength": 4000,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totalExperienceYears": {
+            "maximum": 80,
+            "minimum": 0,
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "experience": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceItem"
+            }
+          },
+          "education": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EducationItem"
+            }
+          },
+          "skills": {
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LanguageItem"
+            }
+          },
+          "confidence": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          },
+          "warnings": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -3959,6 +6142,170 @@
           }
         }
       },
+      "ShortlistDecisionItem": {
+        "required": [
+          "applicationId",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string"
+          }
+        }
+      },
+      "ShortlistDecisionsRequest": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShortlistDecisionItem"
+            }
+          }
+        }
+      },
+      "ShortlistDto": {
+        "required": [
+          "task",
+          "criteria",
+          "ranking"
+        ],
+        "type": "object",
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/AiTaskStateDto"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ranking": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShortlistRankDto"
+            }
+          }
+        }
+      },
+      "ShortlistMarkDto": {
+        "required": [
+          "applicationId",
+          "shortlisted",
+          "source",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shortlisted": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ShortlistRankDto": {
+        "required": [
+          "applicationId",
+          "candidateId",
+          "candidateName",
+          "stage",
+          "score",
+          "fit",
+          "strengths",
+          "gaps",
+          "explanation",
+          "decision",
+          "shortlisted"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "candidateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "candidateName": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "fit": {
+            "type": "string"
+          },
+          "strengths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "decision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shortlisted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ShortlistRequest": {
+        "required": [
+          "shortlisted"
+        ],
+        "type": "object",
+        "properties": {
+          "shortlisted": {
+            "type": "boolean"
+          }
+        }
+      },
       "SourceDto": {
         "required": [
           "code",
@@ -4070,6 +6417,67 @@
           },
           "hasLetter": {
             "type": "boolean"
+          }
+        }
+      },
+      "StartQuestionsRequest": {
+        "required": [
+          "applicationId"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StartShortlistRequest": {
+        "required": [
+          "stages"
+        ],
+        "type": "object",
+        "properties": {
+          "stages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TaskStateDto": {
+        "required": [
+          "taskId",
+          "status",
+          "leaseUntil",
+          "deadlineAt"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "leaseUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4247,6 +6655,63 @@
           },
           "enabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "ToolCallDto": {
+        "required": [
+          "id",
+          "taskId",
+          "clientId",
+          "endpoint",
+          "outcome",
+          "durationMs",
+          "ip",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "durationMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "ip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4482,10 +6947,16 @@
       "name": "Notifications"
     },
     {
+      "name": "AiTasks"
+    },
+    {
       "name": "Recruiting"
     },
     {
       "name": "Portal"
+    },
+    {
+      "name": "Agent"
     }
   ]
 }

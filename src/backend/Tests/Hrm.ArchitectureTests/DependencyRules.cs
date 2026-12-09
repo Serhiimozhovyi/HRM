@@ -91,4 +91,98 @@ public class DependencyRules
             calls.ShouldBeEmpty($"Модуль {module.Name} викликає {string.Join(", ", calls)}: це оминає аудит");
         }
     }
+
+    /// <summary>
+    /// AI лише пропонує (SDR-0001): з коду AI-обробників Recruiting (простір імен <c>Application.Ai</c>, з лямбдами й async-машинами)
+    /// не досяжний жоден виклик переходу етапу чи відмови — ні прямо, ні через інші типи Recruiting (граф викликів за IL,
+    /// віртуальні й інтерфейсні виклики — до всіх реалізацій у збірці).
+    /// </summary>
+    [Fact]
+    public void Recruiting_ai_handlers_never_move_or_reject_applications()
+    {
+        var recruiting = Modules.All.Single(m => m.Name == "Recruiting").Implementation;
+        var roots = recruiting.GetTypes().Where(t => t.Namespace is "Hrm.Modules.Recruiting.Application.Ai").SelectMany(Methods).ToList();
+        roots.ShouldNotBeEmpty();
+        var path = ForbiddenPath(recruiting, roots);
+        path.ShouldBeNull($"З AI-обробників досяжний MoveTo/Withdraw: {path}");
+    }
+
+    /// <summary>Сам аналіз знаходить непрямий виклик: з обробника переміщення заявки досяжний MoveTo.</summary>
+    [Fact]
+    public void Forbidden_call_analysis_detects_indirect_calls()
+    {
+        var recruiting = Modules.All.Single(m => m.Name == "Recruiting").Implementation;
+        var roots = recruiting.GetTypes().Where(t => t.Name.Contains("MoveApplication", StringComparison.Ordinal) && t.Name.EndsWith("Handler", StringComparison.Ordinal))
+            .SelectMany(Methods).ToList();
+        roots.ShouldNotBeEmpty();
+        ForbiddenPath(recruiting, roots).ShouldNotBeNull();
+    }
+
+    private const System.Reflection.BindingFlags All = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
+        | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+
+    private static IEnumerable<System.Reflection.MethodBase> Methods(System.Type t) =>
+        t.GetMethods(All).Cast<System.Reflection.MethodBase>().Concat(t.GetConstructors(All));
+
+    private static bool IsForbidden(System.Reflection.MethodBase m) =>
+        m.DeclaringType?.Name == "JobApplication" && m.Name is "MoveTo" or "Withdraw";
+
+    private static string? ForbiddenPath(System.Reflection.Assembly assembly, IEnumerable<System.Reflection.MethodBase> roots)
+    {
+        var types = assembly.GetTypes();
+        var queue = new Queue<(System.Reflection.MethodBase Method, string Path)>(roots.Select(r => (r, $"{r.DeclaringType?.Name}.{r.Name}")));
+        var seen = new HashSet<System.Reflection.MethodBase>(queue.Select(q => q.Method));
+        while (queue.Count > 0)
+        {
+            var (method, path) = queue.Dequeue();
+            foreach (var target in Callees(method))
+            {
+                if (IsForbidden(target)) return $"{path} → {target.DeclaringType?.Name}.{target.Name}";
+                if (target.Module.Assembly != assembly) continue;
+                foreach (var impl in Implementations(target, types))
+                    if (seen.Add(impl)) queue.Enqueue((impl, $"{path} → {impl.DeclaringType?.Name}.{impl.Name}"));
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Сам метод і, для абстрактного/віртуального/інтерфейсного, його перевизначення й реалізації у збірці.</summary>
+    private static IEnumerable<System.Reflection.MethodBase> Implementations(System.Reflection.MethodBase target, System.Type[] types)
+    {
+        var definition = target is System.Reflection.MethodInfo { IsGenericMethod: true } g ? g.GetGenericMethodDefinition() : target;
+        if (definition.GetMethodBody() is not null) yield return definition;
+        // async/iterator: тіло — у MoveNext машини станів, на яку IL методу прямо не посилається.
+        if (definition.GetCustomAttributes(typeof(System.Runtime.CompilerServices.StateMachineAttribute), false)
+                .FirstOrDefault() is System.Runtime.CompilerServices.StateMachineAttribute sm
+            && sm.StateMachineType.GetMethod("MoveNext", All) is { } moveNext)
+            yield return moveNext;
+        if (definition is not System.Reflection.MethodInfo { IsVirtual: true } virt || virt.DeclaringType is null) yield break;
+        foreach (var type in types.Where(t => !t.IsInterface && virt.DeclaringType.IsAssignableFrom(t)))
+            foreach (var candidate in type.GetMethods(All).Where(m => m.Name == virt.Name || m.Name.EndsWith("." + virt.Name, StringComparison.Ordinal)))
+                if (candidate.GetParameters().Length == virt.GetParameters().Length && candidate.GetMethodBody() is not null)
+                    yield return candidate;
+    }
+
+    /// <summary>Цілі call/callvirt/newobj/ldftn/ldvirtftn у тілі методу.</summary>
+    private static IEnumerable<System.Reflection.MethodBase> Callees(System.Reflection.MethodBase method)
+    {
+        var il = method.GetMethodBody()?.GetILAsByteArray();
+        if (il is null) yield break;
+        var module = method.Module;
+        System.Type[]? typeArgs = method.DeclaringType is { IsGenericType: true } dt ? dt.GetGenericArguments() : null;
+        System.Type[]? methodArgs = method is System.Reflection.MethodInfo { IsGenericMethod: true } mi ? mi.GetGenericArguments() : null;
+        for (var i = 0; i < il.Length - 4; i++)
+        {
+            int token;
+            if (il[i] is 0x28 or 0x6F or 0x73) token = BitConverter.ToInt32(il, i + 1);            // call, callvirt, newobj
+            else if (il[i] == 0xFE && il[i + 1] is 0x06 or 0x07 && i + 5 < il.Length) token = BitConverter.ToInt32(il, i + 2); // ldftn, ldvirtftn
+            else continue;
+            if ((token >> 24) is not (0x06 or 0x0A or 0x2B)) continue;                           // MethodDef, MemberRef, MethodSpec
+            System.Reflection.MethodBase? target = null;
+            try { target = module.ResolveMethod(token, typeArgs, methodArgs); }
+            catch (ArgumentException) { }
+            catch (BadImageFormatException) { }
+            if (target is not null) yield return target;
+        }
+    }
 }

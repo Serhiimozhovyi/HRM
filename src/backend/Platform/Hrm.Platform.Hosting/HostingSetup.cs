@@ -55,7 +55,7 @@ public sealed class HrmExceptionHandler(IProblemDetailsService problems, ILogger
                 problem.Extensions["code"] = "concurrency";
                 break;
             case BadHttpRequestException bad:
-                problem.Status = 400;
+                problem.Status = bad.StatusCode is >= 400 and < 500 ? bad.StatusCode : 400;
                 problem.Title = "Некоректний запит.";
                 problem.Extensions["code"] = "bad_request";
                 logger.LogDebug(bad, "Некоректний запит");

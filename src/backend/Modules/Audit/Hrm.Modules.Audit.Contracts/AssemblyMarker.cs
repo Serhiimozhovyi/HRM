@@ -6,6 +6,9 @@ public static class AccessActions
     public const string View = "view";
     public const string Download = "download";
     public const string Export = "export";
+
+    /// <summary>Читання ПД зовнішнім агентом у межах AI-задачі (виконавець agent:&lt;clientId&gt;, ai_task_id).</summary>
+    public const string AiRead = "ai_read";
 }
 
 /// <summary>
@@ -15,6 +18,9 @@ public static class AccessActions
 public interface IAccessLog
 {
     Task Record(string entityType, Guid entityId, string action, CancellationToken ct = default);
+
+    /// <summary>По рядку на кожен об'єкт, одним збереженням (напр. кандидати short list).</summary>
+    Task RecordMany(string entityType, IReadOnlyCollection<Guid> entityIds, string action, CancellationToken ct = default);
 }
 
 /// <summary>Маркер збірки для тестів меж модулів.</summary>

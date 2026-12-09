@@ -2,6 +2,8 @@ import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 import { UiToastService } from 'ui';
 import { provideTestI18n } from '../../../testing/test-providers';
 import { AuthService } from '../auth/auth.service';
@@ -42,5 +44,12 @@ describe('errorInterceptor', () => {
     ctrl.expectOne('/api/v1/x').flush({ title: 'Помилка' }, { status: 409, statusText: 'Conflict' });
     expect(toast.error).toHaveBeenCalledWith('Помилка', undefined);
     expect(redirectToLogin).not.toHaveBeenCalled();
+  });
+
+  it('404 на запуску AI-задачі означає «вимкнено»: зрозуміле українське повідомлення', async () => {
+    await firstValueFrom(TestBed.inject(TranslocoService).load('uk'));
+    http.post('/api/v1/recruiting/vacancies/v1/ai/shortlist', {}).subscribe({ error: () => undefined });
+    ctrl.expectOne('/api/v1/recruiting/vacancies/v1/ai/shortlist').flush({ title: 'Not Found' }, { status: 404, statusText: 'Not Found' });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('AI-функція зараз недоступна'), undefined);
   });
 });

@@ -12,7 +12,7 @@ namespace Hrm.Platform.Persistence;
 /// Заповнює службові поля, пише аудит і outbox у тій самій транзакції, що й зміну.
 /// </summary>
 public sealed class HrmSaveChangesInterceptor(
-    TimeProvider time, ICurrentUser user, ICorrelation correlation, IdempotencyScope idempotency)
+    TimeProvider time, ICurrentUser user, ICurrentActor actor, ICorrelation correlation, IdempotencyScope idempotency)
     : SaveChangesInterceptor
 {
     private static readonly Dictionary<PropertyInfo, bool> SensitiveCache = new();
@@ -150,7 +150,7 @@ public sealed class HrmSaveChangesInterceptor(
                 _ => "update"
             },
             Changes = AuditDiff.Build(fields),
-            UserId = user.UserId?.ToString() ?? "system",
+            UserId = actor.AgentClientId is { } agent ? $"agent:{agent}" : user.UserId?.ToString() ?? "system",
             OccurredAt = now,
             CorrelationId = correlation.Id
         };

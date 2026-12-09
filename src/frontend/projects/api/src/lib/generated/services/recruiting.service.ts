@@ -16,11 +16,14 @@ import { addPublication } from '../fn/recruiting/add-publication';
 import { AddPublication$Params } from '../fn/recruiting/add-publication';
 import { addScorecard } from '../fn/recruiting/add-scorecard';
 import { AddScorecard$Params } from '../fn/recruiting/add-scorecard';
+import { AiTaskStartedDto } from '../models/ai-task-started-dto';
 import { ApplicationDto } from '../models/application-dto';
 import { applyCandidate } from '../fn/recruiting/apply-candidate';
 import { ApplyCandidate$Params } from '../fn/recruiting/apply-candidate';
 import { applyCandidateByContact } from '../fn/recruiting/apply-candidate-by-contact';
 import { ApplyCandidateByContact$Params } from '../fn/recruiting/apply-candidate-by-contact';
+import { applyResumeParse } from '../fn/recruiting/apply-resume-parse';
+import { ApplyResumeParse$Params } from '../fn/recruiting/apply-resume-parse';
 import { approveRequisition } from '../fn/recruiting/approve-requisition';
 import { ApproveRequisition$Params } from '../fn/recruiting/approve-requisition';
 import { BoardDto } from '../models/board-dto';
@@ -34,20 +37,31 @@ import { createRequisition } from '../fn/recruiting/create-requisition';
 import { CreateRequisition$Params } from '../fn/recruiting/create-requisition';
 import { decideApplication } from '../fn/recruiting/decide-application';
 import { DecideApplication$Params } from '../fn/recruiting/decide-application';
+import { decideShortlist } from '../fn/recruiting/decide-shortlist';
+import { DecideShortlist$Params } from '../fn/recruiting/decide-shortlist';
 import { DecisionDto } from '../models/decision-dto';
 import { getApplication } from '../fn/recruiting/get-application';
 import { GetApplication$Params } from '../fn/recruiting/get-application';
 import { getCandidate } from '../fn/recruiting/get-candidate';
 import { GetCandidate$Params } from '../fn/recruiting/get-candidate';
+import { getCandidateProfile } from '../fn/recruiting/get-candidate-profile';
+import { GetCandidateProfile$Params } from '../fn/recruiting/get-candidate-profile';
+import { getInterviewQuestions } from '../fn/recruiting/get-interview-questions';
+import { GetInterviewQuestions$Params } from '../fn/recruiting/get-interview-questions';
 import { getPublicationText } from '../fn/recruiting/get-publication-text';
 import { GetPublicationText$Params } from '../fn/recruiting/get-publication-text';
 import { getRequisition } from '../fn/recruiting/get-requisition';
 import { GetRequisition$Params } from '../fn/recruiting/get-requisition';
+import { getResumeParse } from '../fn/recruiting/get-resume-parse';
+import { GetResumeParse$Params } from '../fn/recruiting/get-resume-parse';
+import { getShortlist } from '../fn/recruiting/get-shortlist';
+import { GetShortlist$Params } from '../fn/recruiting/get-shortlist';
 import { getVacancy } from '../fn/recruiting/get-vacancy';
 import { GetVacancy$Params } from '../fn/recruiting/get-vacancy';
 import { getVacancyBoard } from '../fn/recruiting/get-vacancy-board';
 import { GetVacancyBoard$Params } from '../fn/recruiting/get-vacancy-board';
 import { HiringCardDto } from '../models/hiring-card-dto';
+import { InterviewQuestionsDto } from '../models/interview-questions-dto';
 import { LetterPreviewDto } from '../models/letter-preview-dto';
 import { listCandidates } from '../fn/recruiting/list-candidates';
 import { ListCandidates$Params } from '../fn/recruiting/list-candidates';
@@ -71,17 +85,34 @@ import { PageOfCandidateListItemDto } from '../models/page-of-candidate-list-ite
 import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
 import { previewLetter } from '../fn/recruiting/preview-letter';
 import { PreviewLetter$Params } from '../fn/recruiting/preview-letter';
+import { ProfileDto } from '../models/profile-dto';
 import { PublicationDto } from '../models/publication-dto';
 import { PublicationTextDto } from '../models/publication-text-dto';
+import { putCandidateProfile } from '../fn/recruiting/put-candidate-profile';
+import { PutCandidateProfile$Params } from '../fn/recruiting/put-candidate-profile';
+import { putInterviewQuestions } from '../fn/recruiting/put-interview-questions';
+import { PutInterviewQuestions$Params } from '../fn/recruiting/put-interview-questions';
+import { QuestionSetDto } from '../models/question-set-dto';
 import { recordSecurityCheck } from '../fn/recruiting/record-security-check';
 import { RecordSecurityCheck$Params } from '../fn/recruiting/record-security-check';
 import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
+import { ResumeParseDto } from '../models/resume-parse-dto';
 import { ScorecardDto } from '../models/scorecard-dto';
 import { SecurityCheckDto } from '../models/security-check-dto';
+import { setApplicationShortlist } from '../fn/recruiting/set-application-shortlist';
+import { SetApplicationShortlist$Params } from '../fn/recruiting/set-application-shortlist';
+import { ShortlistDto } from '../models/shortlist-dto';
+import { ShortlistMarkDto } from '../models/shortlist-mark-dto';
 import { SourceDto } from '../models/source-dto';
 import { StageDto } from '../models/stage-dto';
+import { startInterviewQuestions } from '../fn/recruiting/start-interview-questions';
+import { StartInterviewQuestions$Params } from '../fn/recruiting/start-interview-questions';
+import { startResumeParse } from '../fn/recruiting/start-resume-parse';
+import { StartResumeParse$Params } from '../fn/recruiting/start-resume-parse';
+import { startShortlist } from '../fn/recruiting/start-shortlist';
+import { StartShortlist$Params } from '../fn/recruiting/start-shortlist';
 import { submitRequisition } from '../fn/recruiting/submit-requisition';
 import { SubmitRequisition$Params } from '../fn/recruiting/submit-requisition';
 import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
@@ -875,6 +906,330 @@ export class RecruitingService extends BaseService {
     const resp = this.recordSecurityCheck$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<SecurityCheckDto>): SecurityCheckDto => r.body)
+    );
+  }
+
+  /** Path part for operation `startResumeParse()` */
+  static readonly StartResumeParsePath = '/api/v1/recruiting/candidates/{id}/ai/resume-parse';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `startResumeParse()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  startResumeParse$Response(params: StartResumeParse$Params, context?: HttpContext): Observable<StrictHttpResponse<AiTaskStartedDto>> {
+    const obs = startResumeParse(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `startResumeParse$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  startResumeParse(params: StartResumeParse$Params, context?: HttpContext): Observable<AiTaskStartedDto> {
+    const resp = this.startResumeParse$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AiTaskStartedDto>): AiTaskStartedDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getResumeParse()` */
+  static readonly GetResumeParsePath = '/api/v1/recruiting/candidates/{id}/ai/resume-parse/{taskId}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getResumeParse()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getResumeParse$Response(params: GetResumeParse$Params, context?: HttpContext): Observable<StrictHttpResponse<ResumeParseDto>> {
+    const obs = getResumeParse(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getResumeParse$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getResumeParse(params: GetResumeParse$Params, context?: HttpContext): Observable<ResumeParseDto> {
+    const resp = this.getResumeParse$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ResumeParseDto>): ResumeParseDto => r.body)
+    );
+  }
+
+  /** Path part for operation `applyResumeParse()` */
+  static readonly ApplyResumeParsePath = '/api/v1/recruiting/candidates/{id}/ai/resume-parse/{taskId}/apply';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `applyResumeParse()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applyResumeParse$Response(params: ApplyResumeParse$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = applyResumeParse(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `applyResumeParse$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applyResumeParse(params: ApplyResumeParse$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.applyResumeParse$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getCandidateProfile()` */
+  static readonly GetCandidateProfilePath = '/api/v1/recruiting/candidates/{id}/profile';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getCandidateProfile()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCandidateProfile$Response(params: GetCandidateProfile$Params, context?: HttpContext): Observable<StrictHttpResponse<ProfileDto>> {
+    const obs = getCandidateProfile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getCandidateProfile$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCandidateProfile(params: GetCandidateProfile$Params, context?: HttpContext): Observable<ProfileDto> {
+    const resp = this.getCandidateProfile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ProfileDto>): ProfileDto => r.body)
+    );
+  }
+
+  /** Path part for operation `putCandidateProfile()` */
+  static readonly PutCandidateProfilePath = '/api/v1/recruiting/candidates/{id}/profile';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `putCandidateProfile()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  putCandidateProfile$Response(params: PutCandidateProfile$Params, context?: HttpContext): Observable<StrictHttpResponse<ProfileDto>> {
+    const obs = putCandidateProfile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `putCandidateProfile$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  putCandidateProfile(params: PutCandidateProfile$Params, context?: HttpContext): Observable<ProfileDto> {
+    const resp = this.putCandidateProfile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ProfileDto>): ProfileDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getShortlist()` */
+  static readonly GetShortlistPath = '/api/v1/recruiting/vacancies/{id}/ai/shortlist';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getShortlist()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getShortlist$Response(params: GetShortlist$Params, context?: HttpContext): Observable<StrictHttpResponse<ShortlistDto>> {
+    const obs = getShortlist(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getShortlist$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getShortlist(params: GetShortlist$Params, context?: HttpContext): Observable<ShortlistDto> {
+    const resp = this.getShortlist$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ShortlistDto>): ShortlistDto => r.body)
+    );
+  }
+
+  /** Path part for operation `startShortlist()` */
+  static readonly StartShortlistPath = '/api/v1/recruiting/vacancies/{id}/ai/shortlist';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `startShortlist()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  startShortlist$Response(params: StartShortlist$Params, context?: HttpContext): Observable<StrictHttpResponse<AiTaskStartedDto>> {
+    const obs = startShortlist(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `startShortlist$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  startShortlist(params: StartShortlist$Params, context?: HttpContext): Observable<AiTaskStartedDto> {
+    const resp = this.startShortlist$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AiTaskStartedDto>): AiTaskStartedDto => r.body)
+    );
+  }
+
+  /** Path part for operation `decideShortlist()` */
+  static readonly DecideShortlistPath = '/api/v1/recruiting/vacancies/{id}/ai/shortlist/{taskId}/decisions';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `decideShortlist()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  decideShortlist$Response(params: DecideShortlist$Params, context?: HttpContext): Observable<StrictHttpResponse<ShortlistDto>> {
+    const obs = decideShortlist(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `decideShortlist$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  decideShortlist(params: DecideShortlist$Params, context?: HttpContext): Observable<ShortlistDto> {
+    const resp = this.decideShortlist$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ShortlistDto>): ShortlistDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setApplicationShortlist()` */
+  static readonly SetApplicationShortlistPath = '/api/v1/recruiting/applications/{id}/shortlist';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setApplicationShortlist()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setApplicationShortlist$Response(params: SetApplicationShortlist$Params, context?: HttpContext): Observable<StrictHttpResponse<ShortlistMarkDto>> {
+    const obs = setApplicationShortlist(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setApplicationShortlist$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setApplicationShortlist(params: SetApplicationShortlist$Params, context?: HttpContext): Observable<ShortlistMarkDto> {
+    const resp = this.setApplicationShortlist$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ShortlistMarkDto>): ShortlistMarkDto => r.body)
+    );
+  }
+
+  /** Path part for operation `startInterviewQuestions()` */
+  static readonly StartInterviewQuestionsPath = '/api/v1/recruiting/vacancies/{id}/ai/interview-questions';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `startInterviewQuestions()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  startInterviewQuestions$Response(params: StartInterviewQuestions$Params, context?: HttpContext): Observable<StrictHttpResponse<AiTaskStartedDto>> {
+    const obs = startInterviewQuestions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `startInterviewQuestions$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  startInterviewQuestions(params: StartInterviewQuestions$Params, context?: HttpContext): Observable<AiTaskStartedDto> {
+    const resp = this.startInterviewQuestions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AiTaskStartedDto>): AiTaskStartedDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getInterviewQuestions()` */
+  static readonly GetInterviewQuestionsPath = '/api/v1/recruiting/vacancies/{id}/interview-questions';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getInterviewQuestions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getInterviewQuestions$Response(params: GetInterviewQuestions$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewQuestionsDto>> {
+    const obs = getInterviewQuestions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getInterviewQuestions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getInterviewQuestions(params: GetInterviewQuestions$Params, context?: HttpContext): Observable<InterviewQuestionsDto> {
+    const resp = this.getInterviewQuestions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewQuestionsDto>): InterviewQuestionsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `putInterviewQuestions()` */
+  static readonly PutInterviewQuestionsPath = '/api/v1/recruiting/vacancies/{id}/interview-questions';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `putInterviewQuestions()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  putInterviewQuestions$Response(params: PutInterviewQuestions$Params, context?: HttpContext): Observable<StrictHttpResponse<QuestionSetDto>> {
+    const obs = putInterviewQuestions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `putInterviewQuestions$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  putInterviewQuestions(params: PutInterviewQuestions$Params, context?: HttpContext): Observable<QuestionSetDto> {
+    const resp = this.putInterviewQuestions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<QuestionSetDto>): QuestionSetDto => r.body)
     );
   }
 

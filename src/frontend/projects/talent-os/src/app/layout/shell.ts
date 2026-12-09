@@ -3,7 +3,9 @@ import { RouterOutlet } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { UiAppShell, UiIcon, UiNavGroup, UiNavItem } from 'ui';
 import { AuthService } from '../core/auth/auth.service';
+import { AiAvailability } from '../core/ai/ai-availability.service';
 import { PERMISSIONS } from '../core/permissions';
+import { RealtimeService } from '../core/realtime/realtime.service';
 import { NotificationBell } from './notification-bell';
 
 @Component({
@@ -33,6 +35,12 @@ import { NotificationBell } from './notification-bell';
 export class Shell {
   protected readonly auth = inject(AuthService);
   private readonly i18n = inject(TranslocoService);
+
+  constructor() {
+    // SignalR після входу (cookie-сесія) і стан доступності AI-типів для кнопок
+    inject(RealtimeService).start();
+    void inject(AiAvailability).load();
+  }
 
   /**
    * Меню за прототипом. Пункти зрізу активні за наявності дозволу (без нього — приховані);
@@ -65,6 +73,7 @@ export class Shell {
       g('analytics', [
         off('chart', 'reports'),
         ...slice('toggle', 'toggles', '/admin/toggles', PERMISSIONS.togglesRead),
+        ...slice('bot', 'aiAgents', '/admin/ai', PERMISSIONS.aiAgentClientManage),
       ]),
     ].filter((grp) => grp.items.length > 0);
   });

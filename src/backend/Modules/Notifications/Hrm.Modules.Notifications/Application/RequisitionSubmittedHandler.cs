@@ -3,6 +3,7 @@ using Hrm.Modules.Notifications.Domain;
 using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Scriban;
 using Template = Scriban.Template;
@@ -14,7 +15,7 @@ public static class TemplateCodes
     public const string RequisitionSubmitted = "requisition.submitted";
 }
 
-internal sealed class RequisitionSubmittedHandler(NotificationsDbContext db, IAccessDirectory access)
+internal sealed class RequisitionSubmittedHandler(NotificationsDbContext db, IAccessDirectory access, IRealtimePublisher realtime)
     : IIntegrationEventHandler<RequisitionSubmitted>
 {
     private const string Recruiter = "recruiter";
@@ -43,7 +44,7 @@ internal sealed class RequisitionSubmittedHandler(NotificationsDbContext db, IAc
                 && !await db.EmailOutbox.AnyAsync(e => e.ToEmail == user.Email && e.DedupeKey == dedupe, ct))
                 db.EmailOutbox.Add(new EmailOutboxItem(user.UserId, user.Email, Render(email.Subject, model), Render(email.Body, model), dedupe));
         }
-        await db.SaveChangesAsync(ct);
+        await InboxSaver.Save(db, realtime, ct);
     }
 
     private static string Render(string template, object model) => Template.Parse(template).Render(model);

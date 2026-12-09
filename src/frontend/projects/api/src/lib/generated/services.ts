@@ -8,5 +8,7 @@ export { SettingsService } from './services/settings.service';
 export { OrgService } from './services/org.service';
 export { FilesService } from './services/files.service';
 export { NotificationsService } from './services/notifications.service';
+export { AiTasksService } from './services/ai-tasks.service';
 export { RecruitingService } from './services/recruiting.service';
 export { PortalService } from './services/portal.service';
+export { AgentService } from './services/agent.service';
