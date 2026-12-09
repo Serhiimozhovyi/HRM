@@ -94,15 +94,15 @@ public sealed class HrmSaveChangesInterceptor(
             if (entry.State == EntityState.Added)
             {
                 entry.Entity.CreatedAt = now;
-                entry.Entity.CreatedBy = user.UserId;
+                entry.Entity.CreatedBy = db.StampUser(user.UserId);
             }
             else if (entry.State == EntityState.Modified)
             {
                 entry.Entity.UpdatedAt = now;
-                entry.Entity.UpdatedBy = user.UserId;
+                entry.Entity.UpdatedBy = db.StampUser(user.UserId);
             }
             // Службова зміна (лише UpdatedAt/UpdatedBy, напр. «торкання» рядка для перевірки xmin) змін для журналу не несе.
-            if (entry.State != EntityState.Unchanged)
+            if (entry.State != EntityState.Unchanged && db.ShouldAudit(entry))
             {
                 var record = ToAudit(db, entry, now);
                 if (entry.State != EntityState.Modified || record.Changes != "{}") audit.Add(record);
@@ -110,7 +110,7 @@ public sealed class HrmSaveChangesInterceptor(
 
             foreach (var evt in entry.Entity.IntegrationEvents)
             {
-                var message = OutboxMessage.From(evt, now, correlation.Id);
+                var message = OutboxMessage.From(evt, now, correlation.Id, db.EventName(evt.GetType()));
                 db.OutboxMessages.Add(message);
                 added.Add(message);
             }
@@ -154,8 +154,8 @@ public sealed class HrmSaveChangesInterceptor(
                 EntityState.Deleted => "delete",
                 _ => "update"
             },
-            Changes = AuditDiff.Build(fields),
-            UserId = actor.AgentClientId is { } agent ? $"agent:{agent}" : user.UserId?.ToString() ?? "system",
+            Changes = db.AuditValues ? AuditDiff.Build(fields) : AuditDiff.BuildNames(fields),
+            UserId = actor.AgentClientId is { } agent ? $"agent:{agent}" : db.AuditUser(user.UserId),
             OccurredAt = now,
             CorrelationId = correlation.Id
         };

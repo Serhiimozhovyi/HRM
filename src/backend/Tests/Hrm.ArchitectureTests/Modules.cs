@@ -13,6 +13,7 @@ using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Onboarding;
 using Hrm.Modules.Org;
 using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Settings;
@@ -37,6 +38,7 @@ internal static class Modules
         new("Notifications", typeof(NotificationsModule).Assembly, typeof(IEmailQueueProcessor).Assembly),
         new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly),
         new("CandidatePortal", typeof(CandidatePortalModule).Assembly, typeof(QuestionnaireSubmitted).Assembly),
+        new("Psychology", typeof(PsychologyModule).Assembly, typeof(Hrm.Modules.Psychology.Contracts.AssemblyMarker).Assembly),
         new("Onboarding", typeof(OnboardingModule).Assembly, typeof(Hrm.Modules.Onboarding.Contracts.AssemblyMarker).Assembly)
     ];
 

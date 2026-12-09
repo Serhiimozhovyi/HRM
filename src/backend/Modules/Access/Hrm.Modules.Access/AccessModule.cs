@@ -13,6 +13,7 @@ public static class AccessPermissions
     public const string MeRead = "access.me.read";
     public const string RoleRead = "access.role.read";
     public const string AssignmentWrite = "access.assignment.write";
+    public const string RoleWrite = "access.role.write";
 }
 
 public sealed class AccessModule : ModuleBase
@@ -25,7 +26,8 @@ public sealed class AccessModule : ModuleBase
     [
         new(AccessPermissions.MeRead, "Перегляд власного профілю й прав"),
         new(AccessPermissions.RoleRead, "Перегляд ролей і матриці дозволів"),
-        new(AccessPermissions.AssignmentWrite, "Призначення ролей користувачам")
+        new(AccessPermissions.AssignmentWrite, "Призначення ролей користувачам"),
+        new(AccessPermissions.RoleWrite, "Додавання дозволів до ролей (не ізольованих і не керованих модулем)")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -34,6 +36,7 @@ public sealed class AccessModule : ModuleBase
         services.AddScoped<IAccessResolver, AccessResolver>();
         services.AddScoped<IDataScope, DataScope>();
         services.AddScoped<IAccessDirectory, AccessDirectory>();
+        services.AddScoped<IModuleRoleAssignments, ModuleRoleAssignments>();
         services.AddHandlersFrom(typeof(AccessModule).Assembly);
     }
 

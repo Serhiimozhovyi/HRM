@@ -9,6 +9,9 @@ using Hrm.Modules.Onboarding.Domain;
 using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Modules.Org.Application;
 using Hrm.Modules.Org.Infrastructure;
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Modules.Settings.Domain;
 using Hrm.Modules.Settings.Infrastructure;
 using Hrm.Platform.Messaging;
@@ -36,8 +39,14 @@ internal static class LocalSeeder
         new("55555555-5555-4555-8555-555555555555", "Наставник Тестовий", [("employee", ScopeKind.Own)]),
         new("66666666-6666-4666-8666-666666666666", "ІТ Тестовий", [("it_admin", ScopeKind.Subtree)]),
         new("77777777-7777-4777-8777-777777777777", "АГС Тестова", [("facilities", ScopeKind.Subtree)]),
-        new("88888888-8888-4888-8888-888888888888", "Новачок Вигаданий", [("employee", ScopeKind.Own)])
+        new("88888888-8888-4888-8888-888888888888", "Новачок Вигаданий", [("employee", ScopeKind.Own)]),
+        new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)])
     ];
+
+    // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
+    private const string EmployeeSubject = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
+    private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
     public static async Task Run(IServiceProvider services, CancellationToken ct = default)
     {
@@ -50,7 +59,43 @@ internal static class LocalSeeder
             .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, ct);
+        await SeedPsychology(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
+    }
+
+    /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>
+    private static async Task SeedPsychology(IServiceProvider sp, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<PsychDbContext>();
+        var roles = sp.GetRequiredService<IModuleRoleAssignments>();
+        var people = new[] { (PsychLeadSubject, "Головний психолог Тестовий", StaffKinds.Lead, "psych_lead"), (PsychologistSubject, "Психолог Тестовий", StaffKinds.Psychologist, "psychologist") };
+        Staff? psychologist = null;
+        foreach (var (subject, name, kind, role) in people)
+        {
+            var userId = await roles.EnsureUser(subject, name, ct);
+            var staff = await db.Staff.FirstOrDefaultAsync(s => s.UserId == userId, ct);
+            if (staff is null)
+            {
+                staff = new Staff(userId, kind, name, null);
+                db.Staff.Add(staff);
+                await db.SaveChangesAsync(ct);
+            }
+            await roles.Set("Psychology", userId, role, true, ct);
+            if (kind == StaffKinds.Psychologist) psychologist = staff;
+        }
+        if (psychologist is null || await db.Slots.AnyAsync(s => s.StaffId == psychologist.Id, ct)) return;
+        var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, kyiv).DateTime).AddDays(2);
+        for (var i = 0; i < 5; i++, day = day.AddDays(1))
+        {
+            if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) { i--; continue; }
+            foreach (var hour in new[] { 10, 11, 14 })
+            {
+                var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(hour, 0)), kyiv), TimeSpan.Zero);
+                db.Slots.Add(new Slot(psychologist.Id, start, start.AddMinutes(50), Formats.All));
+            }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     private const string AgronomistTemplate = "Агроном";

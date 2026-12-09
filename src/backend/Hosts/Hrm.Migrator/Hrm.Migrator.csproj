@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Hangfire.Core" />
+    <PackageReference Include="Hangfire.PostgreSql" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Platform/Hrm.Platform.Web/Hrm.Platform.Web.csproj" />

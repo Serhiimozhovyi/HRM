@@ -12,4 +12,5 @@ export { OnboardingService } from './services/onboarding.service';
 export { AiTasksService } from './services/ai-tasks.service';
 export { RecruitingService } from './services/recruiting.service';
 export { PortalService } from './services/portal.service';
+export { PsychologyService } from './services/psychology.service';
 export { AgentService } from './services/agent.service';

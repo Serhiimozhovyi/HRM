@@ -77,15 +77,8 @@ public sealed class CandidateDataGate(IOptions<CandidateDataOptions> options, IH
     public static void Bind(CandidateDataOptions options, IConfiguration configuration)
     {
         options.Enforce = configuration.GetSection(CandidateDataOptions.Section).GetValue<bool>(nameof(CandidateDataOptions.Enforce));
-        if (configuration is not IConfigurationRoot root) return;
-        var files = root.Providers.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationProvider>().ToList();
-        string? Read(string key)
-        {
-            string? value = null;
-            foreach (var provider in files)
-                if (provider.TryGet($"{CandidateDataOptions.Section}:{key}", out var v)) value = v;
-            return value;
-        }
+        if (configuration is not IConfigurationRoot) return;
+        string? Read(string key) => Hrm.Platform.Configuration.ReviewedConfiguration.Get(configuration, $"{CandidateDataOptions.Section}:{key}");
         options.Approved = bool.TryParse(Read(nameof(CandidateDataOptions.Approved)), out var approved) && approved;
         options.ApprovalRef = Read(nameof(CandidateDataOptions.ApprovalRef)) ?? "";
         options.ApprovedOn = Read(nameof(CandidateDataOptions.ApprovedOn)) ?? "";

@@ -38,6 +38,12 @@ public sealed class Role : Entity
     public string Name { get; private set; } = "";
     public bool IsSystem { get; private set; }
 
+    /// <summary>
+    /// Модуль-власник ролі (напр. <c>Psychology</c>): роль не призначається й не редагується через адмінку Access,
+    /// її видає лише модуль-власник через <c>IModuleRoleAssignments</c>.
+    /// </summary>
+    public string? ManagedBy { get; private set; }
+
     private Role() { }
 }
 

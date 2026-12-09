@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Configuration.AddHrmFiles(builder.Environment.EnvironmentName);
-builder.Configuration.AddHrmKeyVault(builder.Environment);
+builder.Configuration.AddHrmKeyVault(builder.Environment, excluded: HrmKeyVaultSecretManager.MigratorExcluded);
 builder.AddHrmLogging();
+builder.UseMigratorConnection();
 builder.Services.AddHrmModules(builder.Configuration);
+builder.Services.AddSingleton<Hrm.Platform.Persistence.IMigrationStep, HangfireSchemaStep>();
 
 using var host = builder.Build();
 var log = host.Services.GetRequiredService<ILogger<Program>>();

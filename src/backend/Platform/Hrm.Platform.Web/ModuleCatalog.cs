@@ -6,9 +6,11 @@ using Hrm.Modules.Files;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Onboarding;
 using Hrm.Modules.Org;
+using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Settings;
 using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
 
 namespace Hrm.Platform.Web;
 
@@ -29,6 +31,7 @@ public static class ModuleCatalog
         new AiTasksModule(),
         new RecruitingModule(),
         new CandidatePortalModule(),
+        new PsychologyModule(),
         new OnboardingModule()
     ];
 
@@ -37,6 +40,8 @@ public static class ModuleCatalog
         services.AddSingleton(new PermissionCatalog(All.SelectMany(m => m.Permissions).ToList()));
         services.AddSingleton(new FeatureCatalog(All.SelectMany(m => m.Features).ToList()));
         foreach (var module in All) module.AddServices(services, configuration);
+        // Гранти hrm_app — allow-list схем каталогу й платформи (без ізольованих): новий модуль отримує їх реєстрацією тут.
+        services.AddSingleton(sp => AppRoleGrants.Create(All.Select(m => m.Schema).Concat(MigrationRunner.ExtraSchemas), sp.GetServices<IsolatedSchemaRole>()));
         return services;
     }
 

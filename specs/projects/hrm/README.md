@@ -29,7 +29,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [`2026-12-hr-admin-automation`](initiatives/2026-12-hr-admin-automation/brd.md) · [прототип](initiatives/2026-12-hr-admin-automation/assets/mockup/index.html) | Кадрові події, військовий облік, ФОП, якість даних 1С, HR-метрики | BRD, прототип | draft |
 | [`2026-12-manager-cabinet`](initiatives/2026-12-manager-cabinet/brd.md) · [прототип](initiatives/2026-12-manager-cabinet/assets/mockup/index.html) | Кабінет керівника з питань HR | BRD, прототип | draft |
 | [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) · [прототип](initiatives/2026-12-people-development/assets/mockup/index.html) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD, прототип | draft |
-| [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) · [прототип](initiatives/2026-12-psychological-support/assets/mockup/index.html) | Модулі «Психолог» і «Користувач» | BRD, прототип | draft |
+| [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) · [прототип](initiatives/2026-12-psychological-support/assets/mockup/index.html) | Модулі «Психолог» і «Користувач» | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-psychological-support/tdd/psych-consultations.md) | BRD draft, TDD in-dev |
 | [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) · [прототип](initiatives/2026-12-veterans-agent/assets/mockup/index.html) | AI-агент новин для військовослужбовців і ветеранів | BRD, прототип | draft |
 | [`2026-12-platform-architecture`](initiatives/2026-12-platform-architecture/rfc.md) | Архітектура Talent OS: контекст, модулі, дані, інтеграції, безпека; каркас рішення | RFC, [TDD каркаса](initiatives/2026-12-platform-architecture/tdd/platform-skeleton.md) | RFC closed, TDD in-dev |
 
@@ -50,6 +50,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0011](adr/0011-integration-ports-manual-fallback.md) | Зовнішні системи через порти; ручна заглушка, поки немає доступу | accepted |
 | [0012](adr/0012-allowed-libraries.md) | Лише дозвільні ліцензії; без MediatR, AutoMapper, PDFsharp | accepted |
 | [0013](adr/0013-bff-auth-scoped-tokens.md) | BFF з cookie для SPA; токени агентів на одну задачу | accepted |
+| [0014](adr/0014-psychology-isolation-in-process.md) | Психологія ізольована в Hrm.Web/Worker окремою роллю БД і ключем | accepted |
 
 ## Рішення з безпеки (SDR)
 

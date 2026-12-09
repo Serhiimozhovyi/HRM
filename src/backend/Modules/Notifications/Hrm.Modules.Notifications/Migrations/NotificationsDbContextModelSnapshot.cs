@@ -89,6 +89,11 @@ namespace Hrm.Modules.Notifications.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("subject");
 
+                    b.Property<string>("TemplateCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("template_code");
+
                     b.Property<string>("ToEmail")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -164,6 +169,11 @@ namespace Hrm.Modules.Notifications.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("read_at");
 
+                    b.Property<string>("TemplateCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("template_code");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -190,6 +200,10 @@ namespace Hrm.Modules.Notifications.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_inbox_item");
+
+                    b.HasIndex("TemplateCode")
+                        .HasDatabaseName("ix_inbox_item_template_code")
+                        .HasFilter("template_code is not null");
 
                     b.HasIndex("UserId", "DedupeKey")
                         .IsUnique()

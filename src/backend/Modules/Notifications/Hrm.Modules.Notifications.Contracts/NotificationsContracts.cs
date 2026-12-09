@@ -42,3 +42,39 @@ public interface IExternalEmailQueue
     /// <summary>Видаляє з черги листи зовнішнім одержувачам за ключами дедуплікації (ретенція модуля-джерела). Повертає кількість.</summary>
     Task<int> Forget(IReadOnlyCollection<string> dedupeKeys, CancellationToken ct = default);
 }
+
+/// <summary>Коди шаблонів «турботи» (<c>care.*</c>): тексти без змісту; змінні лише <see cref="AllowedModelKeys"/>.</summary>
+public static class CareTemplateCodes
+{
+    public const string Prefix = "care.";
+    public const string BookingConfirmed = "care.booking-confirmed";
+    public const string BookingCancelled = "care.booking-cancelled";
+    public const string BookingRescheduled = "care.booking-rescheduled";
+    public const string Reminder = "care.reminder";
+    public const string StaffNewBooking = "care.staff-new-booking";
+    public const string StaffBookingCancelled = "care.staff-booking-cancelled";
+
+    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат — ні імен, ні тематики, ні опису.</summary>
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format"];
+}
+
+/// <summary>
+/// Сповіщення користувачів за кодом шаблону (в застосунку й email): «сигнал без змісту» для модулів, які не можуть передавати
+/// зміст (Psychology). Модель — прості рядки; для шаблонів <c>care.*</c> дозволені лише <see cref="CareTemplateCodes.AllowedModelKeys"/>
+/// (інакше <see cref="ArgumentException"/>). Дедуплікація за (користувач, <c>dedupeKey</c>): повторний виклик нічого не додає, тож
+/// виклик ідемпотентний без inbox обробника. Зберігає власний DbContext Notifications (inbox обробника події його не забирає).
+/// </summary>
+public interface IUserNotifications
+{
+    /// <summary>Повертає кількість нових повідомлень (в застосунку + листів).</summary>
+    Task<int> Send(
+        IReadOnlyCollection<Guid> userIds, string templateCode, IReadOnlyDictionary<string, string> model, string dedupeKey,
+        CancellationToken ct = default);
+}
+
+/// <summary>Службові операції Notifications для джоб Worker.</summary>
+public interface INotificationJobs
+{
+    /// <summary>Видаляє повідомлення й листи <c>care.*</c> старші за Settings <c>notify.care-retention-days</c> (30). Повертає кількість.</summary>
+    Task<int> PurgeCareMessages(CancellationToken ct = default);
+}

@@ -28,6 +28,7 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             b.ToTable("role");
             b.Property(x => x.Code).HasMaxLength(50);
             b.Property(x => x.Name).HasMaxLength(200);
+            b.Property(x => x.ManagedBy).HasMaxLength(50);
             b.HasIndex(x => x.Code).IsUnique();
         });
         modelBuilder.Entity<RolePermission>(b =>

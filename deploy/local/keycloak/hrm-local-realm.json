@@ -166,6 +166,54 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "99999999-9999-4999-8999-999999999999",
+      "username": "psychologist",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Психолог",
+      "lastName": "Тестовий",
+      "email": "psychologist@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "psychologist-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "username": "psychlead",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Головний",
+      "lastName": "Психолог Тестовий",
+      "email": "psychlead@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "psychlead-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "username": "employee",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Працівник",
+      "lastName": "Тестовий",
+      "email": "employee@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "employee-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

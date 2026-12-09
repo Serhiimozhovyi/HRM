@@ -1,0 +1,231 @@
+using Microsoft.Extensions.Logging;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Psychology.Application;
+
+public sealed record RetentionResult(int Consultations, int Bookings, int Slots, int Clients, int Logs, int NoShows = 0, int Messages = 0);
+
+public sealed record PendingRetentionDto(Guid Id, Guid StaffId, DateOnly HeldOn, DateOnly PurgeOn, string Status, string? TopicCode, bool IsMine);
+
+/// <summary>Рядок розкладу на сьогодні на головній: лише час, формат і стан — без імен клієнтів (журнал доступу не потрібен).</summary>
+public sealed record TodayItemDto(Guid SlotId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, string State);
+
+public sealed record DashboardDto(
+    int TodayBookings, int UpcomingBookings, int DraftConsultations, int FreeSlots, DateTimeOffset? NextStartsAt, IReadOnlyList<TodayItemDto> Today);
+
+public sealed record AccessLogDto(
+    Guid Id, Guid? UserId, string StaffKind, string Action, string EntityType, IReadOnlyList<Guid> EntityIds, string? Reason, DateTimeOffset OccurredAt);
+
+/// <summary>Джоби Worker: нагадування й нічна ретенція. Жодних імен і змісту в логах; тоглі перевіряє реєстратор джоб.</summary>
+public interface IPsychJobs
+{
+    Task<int> RunReminders(CancellationToken ct);
+    Task<RetentionResult> RunRetention(CancellationToken ct);
+
+    /// <summary>Кількість карток, строк зберігання яких минув (для попередження, коли ретенцію вимкнено).</summary>
+    Task<int> CountExpired(CancellationToken ct);
+}
+
+public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimeProvider time, ILogger<PsychJobs> log) : IPsychJobs
+{
+    private const int Batch = 200;
+
+    public async Task<int> RunReminders(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var (day, two) = await settings.Offsets(ct);
+        var marked = 0;
+        foreach (var (kind, minutes) in new[] { ("day", day), ("2h", two) })
+        {
+            var offset = TimeSpan.FromMinutes(minutes);
+            var horizon = now + offset;
+            var query = db.Bookings.Where(b => b.Status == BookingStatuses.Booked && b.StartsAt > now && b.StartsAt <= horizon);
+            query = kind == "day" ? query.Where(b => b.RemindedDayAt == null) : query.Where(b => b.Reminded2hAt == null);
+            var due = await query.OrderBy(b => b.StartsAt).Take(Batch).ToListAsync(ct);
+            foreach (var booking in due)
+            {
+                // Запис, створений уже після початку вікна нагадування, його не отримує: підтвердження вже було.
+                if (booking.CreatedAt >= booking.StartsAt - offset) continue;
+                // «За день» не надсилаємо, коли до візиту менше за друге зміщення: нагадування запізніле.
+                if (kind == "day" && booking.StartsAt - now <= TimeSpan.FromMinutes(two)) continue;
+                if (booking.MarkReminded(kind, now)) marked++;
+            }
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Паралельний прогін уже позначив ці записи: подія створена ним.
+                db.ChangeTracker.Clear();
+            }
+        }
+        return marked;
+    }
+
+    public async Task<int> CountExpired(CancellationToken ct)
+    {
+        var cutoff = BookingRules.KyivDate(time.GetUtcNow()).AddYears(-await settings.Years(ct));
+        return await db.Consultations.CountAsync(c => c.HeldOn < cutoff, ct);
+    }
+
+    public async Task<RetentionResult> RunRetention(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var years = await settings.Years(ct);
+        var cancelledDays = await settings.CancelledDays(ct);
+        var cutoff = BookingRules.KyivDate(now).AddYears(-years);
+
+        // Запис, що лишився «booked» через N днів після початку без картки, — «не прийшов»: інакше він ніколи не підпаде під
+        // ретенцію (вона не чіпає активні записи) і зберігатиметься безстроково.
+        var noShowBefore = now.AddDays(-await settings.AutoNoShowDays(ct));
+        var noShows = 0;
+        while (true)
+        {
+            var stale = await db.Bookings.Where(b => b.Status == BookingStatuses.Booked && b.StartsAt < noShowBefore)
+                .Where(b => !db.Consultations.Any(c => c.BookingId == b.Id)).OrderBy(b => b.Id).Take(500).ToListAsync(ct);
+            if (stale.Count == 0) break;
+            foreach (var b in stale) b.MarkNoShow();
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            noShows += stale.Count;
+        }
+
+        // Видалення через відстеження EF (не ExecuteDelete): кожне видалення проходить інтерцептор і потрапляє в psych.change_log.
+        var consultationIds = new List<Guid>();
+        var consultations = await Purge(db.Consultations.Where(c => c.HeldOn < cutoff), consultationIds, ct);
+
+        var cancelledBefore = now.AddDays(-cancelledDays);
+        var cutoffInstant = new DateTimeOffset(cutoff.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var bookings = await Purge(db.Bookings
+            .Where(b => b.Status != BookingStatuses.Booked
+                        && ((b.CancelledAt != null && b.CancelledAt < cancelledBefore) || b.StartsAt < cutoffInstant))
+            .Where(b => !db.Consultations.Any(c => c.BookingId == b.Id)), null, ct);
+        var slots = await Purge(db.Slots.Where(s => s.StartsAt < cutoffInstant && !db.Bookings.Any(b => b.SlotId == s.Id)), null, ct);
+        // Клієнт без консультацій і записів (перший день — на випадок запису, що саме створюється) більше не потрібен.
+        var fresh = now.AddDays(-1);
+        var clients = await Purge(db.Clients
+            .Where(c => c.CreatedAt < fresh && !db.Consultations.Any(x => x.ClientId == c.Id) && !db.Bookings.Any(b => b.ClientId == c.Id)), null, ct);
+        var logs = (int)await PurgeLogs(years, ct);
+        var messages = await PurgeMessages(now.AddDays(-MessageRetentionDays), ct);
+
+        db.AccessLog.Add(new PsychAccessLogEntry
+        {
+            UserId = null, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Purge, EntityType = "consultation",
+            EntityIds = consultationIds.Take(1000).ToArray(),
+            Reason = $"retention: consultations={consultations}, bookings={bookings}, slots={slots}, clients={clients}, logs={logs}, no_shows={noShows}, messages={messages}",
+            OccurredAt = now
+        });
+        await db.SaveChangesAsync(ct);
+        log.LogInformation("Ретенція Psychology: консультацій {Consultations}, записів {Bookings}, слотів {Slots}, клієнтів {Clients}, рядків журналів {Logs}",
+            consultations, bookings, slots, clients, logs);
+        return new RetentionResult(consultations, bookings, slots, clients, logs, noShows, messages);
+    }
+
+    private async Task<int> Purge<T>(IQueryable<T> query, List<Guid>? ids, CancellationToken ct) where T : Entity
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await query.OrderBy(e => e.Id).Take(500).ToListAsync(ct);
+            if (batch.Count == 0) return total;
+            ids?.AddRange(batch.Select(e => e.Id));
+            db.RemoveRange(batch);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+    }
+
+    /// <summary>Доставлені події psych.outbox_message і рядки psych.inbox_message зберігаються 30 днів (у payload — id записів).</summary>
+    public const int MessageRetentionDays = 30;
+
+    private async Task<int> PurgeMessages(DateTimeOffset before, CancellationToken ct)
+    {
+        var total = 0;
+        while (true)
+        {
+            var outbox = await db.OutboxMessages.Where(m => m.Status == Hrm.Platform.Messaging.OutboxStatus.Processed && m.ProcessedAt != null && m.ProcessedAt < before)
+                .OrderBy(m => m.Id).Take(500).ToListAsync(ct);
+            var inbox = await db.InboxMessages.Where(m => m.ProcessedAt < before).OrderBy(m => m.MessageId).Take(500).ToListAsync(ct);
+            if (outbox.Count + inbox.Count == 0) return total;
+            db.OutboxMessages.RemoveRange(outbox);
+            db.InboxMessages.RemoveRange(inbox);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            total += outbox.Count + inbox.Count;
+        }
+    }
+
+    private async Task<long> PurgeLogs(int years, CancellationToken ct) =>
+        await db.Database.SqlQuery<long>($"select psych.purge_logs({years}) as \"Value\"").SingleAsync(ct);
+}
+
+/// <summary>Читання для кабінету: панель дня, перелік консультацій на знищення, журнал доступу.</summary>
+public sealed class PsychReadService(PsychDbContext db, PsychGate gate, PsychSettings settings, PsychAccessLogger log, TimeProvider time)
+{
+    public async Task<DashboardDto> Dashboard(CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var now = time.GetUtcNow();
+        var today = BookingRules.KyivDate(now);
+        var dayStart = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(TimeOnly.MinValue), BookingRules.Kyiv), TimeSpan.Zero);
+        var dayEnd = dayStart.AddDays(1);
+        var week = now.AddDays(7);
+        var mine = db.Bookings.AsNoTracking().Where(b => b.StaffId == me.Id && b.Status == BookingStatuses.Booked);
+        var todayCount = await mine.CountAsync(b => b.StartsAt >= dayStart && b.StartsAt < dayEnd, ct);
+        var upcoming = await mine.CountAsync(b => b.StartsAt >= now && b.StartsAt < week, ct);
+        var drafts = await db.Consultations.AsNoTracking().CountAsync(c => c.StaffId == me.Id && c.Status == ConsultationStatuses.Draft, ct);
+        var free = await db.Slots.AsNoTracking().CountAsync(s => s.StaffId == me.Id && s.Status == SlotStatuses.Open && s.StartsAt >= now && s.StartsAt < week
+            && !db.Bookings.Any(b => b.SlotId == s.Id && b.Status == BookingStatuses.Booked), ct);
+        var next = await mine.Where(b => b.StartsAt >= now).OrderBy(b => b.StartsAt).Select(b => (DateTimeOffset?)b.StartsAt).FirstOrDefaultAsync(ct);
+
+        // Розклад на сьогодні (TDD «Головна»): слоти з записами без імен — стан booked/held/no_show або free.
+        var slots = await db.Slots.AsNoTracking().Where(s => s.StaffId == me.Id && s.Status == SlotStatuses.Open && s.StartsAt >= dayStart && s.StartsAt < dayEnd)
+            .OrderBy(s => s.StartsAt).ToListAsync(ct);
+        var slotIds = slots.Select(s => s.Id).ToList();
+        var bookings = await db.Bookings.AsNoTracking()
+            .Where(b => slotIds.Contains(b.SlotId) && (b.Status == BookingStatuses.Booked || b.Status == BookingStatuses.Held || b.Status == BookingStatuses.NoShow))
+            .Select(b => new { b.SlotId, b.Status, b.Format }).ToListAsync(ct);
+        var todayItems = slots.Select(s =>
+        {
+            var b = bookings.Where(x => x.SlotId == s.Id).OrderBy(x => x.Status == BookingStatuses.Booked ? 0 : 1).FirstOrDefault();
+            return new TodayItemDto(s.Id, s.StartsAt, s.EndsAt, b?.Format ?? string.Join(",", s.Formats), b?.Status ?? "free");
+        }).ToList();
+        return new DashboardDto(todayCount, upcoming, drafts, free, next, todayItems);
+    }
+
+    /// <summary>Консультації, які буде знищено протягом вікна попередження (лише головний психолог).</summary>
+    public async Task<IReadOnlyList<PendingRetentionDto>> PendingRetention(CancellationToken ct)
+    {
+        var me = await gate.RequireLead(ct);
+        var years = await settings.Years(ct);
+        var notice = await settings.NoticeDays(ct);
+        var today = BookingRules.KyivDate(time.GetUtcNow());
+        var cutoff = today.AddYears(-years);
+        var rows = await db.Consultations.AsNoTracking()
+            .Where(c => c.HeldOn >= cutoff && c.HeldOn < cutoff.AddDays(notice)).OrderBy(c => c.HeldOn).Take(500).ToListAsync(ct);
+        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);
+        return rows.Select(r => new PendingRetentionDto(r.Id, r.StaffId, r.HeldOn, r.HeldOn.AddYears(years), r.Status, r.TopicCode, r.StaffId == me.Id)).ToList();
+    }
+
+    /// <summary>Журнал доступу: головний психолог бачить усе, психолог — записи про власні картки.</summary>
+    public async Task<IReadOnlyList<AccessLogDto>> AccessLog(DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var query = db.AccessLog.AsNoTracking().AsQueryable();
+        if (!me.IsLead)
+        {
+            var mine = await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
+            query = query.Where(a => a.EntityType == "consultation" && a.EntityIds.Any(id => mine.Contains(id)));
+        }
+        if (from is { } f) query = query.Where(a => a.OccurredAt >= f);
+        if (to is { } t) query = query.Where(a => a.OccurredAt < t);
+        if (entityId is { } e) query = query.Where(a => a.EntityIds.Contains(e));
+        var rows = await query.OrderByDescending(a => a.OccurredAt).Take(300).ToListAsync(ct);
+        var mineIds = me.IsLead ? null : await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
+        return rows.Select(a => new AccessLogDto(a.Id, a.UserId, a.StaffKind, a.Action, a.EntityType,
+            mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt)).ToList();
+    }
+}

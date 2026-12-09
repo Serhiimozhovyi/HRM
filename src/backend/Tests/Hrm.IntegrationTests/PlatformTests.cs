@@ -75,6 +75,7 @@ public class PlatformTests(HrmFixture fx)
         schemas["ProbationDecisionRequest"]!["properties"]!.AsObject().ContainsKey("newEndDate").ShouldBeTrue();
         schemas["ProbationDecisionDto"]!["properties"]!.AsObject().ContainsKey("readiness").ShouldBeTrue();
         schemas["DecisionRequest"]!["properties"]!.AsObject().ContainsKey("decision").ShouldBeFalse();
+        schemas["HistoryItemDto"]!["properties"]!.AsObject().ContainsKey("kind").ShouldBeTrue(); // Onboarding; історія Psychology — ConsultationHistoryItemDto
     }
 
     [Fact]
@@ -171,7 +172,7 @@ public class PlatformTests(HrmFixture fx)
     [Fact]
     public async Task Base_reference_data_is_seeded_by_migrations()
     {
-        (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role where is_system")).ShouldBe(10);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role where is_system")).ShouldBe(11); // 9 базових + facilities (Onboarding) + psych_lead (Psychology)
         (await fx.Sql<int>("select count(*)::int as \"Value\" from notify.template where code = 'requisition.submitted'")).ShouldBe(2);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from settings.feature_toggle")).ShouldBeGreaterThanOrEqualTo(4);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role_permission rp join access.role r on r.id = rp.role_id where r.code = 'hr_admin' and rp.permission_code = 'recruiting.requisition.approve'")).ShouldBe(1);

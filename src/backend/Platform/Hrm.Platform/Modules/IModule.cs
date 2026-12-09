@@ -1,6 +1,10 @@
 namespace Hrm.Platform.Modules;
 
-public sealed record Permission(string Code, string Description);
+/// <param name="Isolated">
+/// Ізольований дозвіл (напр. <c>psych.*</c>): Access не дає додати його до жодної ролі, крім тієї, що задана міграцією модуля-власника;
+/// роль із таким дозволом призначає лише модуль-власник.
+/// </param>
+public sealed record Permission(string Code, string Description, bool Isolated = false);
 
 public sealed record FeatureDefinition(string Key, string Ticket, string Title, string Purpose);
 

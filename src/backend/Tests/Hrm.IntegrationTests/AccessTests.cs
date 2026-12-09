@@ -14,6 +14,16 @@ public class AccessTests(HrmFixture fx)
 
     private const string Url = "/api/v1/access/assignments";
 
+    /// <summary>Роль із мінімумом прав, яку може видати будь-хто з дозволом призначень (колишній «psychologist» тепер керується модулем Psychology).</summary>
+    private async Task<string> LowRole()
+    {
+        await fx.Exec("""
+            insert into access.role (id, code, name, is_system, created_at) values (md5('access.role:test_low')::uuid, 'test_low', 'Тест: мінімальна роль', false, now()) on conflict (code) do nothing;
+            insert into access.role_permission (role_id, permission_code) values (md5('access.role:test_low')::uuid, 'access.me.read') on conflict do nothing;
+            """);
+        return "test_low";
+    }
+
     [Fact]
     public async Task Self_assignment_is_forbidden()
     {
@@ -34,7 +44,7 @@ public class AccessTests(HrmFixture fx)
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await response.Code()).ShouldBe("role_exceeds_permissions");
-        (await itAdmin.Post(Url, Assign(target, "psychologist", "all"))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await itAdmin.Post(Url, Assign(target, await LowRole(), "all"))).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
     [Fact]
@@ -54,7 +64,7 @@ public class AccessTests(HrmFixture fx)
 
         (await caller.Post(Url, Assign(target, "recruiter", "subtree", org.East))).StatusCode.ShouldBe(HttpStatusCode.Created);
         (await caller.Post(Url, Assign(target, "recruiter", "subtree", org.Sales))).StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await caller.Post(Url, Assign(target, "psychologist", "own"))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await caller.Post(Url, Assign(target, await LowRole(), "own"))).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
     [Fact]

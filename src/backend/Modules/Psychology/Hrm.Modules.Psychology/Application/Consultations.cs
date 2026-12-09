@@ -1,0 +1,264 @@
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Psychology.Application;
+
+public sealed record CreateConsultationRequest(
+    Guid? BookingId, Guid? ClientId, Guid? PersonId, ManualClientRequest? ManualClient, DateTimeOffset? StartsAt, string? Format);
+
+public sealed record UpdateConsultationRequest(
+    DateTimeOffset? StartsAt, string? Format, string? VisitType, string? Category, string? TopicCode, string? VeteranStage, int? DurationMin, uint Version);
+
+public sealed record NotesRequest(string? Notes, uint? Version);
+
+/// <summary>Читання нотаток: причина (≥ 10 символів) обов'язкова лише головному для чужої картки; передається в тілі, не в URL.</summary>
+public sealed record ReadNotesRequest(string? Reason);
+
+public sealed record ConsultationDto(
+    Guid Id, Guid? BookingId, ClientView Client, Guid StaffId, string StaffName, DateOnly HeldOn, DateTimeOffset StartsAt, string Format,
+    string VisitType, string Category, string? TopicCode, string? VeteranStage, int? DurationMin, string Status, bool HasNotes,
+    bool IsMine, uint Version);
+
+public sealed record ConsultationCardDto(ConsultationDto Consultation, IReadOnlyList<string> Viewers);
+
+public sealed record NotesDto(string? Notes, string? Request);
+
+public sealed record ConsultationListItemDto(
+    Guid Id, Guid ClientId, string ClientName, Guid StaffId, string StaffName, DateOnly HeldOn, string Format, string VisitType,
+    string? TopicCode, string Status, bool IsMine);
+
+public sealed record ClientHistoryDto(ClientView Client, IReadOnlyList<ConsultationHistoryItemDto> Consultations);
+
+public sealed record ConsultationHistoryItemDto(Guid Id, DateOnly HeldOn, string VisitType, string? VeteranStage, string? TopicCode, string Format, string Status);
+
+public sealed record TopicDto(string Code, string Title);
+
+public sealed record EmployeeHitDto(Guid PersonId, string FullName, string? Enterprise, string? Department, string? Position);
+
+/// <summary>Картка консультації: нотатки — лише автор і головний психолог (з причиною); кожен перегляд, зміна й пошук — у psych.access_log.</summary>
+public sealed class ConsultationService(
+    PsychDbContext db, PsychGate gate, ClientService clients, PsychCrypto crypto, PsychAccessLogger log, PsychSettings settings,
+    IEmployeeDirectory org, TimeProvider time)
+{
+    public const int MinReasonLength = 10;
+    public const int MaxNotesLength = 20000;
+
+    public async Task<IReadOnlyList<EmployeeHitDto>> SearchOrg(string? query, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        if (query is null || query.Trim().Length < 3) throw new AppException("query_too_short", "Запит — щонайменше 3 символи.");
+        var hits = await org.Search(query, 20, ct);
+        // Текст запиту в журнал не потрапляє (він міг би містити ім'я), лише факт пошуку.
+        await log.Write(me.Kind, AccessActions.SearchOrg, "org", [], ct);
+        return hits.Select(h => new EmployeeHitDto(h.PersonId, h.FullName, h.EnterpriseName, h.DepartmentName, h.PositionName)).ToList();
+    }
+
+    public async Task<IReadOnlyList<TopicDto>> Topics(CancellationToken ct)
+    {
+        await gate.RequireStaff(ct);
+        return await db.Topics.AsNoTracking().Where(t => t.Active).OrderBy(t => t.Sort).Select(t => new TopicDto(t.Code, t.Title)).ToListAsync(ct);
+    }
+
+    public async Task<ConsultationDto> Create(CreateConsultationRequest request, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var sources = new[] { request.BookingId is not null, request.ClientId is not null, request.PersonId is not null, request.ManualClient is not null };
+        if (sources.Count(s => s) != 1) throw PsychErrors.Invalid("Вкажіть рівно одне з: bookingId, clientId, personId, manualClient.");
+        // Дата звернення без запису — до створення клієнта: невалідний запит не лишає «осиротілого» клієнта.
+        if (request.BookingId is null && request.StartsAt is { } manualStart) await EnsureHeldOn(manualStart, null, ct);
+        var consent = await settings.ConsentVersion(ct);
+        var now = time.GetUtcNow();
+
+        Booking? booking = null;
+        Client client;
+        if (request.BookingId is { } bookingId)
+        {
+            booking = await db.Bookings.FirstOrDefaultAsync(b => b.Id == bookingId, ct) ?? throw PsychErrors.NotFound();
+            // Картку за записом відкриває лише психолог цього запису (і стає її автором — бачить опис запиту клієнта).
+            // Головний теж не відкриває картку за записом колеги: інакше він отримав би авторські права на нотатки й опис без
+            // причини в журналі. Звернення без запису — через clientId/personId.
+            if (booking.StaffId != me.Id) throw PsychErrors.NotFound();
+            if (booking.Status is not (BookingStatuses.Booked or BookingStatuses.Held))
+                throw new AppException("booking_not_active", "За цим записом картку відкрити не можна.", StatusCodes.Status409Conflict);
+            if (await db.Consultations.AnyAsync(c => c.BookingId == bookingId, ct))
+                throw new AppException("consultation_exists", "Картку за цим записом уже відкрито.", StatusCodes.Status409Conflict);
+            client = await db.Clients.FirstAsync(c => c.Id == booking.ClientId, ct);
+        }
+        else if (request.ClientId is { } clientId)
+            client = await db.Clients.FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
+        else if (request.PersonId is { } personId)
+            client = await clients.EnsureForPerson(personId, consent, ct);
+        else
+            client = await clients.CreateManual(request.ManualClient!, consent, ct);
+
+        var startsAt = booking?.StartsAt ?? request.StartsAt ?? now;
+        var format = booking?.Format ?? request.Format ?? Formats.InPerson;
+        if (!Formats.IsValid(format)) throw PsychErrors.Invalid("Невідомий формат.");
+        var hasFinal = await db.Consultations.AnyAsync(c => c.ClientId == client.Id && c.Status == ConsultationStatuses.Final, ct);
+        var consultation = new Consultation(booking?.Id, client.Id, me.Id, BookingRules.KyivDate(startsAt), startsAt, format,
+            BookingRules.DefaultVisitType(hasFinal), client.Category, client.EnterpriseId);
+        db.Consultations.Add(consultation);
+        booking?.MarkHeld();
+        client.Touch(now);
+        log.Add(me.Kind, AccessActions.Create, "consultation", [consultation.Id]);
+        try { await db.SaveChangesAsync(ct); }
+        catch (Exception ex) when (PsychErrors.IsUnique(ex))
+        {
+            throw new AppException("consultation_exists", "Картку за цим записом уже відкрито.", StatusCodes.Status409Conflict);
+        }
+        return await ToDto(consultation, me, ct);
+    }
+
+    public async Task<ConsultationCardDto> Get(Guid id, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        // Відстежуваний запит: версія рядка (xmin) для оптимістичної перевірки береться з відстеження.
+        var consultation = await db.Consultations.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw PsychErrors.NotFound();
+        var dto = await ToDto(consultation, me, ct);
+        var viewers = await db.Staff.AsNoTracking().Where(s => s.Active).OrderBy(s => s.DisplayName).Select(s => s.DisplayName).ToListAsync(ct);
+        await log.Write(me.Kind, AccessActions.View, "consultation", [id], ct);
+        return new ConsultationCardDto(dto, viewers);
+    }
+
+    public async Task<IReadOnlyList<ConsultationListItemDto>> List(
+        DateOnly? from, DateOnly? to, string? status, string? topic, Guid? staffId, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var query = db.Consultations.AsNoTracking().AsQueryable();
+        if (from is { } f) query = query.Where(c => c.HeldOn >= f);
+        if (to is { } t) query = query.Where(c => c.HeldOn <= t);
+        if (status is not null) query = query.Where(c => c.Status == status);
+        if (topic is not null) query = query.Where(c => c.TopicCode == topic);
+        if (staffId is { } s) query = query.Where(c => c.StaffId == s);
+        var rows = await query.OrderByDescending(c => c.HeldOn).ThenByDescending(c => c.StartsAt).Take(200).ToListAsync(ct);
+        var clientRows = await ClientsOf(rows.Select(r => r.ClientId), ct);
+        var staffNames = await StaffNames(rows.Select(r => r.StaffId), ct);
+        var items = rows.Select(r => new ConsultationListItemDto(r.Id, r.ClientId, clients.Describe(clientRows[r.ClientId]).FullName, r.StaffId,
+            staffNames.GetValueOrDefault(r.StaffId, ""), r.HeldOn, r.Format, r.VisitType, r.TopicCode, r.Status, r.StaffId == me.Id)).ToList();
+        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);
+        return items;
+    }
+
+    public async Task<ConsultationDto> Update(Guid id, UpdateConsultationRequest request, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var c = await db.Consultations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
+        if (c.StaffId != me.Id && !me.IsLead) throw PsychErrors.NotFound();
+        c.EnsureDraft();
+
+        var startsAt = request.StartsAt ?? c.StartsAt;
+        var format = request.Format ?? c.Format;
+        var visitType = request.VisitType ?? c.VisitType;
+        var category = request.Category ?? c.Category;
+        if (!Formats.IsValid(format)) throw PsychErrors.Invalid("Невідомий формат.");
+        if (visitType is not (VisitTypes.Primary or VisitTypes.Repeat)) throw PsychErrors.Invalid("Тип звернення: primary або repeat.");
+        if (category is not (ClientCategories.Employee or ClientCategories.Veteran)) throw PsychErrors.Invalid("Категорія: employee або veteran.");
+        if (request.TopicCode is { } topic && !await db.Topics.AnyAsync(t => t.Code == topic && t.Active, ct)) throw PsychErrors.Invalid("Невідома тематика.");
+        if (request.VeteranStage is { } stage && !VeteranStages.All.Contains(stage)) throw PsychErrors.Invalid("Невідомий етап шляху ветерана.");
+        if (request.VeteranStage is not null && category != ClientCategories.Veteran) throw PsychErrors.Invalid("Етап шляху вказується лише для ветерана.");
+        if (request.DurationMin is < 1 or > 600) throw PsychErrors.Invalid("Тривалість — від 1 до 600 хвилин.");
+        if (request.StartsAt is { } changed && changed != c.StartsAt) await EnsureHeldOn(changed, c.BookingId, ct);
+
+        db.Entry(c).Property<uint>("xmin").OriginalValue = request.Version;
+        c.UpdateMeta(BookingRules.KyivDate(startsAt), startsAt, format, visitType, category, request.TopicCode ?? c.TopicCode,
+            request.VeteranStage ?? c.VeteranStage, request.DurationMin ?? c.DurationMin);
+        log.Add(me.Kind, AccessActions.Update, "consultation", [id]);
+        await db.SaveChangesAsync(ct);
+        return await ToDto(c, me, ct);
+    }
+
+    public async Task<NotesDto> GetNotes(Guid id, string? reason, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var c = await db.Consultations.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
+        string? loggedReason = null;
+        if (c.StaffId != me.Id)
+        {
+            // Чужі нотатки — лише головному й лише з причиною (≥ 10 символів), яка йде в журнал.
+            if (!me.IsLead) throw PsychErrors.NotFound();
+            loggedReason = reason?.Trim();
+            if (loggedReason is null || loggedReason.Length < MinReasonLength)
+                throw new AppException("reason_required", $"Вкажіть причину перегляду (щонайменше {MinReasonLength} символів).");
+        }
+        var request = c.BookingId is { } bookingId
+            ? await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId).Select(b => b.RequestProtected).FirstOrDefaultAsync(ct)
+            : null;
+        var dto = new NotesDto(
+            crypto.UnprotectOrNull("consultation", c.Id, "notes", c.NotesProtected),
+            c.BookingId is { } bid ? crypto.UnprotectOrNull("booking", bid, "request", request) : null);
+        await log.Write(me.Kind, AccessActions.ViewNotes, "consultation", [id], ct, loggedReason);
+        return dto;
+    }
+
+    public async Task SetNotes(Guid id, NotesRequest request, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var c = await db.Consultations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
+        if (c.StaffId != me.Id) throw PsychErrors.NotFound();
+        if (request.Notes is { Length: > MaxNotesLength }) throw PsychErrors.Invalid($"Нотатки — до {MaxNotesLength} символів.");
+        if (request.Version is { } version) db.Entry(c).Property<uint>("xmin").OriginalValue = version;
+        c.SetNotes(crypto.ProtectOrNull("consultation", c.Id, "notes", request.Notes));
+        log.Add(me.Kind, AccessActions.Update, "consultation", [id]);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<ConsultationDto> Finalize(Guid id, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var c = await db.Consultations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
+        if (c.StaffId != me.Id) throw PsychErrors.NotFound();
+        c.Complete();
+        log.Add(me.Kind, AccessActions.Update, "consultation", [id]);
+        await db.SaveChangesAsync(ct);
+        return await ToDto(c, me, ct);
+    }
+
+    public async Task<ClientHistoryDto> ClientHistory(Guid clientId, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
+        var rows = await db.Consultations.AsNoTracking().Where(c => c.ClientId == clientId).OrderByDescending(c => c.HeldOn).ToListAsync(ct);
+        await log.Write(me.Kind, AccessActions.View, "client", [clientId], ct);
+        return new ClientHistoryDto(clients.Describe(client),
+            rows.Select(r => new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
+    }
+
+    /// <summary>
+    /// Дата консультації не в майбутньому (за Києвом) і, якщо є запис, не далі ніж ±1 день від його дати: від <c>held_on</c>
+    /// рахується ретенція, тож дата в майбутньому продовжила б зберігання картки поза строк.
+    /// </summary>
+    private async Task EnsureHeldOn(DateTimeOffset startsAt, Guid? bookingId, CancellationToken ct)
+    {
+        var heldOn = BookingRules.KyivDate(startsAt);
+        if (heldOn > BookingRules.KyivDate(time.GetUtcNow()))
+            throw new AppException("held_on_in_future", "Дата консультації не може бути в майбутньому.");
+        if (bookingId is { } id
+            && await db.Bookings.AsNoTracking().Where(b => b.Id == id).Select(b => (DateTimeOffset?)b.StartsAt).FirstOrDefaultAsync(ct) is { } bookedAt
+            && Math.Abs(heldOn.DayNumber - BookingRules.KyivDate(bookedAt).DayNumber) > 1)
+            throw new AppException("held_on_far_from_booking", "Дата консультації має збігатися з датою запису (±1 день).");
+    }
+
+    private async Task<ConsultationDto> ToDto(Consultation c, Staff me, CancellationToken ct)
+    {
+        var client = await db.Clients.AsNoTracking().FirstAsync(x => x.Id == c.ClientId, ct);
+        var staffName = await db.Staff.AsNoTracking().Where(s => s.Id == c.StaffId).Select(s => s.DisplayName).FirstAsync(ct);
+        return new ConsultationDto(c.Id, c.BookingId, clients.Describe(client), c.StaffId, staffName, c.HeldOn, c.StartsAt, c.Format, c.VisitType,
+            c.Category, c.TopicCode, c.VeteranStage, c.DurationMin, c.Status, c.NotesProtected is not null, c.StaffId == me.Id,
+            db.Entry(c).Property<uint>("xmin").CurrentValue);
+    }
+
+    private Task<Dictionary<Guid, Client>> ClientsOf(IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        var list = ids.Distinct().ToList();
+        return db.Clients.AsNoTracking().Where(c => list.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+    }
+
+    private Task<Dictionary<Guid, string>> StaffNames(IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        var list = ids.Distinct().ToList();
+        return db.Staff.AsNoTracking().Where(s => list.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.DisplayName, ct);
+    }
+}

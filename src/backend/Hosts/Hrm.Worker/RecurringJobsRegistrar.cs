@@ -20,6 +20,11 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         // AI-задачі: щохвилини оренда й строки; щодня о 03:30 ретенція.
         jobs.AddOrUpdate<AiTaskExpiryJob>("ai-task-expiry", j => j.Run(CancellationToken.None), Cron.Minutely());
         jobs.AddOrUpdate<AiRetentionJob>("ai-retention", j => j.Run(CancellationToken.None), "30 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Психологічна підтримка: власний outbox щохвилини, нагадування кожні 5 хвилин, ретенція о 02:30 і care-повідомлення о 02:45 за Києвом.
+        jobs.AddOrUpdate<PsychOutboxJob>("psych-outbox-dispatch", j => j.Run(CancellationToken.None), Cron.Minutely());
+        jobs.AddOrUpdate<PsychRemindersJob>("psych-reminders", j => j.Run(CancellationToken.None), "*/5 * * * *");
+        jobs.AddOrUpdate<PsychRetentionJob>("psych-retention", j => j.Run(CancellationToken.None), "30 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<CareRetentionJob>("care-retention", j => j.Run(CancellationToken.None), "45 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Адаптація: щодня о 07:00 переходи й точки, о 08:10 нагадування, о 03:40 ретенція (за Києвом).
         jobs.AddOrUpdate<OnboardingDailyJob>("onboarding-daily", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<OnboardingRemindersJob>("onboarding-reminders", j => j.Run(CancellationToken.None), "10 8 * * *", new RecurringJobOptions { TimeZone = kyiv });

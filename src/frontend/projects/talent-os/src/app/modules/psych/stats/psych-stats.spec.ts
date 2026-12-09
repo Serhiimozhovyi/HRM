@@ -1,0 +1,44 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { PsychologyService } from 'api';
+import { of, throwError } from 'rxjs';
+import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
+import { PsychStats } from './psych-stats';
+
+const stats = {
+  period: 'quarter', from: '2026-10-01', to: '2026-12-31', minGroup: 5,
+  enterprises: [
+    { enterpriseId: 'e1', enterprise: 'Тест-підприємство А', suppressed: false, display: null, consultations: 12, uniqueClients: 8, repeat: { value: 4, suppressed: false },
+      byFormat: { online: { value: 7, suppressed: false }, in_person: { value: null, suppressed: true }, phone: { value: 5, suppressed: false } },
+      byCategory: { employee: { value: 8, suppressed: false }, veteran: { value: null, suppressed: true } },
+      topics: [{ code: 't1', title: 'Тестова тематика', share: 0.5 }] },
+    { enterpriseId: 'e2', enterprise: 'Тест-підприємство Б', suppressed: true, display: '< 5', consultations: null, uniqueClients: null, repeat: null, byFormat: null, byCategory: null, topics: null },
+  ],
+};
+
+describe('PsychStats', () => {
+  async function setup(result: unknown) {
+    const get = vi.fn(() => result);
+    TestBed.configureTestingModule({ providers: [provideTestI18n(), provideFakeAuth(['psych.stats.read']), { provide: PsychologyService, useValue: { getPsychStats: get } }] });
+    const fixture = TestBed.createComponent(PsychStats);
+    await fixture.whenStable();
+    return { get, fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('агрегати за підприємствами; малі групи — «< 5» без чисел, імен немає', async () => {
+    const { el, get } = await setup(of(stats));
+    expect(get).toHaveBeenCalledWith({ period: 'quarter' });
+    const cards = el.querySelectorAll('[data-test="enterprise"]');
+    expect(cards.length).toBe(2);
+    expect(cards[0].querySelector('[data-test="stat-clients"]')?.textContent?.trim()).toBe('8');
+    expect(cards[0].textContent).toContain('< 5'); // придушені клітинки формату й категорії
+    expect(cards[0].textContent).toContain('50%');
+    expect(cards[1].querySelector('[data-test="suppressed"]')?.textContent).toContain('< 5');
+    expect(cards[1].querySelector('[data-test="stat-clients"]')).toBeNull();
+  });
+
+  it('вимкнений тогл (404) — повідомлення замість даних', async () => {
+    const { el } = await setup(throwError(() => new HttpErrorResponse({ status: 404 })));
+    expect(el.querySelector('[data-test="stats-off"]')).not.toBeNull();
+  });
+});

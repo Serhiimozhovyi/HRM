@@ -1,0 +1,184 @@
+using Hrm.Modules.Psychology.Application;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+
+namespace Hrm.Modules.Psychology.Endpoints;
+
+internal static class PsychEndpointExtensions
+{
+    /// <summary>
+    /// Тогл <c>psych</c> (404, коли вимкнено), потім готовність модуля (503, коли ключі чи ізоляція ролей БД порушені) і
+    /// <c>Cache-Control: no-store</c> для всіх відповідей: у кеші браузера чи проксі даних служби бути не повинно.
+    /// </summary>
+    public static RouteHandlerBuilder RequirePsych(this RouteHandlerBuilder builder, params string[] extraFeatures)
+    {
+        builder.RequireFeature(PsychologyModule.Main.Key);
+        foreach (var key in extraFeatures) builder.RequireFeature(key);
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            var availability = ctx.HttpContext.RequestServices.GetRequiredService<PsychAvailability>();
+            if (await availability.Problem(ctx.HttpContext.RequestAborted) is { } problem)
+                throw new AppException(problem, "Психологічна підтримка тимчасово недоступна.", StatusCodes.Status503ServiceUnavailable);
+            return await next(ctx);
+        });
+        return builder;
+    }
+}
+
+public sealed record SlotDto(Guid Id, Guid StaffId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, IReadOnlyList<string> Formats, string Status);
+
+internal static class PsychEndpoints
+{
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var g = api.MapGroup("/psych").WithTags("Psychology");
+        MapSelf(g.MapGroup("/my"));
+        MapWorkspace(g);
+        MapStaff(g);
+
+        g.MapGet("/stats", (string? period, DateOnly? from, StatsService s, CancellationToken ct) => s.Get(period, from, ct))
+            .WithName("getPsychStats")
+            .RequirePermission(PsychologyPermissions.StatsRead)
+            .RequirePsych(PsychologyModule.Stats.Key);
+    }
+
+    private static void MapSelf(RouteGroupBuilder g)
+    {
+        const string perm = PsychologyPermissions.BookingSelf;
+        var self = PsychologyModule.SelfBooking.Key;
+
+        g.MapGet("/consent", (SelfBookingService s, CancellationToken ct) => s.Consent(ct))
+            .WithName("getPsychConsent").RequirePermission(perm).RequirePsych(self);
+        g.MapGet("/staff", (SelfBookingService s, CancellationToken ct) => s.Staff(ct))
+            .WithName("listPsychStaffPublic").RequirePermission(perm).RequirePsych(self);
+        g.MapGet("/slots", (Guid? staffId, string? format, DateTimeOffset? from, DateTimeOffset? to, SelfBookingService s, CancellationToken ct) =>
+                s.FreeSlots(staffId, format, from, to, ct))
+            .WithName("listPsychFreeSlots").RequirePermission(perm).RequirePsych(self);
+        g.MapGet("/bookings", (SelfBookingService s, CancellationToken ct) => s.My(ct))
+            .WithName("listMyPsychBookings").RequirePermission(perm).RequirePsych(self);
+        g.MapPost("/bookings", async (CreateBookingRequest r, SelfBookingService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/my/bookings/{created.Id}", created);
+            })
+            .WithName("createPsychBooking").RequirePermission(perm).RequirePsych(self);
+        g.MapPost("/bookings/{id:guid}/reschedule", (Guid id, RescheduleRequest r, SelfBookingService s, CancellationToken ct) => s.Reschedule(id, r, ct))
+            .WithName("reschedulePsychBooking").RequirePermission(perm).RequirePsych(self);
+        g.MapPost("/bookings/{id:guid}/cancel", async (Guid id, SelfBookingService s, CancellationToken ct) =>
+            {
+                await s.Cancel(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("cancelMyPsychBooking").RequirePermission(perm).RequirePsych(self);
+    }
+
+    private static void MapWorkspace(RouteGroupBuilder g)
+    {
+        const string perm = PsychologyPermissions.Workspace;
+
+        g.MapGet("/dashboard", (PsychReadService s, CancellationToken ct) => s.Dashboard(ct))
+            .WithName("getPsychDashboard").RequirePermission(perm).RequirePsych();
+        g.MapGet("/schedule", (Guid? staffId, DateTimeOffset from, DateTimeOffset to, ScheduleService s, CancellationToken ct) => s.Schedule(staffId, from, to, ct))
+            .WithName("getPsychSchedule").RequirePermission(perm).RequirePsych();
+        g.MapPost("/slots", async (CreateSlotRequest r, ScheduleService s, CancellationToken ct) =>
+            {
+                var slot = await s.CreateSlot(r, ct);
+                return TypedResults.Created($"/api/v1/psych/slots/{slot.Id}", new SlotDto(slot.Id, slot.StaffId, slot.StartsAt, slot.EndsAt, slot.Formats, slot.Status));
+            })
+            .WithName("createPsychSlot").RequirePermission(perm).RequirePsych();
+        g.MapPost("/slots/pattern", (SlotPatternRequest r, ScheduleService s, CancellationToken ct) => s.CreatePattern(r, ct))
+            .WithName("createPsychSlotPattern").RequirePermission(perm).RequirePsych();
+        g.MapDelete("/slots/{id:guid}", async (Guid id, ScheduleService s, CancellationToken ct) =>
+            {
+                await s.DeleteSlot(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("deletePsychSlot").RequirePermission(perm).RequirePsych();
+        g.MapPost("/bookings/{id:guid}/cancel", async (Guid id, ScheduleService s, CancellationToken ct) =>
+            {
+                await s.CancelByStaff(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("cancelPsychBookingByStaff").RequirePermission(perm).RequirePsych();
+        g.MapPost("/bookings/{id:guid}/no-show", async (Guid id, ScheduleService s, CancellationToken ct) =>
+            {
+                await s.NoShow(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("markPsychBookingNoShow").RequirePermission(perm).RequirePsych();
+        g.MapPut("/bookings/{id:guid}/meeting-link", async (Guid id, MeetingLinkRequest r, ScheduleService s, CancellationToken ct) =>
+            {
+                await s.SetMeetingLink(id, r, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("setPsychMeetingLink").RequirePermission(perm).RequirePsych();
+
+        g.MapGet("/org/employees", (string? q, ConsultationService s, CancellationToken ct) => s.SearchOrg(q, ct))
+            .WithName("searchPsychOrgEmployees").RequirePermission(perm).RequirePsych();
+        g.MapGet("/topics", (ConsultationService s, CancellationToken ct) => s.Topics(ct))
+            .WithName("listPsychTopics").RequirePermission(perm).RequirePsych();
+
+        g.MapPost("/consultations", async (CreateConsultationRequest r, ConsultationService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/consultations/{created.Id}", created);
+            })
+            .WithName("createPsychConsultation").RequirePermission(perm).RequirePsych();
+        g.MapGet("/consultations", (DateOnly? from, DateOnly? to, string? status, string? topic, Guid? staffId, ConsultationService s, CancellationToken ct) =>
+                s.List(from, to, status, topic, staffId, ct))
+            .WithName("listPsychConsultations").RequirePermission(perm).RequirePsych();
+        g.MapGet("/consultations/{id:guid}", (Guid id, ConsultationService s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getPsychConsultation").RequirePermission(perm).RequirePsych();
+        g.MapPut("/consultations/{id:guid}", (Guid id, UpdateConsultationRequest r, ConsultationService s, CancellationToken ct) => s.Update(id, r, ct))
+            .WithName("updatePsychConsultation").RequirePermission(perm).RequirePsych();
+        // POST з тілом, а не GET ?reason=: причина перегляду чужих нотаток не потрапляє в URL (журнали проксі, історія браузера).
+        g.MapPost("/consultations/{id:guid}/notes/read", (Guid id, ReadNotesRequest? r, ConsultationService s, CancellationToken ct) => s.GetNotes(id, r?.Reason, ct))
+            .WithName("readPsychConsultationNotes").RequirePermission(perm).RequirePsych();
+        g.MapPut("/consultations/{id:guid}/notes", async (Guid id, NotesRequest r, ConsultationService s, CancellationToken ct) =>
+            {
+                await s.SetNotes(id, r, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("setPsychConsultationNotes").RequirePermission(perm).RequirePsych();
+        g.MapPost("/consultations/{id:guid}/finalize", (Guid id, ConsultationService s, CancellationToken ct) => s.Finalize(id, ct))
+            .WithName("finalizePsychConsultation").RequirePermission(perm).RequirePsych();
+        g.MapGet("/clients/{id:guid}/history", (Guid id, ConsultationService s, CancellationToken ct) => s.ClientHistory(id, ct))
+            .WithName("getPsychClientHistory").RequirePermission(perm).RequirePsych();
+
+        g.MapGet("/access-log", (DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, PsychReadService s, CancellationToken ct) => s.AccessLog(from, to, entityId, ct))
+            .WithName("listPsychAccessLog").RequirePermission(perm).RequirePsych();
+        g.MapGet("/retention/pending", (PsychReadService s, CancellationToken ct) => s.PendingRetention(ct))
+            .WithName("listPsychRetentionPending").RequirePermission(perm).RequirePsych();
+        g.MapGet("/staff/team", (StaffService s, CancellationToken ct) => s.Team(ct))
+            .WithName("listPsychTeam").RequirePermission(perm).RequirePsych();
+        g.MapGet("/staff/me", (StaffService s, CancellationToken ct) => s.Me(ct))
+            .WithName("getMyPsychProfile").RequirePermission(perm).RequirePsych();
+        g.MapPut("/staff/me", (UpdateStaffRequest r, StaffService s, CancellationToken ct) => s.UpdateProfile(null, r, ct))
+            .WithName("updateMyPsychProfile").RequirePermission(perm).RequirePsych();
+    }
+
+    private static void MapStaff(RouteGroupBuilder g)
+    {
+        const string perm = PsychologyPermissions.StaffManage;
+
+        g.MapGet("/staff", (StaffService s, CancellationToken ct) => s.List(ct))
+            .WithName("listPsychStaff").RequirePermission(perm).RequirePsych();
+        g.MapGet("/staff/candidates", (string? q, StaffService s, CancellationToken ct) => s.SearchUsers(q, ct))
+            .WithName("searchPsychStaffCandidates").RequirePermission(perm).RequirePsych();
+        g.MapPost("/staff", async (AddStaffRequest r, StaffService s, CancellationToken ct) =>
+            {
+                var created = await s.Add(r, ct);
+                return TypedResults.Created($"/api/v1/psych/staff/{created.Id}", created);
+            })
+            .WithName("addPsychStaff").RequirePermission(perm).RequirePsych();
+        g.MapPut("/staff/{id:guid}", (Guid id, UpdateStaffRequest r, StaffService s, CancellationToken ct) => s.UpdateProfile(id, r, ct))
+            .WithName("updatePsychStaff").RequirePermission(perm).RequirePsych();
+        g.MapDelete("/staff/{id:guid}", async (Guid id, StaffService s, CancellationToken ct) =>
+            {
+                await s.Deactivate(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("deactivatePsychStaff").RequirePermission(perm).RequirePsych();
+    }
+}

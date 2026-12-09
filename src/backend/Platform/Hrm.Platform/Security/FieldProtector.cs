@@ -48,6 +48,18 @@ public static class BlindIndexPurposes
 
     /// <summary>Хеш одноразового коду підтвердження (portal.otp).</summary>
     public const string Otp = "otp";
+
+    /// <summary>Психологія: зв'язок клієнта з користувачем HRM (HMAC від UserId); ключ домену <c>psych</c>.</summary>
+    public const string PsychUser = "psych-user";
+
+    /// <summary>Психологія: зв'язок клієнта з особою Org (HMAC від org.person.id); ключ домену <c>psych</c>.</summary>
+    public const string PsychPerson = "psych-person";
+
+    /// <summary>Психологія: непрозорий ключ дедуплікації сповіщення (id запису + вид + одержувач); ключ домену <c>psych</c>.</summary>
+    public const string PsychNotify = "psych-notify";
+
+    /// <summary>Психологія: sub головного психолога з конфігурації в журналі доступу (bootstrap); ключ домену <c>psych</c>.</summary>
+    public const string PsychSubject = "psych-subject";
 }
 
 public sealed class FieldProtectionOptions
@@ -73,10 +85,18 @@ public sealed class FieldProtector : IFieldProtector
     private const int TagSize = 16;
     private readonly Dictionary<int, byte[]> _keys;
     private readonly byte[] _blindKey;
+    private readonly string? _domain;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _purposeKeys = new(StringComparer.Ordinal);
 
-    public FieldProtector(FieldProtectionOptions options)
+    /// <param name="options">Майстер-ключі секції конфігурації.</param>
+    /// <param name="domain">
+    /// Домен ключів (напр. <c>psych</c>): ключ AES версії n = HKDF-SHA256(майстер, info <c>hrm-field:{domain}:v{n}</c>), blind index —
+    /// HKDF(info <c>hrm-blind-index:{domain}:{призначення}</c>). Навіть з тим самим майстер-ключем, що й платформний, шифротексти
+    /// різних доменів не взаємозамінні. Без домену (платформа) ключі використовуються як є.
+    /// </param>
+    public FieldProtector(FieldProtectionOptions options, string? domain = null)
     {
+        _domain = domain;
         if (string.IsNullOrWhiteSpace(options.FieldKey))
             throw new InvalidOperationException("Не задано Encryption:FieldKey (base64, 32 байти).");
         if (string.IsNullOrWhiteSpace(options.BlindIndexKey))
@@ -89,14 +109,19 @@ public sealed class FieldProtector : IFieldProtector
         {
             if (!int.TryParse(version, out var number) || number < 1)
                 throw new InvalidOperationException($"Encryption:RetiredFieldKeys: некоректна версія «{version}».");
-            _keys[number] = ParseKey(value, 32, $"Encryption:RetiredFieldKeys:{version}");
+            _keys[number] = Derive(ParseKey(value, 32, $"Encryption:RetiredFieldKeys:{version}"), number);
         }
-        _keys[options.FieldKeyVersion] = ParseKey(options.FieldKey, 32, "Encryption:FieldKey");
+        _keys[options.FieldKeyVersion] = Derive(ParseKey(options.FieldKey, 32, "Encryption:FieldKey"), options.FieldKeyVersion);
         _blindKey = ParseKey(options.BlindIndexKey, 32, "Encryption:BlindIndexKey", minimumOnly: true);
         CurrentVersion = options.FieldKeyVersion;
     }
 
     public int CurrentVersion { get; }
+
+    private byte[] Derive(byte[] master, int version) =>
+        _domain is null
+            ? master
+            : HKDF.DeriveKey(HashAlgorithmName.SHA256, master, 32, salt: null, info: Encoding.UTF8.GetBytes($"hrm-field:{_domain}:v{version}"));
 
     public string Protect(string plaintext, string? context = null)
     {
@@ -139,14 +164,17 @@ public sealed class FieldProtector : IFieldProtector
     {
         if (string.IsNullOrWhiteSpace(purpose)) throw new ArgumentException("Призначення blind index обов'язкове.", nameof(purpose));
         var key = _purposeKeys.GetOrAdd(purpose, p =>
-            HKDF.DeriveKey(HashAlgorithmName.SHA256, _blindKey, 32, salt: null, info: Encoding.UTF8.GetBytes($"hrm-blind-index:{p}")));
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, _blindKey, 32, salt: null, info: Encoding.UTF8.GetBytes(_domain is null ? $"hrm-blind-index:{p}" : $"hrm-blind-index:{_domain}:{p}")));
         return Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value)));
     }
 
     // Версія ключа й контекст запису входять у додаткові дані AEAD: підміна префікса не дає розшифрувати значення іншим
     // ключем, а шифротекст, скопійований в інший запис чи поле, не розшифровується.
-    private static byte[] Aad(int version, string? context) =>
-        Encoding.UTF8.GetBytes(context is null ? $"hrm-field:v{version}" : $"hrm-field:v{version}|{context}");
+    private byte[] Aad(int version, string? context)
+    {
+        var prefix = _domain is null ? $"hrm-field:v{version}" : $"hrm-field:{_domain}:v{version}";
+        return Encoding.UTF8.GetBytes(context is null ? prefix : $"{prefix}|{context}");
+    }
 
     private static (int Version, byte[] Payload) Parse(string value) =>
         TryParse(value, out var version, out var payload)
@@ -178,6 +206,34 @@ public sealed class FieldProtector : IFieldProtector
 
 public static class FieldProtectionRegistration
 {
+    /// <summary>Ключ keyed-сервісу протектора модуля Psychology (окремі секрети, домен HKDF <c>psych</c>).</summary>
+    public const string PsychKey = "psych";
+
+    /// <summary>
+    /// Реєструє keyed-сервіс <see cref="IFieldProtector"/> зі своєю секцією секретів і доменом ключів. Створюється ліниво:
+    /// відсутній ключ не зупиняє хост, а робить модуль недоступним (перевіряє сам модуль через <see cref="TryCreateDomain"/>).
+    /// </summary>
+    public static IServiceCollection AddDomainFieldProtection(this IServiceCollection services, IConfiguration configuration, string key, string section, string domain)
+    {
+        services.AddKeyedSingleton<IFieldProtector>(key, (_, _) =>
+            new FieldProtector(configuration.GetSection(section).Get<FieldProtectionOptions>() ?? new(), domain));
+        return services;
+    }
+
+    /// <summary>Перевіряє, що секція ключів домену коректна; повертає причину або null.</summary>
+    public static string? TryCreateDomain(IConfiguration configuration, string section, string domain)
+    {
+        try
+        {
+            var p = new FieldProtector(configuration.GetSection(section).Get<FieldProtectionOptions>() ?? new(), domain);
+            return p.Unprotect(p.Protect("hrm", "check"), "check") == "hrm" ? null : "шифрування не працює";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or CryptographicException)
+        {
+            return ex.Message;
+        }
+    }
+
     /// <summary>
     /// Реєструє <see cref="IFieldProtector"/>. Ключі лише з конфігурації (Key Vault; у Local — appsettings.Local.json).
     /// Відсутній або некоректний ключ зупиняє старт хоста.

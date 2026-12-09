@@ -14,18 +14,23 @@ builder.Services.AddHrmModules(builder.Configuration);
 
 var connectionString = builder.Configuration.GetConnectionString(DbRegistration.ConnectionStringName)
     ?? throw new InvalidOperationException("Не задано ConnectionStrings:Hrm.");
+// Схему Hangfire встановлює Hrm.Migrator (власник); Worker працює роллю hrm_app без права CREATE.
 builder.Services.AddHangfire(c => c
     .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
     .UseSimpleAssemblyNameTypeSerializer()
     .UseRecommendedSerializerSettings()
     .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(connectionString),
-        new PostgreSqlStorageOptions { SchemaName = "hangfire", PrepareSchemaIfNecessary = true }));
+        new PostgreSqlStorageOptions { SchemaName = "hangfire", PrepareSchemaIfNecessary = false }));
 builder.Services.AddHangfireServer();
 builder.Services.AddScoped<OutboxDispatchJob>();
 builder.Services.AddScoped<EmailSendJob>();
 builder.Services.AddScoped<RecruitingSlaJob>();
 builder.Services.AddScoped<VacancyAgeJob>();
 builder.Services.AddScoped<PortalRetentionJob>();
+builder.Services.AddScoped<PsychOutboxJob>();
+builder.Services.AddScoped<PsychRemindersJob>();
+builder.Services.AddScoped<PsychRetentionJob>();
+builder.Services.AddScoped<CareRetentionJob>();
 builder.Services.AddScoped<OnboardingDailyJob>();
 builder.Services.AddScoped<OnboardingRemindersJob>();
 builder.Services.AddScoped<OnboardingRetentionJob>();

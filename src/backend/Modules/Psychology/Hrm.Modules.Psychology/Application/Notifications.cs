@@ -1,0 +1,85 @@
+using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Messaging;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Psychology.Application;
+
+/// <summary>
+/// Сповіщення без змісту: лише дата, час і формат (<see cref="CareTemplateCodes.AllowedModelKeys"/>). Одержувач клієнта — користувач із
+/// розшифрованої особи клієнта; клієнт без облікового запису (внесений вручну) сповіщень не отримує. Дедуплікація
+/// за (користувач, непрозорий ключ <see cref="PsychCrypto.NotifyKey"/>) на боці Notifications: id запису в <c>notify</c> не
+/// потрапляє; inbox обробника лишається в PsychDbContext. Підтвердження, перенесення й нагадування надсилаються лише для запису,
+/// що досі <c>booked</c> (скасований до доставки події не отримує «підтверджено»/«нагадування»); повідомлення про скасування — завжди.
+/// </summary>
+public sealed class PsychNotifier(PsychDbContext db, ClientService clients, PsychCrypto crypto, IUserNotifications notifications)
+{
+    public const string ClientRecipient = "client";
+    public const string StaffRecipient = "staff";
+
+    public async Task ToClient(Guid bookingId, string template, string kind, CancellationToken ct, bool onlyIfBooked = true)
+    {
+        var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct);
+        if (booking is null || (onlyIfBooked && booking.Status != BookingStatuses.Booked)) return;
+        var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == booking.ClientId, ct);
+        if (client is null) return;
+        if (clients.Identity(client).UserId is not { } userId) return;
+        await notifications.Send([userId], template, Model(booking), crypto.NotifyKey(bookingId, kind, ClientRecipient), ct);
+    }
+
+    public async Task ToStaff(Guid bookingId, string template, string kind, CancellationToken ct, bool onlyIfBooked = true)
+    {
+        var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct);
+        if (booking is null || (onlyIfBooked && booking.Status != BookingStatuses.Booked)) return;
+        var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == booking.StaffId && s.Active, ct);
+        if (staff is null) return;
+        await notifications.Send([staff.UserId], template, Model(booking), crypto.NotifyKey(bookingId, kind, StaffRecipient), ct);
+    }
+
+    private static Dictionary<string, string> Model(Booking booking) => new()
+    {
+        ["date"] = BookingRules.KyivDateText(booking.StartsAt),
+        ["time"] = BookingRules.KyivTimeText(booking.StartsAt),
+        ["format"] = Formats.Label(booking.Format)
+    };
+}
+
+internal sealed class BookingCreatedHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<BookingCreated>
+{
+    public async Task Handle(BookingCreated evt, CancellationToken ct)
+    {
+        await notifier.ToClient(evt.BookingId, CareTemplateCodes.BookingConfirmed, "created", ct);
+        await notifier.ToStaff(evt.BookingId, CareTemplateCodes.StaffNewBooking, "created", ct);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class BookingCancelledHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<BookingCancelled>
+{
+    public async Task Handle(BookingCancelled evt, CancellationToken ct)
+    {
+        if (evt.By == "client") await notifier.ToStaff(evt.BookingId, CareTemplateCodes.StaffBookingCancelled, "cancelled", ct, onlyIfBooked: false);
+        else await notifier.ToClient(evt.BookingId, CareTemplateCodes.BookingCancelled, "cancelled", ct, onlyIfBooked: false);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class BookingRescheduledHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<BookingRescheduled>
+{
+    public async Task Handle(BookingRescheduled evt, CancellationToken ct)
+    {
+        await notifier.ToClient(evt.BookingId, CareTemplateCodes.BookingRescheduled, "created", ct);
+        await notifier.ToStaff(evt.BookingId, CareTemplateCodes.StaffNewBooking, "created", ct);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class ReminderDueHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<ReminderDue>
+{
+    public async Task Handle(ReminderDue evt, CancellationToken ct)
+    {
+        await notifier.ToClient(evt.BookingId, CareTemplateCodes.Reminder, $"reminder-{evt.Kind}", ct);
+        await db.SaveChangesAsync(ct);
+    }
+}
