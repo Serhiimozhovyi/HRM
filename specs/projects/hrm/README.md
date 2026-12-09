@@ -29,6 +29,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD | draft |
 | [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) | Модулі «Психолог» і «Користувач» | BRD | draft |
 | [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) | AI-агент новин для військовослужбовців і ветеранів | BRD | draft |
+| [`2026-12-platform-architecture`](initiatives/2026-12-platform-architecture/rfc.md) | Архітектура Talent OS: контекст, модулі, дані, інтеграції, безпека (частинами) | RFC | draft |
 
 ## Рішення (ADR)
 
