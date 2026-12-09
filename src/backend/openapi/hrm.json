@@ -2877,6 +2877,47 @@
         }
       }
     },
+    "/api/v1/onboarding/cases/{id}/mentor": {
+      "put": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "assignOnboardingMentor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignMentorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding/cases/{id}/cancel": {
       "post": {
         "tags": [
@@ -3670,6 +3711,37 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/cases/{id}/probation-decision/reset": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "resetOnboardingDecision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -4689,6 +4761,21 @@
           }
         }
       },
+      "AssignMentorRequest": {
+        "required": [
+          "mentorUserId"
+        ],
+        "type": "object",
+        "properties": {
+          "mentorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "AssignRoleRequest": {
         "required": [
           "userId",
@@ -5230,7 +5317,11 @@
           "checkpoints",
           "decision",
           "canSeeFeedback",
-          "version"
+          "version",
+          "managerMissing",
+          "canManage",
+          "canEditPlan",
+          "canApprove"
         ],
         "type": "object",
         "properties": {
@@ -5448,6 +5539,18 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "managerMissing": {
+            "type": "boolean"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "canEditPlan": {
+            "type": "boolean"
+          },
+          "canApprove": {
+            "type": "boolean"
           }
         }
       },
@@ -5465,7 +5568,8 @@
           "overdue",
           "positionCheck",
           "source",
-          "managerUserId"
+          "managerUserId",
+          "managerMissing"
         ],
         "type": "object",
         "properties": {
@@ -5527,6 +5631,9 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "managerMissing": {
+            "type": "boolean"
           }
         }
       },
@@ -7430,8 +7537,7 @@
       "PersonDto": {
         "required": [
           "userId",
-          "name",
-          "email"
+          "name"
         ],
         "type": "object",
         "properties": {
@@ -7441,12 +7547,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "email": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -7464,7 +7564,8 @@
           "acknowledged",
           "hrAckAt",
           "hrAckFileId",
-          "orderTaskId"
+          "orderTaskId",
+          "revokedAt"
         ],
         "type": "object",
         "properties": {
@@ -7541,6 +7642,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "revokedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -10236,7 +10344,8 @@
           "probationEndDate",
           "mentorUserId",
           "managerUserId",
-          "paperMode"
+          "paperMode",
+          "personalEmail"
         ],
         "type": "object",
         "properties": {
@@ -10299,6 +10408,12 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "personalEmail": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }

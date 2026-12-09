@@ -8,11 +8,11 @@ import { CaseList } from './case-list';
 
 const item = (n: number, status = 'preboarding') => ({
   id: `c${n}`, newcomerName: `Новачок ${n}`, positionName: 'Агроном', departmentId: 'd', departmentName: 'Відділ', startDate: '2026-12-22', status,
-  tasksDone: 2, tasksTotal: 9, overdue: n === 1, positionCheck: false, source: 'recruiting', managerUserId: null,
+  tasksDone: 2, tasksTotal: 9, overdue: n === 1, positionCheck: false, source: 'recruiting', managerUserId: null, managerMissing: n === 2,
 });
 
 describe('CaseList', () => {
-  function setup(list: ReturnType<typeof vi.fn>, perms = ['onboarding.case.read', 'onboarding.case.write']) {
+  function setup(list: ReturnType<typeof vi.fn>, perms = ['onboarding.case.read', 'onboarding.case.write', 'onboarding.case.manage']) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
@@ -37,11 +37,13 @@ describe('CaseList', () => {
     expect(el.textContent).toContain('22.12.2026');
     expect(el.querySelector('[data-test="case-new"]')).not.toBeNull();
     expect(el.querySelector('.more-btn')).not.toBeNull();
+    expect(el.querySelectorAll('[data-test="row-manager-missing"]').length).toBe(1);
   });
 
   it('без дозволу на створення кнопки немає; фільтр статусу перезавантажує список з першої сторінки', async () => {
     const list = vi.fn(() => of({ items: [item(1)], nextCursor: null }));
-    const fixture = setup(list, ['onboarding.case.read']);
+    // Рекрутер (case.write без case.manage) справ не заводить.
+    const fixture = setup(list, ['onboarding.case.read', 'onboarding.case.write']);
     await fixture.whenStable();
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('[data-test="case-new"]')).toBeNull();

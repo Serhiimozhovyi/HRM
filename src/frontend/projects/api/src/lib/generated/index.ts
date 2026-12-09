@@ -24,6 +24,7 @@ export type { ApplyByContactRequest } from './models/apply-by-contact-request';
 export type { ApplyRequest } from './models/apply-request';
 export type { ApplyResumeParseRequest } from './models/apply-resume-parse-request';
 export type { ApplyTemplateRequest } from './models/apply-template-request';
+export type { AssignMentorRequest } from './models/assign-mentor-request';
 export type { AssignRoleRequest } from './models/assign-role-request';
 export type { AuditEntryDto } from './models/audit-entry-dto';
 export type { BffScope } from './models/bff-scope';
@@ -222,6 +223,8 @@ export type { UpdateOnboardingCase$Params as UpdateOnboardingCase$Params } from 
 export { updateOnboardingCase as updateOnboardingCase } from './fn/onboarding/update-onboarding-case';
 export type { ApplyOnboardingTemplate$Params as ApplyOnboardingTemplate$Params } from './fn/onboarding/apply-onboarding-template';
 export { applyOnboardingTemplate as applyOnboardingTemplate } from './fn/onboarding/apply-onboarding-template';
+export type { AssignOnboardingMentor$Params as AssignOnboardingMentor$Params } from './fn/onboarding/assign-onboarding-mentor';
+export { assignOnboardingMentor as assignOnboardingMentor } from './fn/onboarding/assign-onboarding-mentor';
 export type { CancelOnboardingCase$Params as CancelOnboardingCase$Params } from './fn/onboarding/cancel-onboarding-case';
 export { cancelOnboardingCase as cancelOnboardingCase } from './fn/onboarding/cancel-onboarding-case';
 export type { LinkOnboardingUser$Params as LinkOnboardingUser$Params } from './fn/onboarding/link-onboarding-user';
@@ -264,6 +267,8 @@ export type { DecideOnboardingProbation$Params as DecideOnboardingProbation$Para
 export { decideOnboardingProbation as decideOnboardingProbation } from './fn/onboarding/decide-onboarding-probation';
 export type { AcknowledgeOnboardingDecision$Params as AcknowledgeOnboardingDecision$Params } from './fn/onboarding/acknowledge-onboarding-decision';
 export { acknowledgeOnboardingDecision as acknowledgeOnboardingDecision } from './fn/onboarding/acknowledge-onboarding-decision';
+export type { ResetOnboardingDecision$Params as ResetOnboardingDecision$Params } from './fn/onboarding/reset-onboarding-decision';
+export { resetOnboardingDecision as resetOnboardingDecision } from './fn/onboarding/reset-onboarding-decision';
 export type { GetMyOnboardingPlan$Params as GetMyOnboardingPlan$Params } from './fn/onboarding/get-my-onboarding-plan';
 export { getMyOnboardingPlan as getMyOnboardingPlan } from './fn/onboarding/get-my-onboarding-plan';
 export type { ListMyMentees$Params as ListMyMentees$Params } from './fn/onboarding/list-my-mentees';

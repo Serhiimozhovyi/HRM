@@ -7,7 +7,7 @@ public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
 
 public sealed record CaseListItemDto(
     Guid Id, string NewcomerName, string PositionName, Guid DepartmentId, string DepartmentName, DateOnly? StartDate, string Status,
-    int TasksDone, int TasksTotal, bool Overdue, bool PositionCheck, string Source, Guid? ManagerUserId);
+    int TasksDone, int TasksTotal, bool Overdue, bool PositionCheck, string Source, Guid? ManagerUserId, bool ManagerMissing);
 
 public sealed record TaskDto(
     Guid Id, string Phase, string Category, string Title, string? Description, string AssigneeKind, string? AssigneeRole,
@@ -30,7 +30,7 @@ public sealed record CaseCardDto(
     Guid? MentorUserId, string? MentorName, Guid TemplateId, string? TemplateName, DateTimeOffset? WelcomeSentAt, int WelcomeVersion,
     bool WelcomeOutdated, bool WelcomeReady, int? DayNumber, int ProbationDays, int TasksDone, int TasksTotal, string? CancelReason,
     IReadOnlyList<ProcessStepDto> Steps, IReadOnlyList<TaskDto> Tasks, IReadOnlyList<CheckpointDto> Checkpoints,
-    DecisionSummaryDto? Decision, bool CanSeeFeedback, uint Version);
+    DecisionSummaryDto? Decision, bool CanSeeFeedback, uint Version, bool ManagerMissing, bool CanManage, bool CanEditPlan, bool CanApprove);
 
 public sealed record HistoryItemDto(Guid Id, string Kind, Guid? ActorUserId, string? ActorName, DateTimeOffset At, JsonElement Data);
 
@@ -43,7 +43,8 @@ public sealed record ResponseDto(
 
 public sealed record ProbationDecisionDto(
     Guid Id, string Decision, DateOnly? PreviousEndDate, DateOnly? NewEndDate, int? Readiness, string? Comment, Guid DecidedBy,
-    string? DecidedByName, DateTimeOffset DecidedAt, bool Acknowledged, DateTimeOffset? HrAckAt, Guid? HrAckFileId, Guid? OrderTaskId);
+    string? DecidedByName, DateTimeOffset DecidedAt, bool Acknowledged, DateTimeOffset? HrAckAt, Guid? HrAckFileId, Guid? OrderTaskId,
+    DateTimeOffset? RevokedAt);
 
 public sealed record FeedbackDto(IReadOnlyList<ResponseDto> Responses, IReadOnlyList<ProbationDecisionDto> Decisions);
 

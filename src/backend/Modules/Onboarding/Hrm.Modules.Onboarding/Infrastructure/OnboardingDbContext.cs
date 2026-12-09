@@ -128,6 +128,7 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.ToTable("probation_decision");
             b.Property(x => x.Decision).HasMaxLength(16);
             b.Property(x => x.Comment).HasMaxLength(2000);
+            b.Property(x => x.EffectsJson).HasColumnName("effects").HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
             b.HasOne<OnboardingCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.CaseId);
         });

@@ -25,7 +25,7 @@ export const CASE_STATUSES = ['preboarding', 'probation', 'extended', 'completed
   template: `
     <ui-page-header [title]="'onboarding.list.title' | transloco" [subtitle]="'onboarding.list.subtitle' | transloco">
       <a *hasPermission="perms.onboardingTemplateRead" uiButton routerLink="/onboarding/templates" data-test="to-templates">{{ 'onboarding.nav.templates' | transloco }}</a>
-      <a *hasPermission="perms.onboardingCaseWrite" uiButton variant="primary" routerLink="new" data-test="case-new">{{ 'onboarding.list.create' | transloco }}</a>
+      <a *hasPermission="perms.onboardingCaseManage" uiButton variant="primary" routerLink="new" data-test="case-new">{{ 'onboarding.list.create' | transloco }}</a>
     </ui-page-header>
 
     @if (!features.moduleOn()) {
@@ -64,6 +64,7 @@ export const CASE_STATUSES = ['preboarding', 'probation', 'extended', 'completed
         <ng-template uiCell="newcomerName" let-row>
           <strong>{{ $any(row).newcomerName }}</strong>
           @if ($any(row).positionCheck) { <span class="chip warn" [title]="'onboarding.positionCheck' | transloco">{{ 'onboarding.list.checkPosition' | transloco }}</span> }
+          @if ($any(row).managerMissing) { <span class="chip warn" data-test="row-manager-missing">{{ 'onboarding.list.noManager' | transloco }}</span> }
           @if ($any(row).source === 'manual') { <span class="chip">{{ 'onboarding.source.manual' | transloco }}</span> }
         </ng-template>
         <ng-template uiCell="startDate" let-row>{{ $any(row).startDate ? ($any(row).startDate | kyivDate) : '—' }}</ng-template>

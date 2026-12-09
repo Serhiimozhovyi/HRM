@@ -6,6 +6,9 @@ import { DecisionSummaryDto } from '../models/decision-summary-dto';
 import { ProcessStepDto } from '../models/process-step-dto';
 import { TaskDto } from '../models/task-dto';
 export interface CaseCardDto {
+  canApprove: boolean;
+  canEditPlan: boolean;
+  canManage: boolean;
   canSeeFeedback: boolean;
   cancelReason: (string | null);
   checkpoints: Array<CheckpointDto>;
@@ -15,6 +18,7 @@ export interface CaseCardDto {
   departmentName: string;
   firstDayTime: (string | null);
   id: string;
+  managerMissing: boolean;
   managerName: (string | null);
   managerUserId: (string | null);
   meetBy: (string | null);

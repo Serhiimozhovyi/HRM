@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Platform.Domain;
@@ -127,7 +129,10 @@ public sealed class OnboardingCase : Entity
     public Guid? PositionId { get; private set; }
     public string PositionName { get; private set; } = "";
 
-    /// <summary>Автор заявки на підбір (або обраний кадровиком); null, якщо автора не визначено.</summary>
+    /// <summary>
+    /// Автор заявки на підбір (або обраний кадровиком); null, якщо автора не визначено: справа позначається «призначте
+    /// керівника», погодження йдуть кадровику. Рекрутер керівником автоматично не стає.
+    /// </summary>
     public Guid? ManagerUserId { get; private set; }
     public Guid? MentorUserId { get; private set; }
     public Guid TemplateId { get; private set; }
@@ -182,17 +187,29 @@ public sealed class OnboardingCase : Entity
 
     public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
+    public bool ManagerMissing => ManagerUserId is null;
+
     /// <summary>Повертає true, якщо змінилася дата виходу (потрібен перерахунок строків).</summary>
-    public bool SetSchedule(DateOnly? start, TimeOnly? time, string? address, string? meetBy, DateOnly? probationEnd)
+    public bool SetSchedule(DateOnly? start, TimeOnly? time, string? address, string? meetBy)
     {
         var startChanged = StartDate != start;
         StartDate = start;
         FirstDayTime = time;
         WorkAddress = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
         MeetBy = string.IsNullOrWhiteSpace(meetBy) ? null : meetBy.Trim();
-        ProbationEndDate = probationEnd;
         return startChanged;
     }
+
+    /// <summary>Кінець ВТ; змінився — нагадування про рішення (пороги 14/3 дні) починаються спочатку.</summary>
+    public bool SetProbationEnd(DateOnly? end)
+    {
+        if (ProbationEndDate == end) return false;
+        ProbationEndDate = end;
+        DecisionRemindedDays = "";
+        return true;
+    }
+
+    public void SetPersonalEmail(string email) => PersonalEmail = email.Trim();
 
     public void SetPaperMode(bool paper) => PaperMode = paper;
 
@@ -214,9 +231,15 @@ public sealed class OnboardingCase : Entity
 
     public void SetPerson(Guid personId) => PersonId ??= personId;
 
-    /// <summary>Контрольна сума даних листа: повторна відправка потрібна лише після їх зміни.</summary>
-    public string WelcomeContentFingerprint() =>
-        $"{StartDate:yyyy-MM-dd}|{FirstDayTime:HH\\:mm}|{WorkAddress}|{MeetBy}";
+    /// <summary>
+    /// Контрольна сума даних листа (дата, час, адреса, «хто зустріне», особистий email, контакт): повторна відправка потрібна
+    /// лише після їх зміни. Зберігається SHA-256, бо до складу входить email (ПД не лягають у незахищену колонку).
+    /// </summary>
+    public string WelcomeContentFingerprint()
+    {
+        var raw = $"{StartDate:yyyy-MM-dd}|{FirstDayTime:HH\\:mm}|{WorkAddress}|{MeetBy}|{PersonalEmail?.ToLowerInvariant()}|{MentorUserId ?? ManagerUserId}";
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+    }
 
     public bool WelcomeDataComplete =>
         StartDate is not null && FirstDayTime is not null && !string.IsNullOrWhiteSpace(WorkAddress)
@@ -258,13 +281,20 @@ public sealed class OnboardingCase : Entity
             case ProbationDecisions.TerminatedEarly: Status = CaseStatuses.Terminated; break;
             case ProbationDecisions.Extended:
                 Status = CaseStatuses.Extended;
-                ProbationEndDate = newEnd;
+                SetProbationEnd(newEnd);
                 break;
         }
         Raise(new ProbationDecided(Id, DepartmentId, decision, newEnd));
     }
 
-    public void Purge(DateTimeOffset now)
+    /// <summary>Кадровик скасовує ще не оформлене рішення: статус і кінець ВТ повертаються до стану перед рішенням.</summary>
+    public void RevertDecision(string previousStatus, DateOnly? previousEnd)
+    {
+        Status = previousStatus;
+        SetProbationEnd(previousEnd);
+    }
+
+    public void Purge(DateTimeOffset now, IReadOnlyList<Guid> taskIds, IReadOnlyList<Guid> checkpointIds)
     {
         NewcomerName = "—";
         PersonalEmail = null;
@@ -273,12 +303,15 @@ public sealed class OnboardingCase : Entity
         CancelReason = null;
         NewcomerUserId = null;
         PurgedAt = now;
+        Raise(new OnboardingCasePurged(Id, taskIds, checkpointIds));
     }
 
     public void MarkDecisionReminded(int days) =>
         DecisionRemindedDays = string.Join(',', DecisionRemindedDays.Split(',', StringSplitOptions.RemoveEmptyEntries).Append(days.ToString()).Distinct());
 
     public void RaiseDecisionDue(int daysLeft) => Raise(new ProbationDecisionDue(Id, DepartmentId, daysLeft));
+
+    public void RaiseCheckpointsBackfilled(IReadOnlyList<int> days) => Raise(new OnboardingCheckpointsBackfilled(Id, DepartmentId, days));
 
     public bool WasDecisionReminded(int days) => DecisionRemindedDays.Split(',', StringSplitOptions.RemoveEmptyEntries).Contains(days.ToString());
 }
@@ -420,7 +453,24 @@ public sealed class CaseTask : Entity
         Status = TaskStatuses.Open;
         ApprovedBy = by;
         ApprovedAt = now;
+        // Нагадування погоджувачу не означає нагадування виконавцю: для відкритої задачі вони починаються спочатку.
+        RemindedAt = null;
+        OverdueNotifiedAt = null;
+        EscalatedAt = null;
         Announce(onboardingCase);
+    }
+
+    /// <summary>Керівника справи змінено (або призначено): запит на погодження йде новому погоджувачу.</summary>
+    public void ReannounceApproval(OnboardingCase onboardingCase)
+    {
+        if (Status == TaskStatuses.PendingApproval) Announce(onboardingCase);
+    }
+
+    /// <summary>Строк пункту, що чекає погодження, наближається або минув: одне нагадування погоджувачу.</summary>
+    public void RaiseApprovalReminder(OnboardingCase onboardingCase, DateTimeOffset now)
+    {
+        RemindedAt = now;
+        Raise(new OnboardingTaskApprovalRequested(Id, CaseId, onboardingCase.DepartmentId, onboardingCase.ManagerUserId, Reminder: true));
     }
 
     public void Reject(Guid by, DateTimeOffset now, string comment)
@@ -453,9 +503,19 @@ public sealed class CaseTask : Entity
         DoneAt = now;
     }
 
-    public void Cancel()
+    /// <summary>Скасовує незавершену задачу; повертає статус до скасування (null — задача вже була закрита).</summary>
+    public string? Cancel()
     {
-        if (IsUnfinished) Status = TaskStatuses.Cancelled;
+        if (!IsUnfinished) return null;
+        var previous = Status;
+        Status = TaskStatuses.Cancelled;
+        return previous;
+    }
+
+    /// <summary>Повертає задачу, скасовану рішенням по ВТ, у попередній незавершений статус (скидання рішення кадровиком).</summary>
+    public void Restore(string status)
+    {
+        if (Status == TaskStatuses.Cancelled && TaskStatuses.Unfinished.Contains(status)) Status = status;
     }
 
     public void AttachFile(Guid fileId) => FileId = fileId;
@@ -524,6 +584,14 @@ public sealed class Checkpoint : Entity
 
     public void SetStatus(string status) => Status = status;
 
+    /// <summary>Скидання рішення по ВТ: точка повертається на дату й день до перенесення (позначки повідомлень не скидаються).</summary>
+    public void RestoreSchedule(DateOnly due, int day, string status)
+    {
+        DueDate = due;
+        Day = day;
+        if (Status != CheckpointStatuses.Done) Status = status;
+    }
+
     public void HoldMeeting(DateTimeOffset when, Guid by, string? comment)
     {
         MeetingHeldAt = when;
@@ -535,6 +603,13 @@ public sealed class Checkpoint : Entity
     {
         DueNotifiedAt = now;
         Raise(new OnboardingCheckpointDue(Id, CaseId, onboardingCase.DepartmentId, Day));
+    }
+
+    /// <summary>Строк минув ще до заведення справи (дата виходу в минулому): пропущена без окремого повідомлення HRBP.</summary>
+    public void MarkMissedSilently(DateTimeOffset now)
+    {
+        Status = CheckpointStatuses.Missed;
+        MissedNotifiedAt = now;
     }
 
     public void MarkMissed(DateTimeOffset now, OnboardingCase onboardingCase)
@@ -593,10 +668,11 @@ public sealed class FormResponse : Entity
 public sealed class ProbationDecision : Entity
 {
     public Guid CaseId { get; private set; }
-    public string Decision { get; private set; } = "";
+    /// <summary>Рішення й готовність — оцінка працівника (SDR-0001): значення не йдуть у журнал змін.</summary>
+    [Sensitive] public string Decision { get; private set; } = "";
     public DateOnly? PreviousEndDate { get; private set; }
     public DateOnly? NewEndDate { get; private set; }
-    public int? Readiness { get; private set; }
+    [Sensitive] public int? Readiness { get; private set; }
     [Sensitive] public string? Comment { get; private set; }
     public Guid DecidedBy { get; private set; }
     public DateTimeOffset DecidedAt { get; private set; }
@@ -604,6 +680,13 @@ public sealed class ProbationDecision : Entity
     public Guid? HrAckBy { get; private set; }
     public DateTimeOffset? HrAckAt { get; private set; }
     public Guid? HrAckFileId { get; private set; }
+
+    /// <summary>Наслідки рішення для скидання (статус справи до рішення, скасовані задачі, перенесена точка): лише id, коди й дати.</summary>
+    public string EffectsJson { get; private set; } = "{}";
+
+    /// <summary>Кадровик скинув рішення до оформлення наказу (наслідки відкочено); таке рішення більше не діє.</summary>
+    public DateTimeOffset? RevokedAt { get; private set; }
+    public Guid? RevokedBy { get; private set; }
 
     private ProbationDecision() { }
 
@@ -615,6 +698,18 @@ public sealed class ProbationDecision : Entity
     }
 
     public bool Acknowledged => HrAckAt is not null;
+
+    public DecisionEffects Effects() =>
+        JsonSerializer.Deserialize<DecisionEffects>(EffectsJson, JsonSerializerOptions.Web) ?? new DecisionEffects(CaseStatuses.Probation, null, [], null);
+
+    public void SetEffects(DecisionEffects effects) => EffectsJson = JsonSerializer.Serialize(effects, JsonSerializerOptions.Web);
+
+    public void Revoke(Guid by, DateTimeOffset now)
+    {
+        if (Acknowledged) throw new AppException("decision_acknowledged", "Наказ за рішенням уже оформлено: скинути рішення не можна.", 409);
+        RevokedAt = now;
+        RevokedBy = by;
+    }
 
     public void Change(string decision, DateOnly? previousEnd, DateOnly? newEnd, int? readiness, string? comment, Guid by, DateTimeOffset now)
     {
@@ -640,6 +735,15 @@ public sealed class ProbationDecision : Entity
 
     public void WipeComment() => Comment = null;
 }
+
+/// <summary>Що змінило рішення по ВТ: для скидання кадровиком (повернення стану справи, задач і підсумкової точки).</summary>
+public sealed record DecisionEffects(
+    string PreviousStatus, DateOnly? PreviousEndDate, IReadOnlyList<CancelledTaskEffect> CancelledTasks, CheckpointEffect? Checkpoint);
+
+public sealed record CancelledTaskEffect(Guid TaskId, string PreviousStatus);
+
+/// <summary>Підсумкову точку перенесено (<see cref="Added"/> = false — з цих дати, дня й статусу) або додано нову.</summary>
+public sealed record CheckpointEffect(Guid CheckpointId, bool Added, DateOnly PreviousDue, int PreviousDay, string PreviousStatus);
 
 /// <summary>Історія справи (БВ-10, частково): лише id, коди й дати; без ПД, оцінок і коментарів.</summary>
 public sealed class CaseEvent : Entity

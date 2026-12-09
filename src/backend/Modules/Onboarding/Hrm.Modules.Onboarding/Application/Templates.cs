@@ -205,7 +205,8 @@ internal sealed class GetReferenceHandler(OnboardingDbContext db, ISettings sett
 
 // ---- Вибір людей (наставник, керівник, обліковий запис новачка) ----
 
-public sealed record PersonDto(Guid UserId, string Name, string? Email);
+/// <summary>Людина для вибору: лише id та ім'я (email не віддається; посади й підрозділу в обліковому записі Access немає).</summary>
+public sealed record PersonDto(Guid UserId, string Name);
 
 public sealed record SearchPeopleQuery(string Query) : IQuery<IReadOnlyList<PersonDto>>;
 
@@ -213,8 +214,8 @@ internal sealed class SearchPeopleHandler(IAccessDirectory directory, ICurrentUs
 {
     public async Task<IReadOnlyList<PersonDto>> Handle(SearchPeopleQuery query, CancellationToken ct)
     {
-        // Каталог людей — лише тим, хто може призначати: кадровик (case.write) або керівник (plan.edit).
-        if (!user.Has(OnboardingPermissions.CaseWrite) && !user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
-        return (await directory.SearchUsers(query.Query, 15, ct)).Select(u => new PersonDto(u.UserId, u.Name, u.Email)).ToList();
+        // Каталог людей — лише тим, хто планує: кадровик (case.manage) або керівник (plan.edit, наставник своєї справи).
+        if (!user.Has(OnboardingPermissions.CaseManage) && !user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
+        return (await directory.SearchUsers(query.Query, 15, ct)).Select(u => new PersonDto(u.UserId, u.Name)).ToList();
     }
 }

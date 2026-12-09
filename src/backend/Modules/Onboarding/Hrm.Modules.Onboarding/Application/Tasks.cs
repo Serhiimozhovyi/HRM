@@ -51,9 +51,10 @@ internal sealed class TaskAccess(OnboardingDbContext db, ICurrentUser user, Exec
 
     public bool IsAssignee(CaseTask task) => user.UserId is { } me && task.AssigneeUserId == me;
 
+    /// <summary>Виконавець: призначений користувач або роль в області; новачок не виконує задач ролей у власній справі.</summary>
     public async Task<bool> CanPerform(CaseTask task, OnboardingCase c, CancellationToken ct) =>
         IsAssignee(task)
-        || (task.AssigneeKind == AssigneeKinds.Role && await executors.Allows(task.AssigneeRole, c.DepartmentId, ct));
+        || (task.AssigneeKind == AssigneeKinds.Role && !caseAccess.IsNewcomer(c) && await executors.Allows(task.AssigneeRole, c.DepartmentId, ct));
 
     public async Task<bool> CanSee(CaseTask task, OnboardingCase c, CancellationToken ct) =>
         await CanPerform(task, c, ct) || (user.Has(OnboardingPermissions.CaseRead) && await caseAccess.CanSee(c, OnboardingPermissions.CaseRead, ct));
@@ -79,12 +80,17 @@ internal sealed class TaskAccess(OnboardingDbContext db, ICurrentUser user, Exec
     {
         var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
         var c = task is null ? null : await db.Cases.FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
-        if (task is null || c is null || !caseAccess.IsManager(c)) throw NotFound();
+        if (task is null || c is null || !await caseAccess.CanApprove(c, ct)) throw NotFound();
         return (task, c);
     }
 }
 
-internal sealed class TaskFileAccessPolicy(OnboardingDbContext db, TaskAccess access, IFeatureToggles toggles) : IFileAccessPolicy
+/// <summary>
+/// Файл задачі бачить її виконавець і ті, хто бачить справу. Кадрові документи (<c>hr_document</c>, зокрема наказ за рішенням по ВТ)
+/// і файли з задач новачка — лише виконавцю задачі й тим, хто бачить відгуки (керівник справи, HRBP, кадровик): у них можуть
+/// бути ПД і оцінка працівника.
+/// </summary>
+internal sealed class TaskFileAccessPolicy(OnboardingDbContext db, TaskAccess access, CaseAccess caseAccess, IFeatureToggles toggles) : IFileAccessPolicy
 {
     public string OwnerModule => OnboardingFileOwner.Module;
     public string OwnerType => OnboardingFileOwner.Task;
@@ -95,7 +101,10 @@ internal sealed class TaskFileAccessPolicy(OnboardingDbContext db, TaskAccess ac
         var task = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == ownerId, ct);
         if (task is null || task.FileId != fileId) return false;
         var c = await db.Cases.AsNoTracking().FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
-        return c is not null && await access.CanSee(task, c, ct);
+        if (c is null) return false;
+        if (await access.CanPerform(task, c, ct)) return true;
+        var restricted = task.Category == Categories.HrDocument || task.AssigneeKind == AssigneeKinds.Newcomer;
+        return restricted ? await caseAccess.CanSeeFeedback(c, ct) : await access.CanSee(task, c, ct);
     }
 }
 
@@ -268,10 +277,15 @@ internal sealed class CompleteTaskHandler(OnboardingDbContext db, TaskAccess acc
             if (command.FileId is { } fileId && task.FileId != fileId)
                 throw new AppException("file_not_attached", "Файл не завантажено до цієї задачі.");
             // Обліковий запис: без робочого email задачу не закрити, email стає робочою адресою справи (прив'язка новачка).
+            // Адреса, що вже стоїть в іншій активній справі, — помилка (інакше автоприв'язка не спрацює або прив'яже не того).
             if (task.Category == Categories.Account)
             {
                 if (string.IsNullOrWhiteSpace(command.WorkEmail))
                     throw new AppException("work_email_required", "Для задачі «обліковий запис» вкажіть робочий email новачка.");
+                var norm = OnboardingCase.NormalizeEmail(command.WorkEmail);
+                if (await db.Cases.AnyAsync(x => x.Id != c.Id && x.WorkEmailNorm == norm
+                        && (x.Status == CaseStatuses.Preboarding || x.Status == CaseStatuses.Probation || x.Status == CaseStatuses.Extended), ct))
+                    throw new AppException("work_email_in_use", "Цей робочий email уже вказано в іншій активній справі новачка.", 409);
             }
             else if (!string.IsNullOrWhiteSpace(command.WorkEmail))
                 throw new AppException("work_email_not_applicable", "Робочий email вказується лише в задачі «обліковий запис».");
@@ -303,7 +317,16 @@ internal sealed class UploadTaskFileHandler(OnboardingDbContext db, TaskAccess a
         var previous = task.FileId;
         task.AttachFile(stored.Id);
         db.Touch(task);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // Задачу не оновлено (паралельна зміна, збій БД): збережений файл ні до чого не прив'язаний — видаляємо його.
+            await files.Delete(stored.Id, CancellationToken.None);
+            throw;
+        }
         if (previous is { } old) await files.Delete(old, ct);
         return await mapper.One(task, ct);
     }

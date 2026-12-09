@@ -6,7 +6,7 @@ import { PERMISSIONS } from '../../core/permissions';
 export const ONBOARDING_ROUTES: Routes = [
   { path: '', pathMatch: 'full', loadComponent: () => import('./cases/case-list').then((m) => m.CaseList) },
   {
-    path: 'new', canActivate: [permissionGuard(PERMISSIONS.onboardingCaseWrite)],
+    path: 'new', canActivate: [permissionGuard(PERMISSIONS.onboardingCaseManage)],
     loadComponent: () => import('./cases/case-create').then((m) => m.CaseCreate),
   },
   {

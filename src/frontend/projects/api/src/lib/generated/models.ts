@@ -18,6 +18,7 @@ export type { ApplyByContactRequest } from './models/apply-by-contact-request';
 export type { ApplyRequest } from './models/apply-request';
 export type { ApplyResumeParseRequest } from './models/apply-resume-parse-request';
 export type { ApplyTemplateRequest } from './models/apply-template-request';
+export type { AssignMentorRequest } from './models/assign-mentor-request';
 export type { AssignRoleRequest } from './models/assign-role-request';
 export type { AuditEntryDto } from './models/audit-entry-dto';
 export type { BffScope } from './models/bff-scope';

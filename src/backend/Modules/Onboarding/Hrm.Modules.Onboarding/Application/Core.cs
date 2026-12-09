@@ -83,7 +83,8 @@ internal static class Concurrency
 
 /// <summary>
 /// Область видимості справ (TDD, «Права й області»): справа видима через підрозділ дозволу або, для області own, якщо я її
-/// керівник чи автор. Чужа справа не відрізняється від неіснуючої: 404.
+/// керівник чи автор; картку (<c>onboarding.case.read</c>) відкривають ще керівник і наставник справи. Чужа справа не
+/// відрізняється від неіснуючої: 404. Новачок справи не діє щодо неї як кадровик, керівник чи погоджувач (лише «Мій план»).
 /// </summary>
 internal sealed class CaseAccess(OnboardingDbContext db, IDataScope scope, ICurrentUser user)
 {
@@ -91,11 +92,22 @@ internal sealed class CaseAccess(OnboardingDbContext db, IDataScope scope, ICurr
 
     public Guid Me => user.UserId ?? throw new ForbiddenException();
 
-    public async Task<bool> CanSee(OnboardingCase c, string permission, CancellationToken ct)
+    /// <summary>Справа в області дозволу (підрозділ або own: керівник чи автор), без зв'язку «наставник».</summary>
+    public async Task<bool> InScope(OnboardingCase c, string permission, CancellationToken ct)
     {
+        if (!user.Has(permission)) return false;
         var allowed = await scope.DepartmentIds(permission, ct);
         return allowed.Allows(c.DepartmentId)
             || (allowed.Own && user.UserId is { } me && (c.ManagerUserId == me || c.CreatedBy == me));
+    }
+
+    public async Task<bool> CanSee(OnboardingCase c, string permission, CancellationToken ct)
+    {
+        // Самому новачку справа в кадровому вигляді не віддається (лише «Мій план»: без коментарів виконавців і оцінок),
+        // навіть якщо в нього є кадрова роль.
+        if (IsNewcomer(c)) return false;
+        if (permission == OnboardingPermissions.CaseRead && (IsManager(c) || IsMentor(c))) return true;
+        return await InScope(c, permission, ct);
     }
 
     public async Task<OnboardingCase> Load(Guid id, string permission, CancellationToken ct)
@@ -115,15 +127,31 @@ internal sealed class CaseAccess(OnboardingDbContext db, IDataScope scope, ICurr
         return query.Where(c => ids.Contains(c.DepartmentId) || (me != null && (c.ManagerUserId == me || c.CreatedBy == me)));
     }
 
-    /// <summary>Лише керівник справи (не кадровик): погодження доступів і рішення по ВТ.</summary>
-    public async Task<OnboardingCase> LoadAsManager(Guid id, CancellationToken ct)
+    /// <summary>
+    /// Кадровик справи: дозвіл <c>onboarding.case.manage</c> і його область на підрозділ справи (дозвіл і область — того самого
+    /// коду). Новачок справи кадровиком своєї справи не буває.
+    /// </summary>
+    public async Task<bool> CanManage(OnboardingCase c, CancellationToken ct) =>
+        !IsNewcomer(c) && user.Has(OnboardingPermissions.CaseManage)
+        && (await scope.DepartmentIds(OnboardingPermissions.CaseManage, ct)).Allows(c.DepartmentId);
+
+    /// <summary>Справа для кадрової дії; без права — 404.</summary>
+    public async Task<OnboardingCase> LoadForManage(Guid id, CancellationToken ct)
     {
         var c = await db.Cases.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null || user.UserId is not { } me || c.ManagerUserId != me) throw NotFound();
+        if (c is null || !await CanManage(c, ct)) throw NotFound();
         return c;
     }
 
-    /// <summary>Редагування плану: керівник своєї справи або кадровик у своїй області (<c>onboarding.case.write</c>).</summary>
+    /// <summary>Лише керівник справи (не кадровик): рішення по ВТ.</summary>
+    public async Task<OnboardingCase> LoadAsManager(Guid id, CancellationToken ct)
+    {
+        var c = await db.Cases.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (c is null || !IsManager(c) || IsNewcomer(c)) throw NotFound();
+        return c;
+    }
+
+    /// <summary>Редагування плану: керівник своєї справи або кадровик (<c>onboarding.case.manage</c>) у своїй області.</summary>
     public async Task<OnboardingCase> LoadForPlanEdit(Guid id, CancellationToken ct)
     {
         var c = await db.Cases.FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -132,16 +160,19 @@ internal sealed class CaseAccess(OnboardingDbContext db, IDataScope scope, ICurr
     }
 
     public async Task<bool> CanEditPlan(OnboardingCase c, CancellationToken ct) =>
-        (user.UserId is { } me && c.ManagerUserId == me)
-        || (user.Has(OnboardingPermissions.CaseWrite) && (await scope.DepartmentIds(OnboardingPermissions.CaseWrite, ct)).Allows(c.DepartmentId));
+        !IsNewcomer(c) && (IsManager(c) || await CanManage(c, ct));
+
+    /// <summary>Погодження пункту: керівник справи; без керівника — кадровик справи.</summary>
+    public async Task<bool> CanApprove(OnboardingCase c, CancellationToken ct) =>
+        !IsNewcomer(c) && (IsManager(c) || (c.ManagerUserId is null && await CanManage(c, ct)));
 
     public bool IsManager(OnboardingCase c) => user.UserId is { } me && c.ManagerUserId == me;
     public bool IsMentor(OnboardingCase c) => user.UserId is { } me && c.MentorUserId == me;
     public bool IsNewcomer(OnboardingCase c) => user.UserId is { } me && c.NewcomerUserId == me;
 
     public async Task<bool> CanSeeFeedback(OnboardingCase c, CancellationToken ct) =>
-        IsManager(c)
-        || (user.Has(OnboardingPermissions.FeedbackRead) && (await scope.DepartmentIds(OnboardingPermissions.FeedbackRead, ct)).Allows(c.DepartmentId));
+        !IsNewcomer(c) && (IsManager(c)
+            || (user.Has(OnboardingPermissions.FeedbackRead) && (await scope.DepartmentIds(OnboardingPermissions.FeedbackRead, ct)).Allows(c.DepartmentId)));
 }
 
 internal static class CaseLog
@@ -179,7 +210,11 @@ internal sealed class CaseBuilder(OnboardingDbContext db, IOrgDirectory org, ISe
         return created;
     }
 
-    /// <summary>Створює відсутні контрольні точки й переносить ті, що не закриті, коли змінилася дата виходу.</summary>
+    /// <summary>
+    /// Створює відсутні контрольні точки й переносить ті, що не закриті, коли змінилася дата виходу. Точка, строк якої разом із
+    /// grace минув ще до планування (дата виходу в минулому), позначається пропущеною без повідомлення HRBP; кадровикам іде
+    /// одне зведення <see cref="OnboardingCheckpointsBackfilled"/>.
+    /// </summary>
     public async Task PlanCheckpoints(OnboardingCase c, CancellationToken ct)
     {
         if (c.StartDate is not { } start) return;
@@ -187,6 +222,8 @@ internal sealed class CaseBuilder(OnboardingDbContext db, IOrgDirectory org, ISe
             await settings.Get(OnboardingSettings.CheckpointDays, OnboardingSettings.DefaultCheckpointDays, ct), OnboardingSettings.DefaultCheckpointDays);
         var grace = await settings.Get(OnboardingSettings.CheckpointGraceDays, OnboardingSettings.DefaultCheckpointGraceDays, ct);
         var today = Kyiv.Today(time);
+        var now = time.GetUtcNow();
+        var backfilled = new List<int>();
         var definitions = await db.CheckpointDefinitions.AsNoTracking().Where(d => d.Active && days.Contains(d.Day)).OrderBy(d => d.Day).ToListAsync(ct);
         var existing = await db.Checkpoints.Where(x => x.CaseId == c.Id).ToListAsync(ct);
         foreach (var definition in definitions)
@@ -195,9 +232,27 @@ internal sealed class CaseBuilder(OnboardingDbContext db, IOrgDirectory org, ISe
             var status = CheckpointRules.StatusFor(CheckpointStatuses.Scheduled, due, today, grace);
             var found = existing.FirstOrDefault(x => x.DefinitionId == definition.Id && x.Status != CheckpointStatuses.Done && x.Day == definition.Day)
                 ?? existing.FirstOrDefault(x => x.DefinitionId == definition.Id && x.Status != CheckpointStatuses.Done);
-            if (found is not null) { if (found.DueDate != due || found.Status != status) found.Reschedule(due, definition.Day, status); }
+            Checkpoint? planned = null;
+            if (found is not null)
+            {
+                if (found.DueDate != due || found.Status != status)
+                {
+                    found.Reschedule(due, definition.Day, status);
+                    planned = found;
+                }
+            }
             else if (!existing.Any(x => x.DefinitionId == definition.Id))
-                db.Checkpoints.Add(new Checkpoint(c.Id, definition, definition.Day, due, status));
+                db.Checkpoints.Add(planned = new Checkpoint(c.Id, definition, definition.Day, due, status));
+            if (planned is { Status: CheckpointStatuses.Missed })
+            {
+                planned.MarkMissedSilently(now);
+                backfilled.Add(definition.Day);
+            }
+        }
+        if (backfilled.Count > 0)
+        {
+            c.RaiseCheckpointsBackfilled(backfilled);
+            CaseLog.Add(db, c.Id, "checkpoints_backfilled", null, now, new { days = backfilled });
         }
     }
 }

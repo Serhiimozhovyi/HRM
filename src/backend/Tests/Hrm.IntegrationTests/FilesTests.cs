@@ -62,8 +62,12 @@ public class FilesTests(HrmFixture fx)
         (await s.RecruiterWest.Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await s.Hr.Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await s.Manager.Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Без дозволу files.read — 403; з дозволом, але без доступу до власника (ІТ виконує задачі адаптації й має files.read
+        // для своїх вкладень, проте кандидата не бачить) — 404, як для неіснуючого.
+        var employee = fx.ClientFor(await fx.CreateUser("employee", ScopeKind.Own, null));
+        (await employee.Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var itAdmin = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.All, null));
-        (await itAdmin.Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await itAdmin.Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await fx.Anonymous().Get($"/api/v1/files/{fileId}")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await s.Hr.Get($"/api/v1/files/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 

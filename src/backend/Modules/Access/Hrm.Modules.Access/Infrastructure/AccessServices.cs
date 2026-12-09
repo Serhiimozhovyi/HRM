@@ -88,6 +88,9 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             : await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
                 .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
 
+    public async Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) =>
+        await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
+
     public async Task<IReadOnlyList<UserRef>> SearchUsers(string query, int take, CancellationToken ct = default)
     {
         var q = query.Trim().ToLowerInvariant();

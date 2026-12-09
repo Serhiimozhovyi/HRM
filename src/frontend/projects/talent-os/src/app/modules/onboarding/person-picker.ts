@@ -5,7 +5,7 @@ import { UiButton, UiFormField } from 'ui';
 import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 
 /**
- * Вибір людини за фрагментом імені чи email (`GET /onboarding/people`): наставник, керівник, обліковий запис новачка.
+ * Вибір людини за фрагментом імені (`GET /onboarding/people`; email каталог не віддає): наставник, керівник, обліковий запис новачка.
  * `userId` — двосторонній зв'язок; `name` — відоме ім'я поточного значення.
  */
 @Component({
@@ -25,7 +25,7 @@ import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, 
           <ul class="results">
             @for (p of results(); track p.userId) {
               <li><button type="button" (click)="pick(p)" [attr.data-test]="'person-option'">
-                <strong>{{ p.name }}</strong> <span class="ui-mute">{{ p.email }}</span></button></li>
+                <strong>{{ p.name }}</strong></button></li>
             }
           </ul>
         } @else if (asked() && !loading()) {

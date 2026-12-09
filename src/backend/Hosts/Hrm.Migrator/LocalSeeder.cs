@@ -66,6 +66,9 @@ internal static class LocalSeeder
         var departmentName = await org.Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstAsync(ct);
         var manager = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "22222222-2222-4222-8222-222222222222").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         var mentor = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "55555555-5555-4555-8555-555555555555").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var itUser = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "66666666-6666-4666-8666-666666666666").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var newcomerCreated = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "88888888-8888-4888-8888-888888888888")
+            .Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
 
         var template = new ChecklistTemplate(AgronomistTemplate, null, null, department, false);
@@ -97,11 +100,19 @@ internal static class LocalSeeder
             var c = OnboardingCase.Create(CaseSources.Manual, null, null, null, fullName, null, department, departmentName, null, null,
                 AgronomistTemplate, manager, template.Id, false);
             c.SetMentor(mentor);
-            c.SetSchedule(start, new TimeOnly(9, 0), "м. Київ, вул. Тестова, 1 (вигадана адреса)", "Наставник Тестовий", Deadlines.ProbationEnd(start, 90));
+            c.SetSchedule(start, new TimeOnly(9, 0), "м. Київ, вул. Тестова, 1 (вигадана адреса)", "Наставник Тестовий");
+            c.SetProbationEnd(Deadlines.ProbationEnd(start, 90));
             if (workEmail is not null) c.SetWorkEmail(workEmail);
             db.Cases.Add(c);
             foreach (var (item, order) in items.Select((x, i) => (x, i + 1)))
-                db.Tasks.Add(CaseTask.Create(c, null, item.Phase, item.Category, item.Title, null, item.Kind, item.Role, item.Offset, null, false, item.Approval, order, item.Step, today));
+            {
+                var task = CaseTask.Create(c, null, item.Phase, item.Category, item.Title, null, item.Kind, item.Role, item.Offset, null, false, item.Approval, order, item.Step, today);
+                // Пошту видав ІТ (до першого входу новачка): автоприв'язка за email можлива лише після закритої задачі «обліковий запис».
+                // Сід заводить обліковий запис новачка заздалегідь, тож «видачу пошти» датуємо до його появи в HRM.
+                if (workEmail is not null && item.Category == Categories.Account)
+                    task.Complete(itUser ?? Guid.Empty, newcomerCreated?.AddMinutes(-1) ?? time.GetUtcNow(), null);
+                db.Tasks.Add(task);
+            }
             foreach (var d in definitions)
             {
                 var due = Deadlines.CheckpointDue(start, d.Day);

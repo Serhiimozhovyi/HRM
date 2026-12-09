@@ -5,6 +5,7 @@ export interface CaseListItemDto {
   departmentId: string;
   departmentName: string;
   id: string;
+  managerMissing: boolean;
   managerUserId: (string | null);
   newcomerName: string;
   overdue: boolean;

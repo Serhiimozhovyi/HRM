@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using FluentValidation;
 using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
@@ -58,10 +59,14 @@ internal sealed class ApplicationHiredHandler(
 
         var c = OnboardingCase.Create(CaseSources.Recruiting, application.ApplicationId, application.CandidateId, personId,
             contact?.FullName ?? "—", contact?.Email, departmentId, unit?.DepartmentName ?? application.DepartmentName, unit?.Id,
-            unit?.PositionId, unit?.PositionName ?? application.VacancyTitle, evt.ManagerUserId ?? application.CreatedBy, templateId.Value, !positionKnown);
+            unit?.PositionId, unit?.PositionName ?? application.VacancyTitle, evt.ManagerUserId, templateId.Value, !positionKnown);
+        // Керівник — лише автор заявки на підбір. Без нього справа без керівника («призначте керівника», погодження — кадровику):
+        // рекрутер, що створив заявку кандидата, керівником новачка не стає. Штатна одиниця знає лише особу керівника
+        // (ManagerPersonId), а зв'язку особа → обліковий запис у контрактах Access ще немає (access.user.employee_id не заповнюється).
         db.Cases.Add(c);
         await builder.AddTasks(c, templateId.Value, [], ct);
-        CaseLog.Add(db, c.Id, "created", null, time.GetUtcNow(), new { source = c.Source, applicationId = c.ApplicationId, templateId });
+        CaseLog.Add(db, c.Id, "created", null, time.GetUtcNow(),
+            new { source = c.Source, applicationId = c.ApplicationId, templateId, managerMissing = c.ManagerMissing });
         try
         {
             await db.SaveChangesAsync(ct);
@@ -106,7 +111,7 @@ internal sealed class ListCasesHandler(OnboardingDbContext db, CaseAccess access
         }).ToListAsync(ct);
         var items = rows.Take(limit).Select(r => new CaseListItemDto(
             r.Case.Id, r.Case.NewcomerName, r.Case.PositionName, r.Case.DepartmentId, r.Case.DepartmentName, r.Case.StartDate,
-            r.Case.Status, r.Done, r.Total, r.Overdue, r.Case.PositionCheck, r.Case.Source, r.Case.ManagerUserId)).ToList();
+            r.Case.Status, r.Done, r.Total, r.Overdue, r.Case.PositionCheck, r.Case.Source, r.Case.ManagerUserId, r.Case.ManagerUserId == null)).ToList();
         return new Page<CaseListItemDto>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
     }
 }
@@ -123,16 +128,23 @@ internal sealed class GetCaseHandler(CaseAccess access, CaseViews views) : IQuer
 
 public sealed record GetHistoryQuery(Guid Id) : IQuery<IReadOnlyList<HistoryItemDto>>;
 
-internal sealed class GetHistoryHandler(OnboardingDbContext db, CaseAccess access, IAccessDirectory directory)
+internal sealed class GetHistoryHandler(OnboardingDbContext db, CaseAccess access, IAccessDirectory directory, IAccessLog log)
     : IQueryHandler<GetHistoryQuery, IReadOnlyList<HistoryItemDto>>
 {
+    private static readonly string[] DecisionKinds = ["decision", "decision_ack", "decision_reset"];
+
     public async Task<IReadOnlyList<HistoryItemDto>> Handle(GetHistoryQuery query, CancellationToken ct)
     {
         var c = await access.Load(query.Id, OnboardingPermissions.CaseRead, ct);
         var rows = await db.Events.AsNoTracking().Where(e => e.CaseId == c.Id).OrderBy(e => e.At).ThenBy(e => e.Id).ToListAsync(ct);
         var users = await UserNames.Load(directory, rows.Select(r => r.ActorUserId), ct);
+        // Зміст рішення по ВТ (пройшов / продовжено / достроково) — оцінка працівника: лише тим, хто бачить відгуки, і з
+        // записом у журнал доступу; іншим — лише факт «рішення ухвалено».
+        var feedback = await access.CanSeeFeedback(c, ct);
+        if (feedback && rows.Any(r => DecisionKinds.Contains(r.Kind))) await log.Record("onboarding_case", c.Id, AccessActions.FeedbackRead, ct);
         return rows.Select(r => new HistoryItemDto(r.Id, r.Kind, r.ActorUserId,
-            r.ActorUserId is { } a && users.TryGetValue(a, out var u) ? u.Name : null, r.At, CaseViews.ParseObject(r.DataJson))).ToList();
+            r.ActorUserId is { } a && users.TryGetValue(a, out var u) ? u.Name : null, r.At,
+            DecisionKinds.Contains(r.Kind) && !feedback ? CaseViews.ParseObject("{}") : CaseViews.ParseObject(r.DataJson))).ToList();
     }
 }
 
@@ -156,10 +168,10 @@ internal sealed class CreateCaseHandler(
 {
     public async Task<CaseCardDto> Handle(CreateCaseCommand command, CancellationToken ct)
     {
-        // Ручна справа (найм поза ATS) — лише кадровик; рекрутер працює зі справами з найму.
-        if (!user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
+        // Ручна справа (найм поза ATS) — лише кадровик (onboarding.case.manage і його область); рекрутер працює зі справами з найму.
+        if (!user.Has(OnboardingPermissions.CaseManage)) throw new ForbiddenException();
         var unit = await org.GetStaffingUnit(command.StaffingUnitId, ct);
-        var allowed = await scope.DepartmentIds(OnboardingPermissions.CaseWrite, ct);
+        var allowed = await scope.DepartmentIds(OnboardingPermissions.CaseManage, ct);
         if (unit is null || !allowed.Allows(unit.DepartmentId))
             throw new NotFoundException("staffing_unit_not_found", "Штатну одиницю не знайдено.");
         if (command.ManagerUserId is { } manager && (await directory.GetUsers([manager], ct)).Count == 0)
@@ -174,7 +186,8 @@ internal sealed class CreateCaseHandler(
         if (command.StartDate is { } date)
         {
             var days = await settings.Get(OnboardingSettings.ProbationDays, OnboardingSettings.DefaultProbationDays, ct);
-            c.SetSchedule(date, null, null, null, Deadlines.ProbationEnd(date, days));
+            c.SetSchedule(date, null, null, null);
+            c.SetProbationEnd(Deadlines.ProbationEnd(date, days));
         }
         db.Cases.Add(c);
         await builder.AddTasks(c, templateId, [], ct);
@@ -202,7 +215,7 @@ internal static class StartDateRules
 
 public sealed record UpdateCaseCommand(
     Guid Id, uint Version, DateOnly? StartDate, TimeOnly? FirstDayTime, string? WorkAddress, string? MeetBy, DateOnly? ProbationEndDate,
-    Guid? MentorUserId, Guid? ManagerUserId, bool? PaperMode) : ICommand<CaseCardDto>;
+    Guid? MentorUserId, Guid? ManagerUserId, bool? PaperMode, string? PersonalEmail = null) : ICommand<CaseCardDto>;
 
 internal sealed class UpdateCaseValidator : AbstractValidator<UpdateCaseCommand>
 {
@@ -210,9 +223,16 @@ internal sealed class UpdateCaseValidator : AbstractValidator<UpdateCaseCommand>
     {
         RuleFor(x => x.WorkAddress).MaximumLength(500).WithMessage("Адреса не може бути довшою за 500 символів.");
         RuleFor(x => x.MeetBy).MaximumLength(300).WithMessage("Поле «хто зустріне» не може бути довшим за 300 символів.");
+        RuleFor(x => x.PersonalEmail).Must(e => e is null || InputRules.IsEmail(e)).WithMessage("Вкажіть коректний особистий email.");
     }
 }
 
+/// <summary>
+/// Редагування справи. Рекрутер і кадровик (<c>onboarding.case.write</c>) ведуть дату, час, адресу й «хто зустріне»; лише кадровик
+/// (<c>onboarding.case.manage</c>) — наставника, керівника, паперовий режим, особистий email і кінець ВТ (до виходу; після — лише
+/// рішенням по ВТ). Поле, не передане (null), лишає збережене значення для кінця ВТ, особистого email і паперового режиму;
+/// наставник і керівник передаються завжди (null — зняти). Точки перепланування — лише коли змінилася дата виходу.
+/// </summary>
 internal sealed class UpdateCaseHandler(
     OnboardingDbContext db, CaseAccess access, ICurrentUser user, IAccessDirectory directory, CaseBuilder builder, CaseViews views,
     ISettings settings, IFeatureToggles toggles, WelcomeSender welcome, TimeProvider time) : ICommandHandler<UpdateCaseCommand, CaseCardDto>
@@ -224,39 +244,59 @@ internal sealed class UpdateCaseHandler(
         db.Entry(c).Property<uint>("xmin").OriginalValue = command.Version;
         var now = time.GetUtcNow();
         var today = Kyiv.Today(time);
-        var hr = user.Has(OnboardingPermissions.PlanEdit);
+        var hr = await access.CanManage(c, ct);
 
-        // Призначення наставника, керівника й режим «папір» — лише кадровик (рекрутер веде дату, адресу й лист).
-        if ((command.MentorUserId != c.MentorUserId || command.ManagerUserId != c.ManagerUserId || (command.PaperMode ?? c.PaperMode) != c.PaperMode) && !hr)
-            throw new ForbiddenException();
-        if (command.StartDate != c.StartDate)
+        var mentorChanged = command.MentorUserId != c.MentorUserId;
+        var managerChanged = command.ManagerUserId != c.ManagerUserId;
+        var paperChanged = command.PaperMode is { } paperMode && paperMode != c.PaperMode;
+        var email = string.IsNullOrWhiteSpace(command.PersonalEmail) ? null : command.PersonalEmail.Trim();
+        var emailChanged = email is not null && email != c.PersonalEmail;
+        var endChanged = command.ProbationEndDate is { } givenEnd && givenEnd != c.ProbationEndDate;
+        var startChanged = command.StartDate != c.StartDate;
+
+        if ((mentorChanged || managerChanged || paperChanged || emailChanged) && !hr) throw new ForbiddenException();
+        if (startChanged)
         {
             if (c.Status != CaseStatuses.Preboarding)
                 throw new AppException("start_date_locked", "Дату виходу можна змінювати лише до виходу новачка.", 409);
             if (command.StartDate is { } date) StartDateRules.Ensure(date, today);
         }
+        if (endChanged)
+        {
+            if (c.Status != CaseStatuses.Preboarding)
+                throw new AppException("probation_end_locked",
+                    "Після виходу новачка кінець випробувального терміну змінюється лише рішенням керівника (продовження).", 409);
+            if (!hr) throw new ForbiddenException();
+        }
+
         var users = new List<Guid>();
-        if (command.MentorUserId is { } mentor) users.Add(mentor);
-        if (command.ManagerUserId is { } manager) users.Add(manager);
+        if (mentorChanged && command.MentorUserId is { } mentor) users.Add(mentor);
+        if (managerChanged && command.ManagerUserId is { } manager) users.Add(manager);
         var known = (await directory.GetUsers(users, ct)).Select(u => u.UserId).ToHashSet();
         if (users.Any(u => !known.Contains(u))) throw new AppException("user_not_found", "Користувача не знайдено.");
         if (command.MentorUserId is { } m && m == c.NewcomerUserId) throw new AppException("mentor_is_newcomer", "Наставник не може бути новачком.");
+        if (command.ManagerUserId is { } mg && mg == c.NewcomerUserId) throw new AppException("manager_is_newcomer", "Керівник не може бути новачком своєї справи.");
 
-        var end = command.ProbationEndDate;
-        if (command.StartDate is { } start)
+        // Кінець ВТ: нова дата виходу — за замовчуванням від неї; явна дата кадровика — лише до виходу; інакше — збережений.
+        var end = c.ProbationEndDate;
+        if (startChanged)
         {
             var days = await settings.Get(OnboardingSettings.ProbationDays, OnboardingSettings.DefaultProbationDays, ct);
+            end = command.StartDate is { } newStart ? Deadlines.ProbationEnd(newStart, days) : null;
+        }
+        if (endChanged) end = command.ProbationEndDate;
+        if (command.StartDate is not { } start) end = null;
+        else if ((startChanged || endChanged) && end is { } e)
+        {
             var max = await settings.Get(OnboardingSettings.ProbationMaxDays, OnboardingSettings.DefaultProbationMaxDays, ct);
-            end ??= Deadlines.ProbationEnd(start, days);
-            if (end < start || Deadlines.DayNumber(start, end.Value) > max)
+            if (e < start || Deadlines.DayNumber(start, e) > max)
                 throw new AppException("probation_end_invalid", $"Кінець випробувального терміну має бути в межах {max} днів від дати виходу.");
         }
-        else end = null;
 
-        var startChanged = c.SetSchedule(command.StartDate, command.FirstDayTime, command.WorkAddress, command.MeetBy, end);
-        if (command.PaperMode is { } paper) c.SetPaperMode(paper);
-        var managerChanged = command.ManagerUserId != c.ManagerUserId;
-        var mentorChanged = command.MentorUserId != c.MentorUserId;
+        c.SetSchedule(command.StartDate, command.FirstDayTime, command.WorkAddress, command.MeetBy);
+        c.SetProbationEnd(end);
+        if (paperChanged) c.SetPaperMode(command.PaperMode!.Value);
+        if (emailChanged) c.SetPersonalEmail(email!);
         c.SetManager(command.ManagerUserId);
         c.SetMentor(command.MentorUserId);
         db.Touch(c);
@@ -270,11 +310,16 @@ internal sealed class UpdateCaseHandler(
                 else task.Recalculate(c);
             }
             if (managerChanged || mentorChanged) task.SyncAssignee(c);
+            // Новий керівник має отримати запити на погодження, що вже чекають.
+            if (managerChanged) task.ReannounceApproval(c);
         }
-        await builder.PlanCheckpoints(c, ct);
-        if (startChanged) CaseLog.Add(db, c.Id, "schedule_changed", user.UserId, now, new { startDate = c.StartDate, endDate = c.ProbationEndDate });
+        // Точки плануються від дати виходу лише до виходу: інакше збережене продовження (перенесена підсумкова точка) лишається.
+        if (startChanged) await builder.PlanCheckpoints(c, ct);
+        if (startChanged || endChanged) CaseLog.Add(db, c.Id, "schedule_changed", user.UserId, now, new { startDate = c.StartDate, endDate = c.ProbationEndDate });
         if (mentorChanged) CaseLog.Add(db, c.Id, "mentor_assigned", user.UserId, now, new { mentorUserId = c.MentorUserId });
         if (managerChanged) CaseLog.Add(db, c.Id, "manager_changed", user.UserId, now, new { managerUserId = c.ManagerUserId });
+        if (paperChanged) CaseLog.Add(db, c.Id, "paper_mode", user.UserId, now, new { paperMode = c.PaperMode });
+        if (emailChanged) CaseLog.Add(db, c.Id, "personal_email_changed", user.UserId, now);
 
         // Автонадсилання welcome-листа: лише вперше, коли дані листа повні (подальші зміни — кнопкою).
         if (c.WelcomeVersion == 0 && c.WelcomeDataComplete
@@ -283,6 +328,36 @@ internal sealed class UpdateCaseHandler(
         await db.SaveChangesAsync(ct);
         return await views.Card(c, ct);
     }
+}
+
+/// <summary>
+/// Наставник справи: кадровик або керівник своєї справи (у шаблоні за замовчуванням є задача керівника «Призначити наставника»).
+/// Окремий вузький ендпоінт, бо керівник не має <c>onboarding.case.write</c> і не змінює інших полів справи.
+/// </summary>
+public sealed record AssignMentorCommand(Guid Id, Guid? MentorUserId) : ICommand<CaseCardDto>;
+
+internal sealed class AssignMentorHandler(
+    OnboardingDbContext db, CaseAccess access, ICurrentUser user, IAccessDirectory directory, CaseViews views, TimeProvider time)
+    : ICommandHandler<AssignMentorCommand, CaseCardDto>
+{
+    public Task<CaseCardDto> Handle(AssignMentorCommand command, CancellationToken ct) =>
+        Concurrency.Retry(db, async () =>
+        {
+            var c = await access.LoadForPlanEdit(command.Id, ct);
+            c.EnsureActive();
+            if (command.MentorUserId == c.MentorUserId) return await views.Card(c, ct);
+            if (command.MentorUserId is { } mentor)
+            {
+                if ((await directory.GetUsers([mentor], ct)).Count == 0) throw new AppException("user_not_found", "Користувача не знайдено.");
+                if (mentor == c.NewcomerUserId) throw new AppException("mentor_is_newcomer", "Наставник не може бути новачком.");
+            }
+            c.SetMentor(command.MentorUserId);
+            db.Touch(c);
+            foreach (var task in await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct)) task.SyncAssignee(c);
+            CaseLog.Add(db, c.Id, "mentor_assigned", user.UserId, time.GetUtcNow(), new { mentorUserId = c.MentorUserId });
+            await db.SaveChangesAsync(ct);
+            return await views.Card(c, ct);
+        });
 }
 
 // ---- Welcome-лист ----
@@ -330,16 +405,18 @@ internal sealed class ApplyTemplateHandler(
     public Task<CaseCardDto> Handle(ApplyTemplateCommand command, CancellationToken ct) =>
         Concurrency.Retry(db, async () =>
         {
-            if (!user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
-            var c = await access.Load(command.Id, OnboardingPermissions.CaseWrite, ct);
+            var c = await access.LoadForManage(command.Id, ct);
             if (c.Status != CaseStatuses.Preboarding)
                 throw new AppException("case_not_preboarding", "Перезастосувати шаблон можна лише до виходу новачка.", 409);
             var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == command.TemplateId && t.Active, ct)
                 ?? throw new NotFoundException("template_not_found", "Шаблон не знайдено.");
             var tasks = await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct);
-            // Невиконані задачі з попереднього шаблону замінюються; виконані, «не потрібно» й додані вручну лишаються.
+            // Невиконані задачі з попереднього шаблону замінюються; виконані, «не потрібно» й додані вручну лишаються. Задача з
+            // вкладенням не видаляється, а скасовується: файл лишається прив'язаним (його бачать і видаляє ретенція).
             var replaced = tasks.Where(t => t.ItemId is not null && t.IsUnfinished).ToList();
-            db.Tasks.RemoveRange(replaced);
+            foreach (var task in replaced)
+                if (task.FileId is null) db.Tasks.Remove(task);
+                else task.Cancel();
             var kept = tasks.Except(replaced).ToList();
             c.SetTemplate(template.Id);
             db.Touch(c);
@@ -364,8 +441,7 @@ internal sealed class CancelCaseHandler(OnboardingDbContext db, CaseAccess acces
     public Task<CaseCardDto> Handle(CancelCaseCommand command, CancellationToken ct) =>
         Concurrency.Retry(db, async () =>
         {
-            if (!user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
-            var c = await access.Load(command.Id, OnboardingPermissions.CaseWrite, ct);
+            var c = await access.LoadForManage(command.Id, ct);
             var now = time.GetUtcNow();
             c.Cancel(command.Reason, now);
             foreach (var task in await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct)) task.Cancel();
@@ -377,6 +453,10 @@ internal sealed class CancelCaseHandler(OnboardingDbContext db, CaseAccess acces
 
 public sealed record LinkUserCommand(Guid Id, Guid? UserId) : ICommand<CaseCardDto>;
 
+/// <summary>
+/// Ручна прив'язка облікового запису новачка кадровиком. Не можна прив'язати керівника чи наставника справи, того, хто видав
+/// робочу пошту (закрив задачу «обліковий запис»), себе, а також користувача, вже прив'язаного до іншої активної справи.
+/// </summary>
 internal sealed class LinkUserHandler(
     OnboardingDbContext db, CaseAccess access, ICurrentUser user, IAccessDirectory directory, CaseViews views, TimeProvider time)
     : ICommandHandler<LinkUserCommand, CaseCardDto>
@@ -384,16 +464,21 @@ internal sealed class LinkUserHandler(
     public Task<CaseCardDto> Handle(LinkUserCommand command, CancellationToken ct) =>
         Concurrency.Retry(db, async () =>
         {
-            if (!user.Has(OnboardingPermissions.PlanEdit)) throw new ForbiddenException();
-            var c = await access.Load(command.Id, OnboardingPermissions.CaseWrite, ct);
+            var c = await access.LoadForManage(command.Id, ct);
             c.EnsureActive();
             var now = time.GetUtcNow();
+            var tasks = await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct);
             if (command.UserId is { } userId)
             {
                 if ((await directory.GetUsers([userId], ct)).Count == 0) throw new AppException("user_not_found", "Користувача не знайдено.");
-                if (userId == c.MentorUserId) throw new AppException("mentor_is_newcomer", "Наставник не може бути новачком.");
+                var issuer = NewcomerLinkRules.AccountIssuer(tasks);
+                NewcomerLinkRules.EnsureNotParticipant(c, userId, issuer);
+                if (userId == access.Me) throw new AppException("link_self", "Власний обліковий запис до справи новачка не прив'язується.");
+                if (await db.Cases.AnyAsync(x => x.Id != c.Id && x.NewcomerUserId == userId
+                        && (x.Status == CaseStatuses.Preboarding || x.Status == CaseStatuses.Probation || x.Status == CaseStatuses.Extended), ct))
+                    throw new AppException("user_linked_elsewhere", "Цей обліковий запис уже прив'язано до іншої активної справи новачка.", 409);
                 c.LinkUser(userId);
-                CaseLog.Add(db, c.Id, "user_linked", user.UserId, now, new { userId, auto = false });
+                CaseLog.Add(db, c.Id, "user_linked", user.UserId, now, new { userId, auto = false, accountIssuedBy = issuer });
             }
             else
             {
@@ -401,10 +486,28 @@ internal sealed class LinkUserHandler(
                 CaseLog.Add(db, c.Id, "user_unlinked", user.UserId, now);
             }
             db.Touch(c);
-            foreach (var task in await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct)) task.SyncAssignee(c);
+            foreach (var task in tasks) task.SyncAssignee(c);
             await db.SaveChangesAsync(ct);
             return await views.Card(c, ct);
         });
+}
+
+/// <summary>Спільні правила прив'язки (ручної й автоматичної).</summary>
+internal static class NewcomerLinkRules
+{
+    /// <summary>Хто видав робочу пошту: виконавець закритої задачі «обліковий запис».</summary>
+    public static Guid? AccountIssuer(IEnumerable<CaseTask> tasks) =>
+        tasks.Where(t => t.Category == Categories.Account && t.Status == TaskStatuses.Done).OrderByDescending(t => t.DoneAt).Select(t => t.DoneBy).FirstOrDefault();
+
+    public static bool IsParticipant(OnboardingCase c, Guid userId, Guid? issuer) =>
+        userId == c.ManagerUserId || userId == c.MentorUserId || userId == issuer;
+
+    public static void EnsureNotParticipant(OnboardingCase c, Guid userId, Guid? issuer)
+    {
+        if (userId == c.ManagerUserId) throw new AppException("manager_is_newcomer", "Керівник справи не може бути її новачком.");
+        if (userId == c.MentorUserId) throw new AppException("mentor_is_newcomer", "Наставник не може бути новачком.");
+        if (userId == issuer) throw new AppException("link_is_account_issuer", "Обліковий запис того, хто видав робочу пошту, не може бути обліковим записом новачка.");
+    }
 }
 
 // ---- Джерела для Notifications ----
@@ -442,6 +545,6 @@ internal sealed class WelcomeLetterSource(
         var bring = (await settings.Get(OnboardingSettings.WelcomeBring, OnboardingSettings.DefaultWelcomeBring, ct))
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         return new WelcomeLetter(c.Id, c.WelcomeVersion, c.WelcomeDataComplete, c.NewcomerName, c.PersonalEmail, c.PositionName,
-            c.DepartmentName, c.StartDate, c.FirstDayTime?.ToString("HH\\:mm"), c.WorkAddress, c.MeetBy, contact?.Name, contact?.Email, bring);
+            c.DepartmentName, c.StartDate, c.FirstDayTime?.ToString("HH\\:mm"), c.WorkAddress, c.MeetBy, contact?.Name, contact?.Email, bring, c.IsActive);
     }
 }

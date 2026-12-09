@@ -34,8 +34,9 @@ describe('CaseProbation', () => {
   const api = {
     markOnboardingMeeting: vi.fn(() => of(checkpoint())),
     acknowledgeOnboardingDecision: vi.fn(() => of(card())),
+    resetOnboardingDecision: vi.fn(() => of(card())),
     getOnboardingFeedback: vi.fn(() => of({
-      decisions: [{ readiness: 4, decision: 'passed' }],
+      decisions: [{ readiness: 4, decision: 'passed', revokedAt: null }, { readiness: 2, decision: 'extended', revokedAt: '2027-03-02T10:00:00Z' }],
       responses: [{ day: 30, formCode: 'manager-30', respondent: 'manager', answers: { q: 4 }, onPaper: false }],
     })),
     getOnboardingForm: vi.fn(() => of({ code: 'manager-30', version: 1, title: 'a', respondent: 'manager', questions: [{ key: 'q', text: 'Якість', type: 'scale5', required: true }] })),
@@ -66,7 +67,7 @@ describe('CaseProbation', () => {
 
   it('кадровик: паперова анкета лише в паперовому режимі; «наказ оформлено» після рішення', async () => {
     const decision = { id: 'd1', decision: 'passed', decidedAt: '2027-03-01T10:00:00Z', acknowledged: false, newEndDate: null, orderTaskId: null };
-    const base = { status: 'completed', decision, checkpoints: [checkpoint({ forms: ['employee-7'] })] };
+    const base = { status: 'completed', decision, canManage: true, checkpoints: [checkpoint({ forms: ['employee-7'] })] };
     const off = setup(['onboarding.probation.ack', 'onboarding.case.write'], { ...base, paperMode: false });
     await off.fixture.whenStable();
     expect(off.el.querySelector('[data-test="fill-employee-7"]')).toBeNull();
@@ -81,16 +82,36 @@ describe('CaseProbation', () => {
     expect(api.acknowledgeOnboardingDecision).toHaveBeenCalledWith({ id: 'c1', body: { fileId: null } });
   });
 
+  it('кадровик скидає непідтверджене рішення з підтвердженням; без права керувати справою — ні скидання, ні «наказ оформлено»', async () => {
+    const decision = { id: 'd1', decision: 'extended', decidedAt: '2027-03-01T10:00:00Z', acknowledged: false, newEndDate: '2027-05-01', orderTaskId: null };
+    const recruiter = setup(['onboarding.probation.ack', 'onboarding.case.write'], { status: 'extended', decision, paperMode: true, checkpoints: [checkpoint({ forms: ['employee-7'] })] });
+    await recruiter.fixture.whenStable();
+    expect(recruiter.el.querySelector('[data-test="decision-reset"]')).toBeNull();
+    expect(recruiter.el.querySelector('[data-test="ack"]')).toBeNull();
+    expect(recruiter.el.querySelector('[data-test="fill-employee-7"]')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const { fixture, el } = setup(['onboarding.probation.ack', 'onboarding.case.manage'], { status: 'extended', decision, canManage: true });
+    await fixture.whenStable();
+    (el.querySelector('[data-test="decision-reset"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(api.resetOnboardingDecision).not.toHaveBeenCalled();
+    (document.querySelector('[data-test="reason-confirm"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(api.resetOnboardingDecision).toHaveBeenCalledWith({ id: 'c1' });
+  });
+
   it('після «наказ оформлено» рішення змінити не можна', async () => {
     const decision = { id: 'd1', decision: 'passed', decidedAt: '2027-03-01T10:00:00Z', acknowledged: true, newEndDate: null, orderTaskId: null };
-    const { fixture, el } = setup(['onboarding.probation.decide', 'onboarding.probation.ack'], { status: 'completed', decision });
+    const { fixture, el } = setup(['onboarding.probation.decide', 'onboarding.probation.ack'], { status: 'completed', decision, canManage: true });
     await fixture.whenStable();
     expect(el.querySelector('[data-test="decide-passed"]')).toBeNull();
     expect(el.querySelector('[data-test="ack-done"]')).not.toBeNull();
     expect(el.querySelector('[data-test="ack"]')).toBeNull();
+    expect(el.querySelector('[data-test="decision-reset"]')).toBeNull();
   });
 
-  it('feedback: відповіді завантажуються за кнопкою (журнал доступу), готовність береться з рішення', async () => {
+  it('feedback: відповіді завантажуються за кнопкою (журнал доступу), готовність — з чинного (не скинутого) рішення', async () => {
     const { fixture, el } = setup(['onboarding.probation.decide'], { status: 'probation', canSeeFeedback: true });
     await fixture.whenStable();
     expect(api.getOnboardingFeedback).not.toHaveBeenCalled();

@@ -975,6 +975,13 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("decision");
 
+                    b.Property<string>("EffectsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("effects")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<DateTimeOffset?>("HrAckAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("hr_ack_at");
@@ -1002,6 +1009,14 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<int?>("Readiness")
                         .HasColumnType("integer")
                         .HasColumnName("readiness");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RevokedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revoked_by");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")

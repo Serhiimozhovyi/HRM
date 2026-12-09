@@ -11,7 +11,9 @@ public sealed record CreateCaseRequest(Guid StaffingUnitId, string FullName, str
 
 public sealed record UpdateCaseRequest(
     uint Version, DateOnly? StartDate, TimeOnly? FirstDayTime, string? WorkAddress, string? MeetBy, DateOnly? ProbationEndDate,
-    Guid? MentorUserId, Guid? ManagerUserId, bool? PaperMode);
+    Guid? MentorUserId, Guid? ManagerUserId, bool? PaperMode, string? PersonalEmail);
+
+public sealed record AssignMentorRequest(Guid? MentorUserId);
 
 public sealed record ApplyTemplateRequest(Guid TemplateId);
 public sealed record CancelCaseRequest(string Reason);
@@ -53,30 +55,35 @@ internal static class OnboardingEndpoints
                 var result = await d.Send(new CreateCaseCommand(body.StaffingUnitId, body.FullName, body.PersonalEmail, body.ManagerUserId, body.StartDate), ct);
                 return TypedResults.Created($"/api/v1/onboarding/cases/{result.Id}", result);
             })
-            .WithName("createOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseWrite);
+            .WithName("createOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage);
 
         g.MapGet("/cases/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetCaseQuery(id), ct))
             .WithName("getOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseRead);
 
         g.MapPut("/cases/{id:guid}", (Guid id, UpdateCaseRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new UpdateCaseCommand(id, body.Version, body.StartDate, body.FirstDayTime, body.WorkAddress, body.MeetBy,
-                    body.ProbationEndDate, body.MentorUserId, body.ManagerUserId, body.PaperMode), ct))
+                    body.ProbationEndDate, body.MentorUserId, body.ManagerUserId, body.PaperMode, body.PersonalEmail), ct))
             .WithName("updateOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseWrite);
 
         g.MapPost("/cases/{id:guid}/template", (Guid id, ApplyTemplateRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new ApplyTemplateCommand(id, body.TemplateId), ct))
-            .WithName("applyOnboardingTemplate").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseWrite);
+            .WithName("applyOnboardingTemplate").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage);
+
+        // Наставник: кадровик або керівник своєї справи (задача «Призначити наставника»).
+        g.MapPut("/cases/{id:guid}/mentor", (Guid id, AssignMentorRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new AssignMentorCommand(id, body.MentorUserId), ct))
+            .WithName("assignOnboardingMentor").RequireFeature(module).RequirePermission(OnboardingPermissions.PlanEdit);
 
         g.MapPost("/cases/{id:guid}/cancel", (Guid id, CancelCaseRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CancelCaseCommand(id, body.Reason ?? ""), ct))
-            .WithName("cancelOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseWrite);
+            .WithName("cancelOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage);
 
         g.MapPost("/cases/{id:guid}/link-user", (Guid id, LinkUserRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new LinkUserCommand(id, body.UserId), ct))
-            .WithName("linkOnboardingUser").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseWrite);
+            .WithName("linkOnboardingUser").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage);
 
         g.MapDelete("/cases/{id:guid}/link-user", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new LinkUserCommand(id, null), ct))
-            .WithName("unlinkOnboardingUser").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseWrite);
+            .WithName("unlinkOnboardingUser").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage);
 
         // Перегляд листа віддає Notifications (GET /cases/{id}/welcome-letter): Onboarding не посилається на Notifications.
         g.MapPost("/cases/{id:guid}/welcome-letter/send", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new SendWelcomeCommand(id), ct))
@@ -159,6 +166,10 @@ internal static class OnboardingEndpoints
         g.MapPost("/cases/{id:guid}/probation-decision/ack", (Guid id, AckRequest? body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new AcknowledgeDecisionCommand(id, body?.FileId), ct))
             .WithName("acknowledgeOnboardingDecision").RequireFeature(module).RequireFeature(probation).RequirePermission(OnboardingPermissions.ProbationAck);
+
+        g.MapPost("/cases/{id:guid}/probation-decision/reset", (Guid id, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ResetDecisionCommand(id), ct))
+            .WithName("resetOnboardingDecision").RequireFeature(module).RequireFeature(probation).RequirePermission(OnboardingPermissions.CaseManage);
 
         // ---- «Мій план» ----
         g.MapGet("/my", (IDispatcher d, CancellationToken ct) => d.Query(new GetMyPlanQuery(), ct))

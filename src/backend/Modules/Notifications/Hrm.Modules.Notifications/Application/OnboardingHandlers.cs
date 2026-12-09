@@ -23,6 +23,7 @@ public static class OnboardingNoticeCodes
     public const string CheckpointMissed = "onboarding.checkpoint-missed";
     public const string DecisionDue = "onboarding.decision-due";
     public const string Decided = "onboarding.decided";
+    public const string CheckpointsBackfilled = "onboarding.checkpoints-backfilled";
 }
 
 /// <summary>
@@ -31,7 +32,7 @@ public static class OnboardingNoticeCodes
 /// <see cref="INewcomerContactDirectory"/>, події їх не несуть.
 /// </summary>
 internal sealed class OnboardingNotifier(
-    NotificationsDbContext db, IAccessDirectory access, INewcomerContactDirectory contacts, IExternalEmailQueue external, IFeatureToggles toggles)
+    NotificationsDbContext db, IAccessDirectory access, INewcomerContactDirectory contacts, ExternalEmailQueue external, IFeatureToggles toggles)
 {
     public async Task<bool> Enabled(CancellationToken ct) => await toggles.IsEnabled("onboarding", ct);
 
@@ -62,10 +63,13 @@ internal sealed class OnboardingNotifier(
         var mail = templates.FirstOrDefault(t => t.Channel == Channels.Email);
         foreach (var user in users.DistinctBy(u => u.UserId))
         {
-            if (inApp is not null && !await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
+            // Один обробник може звертатися до тієї самої людини двічі (керівник і наставник — одна особа): дублі ловимо й до SaveChanges.
+            var staged = db.ChangeTracker.Entries<InboxItem>().Any(e => e.State == EntityState.Added && e.Entity.UserId == user.UserId && e.Entity.DedupeKey == dedupe);
+            if (inApp is not null && !staged && !await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
                 db.InboxItems.Add(new InboxItem(user.UserId, Scribe.Render(inApp.Subject, model), Scribe.Render(inApp.Body, model),
                     model.GetValueOrDefault("link"), dedupe));
             if (email && mail is not null && !string.IsNullOrWhiteSpace(user.Email)
+                && !db.ChangeTracker.Entries<EmailOutboxItem>().Any(e => e.State == EntityState.Added && e.Entity.ToEmail == user.Email && e.Entity.DedupeKey == dedupe)
                 && !await db.EmailOutbox.AnyAsync(e => e.ToEmail == user.Email && e.DedupeKey == dedupe, ct))
                 db.EmailOutbox.Add(new EmailOutboxItem(user.UserId, user.Email, Scribe.Render(mail.Subject, model), Scribe.Render(mail.Body, model), dedupe));
         }
@@ -79,7 +83,8 @@ internal sealed class OnboardingNotifier(
             await Send(await Users([userId], ct), code, model, dedupe, ct);
             return;
         }
-        if (!string.IsNullOrWhiteSpace(c.PersonalEmail)) await external.Enqueue(code, c.PersonalEmail, model, dedupe, false, ct);
+        // Без SaveChanges: обробник зберігає все одним викликом у кінці (InboxSaver), тіло листа з ПІБ — зашифроване до відправки.
+        if (!string.IsNullOrWhiteSpace(c.PersonalEmail)) await external.Stage(code, c.PersonalEmail, model, dedupe, containsSecret: true, ct);
     }
 
     /// <summary>Виконавець задачі: призначений користувач, виконавці ролі в підрозділі або (новачок без акаунта) особистий email.</summary>
@@ -117,18 +122,23 @@ internal sealed class OnboardingCaseCreatedHandler(NotificationsDbContext db, On
     }
 }
 
-/// <summary>Welcome-лист на особистий email: один раз на версію (ключ дедуплікації з версією), шаблон — Settings.</summary>
+/// <summary>
+/// Welcome-лист на особистий email: один раз на версію (ключ дедуплікації з версією), шаблон — Settings. Лист рендериться з
+/// поточних даних справи, тому подія застарілої версії (кадровик уже надіслав новішу) і подія закритої справи пропускаються.
+/// Тіло (ПІБ, адреса, дата виходу) у черзі зашифроване й стирається після відправки, як листи анкети кандидата.
+/// </summary>
 internal sealed class WelcomeRequestedHandler(
-    NotificationsDbContext db, IWelcomeLetterSource source, IExternalEmailQueue queue, ISettings settings, IFeatureToggles toggles)
+    NotificationsDbContext db, IWelcomeLetterSource source, ExternalEmailQueue queue, ISettings settings, IFeatureToggles toggles)
     : IIntegrationEventHandler<WelcomeRequested>
 {
     public async Task Handle(WelcomeRequested evt, CancellationToken ct)
     {
         if (await toggles.IsEnabled("onboarding", ct)
-            && await source.Get(evt.CaseId, ct) is { PersonalEmail: { } email } letter && !string.IsNullOrWhiteSpace(email))
+            && await source.Get(evt.CaseId, ct) is { PersonalEmail: { } email, CaseActive: true } letter && !string.IsNullOrWhiteSpace(email)
+            && letter.Version == evt.Version)
         {
             var template = await settings.Get("onboarding.welcome-template", OnboardingTemplateCodes.Welcome, ct);
-            await queue.Enqueue(template, email, WelcomeModel.From(letter), $"onboarding.welcome:{evt.CaseId}:{evt.Version}", false, ct);
+            await queue.Stage(template, email, WelcomeModel.From(letter), $"onboarding.welcome:{evt.CaseId}:{evt.Version}", containsSecret: true, ct);
         }
         await db.SaveChangesAsync(ct);
     }
@@ -167,16 +177,53 @@ internal sealed class OnboardingTaskAssignedHandler(NotificationsDbContext db, O
     }
 }
 
+/// <summary>Запит на погодження — керівнику справи; без керівника — кадровикам підрозділу (вони погоджують замість нього).</summary>
 internal sealed class OnboardingApprovalRequestedHandler(NotificationsDbContext db, OnboardingNotifier notifier, INewcomerContactDirectory contacts, IRealtimePublisher realtime)
     : IIntegrationEventHandler<OnboardingTaskApprovalRequested>
 {
     public async Task Handle(OnboardingTaskApprovalRequested evt, CancellationToken ct)
     {
-        if (await notifier.Enabled(ct) && evt.ManagerUserId is { } manager && await notifier.Contact(evt.CaseId, ct) is { } c
-            && await contacts.GetTask(evt.TaskId, ct) is { } task)
-            await notifier.Send(await notifier.Users([manager], ct), OnboardingNoticeCodes.ApprovalRequested,
-                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("task", task.Title)), $"{OnboardingNoticeCodes.ApprovalRequested}:{evt.TaskId}", ct);
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c && await contacts.GetTask(evt.TaskId, ct) is { } task)
+        {
+            var recipients = evt.ManagerUserId is { } manager
+                ? await notifier.Users([manager], ct)
+                : (await notifier.Role("hr_admin", evt.DepartmentId, ct)).ToList();
+            var dedupe = $"{OnboardingNoticeCodes.ApprovalRequested}:{evt.TaskId}" + (evt.Reminder ? ":reminder" : "");
+            await notifier.Send(recipients, OnboardingNoticeCodes.ApprovalRequested,
+                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("task", task.Title)), dedupe, ct);
+        }
         await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Справу заведено з датою виходу в минулому: кадровикам одне зведення замість повідомлень HRBP про кожну точку.</summary>
+internal sealed class CheckpointsBackfilledHandler(NotificationsDbContext db, OnboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OnboardingCheckpointsBackfilled>
+{
+    public async Task Handle(OnboardingCheckpointsBackfilled evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+            await notifier.Send(await notifier.Role("hr_admin", evt.DepartmentId, ct), OnboardingNoticeCodes.CheckpointsBackfilled,
+                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("days", string.Join(", ", evt.Days))),
+                $"{OnboardingNoticeCodes.CheckpointsBackfilled}:{evt.CaseId}:{string.Join('-', evt.Days)}", ct, email: false);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>
+/// Ретенція скасованої справи: листи (welcome, задачі, точки) і повідомлення в застосунку з ПІБ новачка видаляються. Ключі
+/// дедуплікації Onboarding містять id справи, задачі чи точки.
+/// </summary>
+internal sealed class OnboardingCasePurgedHandler(NotificationsDbContext db) : IIntegrationEventHandler<OnboardingCasePurged>
+{
+    public async Task Handle(OnboardingCasePurged evt, CancellationToken ct)
+    {
+        foreach (var id in evt.TaskIds.Concat(evt.CheckpointIds).Append(evt.CaseId).Select(i => i.ToString()).Distinct())
+        {
+            db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith("onboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+            db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith("onboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+        }
+        await db.SaveChangesAsync(ct);
     }
 }
 

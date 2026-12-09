@@ -141,7 +141,7 @@ internal sealed class SubmitResponseValidator : AbstractValidator<SubmitResponse
 }
 
 internal sealed class SubmitResponseHandler(
-    OnboardingDbContext db, CaseAccess access, CaseViews views, ICurrentUser user, ISettings settings, IDataScope scope, TimeProvider time)
+    OnboardingDbContext db, CaseAccess access, CaseViews views, ICurrentUser user, ISettings settings, TimeProvider time)
     : ICommandHandler<SubmitResponseCommand, CheckpointDto>
 {
     public Task<CheckpointDto> Handle(SubmitResponseCommand command, CancellationToken ct) =>
@@ -163,8 +163,7 @@ internal sealed class SubmitResponseHandler(
             {
                 if (form.Respondent != Respondents.Employee)
                     throw new AppException("paper_not_allowed", "На папері заповнюється лише анкета працівника.");
-                var hr = user.Has(OnboardingPermissions.PlanEdit) && (await scope.DepartmentIds(OnboardingPermissions.CaseWrite, ct)).Allows(c.DepartmentId);
-                if (!hr) throw new NotFoundException("checkpoint_not_found", "Контрольну точку не знайдено.");
+                if (!await access.CanManage(c, ct)) throw new NotFoundException("checkpoint_not_found", "Контрольну точку не знайдено.");
                 if (!c.PaperMode) throw new AppException("paper_mode_off", "Паперовий режим не ввімкнено для цієї справи.", 409);
                 author = c.NewcomerUserId ?? me;
                 enteredBy = me;
@@ -231,6 +230,7 @@ internal sealed class GetFeedbackHandler(OnboardingDbContext db, CaseAccess acce
                 r.AuthorUserId, users.TryGetValue(r.AuthorUserId, out var a) ? a.Name : null, r.OnPaper, r.EnteredByUserId,
                 CaseViews.ParseObject(r.AnswersJson), r.Comment, r.SubmittedAt)).ToList(),
             decisions.Select(d => new ProbationDecisionDto(d.Id, d.Decision, d.PreviousEndDate, d.NewEndDate, d.Readiness, d.Comment, d.DecidedBy,
-                users.TryGetValue(d.DecidedBy, out var u) ? u.Name : null, d.DecidedAt, d.Acknowledged, d.HrAckAt, d.HrAckFileId, d.OrderTaskId)).ToList());
+                users.TryGetValue(d.DecidedBy, out var u) ? u.Name : null, d.DecidedAt, d.Acknowledged, d.HrAckAt, d.HrAckFileId, d.OrderTaskId,
+                d.RevokedAt)).ToList());
     }
 }

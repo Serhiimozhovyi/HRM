@@ -53,6 +53,30 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
 
+### Нові користувачі в realm-файлі
+
+Keycloak імпортує `keycloak/hrm-local-realm.json` лише при першому старті контейнера (`--import-realm` пропускає наявний realm).
+Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, вони в Keycloak відсутні. Варіанти:
+
+```bash
+# 1) перестворити лише контейнер Keycloak (дані realm живуть у контейнері — імпорт відбудеться заново; сесії скинуться)
+docker compose -f deploy/local/docker-compose.yml up -d --force-recreate --wait keycloak
+# 2) або без перезапуску: partial import користувачів із файлу (OVERWRITE, id ті самі)
+python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer
+# 3) або повністю з нуля (видаляє й БД стенду, далі ./build.sh up)
+docker compose -f deploy/local/docker-compose.yml down -v
+```
+
+Після будь-якого варіанту запустіть `Hrm.Migrator` (`./build.sh up`), щоб сід видав ролі й прив'язав сідові справи адаптації.
+
+### Прив'язка новачка (адаптація)
+
+Обліковий запис новачка прив'язується до справи автоматично лише якщо: робочий email із закритого ІТ пункту «обліковий запис»
+збігається з підтвердженим email користувача, акаунт уперше з'явився в HRM **після** закриття цього пункту, і користувач не є
+керівником, наставником чи виконавцем цього пункту у справі. Інакше в історії справи — «потребує прив'язки кадровиком», і
+`hradmin` прив'язує вручну на картці справи. Сід Local закриває пункт «обліковий запис» сідової справи до першого входу
+`newcomer`, тож перший вхід `newcomer` прив'язує його автоматично.
+
 ## Сценарій перевірки
 
 1. Оргструктуру вже імпортовано сідом; за потреби увійти як `hradmin` і повторно завантажити `samples/org-import.xlsx` в «Імпорт оргструктури».

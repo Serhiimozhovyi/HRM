@@ -48,11 +48,14 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
         <ui-status-badge [tone]="statusTone()" data-test="case-status">{{ 'onboarding.status.' + c.status | transloco }}</ui-status-badge>
         <span class="chip step" data-test="step-chip">{{ 'onboarding.case.stepOf' | transloco: { step: currentStep() } }}</span>
         <button *hasPermission="perms.onboardingCaseWrite" uiButton type="button" (click)="editing.set(true)" data-test="case-edit">{{ 'onboarding.case.edit' | transloco }}</button>
-        @if (active() && c.status === 'preboarding' && isHr) {
+        @if (active() && c.status === 'preboarding' && c.canManage) {
           <button uiButton variant="danger" type="button" (click)="cancelling.set(true)" data-test="case-cancel">{{ 'onboarding.case.cancel' | transloco }}</button>
         }
       </header>
 
+      @if (c.managerMissing && active()) {
+        <p class="notice warn" data-test="manager-missing"><ui-icon name="alert" [size]="14" /> {{ (c.canManage ? 'onboarding.case.managerMissingHr' : 'onboarding.case.managerMissing') | transloco }}</p>
+      }
       @if (c.positionCheck) { <p class="notice warn" data-test="position-check"><ui-icon name="alert" [size]="14" /> {{ 'onboarding.positionCheck' | transloco }}</p> }
       @if (c.status === 'cancelled') {
         <p class="notice" data-test="cancelled-note"><ui-icon name="info" [size]="14" /> {{ 'onboarding.case.cancelledNote' | transloco: { reason: c.cancelReason ?? '—' } }}</p>
@@ -79,11 +82,19 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
             <dt>{{ 'onboarding.case.address' | transloco }}</dt><dd>{{ c.workAddress || '—' }}</dd>
             <dt>{{ 'onboarding.case.meetBy' | transloco }}</dt><dd>{{ c.meetBy || '—' }}</dd>
             <dt>{{ 'onboarding.case.probationEnd' | transloco }}</dt><dd class="ui-mono">{{ c.probationEndDate ? (c.probationEndDate | kyivDate) : '—' }}</dd>
-            <dt>{{ 'onboarding.case.manager' | transloco }}</dt><dd>{{ c.managerName || '—' }}</dd>
+            <dt>{{ 'onboarding.case.manager' | transloco }}</dt><dd>{{ c.managerName || ('onboarding.case.noManager' | transloco) }}</dd>
             <dt>{{ 'onboarding.case.mentorLabel' | transloco }}</dt><dd>{{ c.mentorName || '—' }}</dd>
             <dt>{{ 'onboarding.case.template' | transloco }}</dt><dd>{{ c.templateName || '—' }}</dd>
             @if (c.paperMode) { <dt>{{ 'onboarding.case.mode' | transloco }}</dt><dd>{{ 'onboarding.case.paperMode' | transloco }}</dd> }
           </dl>
+          @if (active() && c.canEditPlan && !c.canManage) {
+            <!-- Керівник справи сам призначає чи змінює наставника; решту полів веде кадровик. -->
+            <div class="link-row" data-test="mentor-row">
+              <app-person-picker [label]="'onboarding.case.mentorAssign' | transloco" [name]="c.mentorName ?? ''" [(userId)]="mentorUserId" />
+              <button uiButton size="sm" type="button" [disabled]="busy() || mentorUserId() === c.mentorUserId" (click)="assignMentor()" data-test="mentor-save">
+                {{ 'app.save' | transloco }}</button>
+            </div>
+          }
         </section>
         <section class="card">
           <h2>{{ 'onboarding.case.contacts' | transloco }}</h2>
@@ -96,7 +107,7 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
               @else { <span class="ui-mute">{{ 'onboarding.case.notLinked' | transloco }}</span> }
             </dd>
           </dl>
-          @if (c.status !== 'cancelled' && c.status !== 'completed' && c.status !== 'terminated' && isHr) {
+          @if (c.status !== 'cancelled' && c.status !== 'completed' && c.status !== 'terminated' && c.canManage) {
             <div class="link-row">
               @if (c.newcomerUserId) {
                 <button uiButton size="sm" type="button" (click)="unlink()" data-test="unlink">{{ 'onboarding.case.unlink' | transloco }}</button>
@@ -172,8 +183,8 @@ export class CasePage implements OnInit {
   protected readonly busy = signal(false);
   protected readonly linkUserId = signal<string | null>(null);
 
-  /** Скасування, прив'язка й призначення — кадровик (повні права на справи); рекрутер веде лише дату, адресу й лист. */
-  protected readonly isHr = this.auth.hasPermission(PERMISSIONS.onboardingCaseWrite) && this.auth.hasPermission(PERMISSIONS.onboardingPlanEdit);
+  /** Наставник, якого призначає керівник справи (скасування, прив'язку й решту призначень веде кадровик — `card.canManage`). */
+  protected readonly mentorUserId = signal<string | null>(null);
   protected readonly initials = initials;
   protected readonly shortTime = shortTime;
   protected readonly active = computed(() => ACTIVE_CASE.includes(this.card()?.status ?? ''));
@@ -205,7 +216,7 @@ export class CasePage implements OnInit {
 
   protected reload(): void {
     this.api.getOnboardingCase({ id: this.id() }).subscribe({
-      next: (c) => { this.card.set(c); this.notFound.set(false); },
+      next: (c) => { this.card.set(c); this.mentorUserId.set(c.mentorUserId); this.notFound.set(false); },
       error: (e: unknown) => { if (e instanceof HttpErrorResponse && e.status === 404 && !this.card()) this.notFound.set(true); },
     });
   }
@@ -227,13 +238,17 @@ export class CasePage implements OnInit {
     this.run(this.api.linkOnboardingUser({ id: this.id(), body: { userId } }), 'onboarding.case.linkedDone', () => this.linkUserId.set(null));
   }
 
+  protected assignMentor(): void {
+    this.run(this.api.assignOnboardingMentor({ id: this.id(), body: { mentorUserId: this.mentorUserId() } }), 'onboarding.case.mentorAssigned');
+  }
+
   protected unlink(): void { this.run(this.api.unlinkOnboardingUser({ id: this.id() }), 'onboarding.case.unlinkedDone'); }
 
   private run(call: ReturnType<OnboardingService['cancelOnboardingCase']>, doneKey: string, after?: () => void): void {
     if (this.busy()) return;
     this.busy.set(true);
     call.subscribe({
-      next: (c) => { this.busy.set(false); this.card.set(c); this.toast.success(this.i18n.translate(doneKey)); after?.(); },
+      next: (c) => { this.busy.set(false); this.card.set(c); this.mentorUserId.set(c.mentorUserId); this.toast.success(this.i18n.translate(doneKey)); after?.(); },
       error: () => { this.busy.set(false); this.reload(); },
     });
   }

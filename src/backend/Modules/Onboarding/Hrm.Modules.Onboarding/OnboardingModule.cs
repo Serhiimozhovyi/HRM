@@ -13,6 +13,8 @@ public static class OnboardingPermissions
 {
     public const string CaseRead = "onboarding.case.read";
     public const string CaseWrite = "onboarding.case.write";
+    /// <summary>Повноваження кадровика: скасування, прив'язка, шаблон, керівник і наставник, паперовий режим, особистий email, кінець ВТ.</summary>
+    public const string CaseManage = "onboarding.case.manage";
     public const string PlanEdit = "onboarding.plan.edit";
     public const string TaskApprove = "onboarding.task.approve";
     public const string TaskExecute = "onboarding.task.execute";
@@ -71,7 +73,8 @@ public sealed class OnboardingModule : ModuleBase
     public override IReadOnlyList<Permission> Permissions =>
     [
         new(OnboardingPermissions.CaseRead, "Перегляд справ новачків (прийом і адаптація)"),
-        new(OnboardingPermissions.CaseWrite, "Створення справ новачків, дата виходу, welcome-лист, прив'язка облікового запису"),
+        new(OnboardingPermissions.CaseWrite, "Дата виходу, адреса, «хто зустріне» й welcome-лист у справі новачка"),
+        new(OnboardingPermissions.CaseManage, "Кадрові дії зі справою новачка: ручне створення, скасування, прив'язка облікового запису, шаблон, керівник і наставник, паперовий режим, особистий email, кінець випробувального терміну, скидання рішення"),
         new(OnboardingPermissions.PlanEdit, "Редагування плану адаптації конкретного новачка"),
         new(OnboardingPermissions.TaskApprove, "Погодження пунктів плану, що потребують погодження керівника"),
         new(OnboardingPermissions.TaskExecute, "Черга «Мої задачі» адаптації за ролями виконавця"),

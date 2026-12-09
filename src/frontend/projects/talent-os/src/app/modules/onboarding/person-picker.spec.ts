@@ -7,7 +7,7 @@ import { PersonPicker } from './person-picker';
 describe('PersonPicker', () => {
   it('шукає від двох символів, обирає людину й дозволяє змінити вибір', async () => {
     vi.useFakeTimers();
-    const search = vi.fn(() => of([{ userId: 'u1', name: 'Наставник Тест', email: 'mentor@example.test' }]));
+    const search = vi.fn(() => of([{ userId: 'u1', name: 'Наставник Тест' }]));
     TestBed.configureTestingModule({ providers: [provideTestI18n(), { provide: OnboardingService, useValue: { searchOnboardingPeople: search } }] });
     const fixture = TestBed.createComponent(PersonPicker);
     fixture.componentRef.setInput('label', 'Наставник');

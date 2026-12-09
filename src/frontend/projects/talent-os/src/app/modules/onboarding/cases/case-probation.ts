@@ -10,6 +10,7 @@ import { PERMISSIONS } from '../../../core/permissions';
 import { CHECKPOINT_TONE, ONBOARDING_STYLES, num } from '../common';
 import { DecisionDialog } from '../dialogs/decision-dialog';
 import { FormDialog } from '../dialogs/form-dialog';
+import { ReasonDialog } from '../dialogs/reason-dialog';
 import { OnboardingFeatures } from '../onboarding-features';
 
 type Decision = 'passed' | 'extended' | 'terminated_early';
@@ -18,7 +19,7 @@ interface FeedbackBlock { day: number; columns: string[]; rows: { text: string; 
 /** Вкладка «Випробувальний термін» (екран 03): день N, контрольні точки, feedback поруч, рішення керівника, «наказ оформлено». */
 @Component({
   selector: 'app-case-probation',
-  imports: [TranslocoPipe, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, DecisionDialog, FormDialog],
+  imports: [TranslocoPipe, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, DecisionDialog, FormDialog, ReasonDialog],
   template: `
     <div class="stats">
       <div class="card"><h3>{{ 'onboarding.probation.day' | transloco }}</h3>
@@ -53,8 +54,11 @@ interface FeedbackBlock { day: number; columns: string[]; rows: { text: string; 
             <ui-status-badge tone="ok" data-test="ack-done">{{ 'onboarding.decision.acked' | transloco }}</ui-status-badge>
           } @else {
             <span class="ui-mute">{{ 'onboarding.decision.waitingAck' | transloco }}</span>
-            <button *hasPermission="perms.onboardingProbationAck" uiButton variant="primary" type="button" [disabled]="busy()" (click)="ack()" data-test="ack">
-              {{ 'onboarding.decision.ack' | transloco }}</button>
+            @if (card().canManage) {
+              <button uiButton type="button" [disabled]="busy()" (click)="resetting.set(true)" data-test="decision-reset">{{ 'onboarding.decision.reset' | transloco }}</button>
+              <button *hasPermission="perms.onboardingProbationAck" uiButton variant="primary" type="button" [disabled]="busy()" (click)="ack()" data-test="ack">
+                {{ 'onboarding.decision.ack' | transloco }}</button>
+            }
           }
         </div>
       } @else {
@@ -119,6 +123,11 @@ interface FeedbackBlock { day: number; columns: string[]; rows: { text: string; 
       <app-decision-dialog [caseId]="card().id" [decision]="d" [currentEnd]="card().probationEndDate" [startDate]="card().startDate"
                            [maxDays]="maxDays()" (decided)="decided()" (closed)="deciding.set(null)" />
     }
+    @if (resetting()) {
+      <app-reason-dialog [title]="'onboarding.decision.resetTitle' | transloco" [message]="'onboarding.decision.resetText' | transloco"
+                         [withText]="false" [confirmLabel]="'onboarding.decision.reset' | transloco" [danger]="true"
+                         (confirmed)="reset()" (closed)="resetting.set(false)" />
+    }
     @if (filling(); as f) {
       <app-form-dialog [checkpointId]="f.checkpoint.id" [formCode]="f.code" [onPaper]="isEmployeeForm(f.code)" (submitted)="submitted()" (closed)="filling.set(null)" />
     }
@@ -150,6 +159,7 @@ export class CaseProbation {
   protected readonly perms = PERMISSIONS;
   protected readonly busy = signal(false);
   protected readonly deciding = signal<Decision | null>(null);
+  protected readonly resetting = signal(false);
   protected readonly filling = signal<{ checkpoint: CheckpointDto; code: string } | null>(null);
   protected readonly blocks = signal<FeedbackBlock[] | null>(null);
   protected readonly feedback = signal<FeedbackDto | null>(null);
@@ -162,7 +172,7 @@ export class CaseProbation {
   });
   /** Готовність — з рішення (його бачать керівник і HR із правом на feedback). */
   protected readonly readiness = computed(() => {
-    const d = this.feedback()?.decisions.at(-1);
+    const d = this.feedback()?.decisions.filter((x) => !x.revokedAt).at(-1);
     return d?.readiness != null ? num(d.readiness) : null;
   });
 
@@ -175,7 +185,7 @@ export class CaseProbation {
     const c = this.card();
     if (c.status === 'cancelled') return false;
     if (code.startsWith('manager')) return this.hasManagerRole();
-    if (code.startsWith('employee')) return c.paperMode && this.hasHrRole();
+    if (code.startsWith('employee')) return c.paperMode && c.canManage && this.hasHrRole();
     return false;
   }
   private readonly auth = inject(AuthService);
@@ -200,6 +210,17 @@ export class CaseProbation {
     this.busy.set(true);
     this.api.acknowledgeOnboardingDecision({ id: this.card().id, body: { fileId: null } }).subscribe({
       next: () => { this.busy.set(false); this.toast.success(this.i18n.translate('onboarding.decision.ackDone')); this.changed.emit(); },
+      error: () => this.busy.set(false),
+    });
+  }
+
+  /** Кадровик скидає непідтверджене рішення: статус, кінець ВТ, пункти плану й підсумкова точка повертаються як були. */
+  protected reset(): void {
+    this.resetting.set(false);
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.api.resetOnboardingDecision({ id: this.card().id }).subscribe({
+      next: () => { this.busy.set(false); this.toast.success(this.i18n.translate('onboarding.decision.resetDone')); this.changed.emit(); },
       error: () => this.busy.set(false),
     });
   }

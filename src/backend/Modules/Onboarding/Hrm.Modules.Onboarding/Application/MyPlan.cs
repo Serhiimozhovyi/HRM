@@ -11,19 +11,30 @@ using Microsoft.Extensions.Logging;
 namespace Hrm.Modules.Onboarding.Application;
 
 /// <summary>
-/// Прив'язка облікового запису новачка до справи за підтвердженим робочим email (<c>email_verified</c> з Keycloak): лише одна
-/// активна справа з таким email; дві й більше — нічого не прив'язуємо, у справах лишається запис для кадровика.
+/// Прив'язка облікового запису новачка до справи за підтвердженим робочим email (<c>email_verified</c> з Keycloak). Автоматично —
+/// лише коли збіг рівно один (дві й більше активні справи — нічого не прив'язуємо, кадровику запис <c>link_ambiguous</c>) і
+/// обліковий запис безпечно вважати новачковим: задачу «обліковий запис» закрито, користувач з'явився в HRM <b>після</b> цього
+/// (перший вхід новачка — після видачі пошти) і він не керівник, не наставник і не той, хто видав пошту. Інакше — запис
+/// <c>link_needs_hr</c>: прив'язує кадровик вручну. Так помилково введена в задачу адреса чинного працівника не відкриває
+/// йому справу новачка.
 /// </summary>
-internal sealed class NewcomerLinker(OnboardingDbContext db, ICurrentUser user, TimeProvider time, ILogger<NewcomerLinker> logger)
+internal sealed class NewcomerLinker(
+    OnboardingDbContext db, ICurrentUser user, IAccessDirectory directory, TimeProvider time, ILogger<NewcomerLinker> logger)
 {
     public async Task<OnboardingCase?> Resolve(CancellationToken ct)
     {
         var me = user.UserId ?? throw new ForbiddenException();
         var linked = await db.Cases.Where(c => c.NewcomerUserId == me && c.Status != CaseStatuses.Cancelled)
             .OrderByDescending(c => c.Id).ToListAsync(ct);
-        var current = linked.FirstOrDefault(c => c.IsActive) ?? linked.FirstOrDefault();
+        var current = linked.FirstOrDefault(c => c.IsActive);
         if (current is not null) return current;
 
+        // Повторний найм: стара (завершена) справа не заступає нову активну, знайдену за робочим email.
+        return await TryLink(me, ct) ?? linked.FirstOrDefault();
+    }
+
+    private async Task<OnboardingCase?> TryLink(Guid me, CancellationToken ct)
+    {
         if (user.VerifiedEmail is not { } email) return null;
         var norm = OnboardingCase.NormalizeEmail(email);
         var candidates = await db.Cases.Where(c => c.WorkEmailNorm == norm && c.NewcomerUserId == null
@@ -32,16 +43,35 @@ internal sealed class NewcomerLinker(OnboardingDbContext db, ICurrentUser user, 
         if (candidates.Count == 1)
         {
             var c = candidates[0];
+            var tasks = await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct);
+            var issuer = NewcomerLinkRules.AccountIssuer(tasks);
+            var issuedAt = tasks.Where(t => t.Category == Categories.Account && t.Status == TaskStatuses.Done).Max(t => t.DoneAt);
+            var firstSeen = await directory.GetCreatedAt(me, ct);
+            var reason = NewcomerLinkRules.IsParticipant(c, me, issuer) ? "participant"
+                : issuedAt is null ? "account_task_open"
+                : firstSeen is null || firstSeen <= issuedAt ? "account_existed"
+                : null;
+            if (reason is not null)
+            {
+                if (!await db.Events.AnyAsync(e => e.CaseId == c.Id && e.Kind == "link_needs_hr" && e.ActorUserId == me, ct))
+                {
+                    CaseLog.Add(db, c.Id, "link_needs_hr", me, now, new { userId = me, reason });
+                    await db.SaveChangesAsync(ct);
+                }
+                logger.LogWarning("Автоприв'язку новачка не виконано: {Reason}", reason);
+                return null;
+            }
             c.LinkUser(me);
             db.Touch(c);
-            foreach (var task in await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct)) task.SyncAssignee(c);
-            CaseLog.Add(db, c.Id, "user_linked", me, now, new { userId = me, auto = true });
+            foreach (var task in tasks) task.SyncAssignee(c);
+            CaseLog.Add(db, c.Id, "user_linked", me, now, new { userId = me, auto = true, accountIssuedBy = issuer });
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException)
             {
                 // Паралельний запит уже прив'язав справу: читаємо результат.
                 db.ChangeTracker.Clear();
-                return await db.Cases.FirstOrDefaultAsync(x => x.NewcomerUserId == me && x.Status != CaseStatuses.Cancelled, ct);
+                return await db.Cases.FirstOrDefaultAsync(x => x.NewcomerUserId == me && x.Status != CaseStatuses.Cancelled
+                    && (x.Status == CaseStatuses.Preboarding || x.Status == CaseStatuses.Probation || x.Status == CaseStatuses.Extended), ct);
             }
             return c;
         }
@@ -87,7 +117,7 @@ internal sealed class GetMyPlanHandler(
         var decided = c.Status is CaseStatuses.Completed or CaseStatuses.Terminated or CaseStatuses.Extended;
         if (decided)
         {
-            var latest = await db.Decisions.AsNoTracking().Where(d => d.CaseId == c.Id).OrderByDescending(d => d.Id).FirstOrDefaultAsync(ct);
+            var latest = await Decisions.Latest(db, c.Id, ct);
             result = latest?.Decision;
             newEnd = latest?.NewEndDate;
         }

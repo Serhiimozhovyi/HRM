@@ -12,4 +12,10 @@ public interface IAccessDirectory
 
     /// <summary>Активні користувачі за фрагментом імені чи email (для вибору наставника, керівника, облікового запису новачка).</summary>
     Task<IReadOnlyList<UserRef>> SearchUsers(string query, int take, CancellationToken ct = default);
+
+    /// <summary>
+    /// Коли обліковий запис з'явився в HRM (перший вхід або створення адміністратором); null — користувача немає. Onboarding
+    /// автоматично прив'язує новачка лише до облікового запису, що з'явився після видачі робочої пошти.
+    /// </summary>
+    Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default);
 }

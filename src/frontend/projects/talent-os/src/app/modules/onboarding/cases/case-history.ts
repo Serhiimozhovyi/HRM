@@ -4,7 +4,10 @@ import { HistoryItemDto, OnboardingService } from 'api';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { ONBOARDING_STYLES } from '../common';
 
-/** Вкладка «Історія»: події справи (без персональних даних, оцінок і коментарів). */
+/**
+ * Вкладка «Історія»: події справи (без персональних даних, оцінок і коментарів). Значення рішення по ВТ бекенд віддає лише
+ * тим, хто має право на feedback (перегляд пише журнал доступу); іншим — лише сам факт рішення.
+ */
 @Component({
   selector: 'app-case-history',
   imports: [TranslocoPipe, KyivDatePipe],
@@ -15,7 +18,7 @@ import { ONBOARDING_STYLES } from '../common';
         @for (e of items(); track e.id) {
           <li>
             <span class="ui-mono when">{{ e.at | kyivDate: true }}</span>
-            <span><strong>{{ label(e.kind) }}</strong>@if (e.actorName) { <span class="ui-mute"> · {{ e.actorName }}</span> }</span>
+            <span><strong>{{ label(e.kind) }}</strong>@if (decisionOf(e); as d) { <span data-test="history-decision"> · {{ 'onboarding.history.decisionValue' | transloco: { value: ('onboarding.decision.' + d | transloco) } }}</span> }@if (e.actorName) { <span class="ui-mute"> · {{ e.actorName }}</span> }</span>
           </li>
         } @empty { <li class="ui-mute">{{ 'onboarding.history.empty' | transloco }}</li> }
       </ol>
@@ -31,6 +34,12 @@ export class CaseHistory implements OnInit {
   protected readonly items = signal<HistoryItemDto[]>([]);
 
   ngOnInit(): void { this.api.getOnboardingHistory({ id: this.caseId() }).subscribe((h) => this.items.set(h)); }
+
+  protected decisionOf(e: HistoryItemDto): string | null {
+    if (e.kind !== 'decision') return null;
+    const v = (e.data as Record<string, unknown> | null)?.['decision'];
+    return typeof v === 'string' ? v : null;
+  }
 
   protected label(kind: string): string {
     const key = `onboarding.history.kinds.${kind}`;

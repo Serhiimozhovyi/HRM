@@ -15,4 +15,5 @@ export interface ProbationDecisionDto {
   orderTaskId: (string | null);
   previousEndDate: (string | null);
   readiness: (number | string | null);
+  revokedAt: (string | null);
 }

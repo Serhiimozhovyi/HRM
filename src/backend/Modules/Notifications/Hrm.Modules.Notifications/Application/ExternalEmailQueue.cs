@@ -12,6 +12,20 @@ internal sealed class ExternalEmailQueue(NotificationsDbContext db, IFieldProtec
         string templateCode, string toEmail, IReadOnlyDictionary<string, string> model, string dedupeKey, bool containsSecret = false,
         CancellationToken ct = default)
     {
+        if (!await Stage(templateCode, toEmail, model, dedupeKey, containsSecret, ct)) return false;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Як <see cref="Enqueue"/>, але без SaveChanges: для обробників подій самої Notifications, що зберігають усе одним
+    /// SaveChanges у кінці (inbox-запис ідемпотентності й публікація inboxChanged — в одній транзакції з листами).
+    /// </summary>
+    public async Task<bool> Stage(
+        string templateCode, string toEmail, IReadOnlyDictionary<string, string> model, string dedupeKey, bool containsSecret, CancellationToken ct)
+    {
+        if (db.ChangeTracker.Entries<EmailOutboxItem>().Any(e => e.State == EntityState.Added && e.Entity.ToEmail == toEmail && e.Entity.DedupeKey == dedupeKey))
+            return false;
         if (await db.EmailOutbox.AnyAsync(e => e.ToEmail == toEmail && e.DedupeKey == dedupeKey, ct)) return false;
         var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Code == templateCode && t.Channel == Channels.Email, ct);
         if (template is null) return false;
@@ -20,7 +34,6 @@ internal sealed class ExternalEmailQueue(NotificationsDbContext db, IFieldProtec
         db.EmailOutbox.Add(containsSecret
             ? EmailOutboxItem.WithSecret(toEmail, subject, body, dedupeKey, (text, context) => protector.Protect(text, context))
             : new EmailOutboxItem(null, toEmail, subject, body, dedupeKey, RecipientKinds.ExternalEmail));
-        await db.SaveChangesAsync(ct);
         return true;
     }
 

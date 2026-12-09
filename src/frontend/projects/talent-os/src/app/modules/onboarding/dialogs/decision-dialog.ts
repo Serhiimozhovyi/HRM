@@ -12,8 +12,9 @@ export function addDays(date: string, days: number): string {
 }
 
 /**
- * Рішення керівника по випробувальному терміну: «пройшов» (готовність 1–5), «продовжити» (нова дата в межах ліміту),
- * «завершити достроково». Помилки бекенду (ліміт, 409 після «наказ оформлено») показує інтерцептор.
+ * Рішення керівника по випробувальному терміну: «пройшов», «продовжити» (нова дата в межах ліміту), «завершити достроково».
+ * Готовність 1–5 обов'язкова для кожного рішення й без значення за замовчуванням: керівник обирає її явно. Помилки бекенду
+ * (ліміт; 409 — інше рішення, поки попереднє не підтверджено: його скидає кадровик) показує інтерцептор.
  */
 @Component({
   selector: 'app-decision-dialog',
@@ -21,14 +22,12 @@ export function addDays(date: string, days: number): string {
   template: `
     <ui-dialog [title]="'onboarding.decision.dialog.' + decision() | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <form id="decision-form" class="stack" (submit)="$event.preventDefault(); submit()" novalidate>
-        @if (decision() === 'passed') {
-          <ui-form-field #rd [label]="'onboarding.decision.readiness' | transloco" [required]="true" [error]="readinessError() ? ('app.required' | transloco) : ''">
+        <ui-form-field #rd [label]="'onboarding.decision.readiness' | transloco" [required]="true" [error]="readinessError() ? ('app.required' | transloco) : ''">
             <select [id]="rd.controlId" (change)="readiness.set($any($event.target).value)" data-test="decision-readiness">
               <option value="">—</option>
               @for (n of [1, 2, 3, 4, 5]; track n) { <option [value]="n">{{ n }}</option> }
             </select>
           </ui-form-field>
-        }
         @if (decision() === 'extended') {
           <ui-form-field #ne [label]="'onboarding.decision.newEnd' | transloco" [required]="true"
                          [hint]="'onboarding.decision.newEndHint' | transloco: { max: maxDate() }" [error]="endError()">
@@ -87,12 +86,12 @@ export class DecisionDialog {
   protected submit(): void {
     this.tried.set(true);
     const d = this.decision();
-    if ((d === 'passed' && !this.readiness()) || (d === 'extended' && this.endError()) || this.busy()) return;
+    if (!this.readiness() || (d === 'extended' && this.endError()) || this.busy()) return;
     this.busy.set(true);
     this.api.decideOnboardingProbation({
       id: this.caseId(),
       body: {
-        decision: d, newEndDate: d === 'extended' ? this.newEnd() : null, readiness: this.readiness() ? Number(this.readiness()) : null,
+        decision: d, newEndDate: d === 'extended' ? this.newEnd() : null, readiness: Number(this.readiness()),
         comment: trimOrNull(this.comment()),
       },
     }).subscribe({ next: () => { this.busy.set(false); this.decided.emit(); }, error: () => this.busy.set(false) });

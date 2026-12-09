@@ -7,6 +7,7 @@ export interface UpdateCaseRequest {
   meetBy: (string | null);
   mentorUserId: (string | null);
   paperMode: (boolean | null);
+  personalEmail: (string | null);
   probationEndDate: (string | null);
   startDate: (string | null);
   version: (number | string);

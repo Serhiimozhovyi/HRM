@@ -52,7 +52,7 @@ internal sealed class CaseViews(
         DecisionSummaryDto? decision = null;
         if (canFeedback)
         {
-            var latest = await db.Decisions.AsNoTracking().Where(d => d.CaseId == c.Id).OrderByDescending(d => d.Id).FirstOrDefaultAsync(ct);
+            var latest = await db.Decisions.AsNoTracking().Where(d => d.CaseId == c.Id && d.RevokedAt == null).OrderByDescending(d => d.Id).FirstOrDefaultAsync(ct);
             if (latest is not null)
                 decision = new DecisionSummaryDto(latest.Id, latest.Decision, latest.NewEndDate, latest.DecidedAt, latest.Acknowledged, latest.OrderTaskId);
         }
@@ -60,16 +60,20 @@ internal sealed class CaseViews(
         var probationDays = await settings.Get(OnboardingSettings.ProbationDays, OnboardingSettings.DefaultProbationDays, ct);
         int? day = c.StartDate is { } start && c.Status is CaseStatuses.Probation or CaseStatuses.Extended or CaseStatuses.Completed
             ? Deadlines.DayNumber(start, today) : null;
+        // Особистий email — лише тим, хто веде справу (кадровик, рекрутер: лист), а не керівнику чи наставнику за зв'язком.
+        var personalEmail = await caseAccess.InScope(c, OnboardingPermissions.CaseWrite, ct) ? c.PersonalEmail : null;
+        var canManage = await caseAccess.CanManage(c, ct);
 
         return new CaseCardDto(
-            c.Id, c.Source, c.NewcomerName, c.PersonalEmail, c.WorkEmail, c.NewcomerUserId, c.PositionName, c.DepartmentId, c.DepartmentName,
+            c.Id, c.Source, c.NewcomerName, personalEmail, c.WorkEmail, c.NewcomerUserId, c.PositionName, c.DepartmentId, c.DepartmentName,
             c.StartDate, c.FirstDayTime?.ToString("HH\\:mm"), c.WorkAddress, c.MeetBy, c.ProbationEndDate, c.Status, c.PaperMode,
             c.PositionCheck, c.ManagerUserId, c.ManagerUserId is { } m && users.TryGetValue(m, out var manager) ? manager.Name : null,
             c.MentorUserId, c.MentorUserId is { } n && users.TryGetValue(n, out var mentor) ? mentor.Name : null, c.TemplateId, templateName,
             c.WelcomeSentAt, c.WelcomeVersion, c.WelcomeVersion > 0 && c.WelcomeFingerprint != c.WelcomeContentFingerprint(),
             c.WelcomeDataComplete, day, probationDays, counted.Count(t => t.Status == TaskStatuses.Done), counted.Count, c.CancelReason,
             await Steps(c, tasks, ct), tasks.Select(t => ToDto(t, today, users)).ToList(), await Checkpoints(c.Id, ct),
-            decision, canFeedback, VersionOf(db, c));
+            decision, canFeedback, VersionOf(db, c), c.ManagerMissing, canManage, caseAccess.IsManager(c) || canManage,
+            await caseAccess.CanApprove(c, ct));
     }
 
     /// <summary>8 кроків прийому (екран 01 прототипу): кроки 2–3 — статус анкети, 4–7 — задачі за <c>process_step</c>, 8 — адаптація.</summary>

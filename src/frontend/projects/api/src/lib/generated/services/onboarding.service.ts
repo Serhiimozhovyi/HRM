@@ -21,6 +21,8 @@ import { approveOnboardingTask } from '../fn/onboarding/approve-onboarding-task'
 import { ApproveOnboardingTask$Params } from '../fn/onboarding/approve-onboarding-task';
 import { archiveOnboardingTemplate } from '../fn/onboarding/archive-onboarding-template';
 import { ArchiveOnboardingTemplate$Params } from '../fn/onboarding/archive-onboarding-template';
+import { assignOnboardingMentor } from '../fn/onboarding/assign-onboarding-mentor';
+import { AssignOnboardingMentor$Params } from '../fn/onboarding/assign-onboarding-mentor';
 import { cancelOnboardingCase } from '../fn/onboarding/cancel-onboarding-case';
 import { CancelOnboardingCase$Params } from '../fn/onboarding/cancel-onboarding-case';
 import { CaseCardDto } from '../models/case-card-dto';
@@ -78,6 +80,8 @@ import { PersonDto } from '../models/person-dto';
 import { ReferenceDto } from '../models/reference-dto';
 import { rejectOnboardingTask } from '../fn/onboarding/reject-onboarding-task';
 import { RejectOnboardingTask$Params } from '../fn/onboarding/reject-onboarding-task';
+import { resetOnboardingDecision } from '../fn/onboarding/reset-onboarding-decision';
+import { ResetOnboardingDecision$Params } from '../fn/onboarding/reset-onboarding-decision';
 import { searchOnboardingPeople } from '../fn/onboarding/search-onboarding-people';
 import { SearchOnboardingPeople$Params } from '../fn/onboarding/search-onboarding-people';
 import { sendOnboardingWelcomeLetter } from '../fn/onboarding/send-onboarding-welcome-letter';
@@ -261,6 +265,33 @@ export class OnboardingService extends BaseService {
    */
   applyOnboardingTemplate(params: ApplyOnboardingTemplate$Params, context?: HttpContext): Observable<CaseCardDto> {
     const resp = this.applyOnboardingTemplate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `assignOnboardingMentor()` */
+  static readonly AssignOnboardingMentorPath = '/api/v1/onboarding/cases/{id}/mentor';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `assignOnboardingMentor()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  assignOnboardingMentor$Response(params: AssignOnboardingMentor$Params, context?: HttpContext): Observable<StrictHttpResponse<CaseCardDto>> {
+    const obs = assignOnboardingMentor(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `assignOnboardingMentor$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  assignOnboardingMentor(params: AssignOnboardingMentor$Params, context?: HttpContext): Observable<CaseCardDto> {
+    const resp = this.assignOnboardingMentor$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
     );
@@ -828,6 +859,33 @@ export class OnboardingService extends BaseService {
    */
   acknowledgeOnboardingDecision(params: AcknowledgeOnboardingDecision$Params, context?: HttpContext): Observable<CaseCardDto> {
     const resp = this.acknowledgeOnboardingDecision$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `resetOnboardingDecision()` */
+  static readonly ResetOnboardingDecisionPath = '/api/v1/onboarding/cases/{id}/probation-decision/reset';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `resetOnboardingDecision()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  resetOnboardingDecision$Response(params: ResetOnboardingDecision$Params, context?: HttpContext): Observable<StrictHttpResponse<CaseCardDto>> {
+    const obs = resetOnboardingDecision(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `resetOnboardingDecision$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  resetOnboardingDecision(params: ResetOnboardingDecision$Params, context?: HttpContext): Observable<CaseCardDto> {
+    const resp = this.resetOnboardingDecision$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
     );

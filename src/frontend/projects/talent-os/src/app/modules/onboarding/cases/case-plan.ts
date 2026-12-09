@@ -40,7 +40,7 @@ type Dialog =
           {{ 'onboarding.plan.applyTemplate' | transloco }}
         </button>
       }
-      @if (editable()) {
+      @if (editable() && card().canEditPlan) {
         <button *hasPermission="perms.onboardingPlanEdit" uiButton size="sm" variant="primary" type="button" (click)="dialog.set({ kind: 'form', task: null })" data-test="task-add">
           <ui-icon name="plus" [size]="14" /> {{ 'onboarding.plan.add' | transloco }}
         </button>
@@ -74,14 +74,14 @@ type Dialog =
               @if (t.overdue) { <ui-status-badge tone="bad">{{ 'onboarding.overdue' | transloco }}</ui-status-badge> }
               <ui-status-badge [tone]="tone(t.status)">{{ 'onboarding.taskStatus.' + t.status | transloco }}</ui-status-badge>
               <div class="actions">
-                @if (t.status === 'pending_approval') {
+                @if (t.status === 'pending_approval' && card().canApprove) {
                   <button *hasPermission="perms.onboardingTaskApprove" uiButton size="sm" variant="primary" type="button" [disabled]="busy()" (click)="approve(t)" data-test="task-approve">{{ 'onboarding.task.approve' | transloco }}</button>
                   <button *hasPermission="perms.onboardingTaskApprove" uiButton size="sm" variant="danger" type="button" [disabled]="busy()" (click)="dialog.set({ kind: 'reject', task: t })" data-test="task-reject">{{ 'onboarding.task.reject' | transloco }}</button>
                 }
                 @if (t.status === 'open' && canComplete(t)) {
                   <button uiButton size="sm" type="button" (click)="dialog.set({ kind: 'complete', task: t })" data-test="task-complete">{{ 'onboarding.task.complete' | transloco }}</button>
                 }
-                @if (editable() && (t.status === 'open' || t.status === 'pending_approval')) {
+                @if (editable() && card().canEditPlan && (t.status === 'open' || t.status === 'pending_approval')) {
                   <button *hasPermission="perms.onboardingPlanEdit" uiButton size="sm" variant="ghost" type="button" (click)="dialog.set({ kind: 'form', task: t })" data-test="task-edit">{{ 'onboarding.task.edit' | transloco }}</button>
                   <button *hasPermission="perms.onboardingPlanEdit" uiButton size="sm" variant="ghost" type="button" (click)="dialog.set({ kind: 'skip', task: t })" data-test="task-skip">{{ 'onboarding.task.skip' | transloco }}</button>
                 }
@@ -155,7 +155,7 @@ export class CasePlan {
   protected readonly pendingTemplate = signal('');
 
   protected readonly editable = computed(() => ACTIVE_CASE.includes(this.card().status));
-  protected readonly canApplyTemplate = computed(() => this.card().status === 'preboarding' && this.templates().length > 0);
+  protected readonly canApplyTemplate = computed(() => this.card().canManage && this.card().status === 'preboarding' && this.templates().length > 0);
 
   protected readonly groups = computed(() => {
     const tasks = this.card().tasks;
@@ -188,8 +188,9 @@ export class CasePlan {
    */
   protected canComplete(t: TaskDto): boolean {
     if (!this.auth.hasPermission(PERMISSIONS.onboardingTaskComplete)) return false;
-    if (t.assigneeKind === 'manager') return this.auth.hasPermission(PERMISSIONS.onboardingTaskApprove);
-    if (t.assigneeKind === 'role' && t.assigneeRole === 'hr_admin') return this.auth.hasPermission(PERMISSIONS.onboardingProbationAck);
+    // Пункт керівника закриває сам керівник справи (кадровик теж має право погоджувати, але не виконує за керівника).
+    if (t.assigneeKind === 'manager') return this.card().canEditPlan && !this.card().canManage;
+    if (t.assigneeKind === 'role' && t.assigneeRole === 'hr_admin') return this.card().canManage;
     return false;
   }
 

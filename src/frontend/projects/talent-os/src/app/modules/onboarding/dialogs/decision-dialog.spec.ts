@@ -19,21 +19,25 @@ describe('DecisionDialog', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
   const confirm = (el: HTMLElement) => (el.querySelector('[data-test="decision-confirm"]') as HTMLButtonElement).click();
+  const ready = (el: HTMLElement, v: string) => {
+    const select = el.querySelector('[data-test="decision-readiness"]') as HTMLSelectElement;
+    select.value = v; select.dispatchEvent(new Event('change'));
+  };
 
   it('addDays рахує календарні дні без зсуву поясів', () => {
     expect(addDays('2026-12-22', 89)).toBe('2027-03-21');
     expect(addDays('2027-03-20', 1)).toBe('2027-03-21');
   });
 
-  it('«пройшов» потребує готовності 1–5', async () => {
+  it('«пройшов» потребує готовності 1–5; за замовчуванням її не обрано', async () => {
     const { fixture, el } = open('passed');
     await fixture.whenStable();
     confirm(el);
     await fixture.whenStable();
     expect(decide).not.toHaveBeenCalled();
 
-    const select = el.querySelector('[data-test="decision-readiness"]') as HTMLSelectElement;
-    select.value = '4'; select.dispatchEvent(new Event('change'));
+    expect((el.querySelector('[data-test="decision-readiness"]') as HTMLSelectElement).value).toBe('');
+    ready(el, '4');
     confirm(el);
     await fixture.whenStable();
     expect(decide).toHaveBeenCalledWith({ id: 'c1', body: { decision: 'passed', newEndDate: null, readiness: 4, comment: null } });
@@ -53,18 +57,23 @@ describe('DecisionDialog', () => {
     expect(el.textContent).toContain('Дата має бути від 2027-03-22 до 2027-06-19');
 
     input.value = '2027-04-20'; input.dispatchEvent(new Event('input'));
+    ready(el, '3');
     (el.querySelector('[data-test="decision-comment"]') as HTMLTextAreaElement).value = 'Відпустка';
     (el.querySelector('[data-test="decision-comment"]') as HTMLTextAreaElement).dispatchEvent(new Event('input'));
     confirm(el);
     await fixture.whenStable();
-    expect(decide).toHaveBeenCalledWith({ id: 'c1', body: { decision: 'extended', newEndDate: '2027-04-20', readiness: null, comment: 'Відпустка' } });
+    expect(decide).toHaveBeenCalledWith({ id: 'c1', body: { decision: 'extended', newEndDate: '2027-04-20', readiness: 3, comment: 'Відпустка' } });
   });
 
-  it('«завершити достроково» надсилається без додаткових полів', async () => {
+  it('«завершити достроково» теж потребує явно обраної готовності, без нової дати', async () => {
     const { fixture, el } = open('terminated_early');
     await fixture.whenStable();
     confirm(el);
     await fixture.whenStable();
-    expect(decide).toHaveBeenCalledWith({ id: 'c1', body: { decision: 'terminated_early', newEndDate: null, readiness: null, comment: null } });
+    expect(decide).not.toHaveBeenCalled();
+    ready(el, '1');
+    confirm(el);
+    await fixture.whenStable();
+    expect(decide).toHaveBeenCalledWith({ id: 'c1', body: { decision: 'terminated_early', newEndDate: null, readiness: 1, comment: null } });
   });
 });

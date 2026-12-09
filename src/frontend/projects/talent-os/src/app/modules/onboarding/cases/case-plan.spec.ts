@@ -14,14 +14,14 @@ describe('CasePlan', () => {
     listOnboardingTemplates: vi.fn(() => of([])),
   };
 
-  function setup(perms: string[], tasks = [task()], status = 'preboarding') {
+  function setup(perms: string[], tasks = [task()], status = 'preboarding', flags: Record<string, boolean> = {}) {
     Object.values(api).forEach((f) => f.mockClear());
     TestBed.configureTestingModule({
       providers: [provideTestI18n(), provideFakeAuth(perms), { provide: OnboardingService, useValue: api }, { provide: FilesService, useValue: {} }],
     });
     TestBed.inject(OnboardingFeatures).reference.set(reference());
     const fixture = TestBed.createComponent(CasePlan);
-    fixture.componentRef.setInput('card', card({ status, tasks }));
+    fixture.componentRef.setInput('card', card({ status, tasks, ...flags }));
     const changed = vi.fn();
     fixture.componentInstance.changed.subscribe(changed);
     return { fixture, el: fixture.nativeElement as HTMLElement, changed };
@@ -56,8 +56,14 @@ describe('CasePlan', () => {
     await none.fixture.whenStable();
     expect(none.el.querySelector('[data-test="task-approve"]')).toBeNull();
 
+    // Право є, але погоджувач справи — інший (керівник справи або, без керівника, кадровик): кнопок немає.
     TestBed.resetTestingModule();
-    const { fixture, el, changed } = setup(['onboarding.task.approve'], [pending]);
+    const other = setup(['onboarding.task.approve'], [pending]);
+    await other.fixture.whenStable();
+    expect(other.el.querySelector('[data-test="task-approve"]')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const { fixture, el, changed } = setup(['onboarding.task.approve'], [pending], 'preboarding', { canApprove: true });
     await fixture.whenStable();
     (el.querySelector('[data-test="task-approve"]') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -66,7 +72,7 @@ describe('CasePlan', () => {
   });
 
   it('«не потрібно» просить підтвердження й викликає skip; зміна плану недоступна після завершення справи', async () => {
-    const { fixture, el } = setup(['onboarding.plan.edit']);
+    const { fixture, el } = setup(['onboarding.plan.edit'], [task()], 'preboarding', { canEditPlan: true });
     await fixture.whenStable();
     (el.querySelector('[data-test="task-skip"]') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -76,7 +82,7 @@ describe('CasePlan', () => {
     expect(api.skipOnboardingTask).toHaveBeenCalledWith({ id: 't1' });
 
     TestBed.resetTestingModule();
-    const closed = setup(['onboarding.plan.edit'], [task()], 'completed');
+    const closed = setup(['onboarding.plan.edit'], [task()], 'completed', { canEditPlan: true });
     await closed.fixture.whenStable();
     expect(closed.el.querySelector('[data-test="task-skip"]')).toBeNull();
     expect(closed.el.querySelector('[data-test="task-add"]')).toBeNull();
@@ -89,12 +95,13 @@ describe('CasePlan', () => {
       task({ id: 'it' }),
       task({ id: 'done', assigneeRole: 'hr_admin', status: 'done' }),
     ];
-    const hr = setup(['onboarding.task.complete', 'onboarding.probation.ack'], tasks);
+    const hr = setup(['onboarding.task.complete', 'onboarding.probation.ack', 'onboarding.task.approve'], tasks, 'preboarding', { canManage: true, canEditPlan: true, canApprove: true });
     await hr.fixture.whenStable();
+    // Кадровик (теж має право погоджувати) закриває лише кадровий пункт, не пункт керівника.
     expect(hr.el.querySelectorAll('[data-test="task-complete"]').length).toBe(1);
 
     TestBed.resetTestingModule();
-    const manager = setup(['onboarding.task.complete', 'onboarding.task.approve'], tasks);
+    const manager = setup(['onboarding.task.complete', 'onboarding.task.approve'], tasks, 'preboarding', { canEditPlan: true, canApprove: true });
     await manager.fixture.whenStable();
     expect(manager.el.querySelectorAll('[data-test="task-complete"]').length).toBe(1);
     (manager.el.querySelector('[data-test="task-complete"]') as HTMLButtonElement).click();

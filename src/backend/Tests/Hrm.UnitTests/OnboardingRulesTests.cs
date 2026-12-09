@@ -102,12 +102,28 @@ public class OnboardingRulesTests
     {
         var c = OnboardingCase.Create(CaseSources.Manual, null, null, null, "Вигаданий Тест", null, Guid.NewGuid(), "Відділ", null, null, "Посада",
             Guid.NewGuid(), Guid.NewGuid(), false);
-        c.SetSchedule(start, null, null, null, null);
+        c.SetSchedule(start, null, null, null);
         return c;
     }
 
     private static CaseTask NewTask(OnboardingCase c, int? offset, bool approval, DateOnly today) =>
         CaseTask.Create(c, null, Phases.Preboarding, Categories.Access, "Доступ", null, AssigneeKinds.Role, "it_admin", offset, null, false, approval, 1, null, today);
+
+    [Fact]
+    public void Changing_the_probation_end_date_resets_decision_reminders_and_keeping_it_does_not()
+    {
+        var c = NewCase(new DateOnly(2027, 1, 11));
+        c.SetProbationEnd(new DateOnly(2027, 4, 9));
+        c.MarkDecisionReminded(14);
+        c.MarkDecisionReminded(3);
+
+        c.SetProbationEnd(new DateOnly(2027, 4, 9));
+        c.WasDecisionReminded(14).ShouldBeTrue();
+
+        c.SetProbationEnd(new DateOnly(2027, 5, 9));
+        c.WasDecisionReminded(14).ShouldBeFalse();
+        c.WasDecisionReminded(3).ShouldBeFalse();
+    }
 
     [Fact]
     public void Task_without_start_date_has_no_due_and_gets_it_when_the_date_is_set_or_changed()
@@ -117,11 +133,11 @@ public class OnboardingRulesTests
         var task = NewTask(c, -3, false, today);
         task.DueDate.ShouldBeNull();
 
-        c.SetSchedule(new DateOnly(2027, 1, 11), null, null, null, null).ShouldBeTrue();
+        c.SetSchedule(new DateOnly(2027, 1, 11), null, null, null).ShouldBeTrue();
         task.Recalculate(c);
         task.DueDate.ShouldBe(new DateOnly(2027, 1, 8));
 
-        c.SetSchedule(new DateOnly(2027, 1, 18), null, null, null, null);
+        c.SetSchedule(new DateOnly(2027, 1, 18), null, null, null);
         task.Recalculate(c);
         task.DueDate.ShouldBe(new DateOnly(2027, 1, 15));
     }
@@ -135,7 +151,7 @@ public class OnboardingRulesTests
         done.Complete(Guid.NewGuid(), DateTimeOffset.UtcNow, null);
         var dueBefore = done.DueDate;
 
-        c.SetSchedule(new DateOnly(2027, 1, 25), null, null, null, null);
+        c.SetSchedule(new DateOnly(2027, 1, 25), null, null, null);
         done.Recalculate(c);
         done.DueDate.ShouldBe(dueBefore);
     }

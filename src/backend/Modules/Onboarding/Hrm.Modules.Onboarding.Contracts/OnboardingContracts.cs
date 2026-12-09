@@ -52,8 +52,13 @@ public sealed record OnboardingTaskAssigned(
     Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly? DueDate)
     : IIntegrationEvent;
 
+/// <summary>
+/// Пункт чекає погодження. <see cref="ManagerUserId"/> = null — керівника не призначено: запит іде кадровикам підрозділу.
+/// <see cref="Reminder"/> — повторне нагадування (наближається строк), окремий ключ дедуплікації.
+/// </summary>
 [IntegrationEvent("onboarding.task-approval-requested")]
-public sealed record OnboardingTaskApprovalRequested(Guid TaskId, Guid CaseId, Guid DepartmentId, Guid? ManagerUserId) : IIntegrationEvent;
+public sealed record OnboardingTaskApprovalRequested(Guid TaskId, Guid CaseId, Guid DepartmentId, Guid? ManagerUserId, bool Reminder = false)
+    : IIntegrationEvent;
 
 [IntegrationEvent("onboarding.task-due-soon")]
 public sealed record OnboardingTaskDueSoon(
@@ -76,11 +81,25 @@ public sealed record OnboardingCheckpointDue(Guid CheckpointId, Guid CaseId, Gui
 public sealed record OnboardingCheckpointMissed(Guid CheckpointId, Guid CaseId, Guid DepartmentId, int Day) : IIntegrationEvent;
 
 /// <summary>Нагадування керівнику про рішення по ВТ (за 14 і 3 дні до кінця); за 3 дні — ще HRBP.</summary>
+/// <summary>
+/// Справу заведено з датою виходу в минулому: точки, строк яких минув ще до створення, позначено пропущеними без окремих
+/// повідомлень HRBP; кадровикам — одне зведення (<see cref="Days"/> — дні пропущених точок).
+/// </summary>
+[IntegrationEvent("onboarding.checkpoints-backfilled")]
+public sealed record OnboardingCheckpointsBackfilled(Guid CaseId, Guid DepartmentId, IReadOnlyList<int> Days) : IIntegrationEvent;
+
 [IntegrationEvent("onboarding.probation-decision-due")]
 public sealed record ProbationDecisionDue(Guid CaseId, Guid DepartmentId, int DaysLeft) : IIntegrationEvent;
 
 [IntegrationEvent("onboarding.probation-decided")]
 public sealed record ProbationDecided(Guid CaseId, Guid DepartmentId, string Decision, DateOnly? NewEndDate) : IIntegrationEvent;
+
+/// <summary>
+/// Скасовану справу знеособлено (ретенція): Notifications видаляє листи й повідомлення в застосунку, що стосуються справи,
+/// її задач і точок (ключі дедуплікації містять ці id). Лише id, без ПД.
+/// </summary>
+[IntegrationEvent("onboarding.case-purged")]
+public sealed record OnboardingCasePurged(Guid CaseId, IReadOnlyList<Guid> TaskIds, IReadOnlyList<Guid> CheckpointIds) : IIntegrationEvent;
 
 // ---- Порти для Notifications (Onboarding не посилається на Notifications) ----
 
@@ -100,11 +119,14 @@ public interface INewcomerContactDirectory
     Task<NewcomerTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default);
 }
 
-/// <summary>Дані welcome-листа (шаблон <c>onboarding.welcome</c> рендерить Notifications).</summary>
+/// <summary>
+/// Дані welcome-листа (шаблон <c>onboarding.welcome</c> рендерить Notifications). <see cref="Version"/> — остання надіслана
+/// версія: подія з меншою версією застаріла; <see cref="CaseActive"/> = false — справу закрито, лист не потрібен.
+/// </summary>
 public sealed record WelcomeLetter(
     Guid CaseId, int Version, bool IsComplete, string NewcomerName, string? PersonalEmail, string PositionName, string DepartmentName,
     DateOnly? StartDate, string? StartTime, string? Address, string? MeetBy, string? ContactName, string? ContactEmail,
-    IReadOnlyList<string> Bring);
+    IReadOnlyList<string> Bring, bool CaseActive = true);
 
 public interface IWelcomeLetterSource
 {

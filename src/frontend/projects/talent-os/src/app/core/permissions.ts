@@ -34,6 +34,7 @@ export const PERMISSIONS = {
   orgRead: 'org.department.read',
   onboardingCaseRead: 'onboarding.case.read',
   onboardingCaseWrite: 'onboarding.case.write',
+  onboardingCaseManage: 'onboarding.case.manage',
   onboardingPlanEdit: 'onboarding.plan.edit',
   onboardingTaskApprove: 'onboarding.task.approve',
   onboardingTaskExecute: 'onboarding.task.execute',

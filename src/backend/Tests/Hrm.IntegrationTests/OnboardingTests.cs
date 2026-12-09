@@ -11,7 +11,7 @@ namespace Hrm.IntegrationTests;
 
 /// <summary>Зріз 4: план адаптації. Усі дані вигадані; тести ділять БД, тому кожен створює власні підрозділи й справи.</summary>
 [Collection("hrm")]
-public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
+public partial class OnboardingTests(HrmFixture fx) : IAsyncLifetime
 {
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -107,16 +107,24 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
         card["managerUserId"]!.GetValue<Guid>().ShouldBe(h.S.ManagerUser.Id);
         card["tasks"]!.AsArray().Count.ShouldBe(11);
 
-        // Подію доставлено повторно й паралельно: справа та сама.
-        var evt = await fx.Sql<string>($"select payload::text as \"Value\" from platform.outbox_message where type = 'recruiting.application-stage-changed' and payload->>'ApplicationId' = '{h.Application}' and payload->>'ToStage' = 'hired' limit 1");
-        var parsed = System.Text.Json.JsonSerializer.Deserialize<ApplicationStageChanged>(evt, ApiClient.Json)!;
-        await System.Threading.Tasks.Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
-        {
-            await using var scope = fx.Factory.Services.CreateAsyncScope();
-            foreach (var handler in scope.ServiceProvider.GetServices<IIntegrationEventHandler<ApplicationStageChanged>>()
-                         .Where(x => x.GetType().Namespace!.StartsWith("Hrm.Modules.Onboarding", StringComparison.Ordinal)))
-                await handler.Handle(parsed, CancellationToken.None);
-        }));
+        // Повторна доставка через диспетчер (рядок outbox знову pending, два диспетчери паралельно): inbox обробника вже є —
+        // справа та сама, inbox-запис обробника Onboarding один.
+        const string hired = "type = 'recruiting.application-stage-changed'";
+        var where = $"{hired} and payload->>'ApplicationId' = '{h.Application}' and payload->>'ToStage' = 'hired'";
+        var message = await fx.Sql<Guid>($"select id as \"Value\" from platform.outbox_message where {where} limit 1");
+        var inbox = $"platform.inbox_message where message_id = '{message}' and handler like '%ApplicationHiredHandler%'";
+        (await Count(inbox)).ShouldBe(1);
+        await fx.Exec($"update platform.outbox_message set status = 'pending', next_attempt_at = now(), processed_at = null where id = '{message}'");
+        await System.Threading.Tasks.Task.WhenAll(fx.Dispatch(), fx.Dispatch());
+        (await fx.Sql<string>($"select status as \"Value\" from platform.outbox_message where id = '{message}'")).ShouldBe("processed");
+        (await Count(inbox)).ShouldBe(1);
+        (await Count($"onboard.onboarding_case where application_id = '{h.Application}'")).ShouldBe(1);
+
+        // Inbox-запис втрачено (збій після коміту ефектів): повторна доставка й паралельні обробники все одно не дублюють справу
+        // (перевірка за application_id і унікальний індекс).
+        await fx.Exec($"delete from {inbox}");
+        await fx.Exec($"update platform.outbox_message set status = 'pending', next_attempt_at = now(), processed_at = null where id = '{message}'");
+        await System.Threading.Tasks.Task.WhenAll(fx.Dispatch(), fx.Dispatch());
         (await Count($"onboard.onboarding_case where application_id = '{h.Application}'")).ShouldBe(1);
         (await Count($"onboard.case_task where case_id = '{h.Case}'")).ShouldBe(11);
     }
@@ -500,15 +508,20 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
 
         (await h.S.Hr.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "passed", readiness = 5 })).IsSuccessStatusCode.ShouldBeFalse();
         (await hrbp.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "passed", readiness = 5 })).IsSuccessStatusCode.ShouldBeFalse();
-        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "ok" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "ok", readiness = 3 })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        // Готовність — явний вибір для будь-якого рішення.
+        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "passed" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         var decided = await h.S.Manager.Read<JsonNode>(await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "passed", readiness = 4, comment = "Вигаданий коментар" }));
         decided["decision"]!["decision"]!.GetValue<string>().ShouldBe("passed");
         decided["decision"]!["acknowledged"]!.GetValue<bool>().ShouldBeFalse();
         var orderTask = decided["decision"]!["orderTaskId"]!.GetValue<Guid>();
 
-        // Рішення можна змінити до «наказ оформлено».
+        // Рішення того самого виду можна уточнити до «наказ оформлено»; інший вид — лише після скидання кадровиком.
         (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "passed", readiness = 5 })).EnsureSuccessStatusCode();
+        var other = await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "terminated_early", readiness = 2 });
+        other.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await other.Code()).ShouldBe("decision_change_requires_reset");
 
         // Лише кадровик підтверджує наказ; керівник — ні.
         (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision/ack", new { })).IsSuccessStatusCode.ShouldBeFalse();
@@ -517,8 +530,9 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
         orderTask.ShouldNotBe(Guid.Empty);
 
         // Після підтвердження змін немає.
-        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "terminated_early" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "terminated_early", readiness = 2 })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await h.S.Hr.Post($"{Api}/cases/{h.Case}/probation-decision/ack", new { })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await h.S.Hr.Post($"{Api}/cases/{h.Case}/probation-decision/reset")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     [Fact]
@@ -528,14 +542,14 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
         var card = await Card(h.S.Hr, h.Case);
         var start = DateOnly.Parse(card["startDate"]!.GetValue<string>());
         var tooLate = start.AddDays(200).ToString("yyyy-MM-dd");
-        var response = await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", newEndDate = tooLate });
+        var response = await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", newEndDate = tooLate, readiness = 3 });
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended" })).IsSuccessStatusCode.ShouldBeFalse();
-        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", newEndDate = card["probationEndDate"]!.GetValue<string>() }))
+        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", readiness = 3 })).IsSuccessStatusCode.ShouldBeFalse();
+        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", newEndDate = card["probationEndDate"]!.GetValue<string>(), readiness = 3 }))
             .StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
 
         var ok = start.AddDays(119).ToString("yyyy-MM-dd");
-        var extended = await h.S.Manager.Read<JsonNode>(await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", newEndDate = ok }));
+        var extended = await h.S.Manager.Read<JsonNode>(await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "extended", newEndDate = ok, readiness = 3 }));
         extended["status"]!.GetValue<string>().ShouldBe("extended");
         extended["probationEndDate"]!.GetValue<string>().ShouldBe(ok);
     }
@@ -544,10 +558,24 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
     public async Task Early_termination_closes_open_tasks_and_hr_acknowledgement_terminates_the_case()
     {
         var h = await Started(5);
-        await h.S.Manager.Read<JsonNode>(await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "terminated_early", comment = "Вигаданий коментар" }));
+        var openBefore = await Count($"onboard.case_task where case_id = '{h.Case}' and status in ('open', 'pending_approval')");
+        openBefore.ShouldBeGreaterThan(0);
+        var decided = await h.S.Manager.Read<JsonNode>(await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision",
+            new { decision = "terminated_early", readiness = 1, comment = "Вигаданий коментар" }));
+        var order = decided["decision"]!["orderTaskId"]!.GetValue<Guid>();
+        // Після рішення: усі незавершені задачі, крім «Оформити наказ», скасовано (зокрема кадрові документи шаблону).
+        (await Count($"onboard.case_task where case_id = '{h.Case}' and status in ('open', 'pending_approval') and id <> '{order}'")).ShouldBe(0);
+        (await Count($"onboard.case_task where case_id = '{h.Case}' and status = 'cancelled'")).ShouldBe(openBefore);
+        (await fx.Sql<string>($"select status as \"Value\" from onboard.case_task where id = '{order}'")).ShouldBe("open");
+
         var acked = await h.S.Hr.Read<JsonNode>(await h.S.Hr.Post($"{Api}/cases/{h.Case}/probation-decision/ack", new { }));
         acked["status"]!.GetValue<string>().ShouldBe("terminated");
-        (await Count($"onboard.case_task where case_id = '{h.Case}' and status in ('open', 'pending_approval') and category <> 'hr_document'")).ShouldBe(0);
+        acked["decision"]!["acknowledged"]!.GetValue<bool>().ShouldBeTrue();
+        // Після наказу: задача «Оформити наказ» виконана, жодної відкритої задачі в справі, скасовані лишилися скасованими.
+        (await fx.Sql<string>($"select status as \"Value\" from onboard.case_task where id = '{order}'")).ShouldBe("done");
+        (await Count($"onboard.case_task where case_id = '{h.Case}' and status in ('open', 'pending_approval')")).ShouldBe(0);
+        (await Count($"onboard.case_task where case_id = '{h.Case}' and status = 'cancelled'")).ShouldBe(openBefore);
+        (await h.S.Manager.Post($"{Api}/cases/{h.Case}/probation-decision", new { decision = "terminated_early", readiness = 1 })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     // ---- Анкети й відгуки ----
@@ -674,6 +702,29 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
         var s = await Slice1Scenario.Create(fx);
         var hrbp = await fx.CreateUser("hrbp", ScopeKind.Subtree, s.Org.Sales);
         var h = await Hire(s);
+        await Update(s.Hr, h.Case, Today());
+        await Daily();
+        await fx.Drain();
+        var day1 = await fx.Sql<Guid>($"select id as \"Value\" from onboard.checkpoint where case_id = '{h.Case}' and day = 1");
+        (await fx.Sql<string>($"select status as \"Value\" from onboard.checkpoint where id = '{day1}'")).ShouldBe("due");
+
+        // Точку не закрили за grace: пропущена, HRBP повідомлено один раз.
+        await fx.Exec($"update onboard.checkpoint set due_date = (now() at time zone 'Europe/Kyiv')::date - 10 where id = '{day1}'");
+        await Daily();
+        await Daily();
+        await fx.Drain();
+        (await fx.Sql<string>($"select status as \"Value\" from onboard.checkpoint where id = '{day1}'")).ShouldBe("missed");
+        (await Count($"platform.outbox_message where type = 'onboarding.checkpoint-missed' and payload->>'CaseId' = '{h.Case}'")).ShouldBe(1);
+        (await Count($"notify.inbox_item where user_id = '{hrbp.Id}' and dedupe_key = 'onboarding.checkpoint-missed:{day1}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Past_start_date_marks_overdue_checkpoints_missed_silently_and_sends_one_summary_to_hr()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var hrbp = await fx.CreateUser("hrbp", ScopeKind.Subtree, s.Org.Sales);
+        var hr = await fx.CreateUser("hr_admin", ScopeKind.Subtree, s.Org.Sales);
+        var h = await Hire(s);
         await Update(s.Hr, h.Case, Today().AddDays(-40));
         await Daily();
         await Daily();
@@ -681,8 +732,11 @@ public class OnboardingTests(HrmFixture fx) : IAsyncLifetime
 
         var card = await Card(s.Hr, h.Case);
         card["checkpoints"]!.AsArray().Where(c => c!["status"]!.GetValue<string>() == "missed").Select(c => c!["day"]!.GetValue<int>()).ShouldBe([1, 3, 7, 30]);
-        (await Count($"platform.outbox_message where type = 'onboarding.checkpoint-missed' and payload->>'CaseId' = '{h.Case}'")).ShouldBe(4);
-        (await Count($"notify.inbox_item where user_id = '{hrbp.Id}' and dedupe_key like 'onboarding.checkpoint-missed:%' and dedupe_key in (select 'onboarding.checkpoint-missed:' || id from onboard.checkpoint where case_id = '{h.Case}')")).ShouldBe(4);
+        // Без потоку «пропущено» HRBP: точки, строк яких минув ще до заведення дати, — одним зведенням кадровику.
+        (await Count($"platform.outbox_message where type = 'onboarding.checkpoint-missed' and payload->>'CaseId' = '{h.Case}'")).ShouldBe(0);
+        (await Count($"notify.inbox_item where user_id = '{hrbp.Id}' and dedupe_key like 'onboarding.checkpoint-missed:%'")).ShouldBe(0);
+        (await Count($"platform.outbox_message where type = 'onboarding.checkpoints-backfilled' and payload->>'CaseId' = '{h.Case}'")).ShouldBe(1);
+        (await Count($"notify.inbox_item where user_id = '{hr.Id}' and dedupe_key like 'onboarding.checkpoints-backfilled:{h.Case}:%'")).ShouldBe(1);
     }
 
     // ---- Ретенція, приватність ----

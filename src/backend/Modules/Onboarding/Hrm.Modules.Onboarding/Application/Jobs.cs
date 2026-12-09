@@ -87,7 +87,7 @@ internal sealed class OnboardingJobs(
         {
             var rows = await (from t in db.Tasks
                               join c in db.Cases on t.CaseId equals c.Id
-                              where t.Status == TaskStatuses.Open && t.DueDate != null && !seen.Contains(t.Id)
+                              where (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval) && t.DueDate != null && !seen.Contains(t.Id)
                                     && (c.Status == CaseStatuses.Preboarding || c.Status == CaseStatuses.Probation || c.Status == CaseStatuses.Extended)
                                     && ((t.RemindedAt == null && t.DueDate <= today.AddDays(before)) || t.OverdueNotifiedAt == null && t.DueDate < today
                                         || t.EscalatedAt == null && t.DueDate < today.AddDays(-escalateAfter))
@@ -99,6 +99,15 @@ internal sealed class OnboardingJobs(
             {
                 var task = row.Task;
                 var due = task.DueDate!.Value;
+                // Пункт чекає погодження: одне нагадування погоджувачу (керівнику або, без керівника, кадровику), коли строк близько.
+                if (task.Status == TaskStatuses.PendingApproval)
+                {
+                    if (task.RemindedAt is null) { task.RaiseApprovalReminder(row.Case, now); events++; }
+                    // Прострочення й ескалація рахуються виконавцю після погодження (Approve скидає позначки).
+                    task.MarkOverdue(now);
+                    task.MarkEscalated(now);
+                    continue;
+                }
                 if (due < today)
                 {
                     if (task.OverdueNotifiedAt is null) { task.RaiseOverdue(row.Case, now, false); events++; }
@@ -182,7 +191,9 @@ internal sealed class OnboardingJobs(
                     continue;
                 }
                 foreach (var task in tasks) task.WipeComment();
-                c.Purge(now);
+                var checkpointIds = await db.Checkpoints.Where(x => x.CaseId == c.Id).Select(x => x.Id).ToListAsync(ct);
+                // Подія забирає з Notifications листи й повідомлення справи (ПІБ у тексті): ключі містять id справи, задач і точок.
+                c.Purge(now, tasks.Select(t => t.Id).ToList(), checkpointIds);
                 CaseLog.Add(db, c.Id, "retention", null, now);
                 await db.SaveChangesAsync(ct);
                 total++;

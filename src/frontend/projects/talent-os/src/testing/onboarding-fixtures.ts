@@ -24,7 +24,7 @@ export function card(over: Partial<CaseCardDto> = {}): CaseCardDto {
     meetBy: 'Наставник', probationEndDate: '2027-03-21', managerName: 'Керівник Тест', managerUserId: 'u-m', mentorName: null, mentorUserId: null,
     newcomerUserId: null, templateId: 'tpl1', templateName: 'Агроном', paperMode: false, positionCheck: false, version: 1, dayNumber: null,
     probationDays: 90, tasksDone: 0, tasksTotal: 1, welcomeReady: false, welcomeOutdated: false, welcomeSentAt: null, welcomeVersion: 0,
-    cancelReason: null, canSeeFeedback: false, decision: null, checkpoints: [], tasks: [task()], steps: [
+    cancelReason: null, canSeeFeedback: false, managerMissing: false, canManage: false, canEditPlan: false, canApprove: false, decision: null, checkpoints: [], tasks: [task()], steps: [
       { number: 1, status: 'done', title: 'Найм' }, { number: 2, status: 'unknown', title: 'Анкета' }, { number: 3, status: 'unknown', title: 'Перевірка' },
       { number: 4, status: 'pending', title: '1С' }, { number: 5, status: 'pending', title: 'DocNet' }, { number: 6, status: 'in_progress', title: 'Доступи' },
       { number: 7, status: 'pending', title: 'Документи' }, { number: 8, status: 'pending', title: 'Адаптація' },

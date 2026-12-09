@@ -6,7 +6,7 @@ status: in-dev
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: []
+pr: [https://github.com/Serhiimozhovyi/HRM/pull/8]
 created: 2026-12-09
 updated: 2026-12-09
 ---
@@ -206,16 +206,17 @@ updated: 2026-12-09
 | Ендпоінт | Дозвіл | Що |
 |---|---|---|
 | `GET /cases?status=&departmentId=&startFrom=&startTo=&overdue=` | `onboarding.case.read` | список, keyset, область |
-| `POST /cases` | `onboarding.case.write` | ручна справа: штатна одиниця, ПІБ, особистий email, керівник, дата |
+| `POST /cases` | `onboarding.case.manage` | ручна справа: штатна одиниця, ПІБ, особистий email, керівник, дата |
 | `GET /cases/{id}` | `onboarding.case.read` або керівник / наставник справи | картка: шапка, 8 кроків (екран 01), задачі, точки, рішення |
-| `PUT /cases/{id}` | `onboarding.case.write` | дата, час, адреса, хто зустріне, кінець ВТ, наставник, керівник, паперовий режим; xmin |
-| `POST /cases/{id}/template` `{templateId}` | `onboarding.case.write` | перезастосувати шаблон до справи в `preboarding` (невиконані з шаблону замінюються) |
-| `POST /cases/{id}/cancel` `{reason}` | `onboarding.case.write` | «не вийшов» |
-| `POST /cases/{id}/link-user` `{userId}` / `DELETE` | `onboarding.case.write` | прив'язати обліковий запис новачка |
+| `PUT /cases/{id}` | `onboarding.case.write` (+ `onboarding.case.manage` для кінця ВТ до виходу, особистого email, наставника, керівника, паперового режиму) | дата, час, адреса, хто зустріне; xmin |
+| `PUT /cases/{id}/mentor` `{mentorUserId}` | `onboarding.plan.edit` (керівник своєї справи, кадровик) | призначити чи змінити наставника |
+| `POST /cases/{id}/template` `{templateId}` | `onboarding.case.manage` | перезастосувати шаблон до справи в `preboarding` (невиконані з шаблону замінюються) |
+| `POST /cases/{id}/cancel` `{reason}` | `onboarding.case.manage` | «не вийшов» |
+| `POST /cases/{id}/link-user` `{userId}` / `DELETE` | `onboarding.case.manage` | прив'язати обліковий запис новачка |
 | `GET /cases/{id}/welcome-letter` · `POST …/send` | `onboarding.case.write` | перегляд і відправка welcome-листа |
 | `GET /cases/{id}/history` | як картка | `case_event` |
 | `POST /cases/{id}/tasks` · `PUT /tasks/{id}` · `POST /tasks/{id}/skip` | `onboarding.plan.edit` (керівник своєї справи, кадровик) | редагування плану новачка |
-| `POST /tasks/{id}/approve` · `/reject` `{comment}` | `onboarding.task.approve` (керівник справи) | одноступеневе погодження |
+| `POST /tasks/{id}/approve` · `/reject` `{comment}` | `onboarding.task.approve` (керівник справи; без керівника — кадровик підрозділу) | одноступеневе погодження |
 | `POST /tasks/{id}/complete` `{comment, fileId?, workEmail?}` | виконавець задачі (див. «Права») | виконано; `POST /tasks/{id}/files` — multipart |
 | `GET /tasks?scope=mine&status=&overdue=` | `onboarding.task.execute` | черга «Мої задачі»: задачі моїх ролей в області + призначені мені |
 | `GET /cases/{id}/checkpoints` · `POST /checkpoints/{id}/meeting` `{heldAt, comment}` | як картка / наставник, керівник | точки й зустрічі |
@@ -223,7 +224,9 @@ updated: 2026-12-09
 | `POST /checkpoints/{id}/responses` `{formCode, answers, comment, onPaper}` | респондент анкети або кадровик (папір) | відповідь; один раз, правка — лише автором до кінця дня точки + `grace` |
 | `GET /cases/{id}/responses` | `onboarding.feedback.read` або керівник справи | відповіді (пише `audit.access_log`) |
 | `POST /cases/{id}/probation-decision` | `onboarding.probation.decide` (керівник справи) | рішення |
-| `POST /cases/{id}/probation-decision/ack` `{fileId?}` | `onboarding.probation.ack` | «наказ оформлено» |
+| `POST /cases/{id}/probation-decision/ack` `{fileId?}` | `onboarding.probation.ack` + `onboarding.case.manage` | «наказ оформлено» |
+| `POST /cases/{id}/probation-decision/reset` | `onboarding.case.manage` | скинути непідтверджене рішення (наслідки відкочуються) |
+| `GET /people?q=` | `onboarding.case.manage` або `onboarding.plan.edit` | пошук людини: id і ПІБ, без email |
 | `GET /my` · `GET /my/mentees` | `onboarding.my-plan` | «Мій план» і підопічні наставника |
 | `GET/POST /templates`, `GET/PUT /templates/{id}`, `POST /templates/{id}/archive` | `onboarding.template.read` / `.manage` | шаблони й пункти |
 | `GET /access-matrix` | `onboarding.template.read` | матриця посади × ресурси |
@@ -236,9 +239,10 @@ updated: 2026-12-09
 | Дозвіл | Ролі за замовчуванням (міграція Access) | Область |
 |---|---|---|
 | `onboarding.case.read` | `hr_admin`, `hrbp`, `recruiter`, `hiring_manager` | підрозділ справи; `own` — справи, де я керівник або автор |
-| `onboarding.case.write` | `hr_admin` (повністю), `recruiter` (лише створення з найму, дата й лист) | підрозділ |
+| `onboarding.case.write` | `hr_admin`, `recruiter` (дата, час, адреса, «хто зустріне», welcome-лист) | підрозділ |
+| `onboarding.case.manage` | `hr_admin` | підрозділ; повноваження кадровика: ручна справа, скасування, прив'язка, шаблон, керівник, наставник, паперовий режим, паперові анкети, «наказ оформлено», скидання рішення, кінець ВТ до виходу, особистий email |
 | `onboarding.plan.edit` | `hiring_manager`, `hr_admin` | керівник — лише свої справи |
-| `onboarding.task.approve` | `hiring_manager` | лише справи, де я керівник |
+| `onboarding.task.approve` | `hiring_manager`, `hr_admin` | керівник — свої справи; кадровик — лише справи без керівника |
 | `onboarding.task.execute` | `it_admin`, `facilities` (нова роль «АГВ»), `hr_admin` | задачі ролі, яку я маю, у підрозділі моєї області |
 | `onboarding.feedback.read` | `hrbp`, `hr_admin` | підрозділ |
 | `onboarding.probation.decide` | `hiring_manager` | лише справи, де я керівник |
@@ -252,7 +256,8 @@ updated: 2026-12-09
   свою задачу. Особистий email, анкети, рішення по ВТ, коментарі інших задач — ні.
 - Новачок бачить свої задачі, точки, свої відповіді й контакти; не бачить feedback керівника, рішення до його
   ухвалення та коментарів виконавців. Після рішення — лише результат і нову дату.
-- `IFileAccessPolicy` для `owner_type = onboarding_task`: файл бачить той, хто бачить задачу.
+- `IFileAccessPolicy` для `owner_type = onboarding_task`: виконавець бачить файл своєї задачі (`files.read` видано `it_admin`,
+  `facilities`); файли кадрових пунктів (`hr_document`, наказ) і задач новачка — лише з правом на feedback; інші — хто бачить справу.
 
 ### Тогли й налаштування (ADR-0006)
 
@@ -332,6 +337,53 @@ Settings (дефолт у коді, міграцією; усі — «припу�
 - `Hrm.Public` і роль `hrm_public` до `onboard` доступу не мають (скрипт грантів не змінюється).
 - AI-задач у зрізі немає; Onboarding не посилається на `AiTasks.Contracts`. Психологічні дані — поза модулем.
 - Вкладення — Files з `FileUploadRules("Onboarding", pdf/doc/docx/jpg/png, RequireScan)`, префікс `onboarding/`.
+
+## Зміни після рев'ю
+
+2026-12-09, рев'ю [PR 8](https://github.com/Serhiimozhovyi/HRM/pull/8). Що змінено відносно дизайну вище й першої версії коду:
+
+- **Нове право `onboarding.case.manage`** (лише `hr_admin`): повноваження кадровика (див. «Права й області»). Раніше
+  «кадровик» визначався як `plan.edit` + `case.write` глобально, без області. Право й область перевіряються на тому
+  самому підрозділі справи одним кодом. `onboarding.task.approve` видано й `hr_admin` (справи без керівника), `files.read` —
+  `it_admin` і `facilities` (файли своїх задач). Міграції: Access `Slice4ReviewGrants`, Notifications `Slice4ReviewTemplates`,
+  Onboarding `OnboardingReviewFixes` (`probation_decision.effects`, `revoked_at`, `revoked_by`).
+- **Керівник не підставляється.** Без автора заявки керівник справи порожній (не рекрутер), картка й список показують
+  «призначте керівника»; погодження до призначення йде кадровикам підрозділу, після — керівнику (повторний запит).
+- **Новачок не діє щодо своєї справи**, навіть маючи кадрову роль: картка, відповіді, історія, план, погодження,
+  рішення, паперові анкети, прив'язка й скасування — 404/403. Керівник і наставник не можуть бути новачком справи.
+- **Прив'язка облікового запису.** Автоматично — лише коли акаунт уперше з'явився після закриття пункту «обліковий запис»
+  і користувач не керівник, наставник чи виконавець цього пункту; інакше подія `link_needs_hr` і ручна прив'язка
+  кадровиком. Робочий email, уже зайнятий іншою активною справою, — 409 `work_email_in_use`. Один користувач — одна
+  активна справа (409 `user_linked_elsewhere`); при повторному прийомі береться активна справа. `user_linked` пише, хто
+  видав обліковий запис.
+- **PUT справи не скасовує продовження**: точки перепланування — лише коли змінилася дата виходу до виходу; не переданий
+  кінець ВТ лишає збережений; після виходу кінець ВТ змінює лише рішення (409 `probation_end_locked`). Зміна кінця ВТ
+  скидає позначки нагадувань про рішення.
+- **Рішення по ВТ.** Готовність 1–5 обов'язкова для кожного рішення, без значення за замовчуванням. Поки рішення не
+  підтверджене, змінити його на інше не можна (409 `decision_change_requires_reset`): кадровик скидає його
+  (`POST …/probation-decision/reset`), наслідки (статус, кінець ВТ, скасовані пункти, підсумкова точка) відкочуються за
+  збереженими `effects`. `Decision` і `Readiness` — `[Sensitive]`; значення рішення в історії бачать лише ті, хто має право
+  на feedback (з записом у `audit.access_log`).
+- **Дата виходу в минулому**: прострочені точки позначаються `missed` без повідомлень HRBP, кадровикам — одне зведення
+  (`onboarding.checkpoints-backfilled`).
+- **Ретенція**: `onboarding.case-purged` → Notifications видаляє рядки outbox і inbox справи; тіла welcome- і зовнішніх
+  листів зберігаються захищеними (`body_protected`). Перезастосування шаблону не губить файли пунктів (такі пункти
+  скасовуються, не видаляються); невдале збереження після завантаження видаляє файл.
+- **Особистий email** редагує кадровик (валідація, `[Sensitive]`); email і контакт входять у відбиток welcome-листа.
+  Welcome-обробник пропускає скасовані справи й застарілі версії листа.
+- **Картку** відкривають керівник і наставник справи (наставник — без feedback). Погодження без відповіді потрапляють у
+  щоденні нагадування.
+- **Платформа**: інтерцептор outbox бере події й від незмінених сутностей (повторний запит на погодження раніше губився).
+
+Відхилення від таблиць вище, що лишилися в коді:
+
+- DTO і запит рішення названо `ProbationDecisionDto` і `ProbationDecisionRequest` (у Recruiting уже є `DecisionDto` і
+  `DecisionRequest`, схеми OpenAPI мають бути унікальні).
+- `GET /reference` додатково віддає стан тоглів (`probationEnabled`, `cabinetEnabled`, `welcomeAutoSend`): фронтенд
+  ховає вимкнені вкладки й кабінети без окремого запиту.
+- `GET /people` — пошук людини для наставника, керівника й прив'язки: лише `userId` і ПІБ, без email, лише тим, хто
+  планує (`case.manage` або `plan.edit`). Посади й підрозділу в Access немає — відкрите питання.
+- `PUT /cases/{id}/mentor` — вузький виклик для керівника справи (призначити чи змінити наставника).
 
 ## Розглянуті підходи
 
