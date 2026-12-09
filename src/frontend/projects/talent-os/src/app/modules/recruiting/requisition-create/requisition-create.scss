@@ -1,7 +1,8 @@
-.form { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+.form { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
 .snapshot { border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); background: var(--ui-bg-2); padding: 12px 14px; }
 .snapshot h2 { font-size: 12px; font-weight: 600; color: var(--ui-ok); margin-bottom: 8px; }
 dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
 dt { color: var(--ui-mute); }
 dd { margin: 0; }
 .actions { display: flex; gap: 8px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }

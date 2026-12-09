@@ -37,6 +37,43 @@
     <input [id]="hc.controlId" type="number" min="1" max="100" formControlName="headcount" />
   </ui-form-field>
 
+  <ui-form-field #vt [label]="'requisitions.form.vacancyType' | transloco" [required]="true">
+    <select [id]="vt.controlId" formControlName="vacancyType" data-test="vacancy-type">
+      @for (t of vacancyTypes; track t) {
+        <option [value]="t">{{ 'requisitions.vacancyType.' + t | transloco }}</option>
+      }
+    </select>
+  </ui-form-field>
+
+  @if (needsReturnDate()) {
+    <ui-form-field #rd [label]="'requisitions.form.expectedReturnDate' | transloco" [required]="true"
+      [hint]="'requisitions.form.expectedReturnDateHint' | transloco" [error]="returnDateErr()">
+      <input [id]="rd.controlId" type="date" formControlName="expectedReturnDate" data-test="return-date" />
+    </ui-form-field>
+  }
+
+  <label class="check">
+    <input type="checkbox" formControlName="reservationNeeded" data-test="reservation" />
+    {{ 'requisitions.form.reservationNeeded' | transloco }}
+  </label>
+
+  <ui-form-field #ds [label]="'requisitions.form.description' | transloco" [required]="true" [error]="err('description')">
+    <textarea [id]="ds.controlId" formControlName="description" rows="3" data-test="description"></textarea>
+  </ui-form-field>
+
+  <ui-form-field #rs [label]="'requisitions.form.responsibilities' | transloco" [hint]="'requisitions.form.linesHint' | transloco">
+    <textarea [id]="rs.controlId" formControlName="responsibilities" rows="4" data-test="responsibilities"></textarea>
+  </ui-form-field>
+
+  <ui-form-field #rq [label]="'requisitions.form.requirements' | transloco" [required]="true"
+    [hint]="'requisitions.form.linesHint' | transloco" [error]="err('requirements')">
+    <textarea [id]="rq.controlId" formControlName="requirements" rows="4" data-test="requirements"></textarea>
+  </ui-form-field>
+
+  <ui-form-field #cn [label]="'requisitions.form.conditions' | transloco">
+    <textarea [id]="cn.controlId" formControlName="conditions" rows="3" data-test="conditions"></textarea>
+  </ui-form-field>
+
   <ui-form-field #cmt [label]="'requisitions.form.comment' | transloco">
     <textarea [id]="cmt.controlId" formControlName="comment" rows="3"></textarea>
   </ui-form-field>

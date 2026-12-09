@@ -1,0 +1,62 @@
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { RecruitingService, VacancyDto } from 'api';
+import { UiBadgeTone, UiCell, UiColumn, UiDataTable, UiPageHeader, UiStatusBadge } from 'ui';
+import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
+
+const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
+
+@Component({
+  selector: 'app-vacancy-list',
+  imports: [UiPageHeader, UiDataTable, UiCell, UiStatusBadge, TranslocoPipe, KyivDatePipe, UahPipe],
+  template: `
+    <ui-page-header [title]="'vacancies.title' | transloco" [subtitle]="'vacancies.subtitle' | transloco" />
+    <ui-data-table
+      [caption]="'vacancies.title' | transloco"
+      [columns]="columns"
+      [rows]="rows()"
+      [loading]="loading()"
+      [clickable]="true"
+      [emptyTitle]="'vacancies.empty' | transloco"
+      [emptyDescription]="'vacancies.emptyText' | transloco"
+      [loadingLabel]="'app.loading' | transloco"
+      (rowActivate)="open($any($event))"
+    >
+      <ng-template uiCell="salary" let-row>{{ $any(row).salary | uah }}</ng-template>
+      <ng-template uiCell="status" let-row>
+        <ui-status-badge [tone]="tone($any(row).status)">{{ 'vacancies.status.' + $any(row).status | transloco }}</ui-status-badge>
+      </ng-template>
+      <ng-template uiCell="openedAt" let-row>{{ $any(row).openedAt | kyivDate }}</ng-template>
+    </ui-data-table>
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class VacancyList implements OnInit {
+  private readonly api = inject(RecruitingService);
+  private readonly router = inject(Router);
+  private readonly i18n = inject(TranslocoService);
+
+  protected readonly rows = signal<VacancyDto[]>([]);
+  protected readonly loading = signal(false);
+
+  protected readonly columns: UiColumn[] = ['title', 'department', 'openings', 'salary', 'status', 'openedAt'].map((k) => ({
+    key: k === 'department' ? 'departmentName' : k,
+    header: this.i18n.translate(`vacancies.columns.${k}`),
+    mono: k === 'openings' || k === 'salary' || k === 'openedAt',
+  }));
+
+  ngOnInit(): void {
+    this.loading.set(true);
+    this.api.listVacancies().subscribe({
+      next: (v) => { this.rows.set(v); this.loading.set(false); },
+      error: () => this.loading.set(false),
+    });
+  }
+
+  protected tone(status: string): UiBadgeTone { return TONES[status] ?? 'neutral'; }
+
+  protected open(row: VacancyDto): void {
+    void this.router.navigate(['/recruiting/vacancies', row.id]);
+  }
+}

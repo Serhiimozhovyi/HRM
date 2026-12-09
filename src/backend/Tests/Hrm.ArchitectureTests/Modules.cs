@@ -3,6 +3,8 @@ using Hrm.Modules.Access;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Audit;
 using Hrm.Modules.Audit.Contracts;
+using Hrm.Modules.Files;
+using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Org;
@@ -26,6 +28,7 @@ internal static class Modules
         new("Audit", typeof(AuditModule).Assembly, typeof(Hrm.Modules.Audit.Contracts.AssemblyMarker).Assembly),
         new("Settings", typeof(SettingsModule).Assembly, typeof(Hrm.Modules.Settings.Contracts.AssemblyMarker).Assembly),
         new("Org", typeof(OrgModule).Assembly, typeof(IOrgDirectory).Assembly),
+        new("Files", typeof(FilesModule).Assembly, typeof(IFileStore).Assembly),
         new("Notifications", typeof(NotificationsModule).Assembly, typeof(IEmailQueueProcessor).Assembly),
         new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly)
     ];

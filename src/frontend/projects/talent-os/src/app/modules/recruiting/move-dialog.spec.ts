@@ -1,0 +1,93 @@
+import { TestBed } from '@angular/core/testing';
+import { ApplicationDto, RecruitingService, StageDto } from 'api';
+import { of } from 'rxjs';
+import { provideTestI18n } from '../../../testing/test-providers';
+import { MoveDialog } from './move-dialog';
+
+const stage = (code: string, sortOrder: number, hasLetter: boolean): StageDto =>
+  ({ code, name: `Етап ${code}`, sortOrder, slaDays: 2, hasLetter, isTerminal: code === 'rejected', notifyManager: false });
+const STAGES = [stage('received', 1, true), stage('screening', 2, false), stage('hr_interview', 3, true), stage('rejected', 9, true)];
+
+describe('MoveDialog', () => {
+  const move = vi.fn();
+  const preview = vi.fn();
+
+  function render(initial: string, hasEmail = true) {
+    move.mockReset().mockReturnValue(of({ id: 'a1' } as ApplicationDto));
+    preview.mockReset().mockImplementation(({ stage: s }: { stage: string }) =>
+      of({ stage: s, stageName: s, hasTemplate: true, candidateHasEmail: hasEmail, subject: 'Тема листа', body: 'Текст листа' }));
+    TestBed.configureTestingModule({
+      providers: [provideTestI18n(), { provide: RecruitingService, useValue: { moveApplication: move, previewLetter: preview } }],
+    });
+    const f = TestBed.createComponent(MoveDialog);
+    f.componentRef.setInput('applicationId', 'a1');
+    f.componentRef.setInput('candidateName', 'Тест Кандидат');
+    f.componentRef.setInput('currentStage', 'received');
+    f.componentRef.setInput('stages', STAGES);
+    f.componentRef.setInput('initialStage', initial);
+    return f;
+  }
+  const q = (f: { nativeElement: HTMLElement }, sel: string) => f.nativeElement.querySelector(sel) as HTMLElement;
+
+  it('виключає поточний етап зі списку цілей', async () => {
+    const f = render('screening');
+    await f.whenStable();
+    const values = Array.from(f.nativeElement.querySelectorAll('select option')).map((o) => (o as HTMLOptionElement).value);
+    expect(values).toEqual(['screening', 'hr_interview', 'rejected']);
+  });
+
+  it('для відмови причина обов\'язкова: без неї запит не йде', async () => {
+    const f = render('rejected');
+    await f.whenStable();
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move).not.toHaveBeenCalled();
+    expect(f.nativeElement.textContent).toContain('Вкажіть причину відмови');
+
+    const reason = q(f, '[data-test="reject-reason"]') as HTMLTextAreaElement;
+    reason.value = 'Не підійшов';
+    reason.dispatchEvent(new Event('input'));
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move).toHaveBeenCalledWith({
+      id: 'a1', body: { stage: 'rejected', comment: null, rejectReason: 'Не підійшов', sendLetter: true },
+    });
+  });
+
+  it('показує прев\'ю листа й передає sendLetter=true за замовчуванням', async () => {
+    const f = render('hr_interview');
+    await f.whenStable();
+    expect(preview).toHaveBeenCalledWith({ id: 'a1', stage: 'hr_interview' });
+    expect(q(f, '[data-test="letter-preview"]').textContent).toContain('Текст листа');
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true } });
+  });
+
+  it('вимкнений прапорець дає sendLetter=false', async () => {
+    const f = render('hr_interview');
+    await f.whenStable();
+    const cb = q(f, '[data-test="send-letter"]') as HTMLInputElement;
+    cb.click();
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move.mock.calls[0][0].body.sendLetter).toBe(false);
+  });
+
+  it('етап без листа: прапорця немає, sendLetter=false', async () => {
+    const f = render('screening');
+    await f.whenStable();
+    expect(q(f, '[data-test="send-letter"]')).toBeNull();
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move.mock.calls[0][0].body.sendLetter).toBe(false);
+  });
+
+  it('кандидат без email: лист не надсилається', async () => {
+    const f = render('hr_interview', false);
+    await f.whenStable();
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move.mock.calls[0][0].body.sendLetter).toBe(false);
+  });
+});

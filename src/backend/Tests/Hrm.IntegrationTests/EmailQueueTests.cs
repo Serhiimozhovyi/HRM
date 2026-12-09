@@ -67,6 +67,11 @@ public class EmailQueueTests(HrmFixture fx)
             (await fx.Sql<string>($"select status as \"Value\" from notify.email_outbox where {where}")).ShouldBe("failed");
             (await fx.Sql<int>($"select attempts as \"Value\" from notify.email_outbox where {where}")).ShouldBe(5);
             fx.Email.Sent.ShouldNotContain(m => m.To == address);
+            // Текст помилки транспорту містить адресу: у БД лишається лише знеособлений опис.
+            var lastError = await fx.Sql<string>($"select last_error as \"Value\" from notify.email_outbox where {where}");
+            lastError.ShouldNotBeNullOrEmpty();
+            lastError.ShouldNotContain(address);
+            lastError.ShouldNotContain("@");
         }
         finally
         {

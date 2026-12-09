@@ -9,9 +9,23 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
 {
     public DbSet<Requisition> Requisitions => Set<Requisition>();
     public DbSet<Vacancy> Vacancies => Set<Vacancy>();
+    public DbSet<PipelineStage> Stages => Set<PipelineStage>();
+    public DbSet<CandidateSource> Sources => Set<CandidateSource>();
+    public DbSet<Candidate> Candidates => Set<Candidate>();
+    public DbSet<CandidateIdentity> CandidateIdentities => Set<CandidateIdentity>();
+    public DbSet<CandidateFile> CandidateFiles => Set<CandidateFile>();
+    public DbSet<JobApplication> Applications => Set<JobApplication>();
+    public DbSet<StageTransition> Transitions => Set<StageTransition>();
+    public DbSet<Scorecard> Scorecards => Set<Scorecard>();
+    public DbSet<ApplicationComment> Comments => Set<ApplicationComment>();
+    public DbSet<ManagerDecision> Decisions => Set<ManagerDecision>();
+    public DbSet<VacancyPublication> Publications => Set<VacancyPublication>();
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
+        // Триграмний пошук дублікатів за ПІБ (БВ-9): розширення створює міграція.
+        modelBuilder.HasPostgresExtension("pg_trgm");
+
         modelBuilder.Entity<Requisition>(b =>
         {
             b.ToTable("requisition");
@@ -34,6 +48,110 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.HasOne<Requisition>().WithMany().HasForeignKey(x => x.RequisitionId);
             b.HasIndex(x => x.RequisitionId).IsUnique();
             b.HasIndex(x => x.DepartmentId);
+        });
+
+        modelBuilder.Entity<PipelineStage>(b =>
+        {
+            b.ToTable("pipeline_stage");
+            b.Property(x => x.Code).HasMaxLength(50);
+            b.Property(x => x.Name).HasMaxLength(200);
+            b.Property(x => x.CandidateTemplate).HasMaxLength(100);
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+        modelBuilder.Entity<CandidateSource>(b =>
+        {
+            b.ToTable("candidate_source");
+            b.Property(x => x.Code).HasMaxLength(50);
+            b.Property(x => x.Name).HasMaxLength(200);
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+        modelBuilder.Entity<Candidate>(b =>
+        {
+            b.ToTable("candidate");
+            b.Property(x => x.FullName).HasMaxLength(300);
+            b.Property(x => x.Email).HasMaxLength(300);
+            b.Property(x => x.City).HasMaxLength(100);
+            b.HasOne<CandidateSource>().WithMany().HasForeignKey(x => x.SourceId);
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.MergedIntoId);
+            b.HasIndex(x => x.MergedIntoId);
+        });
+        modelBuilder.Entity<CandidateIdentity>(b =>
+        {
+            b.ToTable("candidate_identity");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Value).HasMaxLength(400);
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId);
+            b.HasIndex(x => x.CandidateId);
+            // Email і телефон унікальні серед усіх кандидатів; ПІБ — ні (однофамільці).
+            b.HasIndex(x => new { x.Kind, x.Value }).IsUnique().HasFilter("kind in ('email', 'phone')")
+                .HasDatabaseName("ux_candidate_identity_email_phone");
+            b.HasIndex(x => x.Value).HasMethod("gin").HasOperators("gin_trgm_ops").HasFilter("kind = 'name'")
+                .HasDatabaseName("ix_candidate_identity_name_trgm");
+        });
+        modelBuilder.Entity<CandidateFile>(b =>
+        {
+            b.ToTable("candidate_file");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.CandidateId);
+            b.HasIndex(x => x.FileId).IsUnique();
+        });
+        modelBuilder.Entity<JobApplication>(b =>
+        {
+            b.ToTable("application");
+            b.Property(x => x.StageCode).HasMaxLength(50);
+            b.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            b.Property(x => x.RejectReason).HasMaxLength(1000);
+            // Заявки не видаляються каскадом: видалення кандидата чи вакансії з історією блокується.
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Vacancy>().WithMany().HasForeignKey(x => x.VacancyId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.CandidateId, x.VacancyId }).IsUnique();
+            b.HasIndex(x => new { x.VacancyId, x.StageCode });
+            b.HasIndex(x => x.DepartmentId);
+            b.HasIndex(x => x.SlaDueAt).HasFilter("status = 'Active' and sla_notified_at is null")
+                .HasDatabaseName("ix_application_sla_pending");
+        });
+        modelBuilder.Entity<StageTransition>(b =>
+        {
+            b.ToTable("stage_transition");
+            b.Property(x => x.FromStage).HasMaxLength(50);
+            b.Property(x => x.ToStage).HasMaxLength(50);
+            b.Property(x => x.Comment).HasMaxLength(2000);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
+            b.HasIndex(x => new { x.ApplicationId, x.ChangedAt });
+        });
+        modelBuilder.Entity<Scorecard>(b =>
+        {
+            b.ToTable("scorecard");
+            b.Property(x => x.StageCode).HasMaxLength(50);
+            b.Property(x => x.ScoresJson).HasColumnName("scores").HasColumnType("jsonb");
+            b.Property(x => x.Recommendation).HasMaxLength(16);
+            b.Property(x => x.Comment).HasMaxLength(2000);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
+            b.HasIndex(x => x.ApplicationId);
+        });
+        modelBuilder.Entity<ApplicationComment>(b =>
+        {
+            b.ToTable("application_comment");
+            b.Property(x => x.Text).HasMaxLength(4000);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
+            b.HasIndex(x => x.ApplicationId);
+        });
+        modelBuilder.Entity<ManagerDecision>(b =>
+        {
+            b.ToTable("manager_decision");
+            b.Property(x => x.Decision).HasMaxLength(16);
+            b.Property(x => x.Comment).HasMaxLength(2000);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
+            b.HasIndex(x => x.ApplicationId);
+        });
+        modelBuilder.Entity<VacancyPublication>(b =>
+        {
+            b.ToTable("vacancy_publication");
+            b.Property(x => x.Site).HasMaxLength(100);
+            b.Property(x => x.Url).HasMaxLength(1000);
+            b.HasOne<Vacancy>().WithMany().HasForeignKey(x => x.VacancyId);
+            b.HasIndex(x => x.VacancyId);
         });
     }
 }

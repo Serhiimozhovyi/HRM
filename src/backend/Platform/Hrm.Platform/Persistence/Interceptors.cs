@@ -99,7 +99,9 @@ public sealed class HrmSaveChangesInterceptor(
                 entry.Entity.UpdatedAt = now;
                 entry.Entity.UpdatedBy = user.UserId;
             }
-            audit.Add(ToAudit(db, entry, now));
+            // Службова зміна (лише UpdatedAt/UpdatedBy, напр. «торкання» рядка для перевірки xmin) змін для журналу не несе.
+            var record = ToAudit(db, entry, now);
+            if (entry.State != EntityState.Modified || record.Changes != "{}") audit.Add(record);
 
             foreach (var evt in entry.Entity.IntegrationEvents)
             {

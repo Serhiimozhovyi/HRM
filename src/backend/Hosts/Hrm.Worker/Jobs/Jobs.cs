@@ -1,6 +1,8 @@
 using Hangfire;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Recruiting;
+using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
@@ -31,5 +33,29 @@ public sealed class EmailSendJob(IFeatureToggles toggles, IEmailQueueProcessor p
         if (!await toggles.IsEnabled(NotificationsModule.EmailFeature.Key, ct)) return;
         var sent = await processor.SendPending(ct);
         if (sent > 0) log.LogInformation("Надіслано листів: {Count}", sent);
+    }
+}
+
+/// <summary>Щодня: події про прострочені етапи воронки (один раз на етап); рекрутер отримує повідомлення.</summary>
+public sealed class RecruitingSlaJob(IFeatureToggles toggles, IRecruitingJobs jobs, ILogger<RecruitingSlaJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(RecruitingModule.CandidatesFeature.Key, ct)) return;
+        var count = await jobs.NotifyOverdueApplications(ct);
+        if (count > 0) log.LogInformation("Прострочених заявок позначено: {Count}", count);
+    }
+}
+
+/// <summary>Щодня: події про вакансії, відкриті довше за пороги Settings (один раз на поріг); рекрутери й HRBP області.</summary>
+public sealed class VacancyAgeJob(IFeatureToggles toggles, IRecruitingJobs jobs, ILogger<VacancyAgeJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(RecruitingModule.CandidatesFeature.Key, ct)) return;
+        var count = await jobs.NotifyAgedVacancies(ct);
+        if (count > 0) log.LogInformation("Вакансій за порогом віку: {Count}", count);
     }
 }

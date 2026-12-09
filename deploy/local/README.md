@@ -7,7 +7,7 @@
 ```bash
 ./build.sh up          # docker compose up -d + Hrm.Migrator (схеми, довідники, Local-сід)
 dotnet run --project src/backend/Hosts/Hrm.Web --environment Local      # http://localhost:5080
-dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # Hangfire: outbox-dispatch, email-send
+dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # Hangfire: outbox-dispatch, email-send, recruiting-sla, vacancy-age
 ```
 
 | Сервіс | Адреса |
@@ -16,6 +16,26 @@ dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # Hangfi
 | Keycloak (адмінка `admin` / `admin-local-dev`) | http://localhost:8080 |
 | Mailpit (усі листи) | http://localhost:8025 |
 | PostgreSQL (`hrm` / `hrm-local-dev`, БД `hrm`) | localhost:5432 |
+| MinIO: S3 API / консоль (`hrm-local` / `hrm-local-dev-secret`) | http://localhost:9000 / http://localhost:9001 |
+| ClamAV (лише профіль `antivirus`) | localhost:3310 |
+
+## Файли (резюме кандидатів) і антивірус
+
+Local зберігає файли в **MinIO** (`Files:Storage = S3` в `appsettings.Local.json`): той самий код `S3FileStorage`, що піде в проду
+для клієнтів без Azure, тож Local перевіряє реальний шлях. Бакет `hrm-files` створюється при першому завантаженні. Диск
+(`Files:Storage = Disk`, каталог `Files:Disk:Root`, за замовчуванням тимчасовий каталог ОС) лишається для тестів і запуску
+без Docker: достатньо перевизначити `Files__Storage=Disk`.
+
+Антивірус ClamAV піднімається окремо (образ великий, перший старт завантажує бази сигнатур кілька хвилин):
+
+```bash
+docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wait clamav
+```
+
+Потім увімкніть тогл `files.antivirus` (Local-сід його не вмикає: без запущеного ClamAV завантаження файлу з увімкненим
+тоглом повертає 503 «не вдалося перевірити файл»). Із вимкненим тоглом файли приймаються зі статусом `skipped`. Перевірити детектор можна тестовим рядком EICAR у файлі `.pdf`
+(починається з `%PDF`): такий файл зберігається зі статусом `infected` і не віддається. Ліміти (розмір, типи) — у Settings:
+`files.max-bytes`, `files.allowed-extensions`.
 
 ## Користувачі realm `hrm-local`
 
@@ -33,6 +53,16 @@ dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # Hangfi
 2. Увійти як `manager`, створити заявку зі штатної одиниці, подати.
 3. Дочекатися джоби `outbox-dispatch` (щохвилини): у `recruiter` з'явиться повідомлення, лист — у Mailpit.
 4. Увійти як `hradmin`, погодити заявку: відкриється вакансія.
+
+## Кандидати й воронка (зріз 1)
+
+1. `recruiter` додає кандидата (`POST /api/v1/recruiting/candidates`), перевіряє збіги (`.../candidates/match`), завантажує
+   резюме (`.../candidates/{id}/files`), додає на вакансію (`.../vacancies/{id}/applications`).
+2. Рух етапами — `POST .../applications/{id}/move`; лист кандидату з'являється в Mailpit, коли працюють `outbox-dispatch` і
+   `email-send` (кандидат має email, `sendLetter` не вимкнено, тогл `recruiting.letters` увімкнено).
+3. Перехід на «Співбесіда з керівником» дає `manager` повідомлення в застосунку й лист.
+4. Джоби `recruiting-sla` (08:00) і `vacancy-age` (08:05) за Києвом можна запустити з Hangfire вручну; пороги віку вакансії
+   (`recruiting.vacancy-age-days`, за замовчуванням `60,90`) і поріг схожості ПІБ (`recruiting.duplicate-similarity`, `0.6`) — в Settings.
 
 ## Файл імпорту
 

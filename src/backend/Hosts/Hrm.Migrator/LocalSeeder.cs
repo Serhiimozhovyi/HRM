@@ -1,4 +1,5 @@
 using Hrm.Modules.Access.Domain;
+using Hrm.Modules.Files;
 using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Org.Application;
 using Hrm.Modules.Org.Infrastructure;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Migrator;
 
-/// <summary>Лише Local: вмикає тогли зрізу, імпортує зразок оргструктури й видає ролі тестовим користувачам realm hrm-local. Ідемпотентно.</summary>
+/// <summary>Лише Local: вмикає тогли зрізу (крім files.antivirus), імпортує зразок оргструктури й видає ролі тестовим користувачам realm hrm-local. Ідемпотентно.</summary>
 internal static class LocalSeeder
 {
     private const string SampleSource = "file:org";
@@ -64,8 +65,10 @@ internal static class LocalSeeder
         var rows = await db.FeatureToggles.ToDictionaryAsync(t => t.Key, ct);
         foreach (var f in ModuleCatalog.All.SelectMany(m => m.Features))
         {
-            if (rows.TryGetValue(f.Key, out var row)) row.SetEnabled(true);
-            else db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, true));
+            // Антивірус потребує окремого контейнера ClamAV (профіль antivirus): його вмикають свідомо.
+            var enable = f.Key != FilesModule.AntivirusFeature.Key;
+            if (rows.TryGetValue(f.Key, out var row)) { if (enable) row.SetEnabled(true); }
+            else db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enable));
         }
         await db.SaveChangesAsync(ct);
     }
