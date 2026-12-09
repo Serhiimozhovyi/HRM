@@ -11,7 +11,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | AI-агенти | AgriChain Агенти (`Serhiimozhovyi/agrichain-agents-platform`) |
 | Jira | ще немає |
 | Власники технічних рішень (RFC, ADR, SDR, TDD) | Serhii Mozhovyi |
-| Прототип | https://claude.ai/artifact/C57bRzq8ZFn4WcKYwbxzLh |
+| Прототип | https://claude.ai/artifact/C57bRzq8ZFn4WcKYwbxzLh (загальний); по ініціативах — `initiatives/*/assets/mockup/index.html`, генератор `tools/mockups/` |
 | План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (потребує оновлення під ADR-0002…0007) |
 
 ## Ініціативи
@@ -21,14 +21,14 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 
 | Тека | Що | Документи | Статус |
 |---|---|---|---|
-| [`2026-12-recruiting-ats`](initiatives/2026-12-recruiting-ats/brd.md) | Заявка на підбір, ATS, AI-відбір, календар, листи, карта найму, аналітика | BRD | draft |
-| [`2026-12-candidate-questionnaire`](initiatives/2026-12-candidate-questionnaire/brd.md) | Електронна анкета кандидата з передачею в 1С | BRD | draft |
-| [`2026-12-onboarding-offboarding`](initiatives/2026-12-onboarding-offboarding/brd.md) | Preboarding, робоче місце, випробувальний термін, exit-процес | BRD | draft |
-| [`2026-12-hr-admin-automation`](initiatives/2026-12-hr-admin-automation/brd.md) | Кадрові події, військовий облік, ФОП, якість даних 1С, HR-метрики | BRD | draft |
-| [`2026-12-manager-cabinet`](initiatives/2026-12-manager-cabinet/brd.md) | Кабінет керівника з питань HR | BRD | draft |
-| [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD | draft |
-| [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) | Модулі «Психолог» і «Користувач» | BRD | draft |
-| [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) | AI-агент новин для військовослужбовців і ветеранів | BRD | draft |
+| [`2026-12-recruiting-ats`](initiatives/2026-12-recruiting-ats/brd.md) · [прототип](initiatives/2026-12-recruiting-ats/assets/mockup/index.html) | Заявка на підбір, ATS, AI-відбір, календар, листи, карта найму, аналітика | BRD, прототип | draft |
+| [`2026-12-candidate-questionnaire`](initiatives/2026-12-candidate-questionnaire/brd.md) · [прототип](initiatives/2026-12-candidate-questionnaire/assets/mockup/index.html) | Електронна анкета кандидата з передачею в 1С | BRD, прототип | draft |
+| [`2026-12-onboarding-offboarding`](initiatives/2026-12-onboarding-offboarding/brd.md) · [прототип](initiatives/2026-12-onboarding-offboarding/assets/mockup/index.html) | Preboarding, робоче місце, випробувальний термін, exit-процес | BRD, прототип | draft |
+| [`2026-12-hr-admin-automation`](initiatives/2026-12-hr-admin-automation/brd.md) · [прототип](initiatives/2026-12-hr-admin-automation/assets/mockup/index.html) | Кадрові події, військовий облік, ФОП, якість даних 1С, HR-метрики | BRD, прототип | draft |
+| [`2026-12-manager-cabinet`](initiatives/2026-12-manager-cabinet/brd.md) · [прототип](initiatives/2026-12-manager-cabinet/assets/mockup/index.html) | Кабінет керівника з питань HR | BRD, прототип | draft |
+| [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) · [прототип](initiatives/2026-12-people-development/assets/mockup/index.html) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD, прототип | draft |
+| [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) · [прототип](initiatives/2026-12-psychological-support/assets/mockup/index.html) | Модулі «Психолог» і «Користувач» | BRD, прототип | draft |
+| [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) · [прототип](initiatives/2026-12-veterans-agent/assets/mockup/index.html) | AI-агент новин для військовослужбовців і ветеранів | BRD, прототип | draft |
 
 ## Рішення (ADR)
 
