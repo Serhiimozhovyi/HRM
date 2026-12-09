@@ -4,10 +4,10 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import { DashboardDto, PsychologyService } from 'api';
 import { UiButton, UiPageHeader } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
-import { PSYCH_STYLES, isUnavailable, num } from './psych-common';
+import { PSYCH_STYLES, isUnavailable, kyivHm, num } from './psych-common';
 import { PsychUnavailable } from './psych-unavailable';
 
-/** Головна психолога: лічильники (БВ-10), найближчий запис. Без імен клієнтів. */
+/** Головна психолога: лічильники (БВ-10), розклад на сьогодні й найближчий запис. Без імен клієнтів. */
 @Component({
   selector: 'app-psych-dashboard',
   imports: [TranslocoPipe, UiPageHeader, UiButton, RouterLink, KyivDatePipe, PsychUnavailable],
@@ -25,6 +25,22 @@ import { PsychUnavailable } from './psych-unavailable';
         <div class="card"><h3>{{ 'psych.dashboard.free' | transloco }}</h3><div class="kpi" data-test="kpi-free">{{ n(d.freeSlots) }}</div></div>
         <div class="card"><h3>{{ 'psych.dashboard.drafts' | transloco }}</h3><div class="kpi" data-test="kpi-drafts">{{ n(d.draftConsultations) }}</div></div>
       </div>
+      <div class="card" style="margin-top: 16px" data-test="today-list">
+        <h3>{{ 'psych.dashboard.todaySchedule' | transloco }}</h3>
+        @if (d.today.length) {
+          <ul class="list">
+            @for (t of d.today; track t.slotId) {
+              <li data-test="today-item">
+                <strong>{{ hm(t.startsAt) }}–{{ hm(t.endsAt) }}</strong>
+                <span class="ui-mute small"> · {{ (t.state === 'free' ? 'psych.dashboard.freeSlot' : 'psych.bookingStatus.' + t.state) | transloco }}
+                  @if (t.state !== 'free') { · {{ 'psych.format.' + t.format | transloco }} }</span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="ui-mute" data-test="today-empty">{{ 'psych.dashboard.todayEmpty' | transloco }}</p>
+        }
+      </div>
       <div class="card" style="margin-top: 16px">
         <h3>{{ 'psych.dashboard.next' | transloco }}</h3>
         <div data-test="next">{{ d.nextStartsAt ? (d.nextStartsAt | kyivDate: true) : ('psych.dashboard.noNext' | transloco) }}</div>
@@ -39,6 +55,7 @@ export class PsychDashboard implements OnInit {
   protected readonly d = signal<DashboardDto | null>(null);
   protected readonly unavailable = signal(false);
   protected readonly n = num;
+  protected readonly hm = kyivHm;
 
   ngOnInit(): void {
     this.api.getPsychDashboard().subscribe({ next: (d) => this.d.set(d), error: (e) => this.unavailable.set(isUnavailable(e)) });

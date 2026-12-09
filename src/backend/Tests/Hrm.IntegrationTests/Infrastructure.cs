@@ -145,7 +145,6 @@ public sealed class HrmFixture : IAsyncLifetime
         ["Encryption:BlindIndexKey"] = BlindKey,
         ["Psychology:Encryption:FieldKey"] = PsychFieldKey,
         ["Psychology:Encryption:BlindIndexKey"] = PsychBlindKey,
-        ["Psychology:BootstrapLeads:0"] = BootstrapLeadSub,
         ["Portal:PublicBaseUrl"] = PublicBaseUrl
     };
 
@@ -166,6 +165,9 @@ public sealed class HrmFixture : IAsyncLifetime
     }
 
     public const string PublicBaseUrl = "http://portal.test";
+
+    /// <summary>JSON-файл конфігурації тестового Hrm.Web з Psychology:BootstrapLeads (вигаданий sub).</summary>
+    public string BootstrapJsonPath => Path.Combine(_filesRoot, "appsettings.psych-bootstrap.json");
     public string FilesRoot => _filesRoot;
     public string PublicConnectionString => new NpgsqlConnectionStringBuilder(_db.GetConnectionString())
         { Username = PublicRole, Password = PublicRolePassword }.ConnectionString;
@@ -178,10 +180,14 @@ public sealed class HrmFixture : IAsyncLifetime
         await this.Exec($"alter role {AppRole} login password '{AppRolePassword}'");
         await this.Exec($"do $$ begin if exists (select 1 from pg_roles where rolname = '{PsychRole}') then alter role {PsychRole} login password '{PsychRolePassword}'; end if; end $$");
         await this.Exec($"alter role {PublicRole} login password '{PublicRolePassword}'");
+        // Psychology:BootstrapLeads читається лише з JSON-файлів конфігурації (як у Hrm.Configuration), не з in-memory/змінних.
+        Directory.CreateDirectory(_filesRoot);
+        File.WriteAllText(BootstrapJsonPath, $$$"""{"Psychology":{"BootstrapLeads":["{{{BootstrapLeadSub}}}"]}}""");
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
             foreach (var (key, value) in HostSettings) b.UseSetting(key, value);
+            b.ConfigureAppConfiguration((_, config) => config.AddJsonFile(BootstrapJsonPath, optional: false));
             b.ConfigureTestServices(services =>
             {
                 services.PostConfigure<AuthenticationOptions>(o =>

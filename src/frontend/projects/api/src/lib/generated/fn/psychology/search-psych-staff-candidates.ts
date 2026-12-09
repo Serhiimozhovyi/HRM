@@ -7,18 +7,16 @@ import { filter, map } from 'rxjs/operators';
 import { StrictHttpResponse } from '../../strict-http-response';
 import { RequestBuilder } from '../../request-builder';
 
-import { NotesDto } from '../../models/notes-dto';
+import { StaffCandidateDto } from '../../models/staff-candidate-dto';
 
-export interface GetPsychConsultationNotes$Params {
-  id: string;
-  reason?: string;
+export interface SearchPsychStaffCandidates$Params {
+  q?: string;
 }
 
-export function getPsychConsultationNotes(http: HttpClient, rootUrl: string, params: GetPsychConsultationNotes$Params, context?: HttpContext): Observable<StrictHttpResponse<NotesDto>> {
-  const rb = new RequestBuilder(rootUrl, getPsychConsultationNotes.PATH, 'get');
+export function searchPsychStaffCandidates(http: HttpClient, rootUrl: string, params?: SearchPsychStaffCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StaffCandidateDto>>> {
+  const rb = new RequestBuilder(rootUrl, searchPsychStaffCandidates.PATH, 'get');
   if (params) {
-    rb.path('id', params.id, {});
-    rb.query('reason', params.reason, {});
+    rb.query('q', params.q, {});
   }
 
   return http.request(
@@ -26,9 +24,9 @@ export function getPsychConsultationNotes(http: HttpClient, rootUrl: string, par
   ).pipe(
     filter((r: any): r is HttpResponse<any> => r instanceof HttpResponse),
     map((r: HttpResponse<any>) => {
-      return r as StrictHttpResponse<NotesDto>;
+      return r as StrictHttpResponse<Array<StaffCandidateDto>>;
     })
   );
 }
 
-getPsychConsultationNotes.PATH = '/api/v1/psych/consultations/{id}/notes';
+searchPsychStaffCandidates.PATH = '/api/v1/psych/staff/candidates';

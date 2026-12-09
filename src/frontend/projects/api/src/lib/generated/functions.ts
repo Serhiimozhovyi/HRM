@@ -271,8 +271,8 @@ export type { GetPsychConsultation$Params as GetPsychConsultation$Params } from 
 export { getPsychConsultation as getPsychConsultation } from './fn/psychology/get-psych-consultation';
 export type { UpdatePsychConsultation$Params as UpdatePsychConsultation$Params } from './fn/psychology/update-psych-consultation';
 export { updatePsychConsultation as updatePsychConsultation } from './fn/psychology/update-psych-consultation';
-export type { GetPsychConsultationNotes$Params as GetPsychConsultationNotes$Params } from './fn/psychology/get-psych-consultation-notes';
-export { getPsychConsultationNotes as getPsychConsultationNotes } from './fn/psychology/get-psych-consultation-notes';
+export type { ReadPsychConsultationNotes$Params as ReadPsychConsultationNotes$Params } from './fn/psychology/read-psych-consultation-notes';
+export { readPsychConsultationNotes as readPsychConsultationNotes } from './fn/psychology/read-psych-consultation-notes';
 export type { SetPsychConsultationNotes$Params as SetPsychConsultationNotes$Params } from './fn/psychology/set-psych-consultation-notes';
 export { setPsychConsultationNotes as setPsychConsultationNotes } from './fn/psychology/set-psych-consultation-notes';
 export type { FinalizePsychConsultation$Params as FinalizePsychConsultation$Params } from './fn/psychology/finalize-psych-consultation';
@@ -293,6 +293,8 @@ export type { ListPsychStaff$Params as ListPsychStaff$Params } from './fn/psycho
 export { listPsychStaff as listPsychStaff } from './fn/psychology/list-psych-staff';
 export type { AddPsychStaff$Params as AddPsychStaff$Params } from './fn/psychology/add-psych-staff';
 export { addPsychStaff as addPsychStaff } from './fn/psychology/add-psych-staff';
+export type { SearchPsychStaffCandidates$Params as SearchPsychStaffCandidates$Params } from './fn/psychology/search-psych-staff-candidates';
+export { searchPsychStaffCandidates as searchPsychStaffCandidates } from './fn/psychology/search-psych-staff-candidates';
 export type { UpdatePsychStaff$Params as UpdatePsychStaff$Params } from './fn/psychology/update-psych-staff';
 export { updatePsychStaff as updatePsychStaff } from './fn/psychology/update-psych-staff';
 export type { DeactivatePsychStaff$Params as DeactivatePsychStaff$Params } from './fn/psychology/deactivate-psych-staff';

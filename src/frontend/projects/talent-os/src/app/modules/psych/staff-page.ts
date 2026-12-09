@@ -1,15 +1,17 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { PendingRetentionDto, PsychologyService, StaffDto, UpdateStaffRequest } from 'api';
+import { PendingRetentionDto, PsychologyService, StaffCandidateDto, StaffDto, UpdateStaffRequest } from 'api';
+import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PSYCH_STYLES, isUnavailable } from './psych-common';
 import { ProfileForm } from './profile-form';
 import { PsychUnavailable } from './psych-unavailable';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Склад служби (головний психолог): додати, змінити профіль, деактивувати; список «до видалення за 30 днів» (дати й id, без імен). */
+/**
+ * Склад служби (головний психолог): додати (пошук користувача HRM за іменем — лише id та ім'я), змінити профіль, деактивувати;
+ * список «до видалення за 30 днів» (дати й id, без імен).
+ */
 @Component({
   selector: 'app-staff-page',
   imports: [TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiDialog, UiFormField, KyivDatePipe, ProfileForm, PsychUnavailable],
@@ -45,9 +47,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     @if (adding()) {
       <ui-dialog [title]="'psych.staff.add' | transloco" [closeLabel]="'app.close' | transloco" (closed)="adding.set(false)">
-        <ui-form-field #u [label]="'psych.staff.userId' | transloco" [hint]="'psych.staff.userIdHint' | transloco" [required]="true">
-          <input [id]="u.controlId" autocomplete="off" (input)="userId.set($any($event.target).value.trim())" data-test="staff-user-id" />
+        <ui-form-field #u [label]="'psych.staff.user' | transloco" [hint]="'psych.staff.userHint' | transloco" [required]="true">
+          <input [id]="u.controlId" type="search" autocomplete="off" (input)="query.next($any($event.target).value)" data-test="staff-user-search" />
         </ui-form-field>
+        @if (candidates().length) {
+          <ul class="list">
+            @for (c of candidates(); track c.userId) {
+              <li><button type="button" class="hit" [class.on]="picked()?.userId === c.userId" (click)="picked.set(c)" data-test="staff-user-hit">
+                <strong>{{ c.name }}</strong></button></li>
+            }
+          </ul>
+        } @else if (asked()) {
+          <p class="ui-mute small" data-test="staff-user-none">{{ 'psych.staff.userNone' | transloco }}</p>
+        }
         <ui-form-field #n [label]="'psych.staff.displayName' | transloco" [hint]="'psych.staff.displayNameHint' | transloco">
           <input [id]="n.controlId" maxlength="200" (input)="displayName.set($any($event.target).value)" data-test="staff-display-name" />
         </ui-form-field>
@@ -59,7 +71,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         </ui-form-field>
         <ng-container uiDialogActions>
           <button uiButton type="button" (click)="adding.set(false)">{{ 'app.cancel' | transloco }}</button>
-          <button uiButton variant="primary" type="button" [disabled]="!validId()" (click)="add()" data-test="staff-add-confirm">{{ 'psych.staff.add' | transloco }}</button>
+          <button uiButton variant="primary" type="button" [disabled]="!picked()" (click)="add()" data-test="staff-add-confirm">{{ 'psych.staff.add' | transloco }}</button>
         </ng-container>
       </ui-dialog>
     }
@@ -81,7 +93,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   styles: PSYCH_STYLES,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class StaffPage implements OnInit {
+export class StaffPage implements OnInit, OnDestroy {
   private readonly api = inject(PsychologyService);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
@@ -92,7 +104,19 @@ export class StaffPage implements OnInit {
   protected readonly adding = signal(false);
   protected readonly editing = signal<StaffDto | null>(null);
   protected readonly deactivating = signal<StaffDto | null>(null);
-  protected readonly userId = signal('');
+  protected readonly candidates = signal<StaffCandidateDto[]>([]);
+  protected readonly picked = signal<StaffCandidateDto | null>(null);
+  protected readonly asked = signal(false);
+  protected readonly query = new Subject<string>();
+  private readonly sub: Subscription = this.query.pipe(
+    debounceTime(300), distinctUntilChanged(),
+    switchMap((q) => {
+      const t = q.trim();
+      if (t.length < 2) { this.asked.set(false); return of([] as StaffCandidateDto[]); }
+      this.asked.set(true);
+      return this.api.searchPsychStaffCandidates({ q: t }).pipe(catchError(() => of([] as StaffCandidateDto[])));
+    }),
+  ).subscribe((c) => { this.candidates.set(c); this.picked.set(null); });
   protected readonly displayName = signal('');
   protected readonly kind = signal('psychologist');
   protected readonly columns: UiColumn[] = ['displayName', 'kind', 'formats', 'active', 'actions']
@@ -105,7 +129,8 @@ export class StaffPage implements OnInit {
     this.api.listPsychRetentionPending().subscribe({ next: (p) => this.pending.set(p), error: () => undefined });
   }
 
-  protected validId(): boolean { return UUID.test(this.userId()); }
+  ngOnDestroy(): void { this.sub.unsubscribe(); }
+
   protected formatList(s: StaffDto): string { return s.formats.map((f) => this.i18n.translate(`psych.formatShort.${f}`)).join(', '); }
 
   private load(): void {
@@ -113,9 +138,13 @@ export class StaffPage implements OnInit {
   }
 
   protected add(): void {
-    if (!this.validId()) return;
-    this.api.addPsychStaff({ body: { userId: this.userId(), kind: this.kind(), displayName: this.displayName().trim() || null } }).subscribe({
-      next: () => { this.adding.set(false); this.userId.set(''); this.displayName.set(''); this.toast.success(this.i18n.translate('psych.staff.added')); this.load(); },
+    const user = this.picked();
+    if (!user) return;
+    this.api.addPsychStaff({ body: { userId: user.userId, kind: this.kind(), displayName: this.displayName().trim() || null } }).subscribe({
+      next: () => {
+        this.adding.set(false); this.picked.set(null); this.candidates.set([]); this.asked.set(false); this.displayName.set('');
+        this.toast.success(this.i18n.translate('psych.staff.added')); this.load();
+      },
     });
   }
 

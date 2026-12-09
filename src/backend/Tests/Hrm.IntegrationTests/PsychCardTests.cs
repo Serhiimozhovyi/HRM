@@ -63,18 +63,18 @@ public class PsychCardTests(HrmFixture fx)
         var lead = await _psych.Lead();
 
         // Автор бачить без причини; колега — 404 (картка й нотатки чужі); метадані колеги видно.
-        (await p.Client.Read<JsonNode>(await p.Client.Get($"{B}/consultations/{card}/notes")))["notes"]!.GetValue<string>().ShouldBe(PsychHarness.NotesText);
-        (await colleague.Client.Get($"{B}/consultations/{card}/notes")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await p.Client.Read<JsonNode>(await p.Client.Post($"{B}/consultations/{card}/notes/read", new { })))["notes"]!.GetValue<string>().ShouldBe(PsychHarness.NotesText);
+        (await colleague.Client.Post($"{B}/consultations/{card}/notes/read", new { })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await colleague.Client.Put($"{B}/consultations/{card}/notes", new { notes = "x" })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await colleague.Client.Get($"{B}/consultations/{card}")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var none = await lead.Get($"{B}/consultations/{card}/notes");
+        var none = await lead.Post($"{B}/consultations/{card}/notes/read", new { });
         none.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await none.Code()).ShouldBe("reason_required");
-        (await lead.Get($"{B}/consultations/{card}/notes?reason=коротко")).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await lead.Post($"{B}/consultations/{card}/notes/read", new { reason = "коротко" })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
 
         const string reason = "Скарга на якість, перевірка керівником";
-        var seen = await lead.Read<JsonNode>(await lead.Get($"{B}/consultations/{card}/notes?reason={Uri.EscapeDataString(reason)}"));
+        var seen = await lead.Read<JsonNode>(await lead.Post($"{B}/consultations/{card}/notes/read", new { reason }));
         seen["notes"]!.GetValue<string>().ShouldBe(PsychHarness.NotesText);
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.access_log where action = 'view_notes' and reason = '{reason}' and '{card}' = any(entity_ids) and staff_kind = 'lead'")).ShouldBe(1);
 

@@ -388,7 +388,12 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("staff_kind");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<string>("SubjectHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("subject_hash");
+
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 

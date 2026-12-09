@@ -3349,12 +3349,12 @@
         }
       }
     },
-    "/api/v1/psych/consultations/{id}/notes": {
-      "get": {
+    "/api/v1/psych/consultations/{id}/notes/read": {
+      "post": {
         "tags": [
           "Psychology"
         ],
-        "operationId": "getPsychConsultationNotes",
+        "operationId": "readPsychConsultationNotes",
         "parameters": [
           {
             "name": "id",
@@ -3364,15 +3364,24 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "reason",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReadNotesRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -3385,7 +3394,9 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/psych/consultations/{id}/notes": {
       "put": {
         "tags": [
           "Psychology"
@@ -3668,6 +3679,38 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/staff/candidates": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "searchPsychStaffCandidates",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StaffCandidateDto"
+                  }
                 }
               }
             }
@@ -5292,7 +5335,10 @@
             "format": "uuid"
           },
           "userId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "staffKind": {
@@ -7694,7 +7740,8 @@
           "upcomingBookings",
           "draftConsultations",
           "freeSlots",
-          "nextStartsAt"
+          "nextStartsAt",
+          "today"
         ],
         "type": "object",
         "properties": {
@@ -7736,6 +7783,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "today": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayItemDto"
+            }
           }
         }
       },
@@ -8074,13 +8127,14 @@
             "format": "int32"
           },
           "repeat": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StatCell"
+              }
+            ]
           },
           "byFormat": {
             "type": [
@@ -10602,6 +10656,20 @@
           }
         }
       },
+      "ReadNotesRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReferenceCheckpointDto": {
         "required": [
           "day",
@@ -11851,6 +11919,22 @@
           }
         }
       },
+      "StaffCandidateDto": {
+        "required": [
+          "userId",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "StaffDto": {
         "required": [
           "id",
@@ -12666,6 +12750,36 @@
             "items": {
               "$ref": "#/components/schemas/DocumentKind"
             }
+          }
+        }
+      },
+      "TodayItemDto": {
+        "required": [
+          "slotId",
+          "startsAt",
+          "endsAt",
+          "format",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
           }
         }
       },

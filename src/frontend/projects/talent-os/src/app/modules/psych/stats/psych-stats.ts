@@ -42,7 +42,7 @@ import { PsychUnavailable } from '../psych-unavailable';
                 <div class="grid4">
                   <div><h3>{{ 'psych.stats.consultations' | transloco }}</h3><div class="kpi" data-test="stat-consultations">{{ num(e.consultations) }}</div></div>
                   <div><h3>{{ 'psych.stats.clients' | transloco }}</h3><div class="kpi" data-test="stat-clients">{{ num(e.uniqueClients) }}</div></div>
-                  <div><h3>{{ 'psych.stats.repeat' | transloco }}</h3><div class="kpi" data-test="stat-repeat">{{ num(e.repeat) }}</div></div>
+                  <div><h3>{{ 'psych.stats.repeat' | transloco }}</h3><div class="kpi" data-test="stat-repeat">{{ e.repeat ? cell(e.repeat, s.minGroup) : '—' }}</div></div>
                   <div><h3>{{ 'psych.stats.formats' | transloco }}</h3>
                     @for (f of formats; track f) { <div class="small">{{ 'psych.format.' + f | transloco }}: <strong>{{ cell(e.byFormat?.[f], s.minGroup) }}</strong></div> }
                   </div>

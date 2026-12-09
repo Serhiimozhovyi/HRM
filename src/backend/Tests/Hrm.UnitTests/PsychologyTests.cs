@@ -140,7 +140,7 @@ public class PsychologyCryptoTests
     [Fact]
     public void Ciphertext_does_not_move_between_records_or_fields()
     {
-        var crypto = new PsychCrypto(new FieldProtector(Options(), "psych"));
+        var crypto = PsychCrypto.With(new FieldProtector(Options(), "psych"));
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
 
@@ -159,11 +159,11 @@ public class PsychologyCryptoTests
         var psych = new FieldProtector(Options(), "psych");
         var platform = new FieldProtector(Options());
         var id = Guid.NewGuid();
-        var crypto = new PsychCrypto(psych);
+        var crypto = PsychCrypto.With(psych);
 
         crypto.UserHash(id).ShouldNotBe(crypto.PersonHash(id));
-        crypto.UserHash(id).ShouldBe(new PsychCrypto(new FieldProtector(Options(), "psych")).UserHash(id));
-        crypto.UserHash(id).ShouldNotBe(new PsychCrypto(platform).UserHash(id));
+        crypto.UserHash(id).ShouldBe(PsychCrypto.With(new FieldProtector(Options(), "psych")).UserHash(id));
+        crypto.UserHash(id).ShouldNotBe(PsychCrypto.With(platform).UserHash(id));
         crypto.UserHash(id).ShouldNotContain(id.ToString());
     }
 

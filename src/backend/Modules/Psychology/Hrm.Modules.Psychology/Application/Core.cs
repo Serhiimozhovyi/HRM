@@ -33,10 +33,20 @@ public sealed class PsychSettings(ISettings settings)
 
     public async Task<int> DefaultSlotMinutes(CancellationToken ct) => Math.Clamp(await settings.Get(SlotDefaultMinutes, 50, ct), 10, 240);
     public async Task<int> ConsentVersion(CancellationToken ct) => Math.Max(1, await settings.Get(ConsentVersionKey, 1, ct));
-    public async Task<int> MinGroup(CancellationToken ct) => Math.Max(2, await settings.Get(StatsMinGroup, 5, ct));
-    public async Task<int> Years(CancellationToken ct) => Math.Max(1, await settings.Get(RetentionYears, 3, ct));
+    // Жорсткі нижні межі (TDD «Зміни після рев'ю»): Settings пише роль hrm_app, тож змінити їх може будь-хто з доступом до
+    // settings.setting. Послабити захист (поріг агрегатів, строки) значенням у БД не можна — лише посилити.
+    public const int MinGroupFloor = 5;
+    public const int RetentionYearsFloor = 3;
+    public const int CancelledRetentionDaysFloor = 90;
+    public const string AutoNoShowDaysKey = "psych.booking.auto-no-show-days";
+
+    public async Task<int> MinGroup(CancellationToken ct) => Math.Max(MinGroupFloor, await settings.Get(StatsMinGroup, 5, ct));
+    public async Task<int> Years(CancellationToken ct) => Math.Max(RetentionYearsFloor, await settings.Get(RetentionYears, 3, ct));
     public async Task<int> NoticeDays(CancellationToken ct) => Math.Max(1, await settings.Get(RetentionNoticeDays, 30, ct));
-    public async Task<int> CancelledDays(CancellationToken ct) => Math.Max(1, await settings.Get(CancelledRetentionDays, 90, ct));
+    public async Task<int> CancelledDays(CancellationToken ct) => Math.Max(CancelledRetentionDaysFloor, await settings.Get(CancelledRetentionDays, 90, ct));
+
+    /// <summary>Через скільки днів після початку запис, що лишився <c>booked</c> без картки, стає «не прийшов» (і далі йде під ретенцію).</summary>
+    public async Task<int> AutoNoShowDays(CancellationToken ct) => Math.Clamp(await settings.Get(AutoNoShowDaysKey, 7, ct), 1, 90);
 
     /// <summary>Зміщення нагадувань у хвилинах: перше — «за день» (<c>day</c>), друге — «за 2 години» (<c>2h</c>).</summary>
     public async Task<(int Day, int TwoHours)> Offsets(CancellationToken ct)
@@ -137,6 +147,8 @@ public sealed class PsychGate(PsychDbContext db, ICurrentUser user)
         var userId = user.UserId ?? throw new NotFoundException("not_found", "Не знайдено.");
         _staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId && s.Active, ct)
             ?? throw new NotFoundException("not_found", "Не знайдено.");
+        // Службові поля й change_log у psych отримують id психолога, не UserId (див. PsychDbContext.StaffActor).
+        db.StaffActor = _staff.Id;
         return _staff;
     }
 
@@ -149,24 +161,28 @@ public sealed class PsychGate(PsychDbContext db, ICurrentUser user)
 
 /// <summary>
 /// Журнал доступу Psychology: рядок додається в той самий DbContext, що й дія, і зберігається однією транзакцією з нею.
-/// Читання без запису журналу не віддається (журнал зберігається до відповіді).
+/// Читання без запису журналу не віддається (журнал зберігається до відповіді). Дії працівника-клієнта (<see cref="ClientKind"/>)
+/// пишуться без UserId і без IP — лише HMAC <c>psych-user</c> (як <c>psych.client.user_hash</c>): відкритий id зв'язав би людину з
+/// записом до психолога без ключа модуля.
 /// </summary>
-public sealed class PsychAccessLogger(PsychDbContext db, ICurrentUser user, IHttpContextAccessor http, TimeProvider time)
+public sealed class PsychAccessLogger(PsychDbContext db, PsychCrypto crypto, ICurrentUser user, IHttpContextAccessor http, TimeProvider time)
 {
     public const string ClientKind = "client";
     public const string SystemKind = "system";
 
     public void Add(string staffKind, string action, string entityType, IEnumerable<Guid> ids, string? reason = null)
     {
+        var client = staffKind == ClientKind;
         db.AccessLog.Add(new PsychAccessLogEntry
         {
-            UserId = user.UserId ?? Guid.Empty,
+            UserId = client ? null : user.UserId,
+            SubjectHash = client && user.UserId is { } id ? crypto.UserHash(id) : null,
             StaffKind = staffKind,
             Action = action,
             EntityType = entityType,
             EntityIds = ids.Distinct().ToArray(),
             Reason = reason,
-            Ip = http.HttpContext?.Connection.RemoteIpAddress?.ToString(),
+            Ip = client ? null : http.HttpContext?.Connection.RemoteIpAddress?.ToString(),
             OccurredAt = time.GetUtcNow()
         });
     }

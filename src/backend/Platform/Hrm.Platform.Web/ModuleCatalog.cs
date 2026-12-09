@@ -40,8 +40,8 @@ public static class ModuleCatalog
         services.AddSingleton(new PermissionCatalog(All.SelectMany(m => m.Permissions).ToList()));
         services.AddSingleton(new FeatureCatalog(All.SelectMany(m => m.Features).ToList()));
         foreach (var module in All) module.AddServices(services, configuration);
-        // Гранти hrm_app обходять усі схеми БД, окрім ізольованих: новий модуль не потребує правок тут.
-        services.AddSingleton(sp => AppRoleGrants.Create(sp.GetServices<IsolatedSchemaRole>()));
+        // Гранти hrm_app — allow-list схем каталогу й платформи (без ізольованих): новий модуль отримує їх реєстрацією тут.
+        services.AddSingleton(sp => AppRoleGrants.Create(All.Select(m => m.Schema).Concat(MigrationRunner.ExtraSchemas), sp.GetServices<IsolatedSchemaRole>()));
         return services;
     }
 

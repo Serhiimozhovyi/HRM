@@ -14,6 +14,9 @@ public sealed record UpdateConsultationRequest(
 
 public sealed record NotesRequest(string? Notes, uint? Version);
 
+/// <summary>Читання нотаток: причина (≥ 10 символів) обов'язкова лише головному для чужої картки; передається в тілі, не в URL.</summary>
+public sealed record ReadNotesRequest(string? Reason);
+
 public sealed record ConsultationDto(
     Guid Id, Guid? BookingId, ClientView Client, Guid StaffId, string StaffName, DateOnly HeldOn, DateTimeOffset StartsAt, string Format,
     string VisitType, string Category, string? TopicCode, string? VeteranStage, int? DurationMin, string Status, bool HasNotes,
@@ -64,6 +67,8 @@ public sealed class ConsultationService(
         var me = await gate.RequireStaff(ct);
         var sources = new[] { request.BookingId is not null, request.ClientId is not null, request.PersonId is not null, request.ManualClient is not null };
         if (sources.Count(s => s) != 1) throw PsychErrors.Invalid("Вкажіть рівно одне з: bookingId, clientId, personId, manualClient.");
+        // Дата звернення без запису — до створення клієнта: невалідний запит не лишає «осиротілого» клієнта.
+        if (request.BookingId is null && request.StartsAt is { } manualStart) await EnsureHeldOn(manualStart, null, ct);
         var consent = await settings.ConsentVersion(ct);
         var now = time.GetUtcNow();
 
@@ -72,6 +77,10 @@ public sealed class ConsultationService(
         if (request.BookingId is { } bookingId)
         {
             booking = await db.Bookings.FirstOrDefaultAsync(b => b.Id == bookingId, ct) ?? throw PsychErrors.NotFound();
+            // Картку за записом відкриває лише психолог цього запису (і стає її автором — бачить опис запиту клієнта).
+            // Головний теж не відкриває картку за записом колеги: інакше він отримав би авторські права на нотатки й опис без
+            // причини в журналі. Звернення без запису — через clientId/personId.
+            if (booking.StaffId != me.Id) throw PsychErrors.NotFound();
             if (booking.Status is not (BookingStatuses.Booked or BookingStatuses.Held))
                 throw new AppException("booking_not_active", "За цим записом картку відкрити не можна.", StatusCodes.Status409Conflict);
             if (await db.Consultations.AnyAsync(c => c.BookingId == bookingId, ct))
@@ -151,6 +160,7 @@ public sealed class ConsultationService(
         if (request.VeteranStage is { } stage && !VeteranStages.All.Contains(stage)) throw PsychErrors.Invalid("Невідомий етап шляху ветерана.");
         if (request.VeteranStage is not null && category != ClientCategories.Veteran) throw PsychErrors.Invalid("Етап шляху вказується лише для ветерана.");
         if (request.DurationMin is < 1 or > 600) throw PsychErrors.Invalid("Тривалість — від 1 до 600 хвилин.");
+        if (request.StartsAt is { } changed && changed != c.StartsAt) await EnsureHeldOn(changed, c.BookingId, ct);
 
         db.Entry(c).Property<uint>("xmin").OriginalValue = request.Version;
         c.UpdateMeta(BookingRules.KyivDate(startsAt), startsAt, format, visitType, category, request.TopicCode ?? c.TopicCode,
@@ -214,6 +224,21 @@ public sealed class ConsultationService(
         await log.Write(me.Kind, AccessActions.View, "client", [clientId], ct);
         return new ClientHistoryDto(clients.Describe(client),
             rows.Select(r => new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
+    }
+
+    /// <summary>
+    /// Дата консультації не в майбутньому (за Києвом) і, якщо є запис, не далі ніж ±1 день від його дати: від <c>held_on</c>
+    /// рахується ретенція, тож дата в майбутньому продовжила б зберігання картки поза строк.
+    /// </summary>
+    private async Task EnsureHeldOn(DateTimeOffset startsAt, Guid? bookingId, CancellationToken ct)
+    {
+        var heldOn = BookingRules.KyivDate(startsAt);
+        if (heldOn > BookingRules.KyivDate(time.GetUtcNow()))
+            throw new AppException("held_on_in_future", "Дата консультації не може бути в майбутньому.");
+        if (bookingId is { } id
+            && await db.Bookings.AsNoTracking().Where(b => b.Id == id).Select(b => (DateTimeOffset?)b.StartsAt).FirstOrDefaultAsync(ct) is { } bookedAt
+            && Math.Abs(heldOn.DayNumber - BookingRules.KyivDate(bookedAt).DayNumber) > 1)
+            throw new AppException("held_on_far_from_booking", "Дата консультації має збігатися з датою запису (±1 день).");
     }
 
     private async Task<ConsultationDto> ToDto(Consultation c, Staff me, CancellationToken ct)

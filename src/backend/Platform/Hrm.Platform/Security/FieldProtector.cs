@@ -54,6 +54,12 @@ public static class BlindIndexPurposes
 
     /// <summary>Психологія: зв'язок клієнта з особою Org (HMAC від org.person.id); ключ домену <c>psych</c>.</summary>
     public const string PsychPerson = "psych-person";
+
+    /// <summary>Психологія: непрозорий ключ дедуплікації сповіщення (id запису + вид + одержувач); ключ домену <c>psych</c>.</summary>
+    public const string PsychNotify = "psych-notify";
+
+    /// <summary>Психологія: sub головного психолога з конфігурації в журналі доступу (bootstrap); ключ домену <c>psych</c>.</summary>
+    public const string PsychSubject = "psych-subject";
 }
 
 public sealed class FieldProtectionOptions

@@ -20,6 +20,10 @@ namespace Hrm.Modules.Access.Migrations
 
             // Ролі психологічної служби закріплені за модулем Psychology (managed_by): адміністратор їх не призначає й не редагує.
             // Ізольовані дозволи psych.* належать лише цим ролям, окрім psych.booking.self (employee) і psych.stats.read (hrbp, hr_admin).
+            // Роль psychologist існувала й раніше, і адміністратор міг призначити її через Access. Такі призначення зроблено не потоком
+            // головного психолога (IModuleRoleAssignments), тож вони знімаються, поки роль ще не закріплена за модулем (один раз).
+            // Доступу вони й так не давали (другий замок — рядок psych.staff), але дозвіл psych.workspace у токені не має лишатися.
+            migrationBuilder.Sql(@"delete from access.role_assignment where role_id in (select id from access.role where code = 'psychologist' and managed_by is null);");
             migrationBuilder.Sql(@"update access.role set managed_by = 'Psychology' where code = 'psychologist';");
             migrationBuilder.Sql(@"insert into access.role (id, code, name, is_system, managed_by, created_at) values (md5('access.role:psych_lead')::uuid, 'psych_lead', 'Головний психолог', true, 'Psychology', now()) on conflict (code) do nothing;");
             migrationBuilder.Sql(@"insert into access.role_permission (role_id, permission_code)

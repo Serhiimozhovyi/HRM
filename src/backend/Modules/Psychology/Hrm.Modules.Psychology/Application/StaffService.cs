@@ -1,6 +1,7 @@
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Psychology.Domain;
 using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Configuration;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,9 @@ public sealed record StaffDto(
     Guid Id, Guid UserId, string Kind, string DisplayName, IReadOnlyList<string> Formats, string? OfficeLocation, string? About, bool Active);
 
 public sealed record TeamMemberDto(Guid Id, string Name, string Kind);
+
+/// <summary>Користувач HRM для додавання до складу служби: лише id та ім'я.</summary>
+public sealed record StaffCandidateDto(Guid UserId, string Name);
 
 /// <summary>Склад служби: головний психолог додає й деактивує психологів; роль у Access видає лише Psychology (<see cref="IModuleRoleAssignments"/>).</summary>
 public sealed class StaffService(
@@ -51,6 +55,14 @@ public sealed class StaffService(
             .Select(s => new TeamMemberDto(s.Id, s.DisplayName, s.Kind)).ToListAsync(ct);
     }
 
+    /// <summary>Пошук користувача HRM для додавання до служби (лише головний): ≥ 2 символи, до 20 результатів, лише id та ім'я.</summary>
+    public async Task<IReadOnlyList<StaffCandidateDto>> SearchUsers(string? query, CancellationToken ct)
+    {
+        await gate.RequireLead(ct);
+        if (query is null || query.Trim().Length < 2) throw new AppException("query_too_short", "Запит — щонайменше 2 символи.");
+        return (await access.SearchUsers(query.Trim(), 20, ct)).Select(u => new StaffCandidateDto(u.UserId, u.Name)).ToList();
+    }
+
     public async Task<StaffDto> Add(AddStaffRequest request, CancellationToken ct)
     {
         var me = await gate.RequireLead(ct);
@@ -80,16 +92,29 @@ public sealed class StaffService(
     public async Task Deactivate(Guid staffId, CancellationToken ct)
     {
         var me = await gate.RequireLead(ct);
-        var staff = await db.Staff.FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw PsychErrors.NotFound();
-        if (!staff.Active) return;
-        if (staff.IsLead && await db.Staff.CountAsync(s => s.Active && s.Kind == StaffKinds.Lead, ct) <= 1)
-            throw new AppException("last_lead", "Не можна деактивувати останнього головного психолога.", StatusCodes.Status409Conflict);
-        staff.Deactivate(me.UserId, time.GetUtcNow());
-        log.Add(me.Kind, AccessActions.Update, "staff", [staff.Id]);
-        await db.SaveChangesAsync(ct);
-        await roles.Set(Module, staff.UserId, PsychologistRole, false, ct);
-        await roles.Set(Module, staff.UserId, LeadRole, false, ct);
+        Guid userId;
+        // Перевірка «останній головний» і деактивація — під одним advisory-замком: два головні, що одночасно деактивують одне
+        // одного, інакше обидва пройшли б перевірку й лишили б службу без головного.
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await LockLeads(db, ct);
+            var staff = await db.Staff.FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw PsychErrors.NotFound();
+            if (!staff.Active) return;
+            if (staff.IsLead && await db.Staff.CountAsync(s => s.Active && s.Kind == StaffKinds.Lead, ct) <= 1)
+                throw new AppException("last_lead", "Не можна деактивувати останнього головного психолога.", StatusCodes.Status409Conflict);
+            staff.Deactivate(me.UserId, time.GetUtcNow());
+            log.Add(me.Kind, AccessActions.Update, "staff", [staff.Id]);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            userId = staff.UserId;
+        }
+        await roles.Set(Module, userId, PsychologistRole, false, ct);
+        await roles.Set(Module, userId, LeadRole, false, ct);
     }
+
+    /// <summary>Серіалізує зміни складу головних психологів (деактивація, bootstrap) у межах транзакції.</summary>
+    internal static Task<int> LockLeads(PsychDbContext db, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtextextended('psych.staff.lead', 0))", ct);
 
     /// <summary>Профіль: свій — будь-який психолог, чужий — головний.</summary>
     public async Task<StaffDto> UpdateProfile(Guid? staffId, UpdateStaffRequest request, CancellationToken ct)
@@ -119,12 +144,17 @@ public sealed class StaffService(
 }
 
 /// <summary>
-/// Перший головний психолог із конфігурації (<c>Psychology:BootstrapLeads</c> — sub із Keycloak; зміна лише PR з рев'ю): створює
-/// відсутні рядки staff і видає роль, з записом у <c>psych.change_log</c> і <c>psych.access_log</c>. Ідемпотентно.
+/// Перший головний психолог із конфігурації (<c>Psychology:BootstrapLeads</c> — sub із Keycloak). Список читається <b>лише з
+/// JSON-файлів</b> <c>Hrm.Configuration</c> (<see cref="ReviewedConfiguration"/>, зміна — PR з рев'ю): Key Vault, змінні
+/// середовища й аргументи його не задають. Діє лише коли в службі немає жодного активного головного (службу «загублено»):
+/// наявний головний не може бути підмінений чи доповнений конфігурацією. Створення пишеться в <c>psych.change_log</c> і
+/// <c>psych.access_log</c> (HMAC sub, без UserId) і попередженням у журнал застосунку. Ідемпотентно; кілька реплік Web
+/// серіалізуються advisory-замком.
 /// </summary>
 public sealed class PsychBootstrap(
     IServiceProvider services, IConfiguration configuration, PsychAvailability availability, ILogger<PsychBootstrap> log)
 {
+    public const string Section = "Psychology:BootstrapLeads";
     public const string DefaultName = "Головний психолог";
     private static readonly SemaphoreSlim Serial = new(1, 1);
 
@@ -137,42 +167,57 @@ public sealed class PsychBootstrap(
 
     private async Task<int> RunCore(CancellationToken ct)
     {
-        var subjects = configuration.GetSection("Psychology:BootstrapLeads").Get<string[]>()?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToArray() ?? [];
-        if (subjects.Length == 0) return 0;
+        var subjects = ReviewedConfiguration.GetArray(configuration, Section);
+        var anySource = configuration.GetSection(Section).Get<string[]>()?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray() ?? [];
+        if (anySource.Except(subjects).Any())
+            log.LogWarning("Psychology:BootstrapLeads: значення не з JSON-файлів конфігурації (Key Vault, змінні середовища) проігноровано — лише PR у Hrm.Configuration");
+        if (subjects.Count == 0) return 0;
         if (await availability.Problem(ct) is { } problem)
         {
             log.LogWarning("Bootstrap головних психологів відкладено: модуль недоступний ({Problem})", problem);
             return 0;
         }
 
-        var created = 0;
-        foreach (var subject in subjects)
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<PsychDbContext>();
+        var crypto = sp.GetRequiredService<PsychCrypto>();
+        var roles = sp.GetRequiredService<IModuleRoleAssignments>();
+        var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
+        var assigned = new List<Guid>();
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            await using var scope = services.CreateAsyncScope();
-            var sp = scope.ServiceProvider;
-            var db = sp.GetRequiredService<PsychDbContext>();
-            var roles = sp.GetRequiredService<IModuleRoleAssignments>();
-            var userId = await roles.EnsureUser(subject, DefaultName, ct);
-            var staff = await db.Staff.FirstOrDefaultAsync(s => s.UserId == userId, ct);
-            if (staff is null)
+            await StaffService.LockLeads(db, ct);
+            if (await db.Staff.AnyAsync(s => s.Active && s.Kind == StaffKinds.Lead, ct)) return 0;
+            foreach (var subject in subjects)
             {
-                staff = new Staff(userId, StaffKinds.Lead, DefaultName, null);
-                db.Staff.Add(staff);
+                var userId = await roles.EnsureUser(subject, DefaultName, ct);
+                var staff = await db.Staff.FirstOrDefaultAsync(s => s.UserId == userId, ct);
+                if (staff is null)
+                {
+                    staff = new Staff(userId, StaffKinds.Lead, DefaultName, null);
+                    db.Staff.Add(staff);
+                }
+                else staff.Activate(StaffKinds.Lead);
                 db.AccessLog.Add(new PsychAccessLogEntry
                 {
-                    UserId = Guid.Empty, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Create, EntityType = "staff",
-                    EntityIds = [staff.Id], Reason = "bootstrap", OccurredAt = sp.GetRequiredService<TimeProvider>().GetUtcNow()
+                    UserId = null, SubjectHash = crypto.SubjectHash(subject), StaffKind = PsychAccessLogger.SystemKind,
+                    Action = AccessActions.Create, EntityType = "staff", EntityIds = [staff.Id], Reason = "bootstrap", OccurredAt = now
                 });
-                await db.SaveChangesAsync(ct);
-                created++;
+                assigned.Add(userId);
             }
-            if (staff.Active) await roles.Set(StaffService.Module, userId, StaffService.RoleOf(staff.Kind), true, ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
-        if (created > 0) log.LogInformation("Bootstrap: створено головних психологів — {Count}", created);
-        return created;
+        foreach (var userId in assigned)
+        {
+            await roles.Set(StaffService.Module, userId, StaffService.LeadRole, true, ct);
+            await roles.Set(StaffService.Module, userId, StaffService.PsychologistRole, false, ct);
+        }
+        log.LogWarning("Bootstrap: у службі не було активного головного психолога — призначено з конфігурації: {Count}", assigned.Count);
+        return assigned.Count;
     }
 }
-
 /// <summary>Web: після старту застосунку (міграції вже мають бути застосовані) повторює bootstrap, поки не вдасться.</summary>
 public sealed class PsychBootstrapService(PsychBootstrap bootstrap, ILogger<PsychBootstrapService> log) : BackgroundService
 {

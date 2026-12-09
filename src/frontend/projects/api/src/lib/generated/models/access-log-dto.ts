@@ -9,5 +9,5 @@ export interface AccessLogDto {
   occurredAt: string;
   reason: (string | null);
   staffKind: string;
-  userId: string;
+  userId: (string | null);
 }

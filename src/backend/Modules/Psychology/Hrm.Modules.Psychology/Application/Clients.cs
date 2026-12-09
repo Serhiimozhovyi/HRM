@@ -36,6 +36,20 @@ public sealed class ClientService(
             return existing;
         }
 
+        // Психолог міг раніше завести цього працівника за особою Org (звернення без запису): той самий клієнт, а не новий рядок —
+        // інакше унікальний person_hash дав би 500 на кожен самозапис.
+        if (employeeId is { } personId && await db.Clients.FirstOrDefaultAsync(c => c.PersonHash == crypto.PersonHash(personId), ct) is { } byPerson)
+        {
+            // Особа вже прив'язана до іншого облікового запису: не зливаємо чужі записи, просимо звернутись до психолога.
+            if (byPerson.UserHash is not null)
+                throw new AppException("client_conflict", "Не вдалося записатися: зверніться до психолога служби.", StatusCodes.Status409Conflict);
+            byPerson.AttachUser(crypto.UserHash(userId), crypto.ProtectJson("client", byPerson.Id, "identity", new ClientIdentity(userId, personId)));
+            if (byPerson.ConsentVersion < consentVersion || byPerson.ConsentSource != ConsentSources.SelfService)
+                byPerson.AcceptConsent(consentVersion, now, ConsentSources.SelfService);
+            await db.SaveChangesAsync(ct);
+            return byPerson;
+        }
+
         var name = (await access.GetUsers([userId], ct)).FirstOrDefault()?.Name ?? "Працівник";
         var card = employeeId is { } person ? await org.GetCard(person, ct) : null;
         var client = new Client(crypto.UserHash(userId), person_hash(employeeId), card?.EnterpriseId, ClientCategories.Employee, consentVersion, now, ConsentSources.SelfService);

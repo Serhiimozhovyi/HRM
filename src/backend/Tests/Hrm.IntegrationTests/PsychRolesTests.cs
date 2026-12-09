@@ -103,21 +103,6 @@ public class PsychRolesTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task A_module_added_on_another_branch_gets_app_grants_without_script_edits_but_not_public_ones()
-    {
-        try
-        {
-            await fx.Exec("create schema zz_newmodule; create table zz_newmodule.thing (id int primary key, note text); create sequence zz_newmodule.seq;");
-            await MigrationRunner.Run(fx.BuildMigrator());
-
-            await fx.ExecAs(fx.AppConnectionString, "insert into zz_newmodule.thing (id, note) values (1, 'x'); update zz_newmodule.thing set note = 'y'; select nextval('zz_newmodule.seq'); delete from zz_newmodule.thing");
-            (await Denied(fx.PublicConnectionString, "select count(*) from zz_newmodule.thing")).ShouldBe("42501");
-            (await Denied(fx.PsychConnectionString, "select count(*) from zz_newmodule.thing")).ShouldBe("42501");
-        }
-        finally { await fx.Exec("drop schema if exists zz_newmodule cascade"); }
-    }
-
-    [Fact]
     public async Task Broken_matrix_stops_the_migrator_and_psych_endpoints_answer_503_while_the_rest_works()
     {
         var lead = await _psych.Lead();

@@ -36,6 +36,7 @@ public static class RoleMatrix
             if (tables > 0) problems.Add($"Роль {role} має права на {tables} об'єктів схеми {spec.Schema}.");
             if (await Exists(connection, spec.Role) && await Flag(connection, "select pg_has_role(@r, @s, 'member')", role, spec.Role, ct))
                 problems.Add($"Роль {role} є членом ролі {spec.Role}.");
+            await OwnerMembership(connection, role, spec.Schema, problems, ct);
         }
         return problems;
     }
@@ -87,7 +88,59 @@ public static class RoleMatrix
         }
         if (await Exists(connection, appRole) && await Flag(connection, "select pg_has_role(@r, @s, 'member')", role, appRole, ct))
             problems.Add($"Роль {role} є членом ролі {appRole}.");
+        await OwnerMembership(connection, role, spec.Schema, problems, ct);
+        problems.AddRange(await ForeignAclHolders(connection, spec, ct));
         return problems;
+    }
+
+    /// <summary>
+    /// Хто, крім власника схеми й ролі модуля, має будь-який запис ACL в ізольованій схемі (схема, таблиці, колонки, функції,
+    /// типові права) або є членом ролі модуля. Будь-який такий запис — порушення: скрипт грантів модуля їх знімає.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ForeignAclHolders(NpgsqlConnection connection, IsolatedSchemaRole spec, CancellationToken ct)
+    {
+        const string sql = """
+            with owner as (select nspowner as oid from pg_namespace where nspname = @s),
+            acl as (
+              select (aclexplode(n.nspacl)).grantee as grantee from pg_namespace n where n.nspname = @s and n.nspacl is not null
+              union all
+              select (aclexplode(c.relacl)).grantee from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = @s and c.relacl is not null
+              union all
+              select (aclexplode(a.attacl)).grantee from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname = @s and a.attacl is not null
+              union all
+              select (aclexplode(p.proacl)).grantee from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = @s and p.proacl is not null
+              union all
+              select (aclexplode(d.defaclacl)).grantee from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace where n.nspname = @s
+            )
+            select distinct coalesce(r.rolname, 'PUBLIC') from acl
+            left join pg_roles r on r.oid = acl.grantee
+            where acl.grantee <> (select oid from owner) and coalesce(r.rolname, 'PUBLIC') <> @r
+            union
+            select distinct m.rolname from pg_auth_members am
+            join pg_roles g on g.oid = am.roleid and g.rolname = @r
+            join pg_roles m on m.oid = am.member
+            where not m.rolsuper and m.oid <> (select oid from owner) and pg_has_role(m.oid, g.oid, 'USAGE')
+            """;
+        var problems = new List<string>();
+        await using var cmd = new NpgsqlCommand(sql, connection);
+        cmd.Parameters.AddWithValue("r", spec.Role);
+        cmd.Parameters.AddWithValue("s", spec.Schema);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            problems.Add($"Роль {reader.GetString(0)} має права в схемі {spec.Schema} або членство в {spec.Role} (дозволено лише власнику й {spec.Role}).");
+        return problems;
+    }
+
+    /// <summary>Роль хоста не може бути членом власника ізольованої схеми: членство дає всі права власника.</summary>
+    private static async Task OwnerMembership(NpgsqlConnection connection, string role, string schema, List<string> problems, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            select coalesce((select pg_has_role(@r, n.nspowner, 'member') from pg_namespace n where n.nspname = @s), false)
+            """, connection);
+        cmd.Parameters.AddWithValue("r", role);
+        cmd.Parameters.AddWithValue("s", schema);
+        if ((bool)(await cmd.ExecuteScalarAsync(ct))!) problems.Add($"Роль {role} є членом власника схеми {schema}.");
     }
 
     /// <summary>Усі порушення матриці за іменами ролей (для Hrm.Migrator).</summary>
@@ -119,8 +172,14 @@ public static class RoleMatrix
 
     private static async Task Common(NpgsqlConnection connection, string role, List<string> problems, CancellationToken ct)
     {
-        if (await Flag(connection, "select coalesce((select rolsuper or rolbypassrls from pg_roles where rolname = @r), false)", role, null, ct))
-            problems.Add($"Роль {role} має SUPERUSER або BYPASSRLS.");
+        if (await Flag(connection, "select coalesce((select rolsuper or rolbypassrls or rolcreaterole from pg_roles where rolname = @r), false)", role, null, ct))
+            problems.Add($"Роль {role} має SUPERUSER, BYPASSRLS або CREATEROLE.");
+        // PostgreSQL 14+: вбудовані ролі читання/запису всіх даних обходять гранти на схеми.
+        if (await Flag(connection, """
+                select coalesce((select pg_has_role(@r, to_regrole('pg_read_all_data'), 'member') where to_regrole('pg_read_all_data') is not null), false)
+                    or coalesce((select pg_has_role(@r, to_regrole('pg_write_all_data'), 'member') where to_regrole('pg_write_all_data') is not null), false)
+                """, role, null, ct))
+            problems.Add($"Роль {role} є членом pg_read_all_data або pg_write_all_data.");
         if (await Flag(connection, """
                 select exists (select 1 from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = @r)
                     or exists (select 1 from pg_class c join pg_roles r on r.oid = c.relowner where r.rolname = @r)

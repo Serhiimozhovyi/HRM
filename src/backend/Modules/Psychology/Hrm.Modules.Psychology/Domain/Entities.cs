@@ -94,6 +94,13 @@ public sealed class Client : Entity
 
     public void SetEnterprise(Guid? enterpriseId) => EnterpriseId = enterpriseId;
 
+    /// <summary>Клієнт, якого раніше завів психолог за особою Org, сам записався: прив'язка до користувача HRM (HMAC і нова ідентичність).</summary>
+    public void AttachUser(string userHash, string identityProtected)
+    {
+        UserHash = userHash;
+        IdentityProtected = identityProtected;
+    }
+
     public void AcceptConsent(int version, DateTimeOffset at, string source)
     {
         ConsentVersion = version;
@@ -284,7 +291,11 @@ public sealed class Topic : Entity
 public sealed class PsychAccessLogEntry
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
-    public Guid UserId { get; set; }
+    /// <summary>Психолог (UserId); для дій клієнта й системи — null (див. <see cref="SubjectHash"/>).</summary>
+    public Guid? UserId { get; set; }
+
+    /// <summary>HMAC <c>psych-user</c> працівника-клієнта (дії самозапису) або <c>psych-subject</c> sub з конфігурації (bootstrap).</summary>
+    public string? SubjectHash { get; set; }
     public string StaffKind { get; set; } = "";
     public string Action { get; set; } = "";
     public string EntityType { get; set; } = "";

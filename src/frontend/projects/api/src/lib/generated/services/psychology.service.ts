@@ -47,8 +47,6 @@ import { getPsychConsent } from '../fn/psychology/get-psych-consent';
 import { GetPsychConsent$Params } from '../fn/psychology/get-psych-consent';
 import { getPsychConsultation } from '../fn/psychology/get-psych-consultation';
 import { GetPsychConsultation$Params } from '../fn/psychology/get-psych-consultation';
-import { getPsychConsultationNotes } from '../fn/psychology/get-psych-consultation-notes';
-import { GetPsychConsultationNotes$Params } from '../fn/psychology/get-psych-consultation-notes';
 import { getPsychDashboard } from '../fn/psychology/get-psych-dashboard';
 import { GetPsychDashboard$Params } from '../fn/psychology/get-psych-dashboard';
 import { getPsychSchedule } from '../fn/psychology/get-psych-schedule';
@@ -80,16 +78,21 @@ import { NotesDto } from '../models/notes-dto';
 import { PatternResult } from '../models/pattern-result';
 import { PendingRetentionDto } from '../models/pending-retention-dto';
 import { PublicStaffDto } from '../models/public-staff-dto';
+import { readPsychConsultationNotes } from '../fn/psychology/read-psych-consultation-notes';
+import { ReadPsychConsultationNotes$Params } from '../fn/psychology/read-psych-consultation-notes';
 import { reschedulePsychBooking } from '../fn/psychology/reschedule-psych-booking';
 import { ReschedulePsychBooking$Params } from '../fn/psychology/reschedule-psych-booking';
 import { ScheduleItemDtoList } from '../models/schedule-item-dto-list';
 import { searchPsychOrgEmployees } from '../fn/psychology/search-psych-org-employees';
 import { SearchPsychOrgEmployees$Params } from '../fn/psychology/search-psych-org-employees';
+import { searchPsychStaffCandidates } from '../fn/psychology/search-psych-staff-candidates';
+import { SearchPsychStaffCandidates$Params } from '../fn/psychology/search-psych-staff-candidates';
 import { setPsychConsultationNotes } from '../fn/psychology/set-psych-consultation-notes';
 import { SetPsychConsultationNotes$Params } from '../fn/psychology/set-psych-consultation-notes';
 import { setPsychMeetingLink } from '../fn/psychology/set-psych-meeting-link';
 import { SetPsychMeetingLink$Params } from '../fn/psychology/set-psych-meeting-link';
 import { SlotDto } from '../models/slot-dto';
+import { StaffCandidateDto } from '../models/staff-candidate-dto';
 import { StaffDto } from '../models/staff-dto';
 import { StatsDto } from '../models/stats-dto';
 import { TeamMemberDto } from '../models/team-member-dto';
@@ -674,28 +677,28 @@ export class PsychologyService extends BaseService {
     );
   }
 
-  /** Path part for operation `getPsychConsultationNotes()` */
-  static readonly GetPsychConsultationNotesPath = '/api/v1/psych/consultations/{id}/notes';
+  /** Path part for operation `readPsychConsultationNotes()` */
+  static readonly ReadPsychConsultationNotesPath = '/api/v1/psych/consultations/{id}/notes/read';
 
   /**
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
-   * To access only the response body, use `getPsychConsultationNotes()` instead.
+   * To access only the response body, use `readPsychConsultationNotes()` instead.
    *
-   * This method doesn't expect any request body.
+   * This method sends `application/json` and handles request body of type `application/json`.
    */
-  getPsychConsultationNotes$Response(params: GetPsychConsultationNotes$Params, context?: HttpContext): Observable<StrictHttpResponse<NotesDto>> {
-    const obs = getPsychConsultationNotes(this.http, this.rootUrl, params, context);
+  readPsychConsultationNotes$Response(params: ReadPsychConsultationNotes$Params, context?: HttpContext): Observable<StrictHttpResponse<NotesDto>> {
+    const obs = readPsychConsultationNotes(this.http, this.rootUrl, params, context);
     return obs;
   }
 
   /**
    * This method provides access only to the response body.
-   * To access the full response (for headers, for example), `getPsychConsultationNotes$Response()` instead.
+   * To access the full response (for headers, for example), `readPsychConsultationNotes$Response()` instead.
    *
-   * This method doesn't expect any request body.
+   * This method sends `application/json` and handles request body of type `application/json`.
    */
-  getPsychConsultationNotes(params: GetPsychConsultationNotes$Params, context?: HttpContext): Observable<NotesDto> {
-    const resp = this.getPsychConsultationNotes$Response(params, context);
+  readPsychConsultationNotes(params: ReadPsychConsultationNotes$Params, context?: HttpContext): Observable<NotesDto> {
+    const resp = this.readPsychConsultationNotes$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<NotesDto>): NotesDto => r.body)
     );
@@ -968,6 +971,33 @@ export class PsychologyService extends BaseService {
     const resp = this.addPsychStaff$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<StaffDto>): StaffDto => r.body)
+    );
+  }
+
+  /** Path part for operation `searchPsychStaffCandidates()` */
+  static readonly SearchPsychStaffCandidatesPath = '/api/v1/psych/staff/candidates';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `searchPsychStaffCandidates()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  searchPsychStaffCandidates$Response(params?: SearchPsychStaffCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StaffCandidateDto>>> {
+    const obs = searchPsychStaffCandidates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `searchPsychStaffCandidates$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  searchPsychStaffCandidates(params?: SearchPsychStaffCandidates$Params, context?: HttpContext): Observable<Array<StaffCandidateDto>> {
+    const resp = this.searchPsychStaffCandidates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StaffCandidateDto>>): Array<StaffCandidateDto> => r.body)
     );
   }
 

@@ -15,9 +15,15 @@ PredProd/Prod для хостів, особливо для публічного 
 
 Скрипти грантів (`AppRoleGrants`, `PsychRoleGrants`) Мігратор виконує при кожному запуску й одразу перевіряє матрицю через
 `has_schema_privilege`/`has_table_privilege`; порушення (напр. `hrm_app` має права на `psych`, `hrm_psych` бачить `recruit`,
-роль — власник таблиць чи superuser) **зупиняють деплой**. Hrm.Web і Worker повторюють перевірку під своїми підключеннями:
-при порушенні ендпоінти `/api/v1/psych` відповідають 503 `psych_isolation_broken`, джоби Psychology не працюють, решта
-застосунку працює. Скрипт `hrm_app` обходить усі схеми, тож нові модулі (напр. `onboard`) не потребують окремих грантів.
+роль — власник таблиць, superuser, `BYPASSRLS` чи `CREATEROLE`, член власника схеми `psych`, `pg_read_all_data` чи
+`pg_write_all_data`; будь-яка інша роль із записом ACL у `psych` чи членством у `hrm_psych`) **зупиняють деплой**.
+`PsychRoleGrants` знімає права в `psych` з **кожної** ролі, окрім власника й `hrm_psych` (не лише з `hrm_app`/`hrm_public`),
+тож разове ручне `grant … on psych.*` прибере наступний запуск Мігратора; членства в ролях він не знімає — їх прибирає DBA.
+Hrm.Web і Worker повторюють перевірку під своїми підключеннями: при порушенні ендпоінти `/api/v1/psych` відповідають 503
+`psych_isolation_broken`, джоби Psychology пропускаються з попередженням у журналі, решта застосунку працює. Скрипт `hrm_app`
+видає права лише в схемах зі списку модулів `ModuleCatalog` і платформних (`platform`, `audit`, `settings`, `hangfire` тощо),
+власник яких — роль мігратора: новий модуль отримує гранти, щойно його зареєстровано в каталозі; схема, створена вручну
+чи іншою роллю, — ні. Тож у ролей хостів не повинно бути `CREATEROLE`, а роль мігратора не повинна бути членом `hrm_app`/`hrm_psych`.
 
 Що робить DBA один раз на середовище (без `CREATEROLE` у `hrm_migrator` — ролі створює DBA, інакше Мігратор створить їх сам без входу):
 
@@ -28,14 +34,21 @@ grant connect on database <db> to hrm_app, hrm_psych;
 -- hrm_migrator: власник БД/схем; без SUPERUSER
 ```
 
-Секрети Psychology (Key Vault, префікс `hrm--`, ті самі хости Web/Worker/Migrator; `Hrm.Public` їх не отримує):
+Секрети Psychology (Key Vault, префікс `hrm--`; отримують лише Hrm.Web і Hrm.Worker). Hrm.Migrator секретів
+`hrm--Psychology--*` і `hrm--ConnectionStrings--HrmPsych` не завантажує (`HrmKeyVaultSecretManager.MigratorExcluded`): він
+працює роллю-власником і даних `psych` не розшифровує. `Hrm.Public` їх теж не отримує (лише `hrm-public--`):
 
 | Секрет | Що це |
 |---|---|
-| `hrm--ConnectionStrings--HrmPsych` | Рядок ролі `hrm_psych` |
+| `hrm--ConnectionStrings--HrmPsych` | Рядок ролі `hrm_psych` (Web, Worker) |
 | `hrm--ConnectionStrings--HrmMigrator` | Рядок ролі `hrm_migrator` (лише Migrator) |
-| `hrm--Psychology--Encryption--FieldKey`, `...FieldKeyVersion`, `...RetiredFieldKeys--<версія>`, `...BlindIndexKey` | Власні ключі модуля, **інші**, ніж `hrm--Encryption--*` (HKDF-домен `psych`) |
-| `hrm--Psychology--BootstrapLeads--0`, `--1`, … | `sub` із Keycloak перших головних психологів (зміна лише PR з рев'ю) |
+| `hrm--Psychology--Encryption--FieldKey`, `...FieldKeyVersion`, `...RetiredFieldKeys--<версія>`, `...BlindIndexKey` | Власні ключі модуля, **інші**, ніж `hrm--Encryption--*` (HKDF-домен `psych`; Web, Worker) |
+
+**Перші головні психологи — не секрет і не в Key Vault.** `Psychology:BootstrapLeads` (масив `sub` із Keycloak) задається лише
+у JSON-файлі середовища в `Hrm.Configuration` (`appsettings.<середовище>.json`) PR з рев'ю власника продукту. Застосунок читає
+його лише з JSON-файлів: значення з Key Vault, змінних середовища чи аргументів ігнорується (попередження в журналі), як і
+юридичний замок AI. Bootstrap діє лише тоді, коли в службі немає жодного активного головного психолога: наявного головного
+конфігурація не підмінює й не доповнює. Призначення пишеться в `psych.access_log` (HMAC sub, без UserId) і попередженням у журнал.
 
 Без `HrmPsych` або ключів модуль недоступний (503 `psych_unavailable`), решта застосунку працює; тогли `psych*` не вмикаються.
 

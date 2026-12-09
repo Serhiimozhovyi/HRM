@@ -41,8 +41,20 @@ public static class DbRegistration
         services.AddDbContext<TContext>((sp, o) =>
         {
             var name = sp.GetService<MigratorHostMarker>() is null ? connectionStringName : MigratorConnectionStringName;
-            var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(name)
-                ?? throw new InvalidOperationException($"Не задано ConnectionStrings:{name}.");
+            var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(name);
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                // Власний рядок модуля (напр. HrmPsych) може бути не заданий: модуль тоді недоступний (503), а контекст не має
+                // падати вже при створенні — сервіси модуля резолвляться під час прив'язки параметрів, раніше за фільтр 503.
+                // Без рядка контекст кине лише при першому зверненні до БД.
+                if (name == connectionStringName && name != ConnectionStringName)
+                {
+                    o.UseNpgsql(npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", schema)).UseSnakeCaseNamingConvention();
+                    o.AddInterceptors(sp.GetRequiredService<HrmSaveChangesInterceptor>());
+                    return;
+                }
+                throw new InvalidOperationException($"Не задано ConnectionStrings:{name}.");
+            }
             var local = sp.GetService<IHostEnvironment>()?.IsEnvironment("Local") == true;
             Configure(o, WithErrorDetail(connectionString, local), schema);
             o.AddInterceptors(sp.GetRequiredService<HrmSaveChangesInterceptor>());

@@ -8,7 +8,8 @@ namespace Hrm.Platform.Web;
 
 public static class MigrationRunner
 {
-    private static readonly string[] ExtraSchemas = ["hangfire"];
+    /// <summary>Платформні схеми поза модулями каталогу (створює Мігратор): входять і в allow-list грантів hrm_app.</summary>
+    public static IReadOnlyList<string> ExtraSchemas { get; } = ["hangfire"];
 
     /// <summary>Застосовує міграції всіх модулів у порядку каталогу. Помилка зупиняє процес.</summary>
     public static async Task Run(IServiceProvider services, CancellationToken ct = default)

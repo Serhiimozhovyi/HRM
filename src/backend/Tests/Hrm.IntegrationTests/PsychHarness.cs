@@ -97,6 +97,28 @@ public sealed class PsychHarness(HrmFixture fx)
         return await run(scope.ServiceProvider.GetRequiredService<IPsychJobs>());
     }
 
+    /// <summary>Непрозорий ключ дедуплікації сповіщення (HMAC ключем Psychology), як його рахує PsychNotifier.</summary>
+    public string Key(Guid bookingId, string kind, string recipient = PsychNotifier.ClientRecipient)
+    {
+        using var scope = fx.Factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<PsychCrypto>().NotifyKey(bookingId, kind, recipient);
+    }
+
+    public Task<int> Inbox(Guid userId, Guid bookingId, string kind, string recipient = PsychNotifier.ClientRecipient) =>
+        Inbox(userId, Key(bookingId, kind, recipient));
+
+    /// <summary>Працівник з обліковим записом, прив'язаним до вигаданої особи Org (як після імпорту з 1С).</summary>
+    public async Task<(TestUser User, ApiClient Client, Guid PersonId)> NewLinkedEmployee()
+    {
+        var (user, client) = await NewEmployee();
+        var person = Guid.NewGuid();
+        await fx.Exec($"""
+            insert into org.person (id, source, ext_ref, last_name, first_name, created_at) values ('{person}', 'test:psych', '{person:N}', 'Вигаданий', 'Тест{person.ToString("N")[..6]}', now());
+            update access."user" set employee_id = '{person}' where id = '{user.Id}';
+            """);
+        return (user, client, person);
+    }
+
     public Task<int> Inbox(Guid userId, string dedupeKey) =>
         fx.Sql<int>($"select count(*)::int as \"Value\" from notify.inbox_item where user_id = '{userId}' and dedupe_key = '{dedupeKey}'");
 

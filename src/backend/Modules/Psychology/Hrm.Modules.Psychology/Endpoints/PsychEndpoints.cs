@@ -132,8 +132,9 @@ internal static class PsychEndpoints
             .WithName("getPsychConsultation").RequirePermission(perm).RequirePsych();
         g.MapPut("/consultations/{id:guid}", (Guid id, UpdateConsultationRequest r, ConsultationService s, CancellationToken ct) => s.Update(id, r, ct))
             .WithName("updatePsychConsultation").RequirePermission(perm).RequirePsych();
-        g.MapGet("/consultations/{id:guid}/notes", (Guid id, string? reason, ConsultationService s, CancellationToken ct) => s.GetNotes(id, reason, ct))
-            .WithName("getPsychConsultationNotes").RequirePermission(perm).RequirePsych();
+        // POST з тілом, а не GET ?reason=: причина перегляду чужих нотаток не потрапляє в URL (журнали проксі, історія браузера).
+        g.MapPost("/consultations/{id:guid}/notes/read", (Guid id, ReadNotesRequest? r, ConsultationService s, CancellationToken ct) => s.GetNotes(id, r?.Reason, ct))
+            .WithName("readPsychConsultationNotes").RequirePermission(perm).RequirePsych();
         g.MapPut("/consultations/{id:guid}/notes", async (Guid id, NotesRequest r, ConsultationService s, CancellationToken ct) =>
             {
                 await s.SetNotes(id, r, ct);
@@ -163,6 +164,8 @@ internal static class PsychEndpoints
 
         g.MapGet("/staff", (StaffService s, CancellationToken ct) => s.List(ct))
             .WithName("listPsychStaff").RequirePermission(perm).RequirePsych();
+        g.MapGet("/staff/candidates", (string? q, StaffService s, CancellationToken ct) => s.SearchUsers(q, ct))
+            .WithName("searchPsychStaffCandidates").RequirePermission(perm).RequirePsych();
         g.MapPost("/staff", async (AddStaffRequest r, StaffService s, CancellationToken ct) =>
             {
                 var created = await s.Add(r, ct);

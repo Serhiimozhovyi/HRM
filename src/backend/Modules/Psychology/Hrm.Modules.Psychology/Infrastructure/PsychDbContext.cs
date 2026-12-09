@@ -22,6 +22,18 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public override bool AuditValues => false;
     protected override string EventName(Type eventType) => events.NameOf(eventType);
 
+    /// <summary>
+    /// Психолог служби, від імені якого діє запит (ставить <see cref="Application.PsychGate"/>): лише його id (<c>psych.staff.id</c>)
+    /// потрапляє в <c>created_by</c>/<c>updated_by</c> і <c>change_log.user_id</c>. Дії працівника-клієнта (самозапис) і системи —
+    /// <c>null</c> / «client» / «system»: відкритий UserId працівника в <c>psych</c> зв'язав би людину з записом без ключа модуля.
+    /// </summary>
+    public Guid? StaffActor { get; set; }
+
+    public override Guid? StampUser(Guid? userId) => StaffActor;
+
+    public override string AuditUser(Guid? userId) =>
+        StaffActor is { } staff ? $"staff:{staff}" : userId is null ? "system" : "client";
+
     public DbSet<Staff> Staff => Set<Staff>();
     public DbSet<Client> Clients => Set<Client>();
     public DbSet<Slot> Slots => Set<Slot>();
@@ -112,6 +124,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.Property(x => x.EntityType).HasMaxLength(50);
             b.Property(x => x.Reason).HasMaxLength(1000);
             b.Property(x => x.Ip).HasMaxLength(64);
+            b.Property(x => x.SubjectHash).HasMaxLength(64);
             b.HasIndex(x => new { x.UserId, x.OccurredAt });
             b.HasIndex(x => x.OccurredAt);
         });

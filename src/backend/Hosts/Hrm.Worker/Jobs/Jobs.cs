@@ -105,13 +105,39 @@ public sealed class AiRetentionJob(IFeatureToggles toggles, IAiTaskJobs jobs, IL
     }
 }
 
+/// <summary>
+/// Спільне для джоб Psychology: тогл модуля й доступність (ключі, рядок HrmPsych, ізоляція ролей БД) перевіряються до того, як
+/// створюються сервіси модуля (PsychDbContext, ключі). Недоступний модуль — попередження в журнал і пропуск, не виняток.
+/// </summary>
+public abstract class PsychJobBase(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger log)
+{
+    protected IFeatureToggles Toggles => toggles;
+
+    protected async Task<bool> Ready(string job, CancellationToken ct, params string[] extraToggles)
+    {
+        if (!await toggles.IsEnabled(PsychologyModule.Main.Key, ct)) return false;
+        foreach (var key in extraToggles)
+            if (!await toggles.IsEnabled(key, ct)) return false;
+        if (await availability.Problem(ct) is { } problem)
+        {
+            log.LogWarning("Джобу {Job} пропущено: Psychology недоступна ({Problem})", job, problem);
+            return false;
+        }
+        return true;
+    }
+
+    protected T Get<T>() where T : notnull => services.GetRequiredService<T>();
+}
+
 /// <summary>Щохвилини: доставка подій outbox Psychology (psych.outbox_message) у сповіщення без змісту. Не чіпає platform.outbox_message.</summary>
-public sealed class PsychOutboxJob(IFeatureToggles toggles, PsychAvailability availability, OutboxDispatcher<PsychDbContext> dispatcher, ILogger<PsychOutboxJob> log)
+public sealed class PsychOutboxJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychOutboxJob> log)
+    : PsychJobBase(toggles, availability, services, log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
-        if (!await toggles.IsEnabled(PsychologyModule.Main.Key, ct) || await availability.Problem(ct) is not null) return;
+        if (!await Ready("psych-outbox-dispatch", ct)) return;
+        var dispatcher = Get<OutboxDispatcher<PsychDbContext>>();
         int count;
         do
         {
@@ -122,26 +148,28 @@ public sealed class PsychOutboxJob(IFeatureToggles toggles, PsychAvailability av
 }
 
 /// <summary>Кожні 5 хвилин: нагадування за день і за 2 години (один раз на запис і вид).</summary>
-public sealed class PsychRemindersJob(IFeatureToggles toggles, PsychAvailability availability, IPsychJobs jobs, ILogger<PsychRemindersJob> log)
+public sealed class PsychRemindersJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychRemindersJob> log)
+    : PsychJobBase(toggles, availability, services, log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
-        if (!await toggles.IsEnabled(PsychologyModule.Main.Key, ct) || !await toggles.IsEnabled(PsychologyModule.Reminders.Key, ct)) return;
-        if (await availability.Problem(ct) is not null) return;
-        var count = await jobs.RunReminders(ct);
+        if (!await Ready("psych-reminders", ct, PsychologyModule.Reminders.Key)) return;
+        var count = await Get<IPsychJobs>().RunReminders(ct);
         if (count > 0) log.LogInformation("Нагадувань поставлено: {Count}", count);
     }
 }
 
 /// <summary>Щодня 02:30 за Києвом: знищення карток і журналів за строком. Вимкнено — лише попередження про прострочені картки.</summary>
-public sealed class PsychRetentionJob(IFeatureToggles toggles, PsychAvailability availability, IPsychJobs jobs, ILogger<PsychRetentionJob> log)
+public sealed class PsychRetentionJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychRetentionJob> log)
+    : PsychJobBase(toggles, availability, services, log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 600)]
     public async Task Run(CancellationToken ct)
     {
-        if (!await toggles.IsEnabled(PsychologyModule.Main.Key, ct) || await availability.Problem(ct) is not null) return;
-        if (!await toggles.IsEnabled(PsychologyModule.Retention.Key, ct))
+        if (!await Ready("psych-retention", ct)) return;
+        var jobs = Get<IPsychJobs>();
+        if (!await Toggles.IsEnabled(PsychologyModule.Retention.Key, ct))
         {
             var overdue = await jobs.CountExpired(ct);
             if (overdue > 0) log.LogWarning("Ретенцію Psychology вимкнено, а карток зі строком, що минув: {Count}", overdue);

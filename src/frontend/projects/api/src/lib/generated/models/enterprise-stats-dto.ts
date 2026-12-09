@@ -14,7 +14,7 @@ export interface EnterpriseStatsDto {
   display: (string | null);
   enterprise: string;
   enterpriseId: string;
-  repeat: (number | string | null);
+  repeat: (null | StatCell);
   suppressed: boolean;
   topics: (Array<TopicShareDto> | null);
   uniqueClients: (number | string | null);

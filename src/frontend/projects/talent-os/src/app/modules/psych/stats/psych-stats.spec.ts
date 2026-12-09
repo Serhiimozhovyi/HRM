@@ -8,7 +8,7 @@ import { PsychStats } from './psych-stats';
 const stats = {
   period: 'quarter', from: '2026-10-01', to: '2026-12-31', minGroup: 5,
   enterprises: [
-    { enterpriseId: 'e1', enterprise: 'Тест-підприємство А', suppressed: false, display: null, consultations: 12, uniqueClients: 8, repeat: 4,
+    { enterpriseId: 'e1', enterprise: 'Тест-підприємство А', suppressed: false, display: null, consultations: 12, uniqueClients: 8, repeat: { value: 4, suppressed: false },
       byFormat: { online: { value: 7, suppressed: false }, in_person: { value: null, suppressed: true }, phone: { value: 5, suppressed: false } },
       byCategory: { employee: { value: 8, suppressed: false }, veteran: { value: null, suppressed: true } },
       topics: [{ code: 't1', title: 'Тестова тематика', share: 0.5 }] },

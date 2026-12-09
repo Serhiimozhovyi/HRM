@@ -263,7 +263,8 @@ export class ConsultationCard implements OnInit {
   }
 
   private loadNotes(reason: string | undefined): void {
-    this.api.getPsychConsultationNotes({ id: this.id, ...(reason ? { reason } : {}) }).subscribe({
+    // POST з тілом: причина перегляду чужих нотаток не потрапляє в URL (журнали проксі, історія).
+    this.api.readPsychConsultationNotes({ id: this.id, body: { reason: reason ?? null } }).subscribe({
       next: (n) => { this.notes.set(n.notes ?? ''); this.request.set(n.request); this.notesLoaded.set(true); this.dirty.set(false); this.reason.set(''); this.loadLog(); },
     });
   }

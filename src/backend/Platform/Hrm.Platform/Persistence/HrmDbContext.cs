@@ -26,6 +26,21 @@ public abstract class HrmDbContext(DbContextOptions options, string schema) : Db
     /// </summary>
     public virtual bool AuditValues => true;
 
+    /// <summary>
+    /// false — зміна рядка не пишеться в change_log взагалі (напр. сповіщення <c>care.*</c> у <c>notify</c>: одержувач, код шаблону
+    /// й посилання самі розкривають факт звернення до психолога, а <c>audit.change_log</c> читають hr_admin/it_admin).
+    /// </summary>
+    public virtual bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => true;
+
+    /// <summary>
+    /// Хто записується в <c>created_by</c>/<c>updated_by</c> рядка за поточного користувача <paramref name="userId"/>. Психологія
+    /// перекриває: id працівника-клієнта в <c>psych</c> відкритим не зберігається.
+    /// </summary>
+    public virtual Guid? StampUser(Guid? userId) => userId;
+
+    /// <summary>Значення <c>change_log.user_id</c> за поточного користувача (агент обробляється окремо).</summary>
+    public virtual string AuditUser(Guid? userId) => userId?.ToString() ?? "system";
+
     /// <summary>Ім'я події в outbox контексту; за замовчуванням — глобальний реєстр подій Contracts.</summary>
     protected internal virtual string EventName(Type eventType) => IntegrationEventRegistry.NameOf(eventType);
 

@@ -28,7 +28,7 @@ describe('ConsultationCard', () => {
         { provide: PsychologyService, useValue: {
           getPsychConsultation: () => of(card(over)), listPsychTopics: () => of([{ code: 't1', title: 'Тестова тематика' }]),
           listPsychAccessLog: () => of([{ id: 'l1', action: 'view', staffKind: 'psychologist', reason: null, occurredAt: '2026-12-15T08:00:00Z', entityIds: ['c1'], entityType: 'consultation', userId: 'u1' }]),
-          getPsychConsultationNotes: getNotes, setPsychConsultationNotes: setNotes, finalizePsychConsultation: finalize, updatePsychConsultation: update } }],
+          readPsychConsultationNotes: getNotes, setPsychConsultationNotes: setNotes, finalizePsychConsultation: finalize, updatePsychConsultation: update } }],
     });
     const fixture = TestBed.createComponent(ConsultationCard);
     await fixture.whenStable();
@@ -50,7 +50,7 @@ describe('ConsultationCard', () => {
   it('«Показати нотатки» вантажить нотатки окремим запитом; збереження не передає версію картки', async () => {
     const { el, click, fixture } = await setup();
     await click('[data-test="show-notes"]');
-    expect(getNotes).toHaveBeenCalledWith({ id: 'c1' });
+    expect(getNotes).toHaveBeenCalledWith({ id: 'c1', body: { reason: null } });
     const area = el.querySelector('[data-test="notes"]') as HTMLTextAreaElement;
     expect(area.value).toBe('Тестова нотатка');
     expect(el.querySelector('[data-test="request-text"]')?.textContent).toContain('Тестовий опис');
@@ -83,7 +83,7 @@ describe('ConsultationCard', () => {
     reason.value = 'Планова перевірка якості'; reason.dispatchEvent(new Event('input')); fixture.detectChanges();
     expect(confirm().disabled).toBe(false);
     await click('[data-test="reason-confirm"]');
-    expect(getNotes).toHaveBeenCalledWith({ id: 'c1', reason: 'Планова перевірка якості' });
+    expect(getNotes).toHaveBeenCalledWith({ id: 'c1', body: { reason: 'Планова перевірка якості' } });
     expect((el.querySelector('[data-test="notes"]') as HTMLTextAreaElement).readOnly).toBe(true);
     expect(el.querySelector('[data-test="save-notes"]')).toBeNull();
   });

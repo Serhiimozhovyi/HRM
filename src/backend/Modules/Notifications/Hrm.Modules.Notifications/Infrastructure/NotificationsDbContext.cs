@@ -11,6 +11,21 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     public DbSet<InboxItem> InboxItems => Set<InboxItem>();
     public DbSet<EmailOutboxItem> EmailOutbox => Set<EmailOutboxItem>();
 
+    /// <summary>
+    /// Повідомлення й листи <c>care.*</c> (психологічна служба) не пишуться в <c>audit.change_log</c>: одержувач, код шаблону, посилання
+    /// й ключ дедуплікації там читали б hr_admin/it_admin (<c>audit.read.all</c>), і зберігались би вони без строку. Самі рядки
+    /// видаляє ретенція <c>notify.care-retention-days</c>.
+    /// </summary>
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity switch
+    {
+        InboxItem i => !IsCare(i.TemplateCode),
+        EmailOutboxItem e => !IsCare(e.TemplateCode),
+        _ => true
+    };
+
+    private static bool IsCare(string? templateCode) =>
+        templateCode is not null && templateCode.StartsWith(Contracts.CareTemplateCodes.Prefix, StringComparison.Ordinal);
+
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Template>(b =>

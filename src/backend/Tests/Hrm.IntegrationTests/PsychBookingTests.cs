@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Hrm.Modules.Psychology.Application;
 using Hrm.Platform.Security;
 
 namespace Hrm.IntegrationTests;
@@ -148,26 +149,26 @@ public class PsychBookingTests(HrmFixture fx)
         var booking = await _psych.BookOk(e, slot, "online", PsychHarness.RequestText);
 
         (await _psych.DispatchPsych()).ShouldBeGreaterThan(0);
-        (await _psych.Inbox(user.Id, $"psych:{booking}:created")).ShouldBe(1);
-        (await _psych.Inbox(p.User.Id, $"psych:{booking}:created:staff")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, booking, "created")).ShouldBe(1);
+        (await _psych.Inbox(p.User.Id, booking, "created", PsychNotifier.StaffRecipient)).ShouldBe(1);
         await _psych.DispatchPsych();
-        (await _psych.Inbox(user.Id, $"psych:{booking}:created")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, booking, "created")).ShouldBe(1);
 
-        var text = await fx.Sql<string>($"select title || ' ' || body as \"Value\" from notify.inbox_item where user_id = '{user.Id}' and dedupe_key = 'psych:{booking}:created'");
+        var text = await fx.Sql<string>($"select title || ' ' || body as \"Value\" from notify.inbox_item where user_id = '{user.Id}' and dedupe_key = '{_psych.Key(booking, "created")}'");
         text.ShouldNotContain(PsychHarness.RequestText);
         text.ShouldNotContain(p.Name);
         text.ShouldNotContain(user.Name);
-        (await fx.Sql<string>($"select template_code as \"Value\" from notify.inbox_item where user_id = '{user.Id}' and dedupe_key = 'psych:{booking}:created'")).ShouldBe("care.booking-confirmed");
+        (await fx.Sql<string>($"select template_code as \"Value\" from notify.inbox_item where user_id = '{user.Id}' and dedupe_key = '{_psych.Key(booking, "created")}'")).ShouldBe("care.booking-confirmed");
 
         (await e.Post($"{PsychHarness.Base}/my/bookings/{booking}/cancel")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await _psych.DispatchPsych();
-        (await _psych.Inbox(p.User.Id, $"psych:{booking}:cancelled:staff")).ShouldBe(1);
+        (await _psych.Inbox(p.User.Id, booking, "cancelled", PsychNotifier.StaffRecipient)).ShouldBe(1);
 
         var other = await _psych.Slot(p, 181);
         var second = await _psych.BookOk(e, other);
         (await p.Client.Post($"{PsychHarness.Base}/bookings/{second}/cancel")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await _psych.DispatchPsych();
-        (await _psych.Inbox(user.Id, $"psych:{second}:cancelled")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, second, "cancelled")).ShouldBe(1);
 
         (await fx.Sql<int>("select count(*)::int as \"Value\" from platform.outbox_message where type like 'psych.%'")).ShouldBe(0);
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.outbox_message where payload->>'BookingId' = '{booking}'")).ShouldBeGreaterThan(0);
@@ -186,21 +187,21 @@ public class PsychBookingTests(HrmFixture fx)
 
         (await _psych.Jobs(j => j.RunReminders(CancellationToken.None))).ShouldBeGreaterThanOrEqualTo(1);
         await _psych.DispatchPsych();
-        (await _psych.Inbox(user.Id, $"psych:{booking}:reminder-day")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, booking, "reminder-day")).ShouldBe(1);
         (await fx.Sql<bool>($"select reminded_day_at is null as \"Value\" from psych.booking where id = '{fresh}'")).ShouldBeTrue();
 
         await _psych.Jobs(j => j.RunReminders(CancellationToken.None));
         await _psych.DispatchPsych();
-        (await _psych.Inbox(user.Id, $"psych:{booking}:reminder-day")).ShouldBe(1);
-        (await _psych.Inbox(user.Id, $"psych:{booking}:reminder-2h")).ShouldBe(0);
+        (await _psych.Inbox(user.Id, booking, "reminder-day")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, booking, "reminder-2h")).ShouldBe(0);
 
         await fx.Exec($"update psych.booking set starts_at = now() + interval '100 minutes' where id = '{booking}'");
         await _psych.Jobs(j => j.RunReminders(CancellationToken.None));
         await _psych.Jobs(j => j.RunReminders(CancellationToken.None));
         await _psych.DispatchPsych();
-        (await _psych.Inbox(user.Id, $"psych:{booking}:reminder-2h")).ShouldBe(1);
-        (await _psych.Inbox(user.Id, $"psych:{booking}:reminder-day")).ShouldBe(1);
-        (await fx.Sql<string>($"select template_code as \"Value\" from notify.inbox_item where dedupe_key = 'psych:{booking}:reminder-2h'")).ShouldBe("care.reminder");
+        (await _psych.Inbox(user.Id, booking, "reminder-2h")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, booking, "reminder-day")).ShouldBe(1);
+        (await fx.Sql<string>($"select template_code as \"Value\" from notify.inbox_item where dedupe_key = '{_psych.Key(booking, "reminder-2h")}'")).ShouldBe("care.reminder");
 
         // Скасований запис нагадування не отримує.
         var (_, e2) = await _psych.NewEmployee();
