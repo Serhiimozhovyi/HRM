@@ -53,8 +53,9 @@ internal sealed class TaskTransitions(AiDbContext db, IRealtimePublisher realtim
     };
 
     /// <summary>Блокує рядок задачі до кінця транзакції (серіалізує submit, продовження й джоби).</summary>
-    public Task<AiTask?> Lock(Guid id, CancellationToken ct) =>
-        db.Tasks.FromSql($"select t.*, t.xmin from ai.task t where id = {id} for update").FirstOrDefaultAsync(ct);
+    public Task<AiTask?> Lock(Guid id, CancellationToken ct, bool shared = false) => shared
+        ? db.Tasks.FromSql($"select t.*, t.xmin from ai.task t where id = {id} for share").FirstOrDefaultAsync(ct)
+        : db.Tasks.FromSql($"select t.*, t.xmin from ai.task t where id = {id} for update").FirstOrDefaultAsync(ct);
 }
 
 internal sealed class AiTaskQueue(

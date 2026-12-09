@@ -3,6 +3,7 @@ using Hrm.Modules.AiTasks.Application;
 using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.Mvc;
 
@@ -58,7 +59,7 @@ internal static class AiEndpoints
     /// <summary>Агент: <c>/agent/v1</c> (поза /api/v1, без cookie й antiforgery); токен агента або токен задачі.</summary>
     public static void MapAgent(IEndpointRouteBuilder root)
     {
-        var g = root.MapGroup("/agent/v1").WithTags("Agent");
+        var g = root.MapGroup("/agent/v1").WithTags("Agent").WithMetadata(new RequestBodyLimit(AiTasksModule.MaxAgentRequestBytes));
 
         var client = g.MapGroup("").RequireAuthorization(AgentSchemes.ClientPolicy).RequireRateLimiting(AiRateLimits.Agent)
             .WithMetadata(new RequireAgentAuthMetadata(AgentSchemes.Client));
@@ -72,7 +73,8 @@ internal static class AiEndpoints
             })
             .WithName("agentClaimTask");
 
-        var task = g.MapGroup("/task").RequireAuthorization(AgentSchemes.TaskPolicy).RequireRateLimiting(AiRateLimits.Task)
+        // Токен, відкликаний завершенням чи втратою оренди, впізнається (15 хв): стан задачі — або 409 lease_lost, а не 401.
+        var task = g.MapGroup("/task").RequireAuthorization(AgentSchemes.TaskOrCompletedPolicy).RequireRateLimiting(AiRateLimits.Task)
             .WithMetadata(new RequireAgentAuthMetadata(AgentSchemes.Task));
         task.MapGet("", (AgentWorkflow w, ToolCallRecorder r, CancellationToken ct) => r.Run("rest:task", () => w.GetState(ct)))
             .WithName("agentGetTask");

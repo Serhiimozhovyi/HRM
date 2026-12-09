@@ -41,3 +41,9 @@ public abstract class ModuleBase : IModule
 /// <summary>Усі дозволи й тогли, оголошені модулями; заповнюється хостом із ModuleCatalog.</summary>
 public sealed record PermissionCatalog(IReadOnlyList<Permission> All);
 public sealed record FeatureCatalog(IReadOnlyList<FeatureDefinition> All);
+
+/// <summary>
+/// Межа розміру тіла запиту для ендпоінта (метадані): платформний middleware Hrm.Web відповідає 413 на більший
+/// <c>Content-Length</c> і обриває довше тіло без нього (chunked).
+/// </summary>
+public sealed record RequestBodyLimit(long? MaxRequestBodySize) : Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata;

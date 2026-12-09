@@ -157,7 +157,7 @@ export class VacancyPage implements OnInit {
   protected readonly canShortlist = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
   protected readonly onlyShortlist = signal(false);
   /** Вкладка «AI short list»: тип увімкнено (або лише замок не відкрито — тоді всередині підказка). */
-  protected readonly showShortlist = computed(() => this.ai.status(AI_TYPES.shortlist) !== 'disabled');
+  protected readonly showShortlist = computed(() => this.ai.status(AI_TYPES.shortlist, 'vacancy') !== 'disabled');
 
   protected readonly pubForm = new FormGroup({
     site: new FormControl('', { nonNullable: true, validators: [Validators.required] }),

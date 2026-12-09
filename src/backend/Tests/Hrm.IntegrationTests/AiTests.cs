@@ -18,8 +18,10 @@ namespace Hrm.IntegrationTests;
 
 /// <summary>Зріз 3: AI в рекрутингу. Агента грає тест: токен агента → claim → MCP/REST із токеном задачі.</summary>
 [Collection("hrm")]
-public class AiTests(HrmFixture fx)
+public partial class AiTests(HrmFixture fx)
 {
+    private HrmFixture Fx => fx;
+
     private const string Questions = "recruiting.interview-questions";
     private const string Resume = "recruiting.resume-parse";
     private const string Shortlist = "recruiting.shortlist";
@@ -277,13 +279,32 @@ public class AiTests(HrmFixture fx)
             (await scope.ServiceProvider.GetRequiredService<IAiTaskJobs>().ExpireTasks()).ShouldBeGreaterThanOrEqualTo(1);
 
         (await TaskStatus(taskId)).ShouldBe("queued");
-        (await old.GetAsync("/agent/v1/task")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        // Контракт агента: токен, відкликаний втратою оренди, — 409 lease_lost (а не 401), і для стану, і для результату.
+        var state = await old.GetAsync("/agent/v1/task");
+        state.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await state.Code()).ShouldBe("lease_lost");
         (await ActiveTokens(taskId)).ShouldBe(0);
+        await using (var lost = await Mcp(oldToken))
+            (await Fails(lost, "submit_result", new Dictionary<string, object?> { ["result"] = Questions5(), ["model"] = "m", ["agentRunId"] = null }))
+                .ShouldContain("Оренду задачі втрачено");
 
         // Нова оренда — новий токен, друга спроба.
         var (newToken, _) = await Claim(agent, taskId);
         newToken.ShouldNotBe(oldToken);
         (await fx.Sql<int>($"select attempts as \"Value\" from ai.task where id = '{taskId}'")).ShouldBe(2);
+
+        // Старий токен не діє на нову спробу: ні стан, ні вхід, ні результат; новий — діє.
+        (await old.GetAsync("/agent/v1/task")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await using (var stale = await Mcp(oldToken))
+        {
+            await Fails(stale, "get_task_input");
+            await Fails(stale, "get_resource", new Dictionary<string, object?> { ["reference"] = "resume" });
+        }
+        await using (var fresh = await Mcp(newToken)) Ok(await fresh.CallToolAsync("get_task_input"));
+
+        // Після вікна (15 хв від відкликання) відкликаний токен — просто 401.
+        await fx.Exec($"update ai.task_token set revoked_at = now() - interval '20 minutes' where token_hash = '{Hrm.Modules.AiTasks.Domain.AgentTokens.Hash(oldToken)}'");
+        (await old.GetAsync("/agent/v1/task")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -432,8 +453,10 @@ public class AiTests(HrmFixture fx)
         await using (var mcp = await Mcp(taskToken))
         {
             var input = JsonNode.Parse(Ok(await mcp.CallToolAsync("get_task_input")))!;
-            input.ToJsonString().ShouldNotContain("Перший");
-            input.ToJsonString().ShouldNotContain("Другий");
+            var plain = Plain(input.ToJsonString());
+            plain.ShouldContain("Інженер");
+            plain.ShouldNotContain("Перший");
+            plain.ShouldNotContain("Другий");
             var aliases = input["candidates"]!.AsArray().Select(c => c!["alias"]!.GetValue<string>()).ToList();
             aliases.Count.ShouldBe(2);
             var ranking = aliases.Select((alias, i) => new
@@ -513,10 +536,6 @@ public class AiTests(HrmFixture fx)
     {
         var s = await Slice1Scenario.Create(fx);
         using var locked = fx.Factory.WithWebHostBuilder(b => b.UseSetting("AiTasks:CandidatePersonalData:Enforce", "true"));
-        var admin = new ApiClient(locked.CreateClient());
-        admin.Http.DefaultRequestHeaders.Add("X-Test-Sub", await fx.Sql<string>($"select keycloak_id as \"Value\" from access.\"user\" order by created_at desc limit 1"));
-        _ = admin;
-
         var itAdmin = await fx.CreateUser("it_admin", ScopeKind.All, null);
         var client = new ApiClient(locked.CreateClient());
         client.Http.DefaultRequestHeaders.Add("X-Test-Sub", itAdmin.Subject);
@@ -615,6 +634,8 @@ public class AiTests(HrmFixture fx)
         var open = await Read(s.RecruiterEast);
         open[$"{Resume}|"].ShouldBe("available");
         open[$"{Questions}|"].ShouldBe("available");
+        open[$"{Questions}|vacancy"].ShouldBe("available");
+        open[$"{Questions}|application"].ShouldBe("available");
 
         try
         {
@@ -632,8 +653,11 @@ public class AiTests(HrmFixture fx)
         recruiter.Http.DefaultRequestHeaders.Add("X-Test-Sub", await fx.Sql<string>($"select keycloak_id as \"Value\" from access.\"user\" where id = '{s.RecruiterEastUser.Id}'"));
         var gated = await Read(recruiter);
         gated[$"{Resume}|"].ShouldBe("not_approved");
+        gated[$"{Resume}|candidate"].ShouldBe("not_approved");
         gated[$"{Questions}|"].ShouldBe("available");
+        gated[$"{Questions}|vacancy"].ShouldBe("available");
         gated[$"{Questions}|application"].ShouldBe("not_approved");
+        gated[$"{Shortlist}|vacancy"].ShouldBe("not_approved");
     }
 
     [Fact]
@@ -709,34 +733,41 @@ public class AiTests(HrmFixture fx)
 
     // ---- Realtime ----
 
-    [Fact]
-    public async Task Task_creation_is_pushed_to_the_requester_over_signalr()
+    /// <summary>Підключення до хабу як браузер: негоціація — POST під antiforgery, токен із /bff/user і cookie.</summary>
+    private async Task<HubConnection> Hub(string subject, Action<HubConnection> subscribe)
     {
-        var s = await Slice1Scenario.Create(fx);
-        var vacancy = await s.OpenVacancy();
-        var user = s.RecruiterEastUser;
-
-        // Негоціація хабу — POST під antiforgery, як у браузера: токен із /bff/user і cookie.
         var probe = fx.Factory.CreateClient();
         var bff = new HttpRequestMessage(HttpMethod.Get, "/bff/user");
-        bff.Headers.Add("X-Test-Sub", user.Subject);
+        bff.Headers.Add("X-Test-Sub", subject);
         var bffResponse = await probe.SendAsync(bff);
         var cookies = bffResponse.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).ToList();
         var xsrf = Uri.UnescapeDataString(cookies.First(c => c.StartsWith("XSRF-TOKEN=", StringComparison.Ordinal))["XSRF-TOKEN=".Length..]);
-
-        var received = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var connection = new HubConnectionBuilder()
+        var connection = new HubConnectionBuilder()
             .WithUrl(new Uri("http://localhost/hubs/app"), o =>
             {
                 o.HttpMessageHandlerFactory = _ => fx.Factory.Server.CreateHandler();
                 o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
-                o.Headers["X-Test-Sub"] = user.Subject;
+                o.Headers["X-Test-Sub"] = subject;
                 o.Headers["X-XSRF-TOKEN"] = xsrf;
                 o.Headers["Cookie"] = string.Join("; ", cookies);
             })
             .Build();
-        connection.On<JsonElement>("aiTaskUpdated", payload => received.TrySetResult(payload));
+        subscribe(connection);
         await connection.StartAsync();
+        return connection;
+    }
+
+    [Fact]
+    public async Task Task_creation_is_pushed_to_the_requester_over_signalr_and_not_to_other_users()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy();
+        var other = await fx.CreateUser("recruiter", ScopeKind.Subtree, s.Org.East);
+
+        var received = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var leaked = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var connection = await Hub(s.RecruiterEastUser.Subject, c => c.On<JsonElement>("aiTaskUpdated", p => received.TrySetResult(p)));
+        await using var otherConnection = await Hub(other.Subject, c => c.On<JsonElement>("aiTaskUpdated", p => leaked.TrySetResult(p)));
 
         var taskId = await StartQuestions(s, vacancy);
 
@@ -744,13 +775,22 @@ public class AiTests(HrmFixture fx)
         message.GetProperty("taskId").GetGuid().ShouldBe(taskId);
         message.GetProperty("status").GetString().ShouldBe("queued");
         message.ToString().ShouldNotContain("Питання");
+        // Інший користувач (та сама область) нічого не отримує: група — лише автор задачі.
+        (await Task.WhenAny(leaked.Task, Task.Delay(TimeSpan.FromSeconds(2)))).ShouldNotBe(leaked.Task);
     }
 
     [Fact]
-    public async Task Hub_rejects_anonymous_connections()
+    public async Task Hub_rejects_anonymous_connections_with_401()
     {
-        var response = await fx.Factory.CreateClient().PostAsync("/hubs/app/negotiate?negotiateVersion=1", null);
+        // Чинний antiforgery-токен анонімного користувача: запит проходить antiforgery й упирається саме в автентифікацію.
+        var ctx = new DefaultHttpContext { RequestServices = fx.Factory.Services };
+        var tokens = fx.Factory.Services.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>().GetAndStoreTokens(ctx);
+        var request = new HttpRequestMessage(HttpMethod.Post, "/hubs/app/negotiate?negotiateVersion=1");
+        request.Headers.Add("X-XSRF-TOKEN", tokens.RequestToken);
+        request.Headers.Add("Cookie", $"hrm.antiforgery={tokens.CookieToken}");
 
-        ((int)response.StatusCode).ShouldBeOneOf(400, 401, 403);
+        var response = await fx.Factory.CreateClient().SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 }

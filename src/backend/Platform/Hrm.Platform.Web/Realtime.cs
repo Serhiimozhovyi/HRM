@@ -65,12 +65,12 @@ internal sealed class RealtimeListener(IConfiguration configuration, IHubContext
     {
         try
         {
-            using var doc = JsonDocument.Parse(payload);
-            var root = doc.RootElement;
-            var user = root.GetProperty("user").GetGuid();
-            var method = root.GetProperty("method").GetString()!;
-            var args = root.TryGetProperty("args", out var a) ? a.Clone() : default;
-            await hub.Clients.Group(RealtimeChannel.Group(user)).SendAsync(method, args);
+            if (RealtimeEnvelope.Parse(payload) is not { } message)
+            {
+                log.LogWarning("Відкинуто повідомлення реального часу невідомого вигляду");
+                return;
+            }
+            await hub.Clients.Group(RealtimeChannel.Group(message.User)).SendAsync(message.Method, message.Args);
         }
         catch (Exception e)
         {
@@ -79,18 +79,93 @@ internal sealed class RealtimeListener(IConfiguration configuration, IHubContext
     }
 }
 
-/// <summary>Підключення до хабу лише з того ж походження (cookie SameSite=Strict + перевірка Origin).</summary>
-internal sealed class HubOriginMiddleware(RequestDelegate next)
+/// <summary>
+/// Розбір повідомлення з каналу <c>hrm_realtime</c>. NOTIFY може надіслати будь-яка роль БД (і hrm_public), тож клієнту йдуть
+/// лише відомі методи з аргументами відомого вигляду, зібрані заново (сирий JSON не пересилається).
+/// </summary>
+public static class RealtimeEnvelope
 {
+    public sealed record Message(Guid User, string Method, object Args);
+
+    public static Message? Parse(string payload)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = 4 });
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("user", out var u) || !u.TryGetGuid(out var user)
+                || !root.TryGetProperty("method", out var m) || m.ValueKind != JsonValueKind.String) return null;
+            var args = root.TryGetProperty("args", out var a) ? a : default;
+            object? safe = m.GetString() switch
+            {
+                "inboxChanged" when args.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
+                    || (args.ValueKind == JsonValueKind.Object && !args.EnumerateObject().Any()) => new { },
+                "aiTaskUpdated" when args.ValueKind == JsonValueKind.Object => AiTaskUpdated(args),
+                _ => null
+            };
+            return safe is null ? null : new Message(user, m.GetString()!, safe);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly HashSet<string> AiTaskKeys = ["taskId", "type", "status", "subjectType", "subjectId"];
+
+    private static object? AiTaskUpdated(JsonElement args)
+    {
+        if (args.EnumerateObject().Any(p => !AiTaskKeys.Contains(p.Name))) return null;
+        if (!Guid(args, "taskId", out var taskId) || !Guid(args, "subjectId", out var subjectId)
+            || !Code(args, "type", 100, out var type) || !Code(args, "status", 16, out var status) || !Code(args, "subjectType", 50, out var subjectType))
+            return null;
+        return new { taskId, type, status, subjectType, subjectId };
+    }
+
+    private static bool Guid(JsonElement o, string name, out Guid value)
+    {
+        value = default;
+        return o.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String && p.TryGetGuid(out value);
+    }
+
+    /// <summary>Коди (тип задачі, стан, предмет): латиниця, цифри, «.», «_», «-».</summary>
+    private static bool Code(JsonElement o, string name, int max, out string value)
+    {
+        value = "";
+        if (!o.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.String) return false;
+        value = p.GetString() ?? "";
+        return value.Length is > 0 and <= 100 && value.Length <= max && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+    }
+}
+
+/// <summary>
+/// Підключення до хабу лише з дозволеного походження (cookie SameSite=Strict + перевірка Origin). Дозволені — з налаштування
+/// <c>Realtime:AllowedOrigins</c> (зовнішня адреса Hrm.Web, напр. <c>https://hrm.example.com</c>); без нього Host запиту
+/// приймається лише в Local/Testing/Development, інакше — 403 (за проксі Host може бути підставним).
+/// </summary>
+internal sealed class HubOriginMiddleware(RequestDelegate next, IConfiguration configuration, IHostEnvironment env)
+{
+    private readonly HashSet<string> _allowed = (configuration.GetSection("Realtime:AllowedOrigins").Get<string[]>() ?? [])
+        .Select(o => Uri.TryCreate(o, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : null)
+        .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private readonly bool _hostFallback = env.IsEnvironment("Local") || env.IsEnvironment("Testing") || env.IsDevelopment();
+
     public async Task InvokeAsync(HttpContext ctx)
     {
         if (ctx.Request.Path.StartsWithSegments("/hubs")
-            && ctx.Request.Headers.Origin.ToString() is { Length: > 0 } origin
-            && (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || !uri.Authority.Equals(ctx.Request.Host.Value, StringComparison.OrdinalIgnoreCase)))
+            && ctx.Request.Headers.Origin.ToString() is { Length: > 0 } origin && !Allowed(ctx, origin))
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
         await next(ctx);
+    }
+
+    private bool Allowed(HttpContext ctx, string origin)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        if (_allowed.Count > 0) return _allowed.Contains(uri.GetLeftPart(UriPartial.Authority));
+        return _hostFallback && uri.Authority.Equals(ctx.Request.Host.Value, StringComparison.OrdinalIgnoreCase);
     }
 }

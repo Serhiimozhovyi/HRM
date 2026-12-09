@@ -76,6 +76,32 @@ public static class AiTaskErrors
 public enum FailureOutcome { Requeued, Failed }
 
 /// <summary>
+/// Вільний текст від агента йде в журнал змін (незмінний) і в UI: код збою, модель і id запуску — лише з білого списку символів,
+/// інакше замінюються.
+/// </summary>
+public static partial class AgentText
+{
+    public const string DefaultFailureCode = "agent_failure";
+    public const string UnknownModel = "unknown";
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9_.-]{1,50}$")]
+    private static partial System.Text.RegularExpressions.Regex CodePattern();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9_.:/@-]{1,100}$")]
+    private static partial System.Text.RegularExpressions.Regex IdPattern();
+
+    /// <summary>Код збою агента: <c>^[a-z0-9_.-]{1,50}$</c>, інакше <see cref="DefaultFailureCode"/>.</summary>
+    public static string FailureCode(string? code) =>
+        code?.Trim() is { } c && CodePattern().IsMatch(c) ? c : DefaultFailureCode;
+
+    /// <summary>Id моделі: латиниця, цифри й <c>_.:/@-</c>, до 100 символів, інакше <see cref="UnknownModel"/>.</summary>
+    public static string Model(string? model) => model?.Trim() is { } m && IdPattern().IsMatch(m) ? m : UnknownModel;
+
+    /// <summary>Id запуску агента: той самий білий список, інакше null.</summary>
+    public static string? RunId(string? runId) => runId?.Trim() is { } r && IdPattern().IsMatch(r) ? r : null;
+}
+
+/// <summary>
 /// Задача в черзі. Життєвий цикл: queued → claimed → completed | failed; claimed → queued (оренда минула чи збій з повтором);
 /// queued/claimed → expired | cancelled. Кінцеві стани піднімають <see cref="AiTaskFinished"/> (outbox у тій самій транзакції).
 /// </summary>
@@ -156,8 +182,8 @@ public sealed class AiTask : Entity
         Status = AiTaskStatuses.Completed;
         Result = resultJson;
         ResultSha256 = sha256;
-        Model = model.Length > 100 ? model[..100] : model;
-        AgentRunId = agentRunId is { Length: > 100 } ? agentRunId[..100] : agentRunId;
+        Model = AgentText.Model(model);
+        AgentRunId = AgentText.RunId(agentRunId);
         Finish(now);
     }
 
@@ -172,9 +198,10 @@ public sealed class AiTask : Entity
     }
 
     /// <summary>Відмова агента: з повтором і спробами в запасі — знову в чергу з затримкою спроби × 1 хв, інакше failed.</summary>
-    public FailureOutcome ReportFailure(string code, string? message, bool retryable, DateTimeOffset now)
+    public FailureOutcome ReportFailure(string? code, string? message, bool retryable, DateTimeOffset now)
     {
         Require(AiTaskStatuses.Claimed, "Відмову можна повідомити лише для задачі в обробці.");
+        code = AgentText.FailureCode(code);
         if (retryable && Attempts < MaxAttempts && now + TimeSpan.FromMinutes(Attempts) < DeadlineAt)
         {
             BackToQueue(now + TimeSpan.FromMinutes(Attempts));
@@ -227,6 +254,7 @@ public sealed class AiTask : Entity
     {
         Result = null;
         InputRef = "{}";
+        ErrorMessage = null;
     }
 
     private void BackToQueue(DateTimeOffset nextAttemptAt)

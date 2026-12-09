@@ -104,8 +104,10 @@ internal sealed class PutInterviewQuestionsValidator : AbstractValidator<PutInte
         RuleForEach(x => x.Criteria).Must(c => CriterionKeys.IsValid(c.Key) && !string.IsNullOrWhiteSpace(c.Name) && AiResultSchema.Validate(c).Count == 0)
             .WithMessage("Критерій: ключ (латиниця, цифри, «_», «-»), назва й опис у межах довжин.");
         RuleFor(x => x.Criteria).Must(c => c.Select(i => i.Key).Distinct(StringComparer.Ordinal).Count() == c.Count).WithMessage("Ключі критеріїв мають бути унікальні.");
-        RuleForEach(x => x.Decisions).Must(d => d.Kind is SuggestionKinds.Question or SuggestionKinds.Criterion && SuggestionDecisions.All.Contains(d.Decision))
+        RuleForEach(x => x.Decisions).Must(d => d is not null && d.Kind is SuggestionKinds.Question or SuggestionKinds.Criterion && SuggestionDecisions.All.Contains(d.Decision))
             .WithMessage("Рішення: kind question або criterion, decision accepted, edited або rejected.");
+        RuleFor(x => x.Decisions).Must(d => d is null || d.Where(i => i is not null).Select(i => i.Kind + ":" + i.Key).Distinct(StringComparer.Ordinal).Count() == d.Count)
+            .WithMessage("Кожен пункт пропозиції — одне рішення.");
     }
 }
 

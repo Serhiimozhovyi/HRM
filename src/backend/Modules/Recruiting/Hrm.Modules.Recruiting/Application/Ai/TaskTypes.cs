@@ -27,6 +27,9 @@ internal static class AiJson
 {
     public static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Значення, виправлені рекрутером: null у ненульових полях — помилка розбору (400), а не NRE далі.</summary>
+    public static readonly JsonSerializerOptions Edited = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true };
+
     public static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Web);
     public static T Deserialize<T>(string json) where T : new() => JsonSerializer.Deserialize<T>(json, Web) ?? new T();
 
@@ -37,8 +40,11 @@ internal static class AiJson
     public static Guid? OptionalGuid(JsonElement input, string name) =>
         input.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && System.Guid.TryParse(value.GetString(), out var id) ? id : null;
 
-    /// <summary>Профіль у вигляді для агента: без ПІБ, контактів і міста (вони в профілі не зберігаються).</summary>
-    public static JsonObject ProfileForAgent(CandidateProfile profile) => new()
+    /// <summary>
+    /// Профіль у вигляді для агента: без ПІБ, контактів і міста. Окремих полів для них у профілі немає, але вільний текст їх
+    /// може містити — <see cref="Pseudonymizer"/> прибирає відомі ПІБ, контакти й місто кандидата та будь-які email/телефони.
+    /// </summary>
+    public static JsonObject ProfileForAgent(CandidateProfile profile, Candidate candidate) => (JsonObject)Pseudonymizer.Apply(new JsonObject
     {
         ["summary"] = profile.Summary,
         ["totalExperienceYears"] = profile.TotalExperienceYears,
@@ -46,7 +52,7 @@ internal static class AiJson
         ["languages"] = JsonNode.Parse(profile.LanguagesJson),
         ["experience"] = JsonNode.Parse(profile.ExperienceJson),
         ["education"] = JsonNode.Parse(profile.EducationJson)
-    };
+    }, candidate)!;
 
     /// <summary>Вимоги вакансії: лише публічні поля заявки (без окладу, причини відкриття, типу вакансії, бронювання).</summary>
     public static JsonObject VacancyForAgent(Vacancy vacancy, string fieldsJson)
@@ -91,6 +97,7 @@ internal sealed class ResumeParseTaskType(
     public int Version => 1;
     public string FeatureKey => RecruitingModule.AiResumeParseFeature.Key;
     public bool ContainsCandidatePersonalData => true;
+    public IReadOnlyList<string> SubjectTypes => [RecruitingAiTypes.SubjectCandidate];
     public TimeSpan Deadline => TimeSpan.FromMinutes(60);
     public Type ResultType => typeof(ResumeParseResult);
 
@@ -187,6 +194,7 @@ internal sealed class ShortlistTaskType(RecruitingDbContext db, Visibility visib
     public int Version => 1;
     public string FeatureKey => RecruitingModule.AiShortlistFeature.Key;
     public bool ContainsCandidatePersonalData => true;
+    public IReadOnlyList<string> SubjectTypes => [RecruitingAiTypes.SubjectVacancy];
     public TimeSpan Deadline => TimeSpan.FromMinutes(120);
     public Type ResultType => typeof(ShortlistResult);
 
@@ -211,10 +219,11 @@ internal sealed class ShortlistTaskType(RecruitingDbContext db, Visibility visib
         var aliases = Aliases(task.InputRef);
         var applicationIds = aliases.Values.ToList();
         var rows = await (from a in db.Applications.AsNoTracking()
+                          join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
                           join p in db.CandidateProfiles.AsNoTracking() on a.CandidateId equals p.CandidateId into profiles
                           from p in profiles.DefaultIfEmpty()
                           where applicationIds.Contains(a.Id) && a.VacancyId == vacancyId && a.Status == ApplicationStatus.Active
-                          select new { a.Id, a.CandidateId, Profile = p }).ToListAsync(ct);
+                          select new { a.Id, a.CandidateId, Candidate = c, Profile = p }).ToListAsync(ct);
         if (rows.Count == 0) throw new AiSubjectUnavailableException("Активних заявок із профілем більше немає.");
 
         var candidates = new JsonArray();
@@ -224,7 +233,7 @@ internal sealed class ShortlistTaskType(RecruitingDbContext db, Visibility visib
             candidates.Add(new JsonObject
             {
                 ["alias"] = alias,
-                ["profile"] = row?.Profile is { } profile ? AiJson.ProfileForAgent(profile) : null
+                ["profile"] = row?.Profile is { } profile ? AiJson.ProfileForAgent(profile, row.Candidate) : null
             });
         }
         var data = new JsonObject { ["task"] = Type, ["vacancy"] = AiJson.VacancyForAgent(vacancy, fields), ["candidates"] = candidates };
@@ -280,6 +289,7 @@ internal sealed class InterviewQuestionsTaskType(RecruitingDbContext db, Visibil
     /// <summary>Питання за вакансією ПД не містять: замок діє лише для задач за заявкою (<see cref="ReadsCandidateData"/>).</summary>
     public bool ContainsCandidatePersonalData => false;
     public bool ReadsCandidateData(string subjectType) => subjectType == RecruitingAiTypes.SubjectApplication;
+    public IReadOnlyList<string> SubjectTypes => [RecruitingAiTypes.SubjectVacancy, RecruitingAiTypes.SubjectApplication];
     public TimeSpan Deadline => TimeSpan.FromMinutes(60);
     public Type ResultType => typeof(InterviewQuestionsResult);
 
@@ -310,7 +320,9 @@ internal sealed class InterviewQuestionsTaskType(RecruitingDbContext db, Visibil
                 ?? throw new AiSubjectUnavailableException("Заявку закрито або не знайдено.");
             var profile = await db.CandidateProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.CandidateId == application.CandidateId, ct)
                 ?? throw new AiSubjectUnavailableException("Профіль кандидата порожній.");
-            data["candidate"] = new JsonObject { ["alias"] = "c01", ["profile"] = AiJson.ProfileForAgent(profile) };
+            var candidate = await db.Candidates.AsNoTracking().FirstOrDefaultAsync(c => c.Id == application.CandidateId, ct)
+                ?? throw new AiSubjectUnavailableException("Кандидата не знайдено.");
+            data["candidate"] = new JsonObject { ["alias"] = "c01", ["profile"] = AiJson.ProfileForAgent(profile, candidate) };
             candidateIds.Add(application.CandidateId);
         }
         return new AiTaskInput(data, [], candidateIds);

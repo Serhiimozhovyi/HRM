@@ -144,8 +144,7 @@ internal sealed class CreateAgentClientHandler(
         if (days > maxDays)
             throw new ValidationException([new FluentValidation.Results.ValidationFailure(nameof(command.ExpiresInDays), $"Токен агента діє не довше {maxDays} днів.")]);
         var webhook = string.IsNullOrWhiteSpace(command.WebhookUrl) ? null : command.WebhookUrl.Trim();
-        if (webhook is not null && new Uri(webhook).Scheme != Uri.UriSchemeHttps
-            && !new[] { "Local", "Test", "Testing" }.Contains(env.EnvironmentName, StringComparer.OrdinalIgnoreCase))
+        if (webhook is not null && new Uri(webhook).Scheme != Uri.UriSchemeHttps && !AiEnvironments.IsRelaxed(env))
             throw new ValidationException([new FluentValidation.Results.ValidationFailure(nameof(command.WebhookUrl), "Вебхук лише за https.")]);
 
         var token = AgentTokens.NewAgentToken();
@@ -160,7 +159,8 @@ internal sealed class CreateAgentClientHandler(
         }
         db.AgentClients.Add(client);
         await db.SaveChangesAsync(ct);
-        return new CreatedAgentClientDto(ListAgentClientsHandler.Map(client), token, command.WebhookSecret is null ? secret : null);
+        // Згенерований секрет (свого не передали або передали лише пробіли) показується один раз; переданий — ні.
+        return new CreatedAgentClientDto(ListAgentClientsHandler.Map(client), token, string.IsNullOrWhiteSpace(command.WebhookSecret) ? secret : null);
     }
 }
 
@@ -224,16 +224,17 @@ public sealed record GetAiAvailabilityQuery : IQuery<AiAvailabilityDto>;
 /// </summary>
 internal sealed class GetAiAvailabilityHandler(AiAvailability availability) : IQueryHandler<GetAiAvailabilityQuery, AiAvailabilityDto>
 {
-    // Типи, що залежать від предмета (питання за вакансією без ПД, за заявкою — з ПД), віддаємо окремо за предметом.
-    private static readonly string[] Subjects = ["vacancy", "application"];
-
+    /// <summary>
+    /// Запис типу (subjectType = null) і по запису на кожен предмет типу (<see cref="IAiTaskType.SubjectTypes"/>): для питань до
+    /// інтерв'ю вакансія (без ПД) і заявка (з ПД, під замком) мають різний стан.
+    /// </summary>
     public async Task<AiAvailabilityDto> Handle(GetAiAvailabilityQuery query, CancellationToken ct)
     {
         var items = new List<AiTypeAvailabilityDto>();
         foreach (var type in availability.All)
         {
             items.Add(new(type.Type, null, Name(await availability.Check(type, null, ct))));
-            foreach (var subject in Subjects.Where(x => type.ReadsCandidateData(x) != type.ContainsCandidatePersonalData))
+            foreach (var subject in type.SubjectTypes)
                 items.Add(new(type.Type, subject, Name(await availability.Check(type, subject, ct))));
         }
         return new AiAvailabilityDto(items);

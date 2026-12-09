@@ -37,11 +37,12 @@ internal static class AiTaskStates
         return view;
     }
 
-    public static T Result<T>(AiTaskView view) where T : new()
+    public static T Result<T>(AiTaskView view) where T : class
     {
         if (view.Status != AiTaskStatuses.Completed || view.Result is not { } result)
             throw new AppException("ai_task_not_completed", "AI-задача ще не завершена або результат стерто.", 409);
-        return result.Deserialize<T>(AiJson.Web) ?? new T();
+        return result.Deserialize<T>(AiJson.Web)
+            ?? throw new AppException("ai_task_not_completed", "AI-задача ще не завершена або результат стерто.", 409);
     }
 }
 
@@ -152,8 +153,7 @@ internal sealed class ApplyResumeParseHandler(
             throw new AppException("candidate_already_merged", "Кандидата об'єднано з іншим записом.", 409);
         var view = await AiTaskStates.Load(results, command.TaskId, RecruitingAiTypes.ResumeParse, RecruitingAiTypes.SubjectCandidate, candidate.Id, ct);
         var suggestion = AiTaskStates.Result<ResumeParseResult>(view);
-        if (await db.AiDecisions.AnyAsync(d => d.AiTaskId == view.Id, ct))
-            throw new AppException("ai_suggestion_already_applied", "Рішення за цією пропозицією вже збережено.", 409);
+        if (await db.AiDecisions.AnyAsync(d => d.AiTaskId == view.Id, ct)) throw AlreadyApplied();
 
         ApplyContacts(candidate, command.Fields, suggestion);
         await CheckDuplicates(candidate, ct);
@@ -169,14 +169,34 @@ internal sealed class ApplyResumeParseHandler(
         {
             throw Duplicate();
         }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: DecisionIndex })
+        {
+            // Паралельне застосування тієї самої пропозиції виграло: рішення вже збережено.
+            throw AlreadyApplied();
+        }
         return await views.Build(candidate, ct);
     }
+
+    private const string DecisionIndex = "ix_ai_suggestion_decision_ai_task_id_item_kind_item_key";
+
+    private static AppException AlreadyApplied() => new("ai_suggestion_already_applied", "Рішення за цією пропозицією вже збережено.", 409);
 
     private static AppException Duplicate() => new("candidate_possible_duplicate",
         "Кандидат з такими контактами може вже бути в базі. Додайте його на вакансію за email або телефоном.", 409);
 
-    private static T? Value<T>(ItemDecisionDto d, T? suggested) =>
-        d.Decision == SuggestionDecisions.Edited ? d.Value!.Value.Deserialize<T>(AiJson.Web) : suggested;
+    /// <summary>Значення «edited» від користувача: неправильний тип JSON (рядок замість списку тощо) — 400, а не 500.</summary>
+    private static T? Value<T>(ItemDecisionDto d, T? suggested)
+    {
+        if (d.Decision != SuggestionDecisions.Edited) return suggested;
+        try
+        {
+            return d.Value!.Value.Deserialize<T>(AiJson.Edited);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
+        {
+            throw Invalid(d.Key, "Значення не відповідає типу поля.");
+        }
+    }
 
     private bool _contactsChanged, _nameChanged, _emailChanged, _phonesChanged;
 
@@ -203,6 +223,7 @@ internal sealed class ApplyResumeParseHandler(
                 case ResumeFields.Phones:
                     var list = Value(d, suggestion.Phones) ?? [];
                     if (list.Count > 5) throw Invalid(d.Key, "Не більше п'яти телефонів.");
+                    if (list.Any(p => p is null)) throw Invalid(d.Key, "Некоректний номер телефону.");
                     phones = list.Select(p => CandidateNormalizer.Phone(p) ?? throw Invalid(d.Key, "Некоректний номер телефону.")).Distinct().ToList();
                     _phonesChanged = true;
                     break;
@@ -267,7 +288,7 @@ internal sealed class ApplyResumeParseHandler(
                     break;
                 case ResumeFields.Skills:
                     var skills = Value(d, suggestion.Skills) ?? [];
-                    if (skills.Count > 60 || skills.Any(s => s.Length > 80)) throw Invalid(d.Key, "Навички: до 60 пунктів, кожен до 80 символів.");
+                    if (skills.Count > 60 || skills.Any(s => s is null || s.Length > 80)) throw Invalid(d.Key, "Навички: до 60 пунктів, кожен до 80 символів.");
                     profile.SetSkills(skills.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
                     break;
                 case ResumeFields.Languages:

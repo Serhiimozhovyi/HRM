@@ -3999,6 +3999,10 @@
         }
       },
       "CriterionItem": {
+        "required": [
+          "key",
+          "name"
+        ],
         "type": "object",
         "properties": {
           "key": {
@@ -4499,6 +4503,9 @@
         }
       },
       "InterviewQuestionsResult": {
+        "required": [
+          "questions"
+        ],
         "type": "object",
         "properties": {
           "questions": {
@@ -5133,6 +5140,11 @@
         }
       },
       "QuestionItem": {
+        "required": [
+          "competency",
+          "question",
+          "type"
+        ],
         "type": "object",
         "properties": {
           "competency": {

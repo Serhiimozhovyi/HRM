@@ -69,7 +69,7 @@ internal sealed class AiTaskJobs(
         List<AiTask> old;
         do
         {
-            old = await db.Tasks.Where(t => t.FinishedAt < taskCutoff && (t.Result != null || t.InputRef != "{}")).Take(Batch).ToListAsync(ct);
+            old = await db.Tasks.Where(t => t.FinishedAt < taskCutoff && (t.Result != null || t.InputRef != "{}" || t.ErrorMessage != null)).Take(Batch).ToListAsync(ct);
             foreach (var task in old) task.Erase();
             await db.SaveChangesAsync(ct);
             erased += old.Count;

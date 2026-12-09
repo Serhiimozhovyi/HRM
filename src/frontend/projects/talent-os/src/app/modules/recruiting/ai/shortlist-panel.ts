@@ -118,8 +118,8 @@ export class ShortlistPanel implements OnInit {
   protected readonly canDecide = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
   protected readonly canCancel = this.auth.hasPermission(PERMISSIONS.aiTaskView);
   private readonly canRequest = this.auth.hasPermission(PERMISSIONS.aiRequest);
-  protected readonly canStart = computed(() => this.canRequest && this.ai.isAvailable(AI_TYPES.shortlist));
-  protected readonly notApproved = computed(() => this.canRequest && this.ai.status(AI_TYPES.shortlist) === 'not_approved');
+  protected readonly canStart = computed(() => this.canRequest && this.ai.isAvailable(AI_TYPES.shortlist, 'vacancy'));
+  protected readonly notApproved = computed(() => this.canRequest && this.ai.status(AI_TYPES.shortlist, 'vacancy') === 'not_approved');
   protected readonly data = signal<ShortlistDto | null>(null);
   protected readonly starting = signal(false);
   protected readonly busy = signal(false);

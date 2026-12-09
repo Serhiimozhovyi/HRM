@@ -5,5 +5,5 @@ import { CriterionItem } from '../models/criterion-item';
 import { QuestionItem } from '../models/question-item';
 export interface InterviewQuestionsResult {
   criteria?: Array<CriterionItem>;
-  questions?: Array<QuestionItem>;
+  questions: Array<QuestionItem>;
 }

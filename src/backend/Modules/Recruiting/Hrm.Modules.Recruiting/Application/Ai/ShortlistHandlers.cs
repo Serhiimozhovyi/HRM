@@ -48,8 +48,11 @@ internal sealed class StartShortlistHandler(
         if (ids.Count == 0)
             throw new AppException("no_profiles", "Немає заявок із профілем кандидата: спершу розберіть резюме або заповніть профіль.", 422);
 
+        // Псевдоніми в випадковому порядку: c01 не повинен означати «найдовше на етапі» чи інший впізнаваний порядок.
+        var shuffled = ids.ToArray();
+        System.Security.Cryptography.RandomNumberGenerator.Shuffle(shuffled.AsSpan());
         var aliases = new JsonObject();
-        for (var i = 0; i < ids.Count; i++) aliases[$"c{i + 1:00}"] = ids[i];
+        for (var i = 0; i < shuffled.Length; i++) aliases[$"c{i + 1:00}"] = shuffled[i];
         var handle = await queue.Enqueue(new EnqueueAiTask(
             RecruitingAiTypes.Shortlist, RecruitingAiTypes.SubjectVacancy, vacancy.Id, vacancy.DepartmentId,
             new JsonObject { ["vacancyId"] = vacancy.Id, ["stages"] = new JsonArray(wanted.Select(s => (JsonNode)s!).ToArray()), ["aliases"] = aliases },

@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Hrm.Modules.AiTasks.Application;
 using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.AiTasks.Endpoints;
+using Hrm.Modules.AiTasks.Domain;
 using Hrm.Modules.AiTasks.Infrastructure;
 using Hrm.Modules.AiTasks.Mcp;
 using Hrm.Platform.Features;
@@ -12,6 +13,7 @@ using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Hosting;
 
 namespace Hrm.Modules.AiTasks;
 
@@ -55,7 +57,7 @@ public sealed class AiTasksModule : ModuleBase
     {
         services.AddHrmDbContext<AiDbContext>(configuration, Schema);
         services.AddIntegrationEvents(typeof(AiTaskCreated).Assembly);
-        services.Configure<CandidateDataOptions>(configuration.GetSection(CandidateDataOptions.Section));
+        services.Configure<CandidateDataOptions>(o => CandidateDataGate.Bind(o, configuration));
         services.AddSingleton<CandidateDataGate>();
         services.AddHostedService<AiConfigurationCheck>();
         services.AddScoped<AiAvailability>();
@@ -68,9 +70,11 @@ public sealed class AiTasksModule : ModuleBase
         services.AddScoped<AccessToTask>();
         services.AddScoped<AgentContext>();
         services.AddScoped<AgentWorkflow>();
+        services.AddSingleton<AgentResourceCache>();
         services.AddScoped<ToolCallRecorder>();
         services.AddScoped<IAgentHook, WebhookAgentHook>();
-        services.AddHttpClient(WebhookAgentHook.ClientName, c => c.Timeout = TimeSpan.FromSeconds(5));
+        services.AddHttpClient(WebhookAgentHook.ClientName, c => c.Timeout = TimeSpan.FromSeconds(5))
+            .ConfigurePrimaryHttpMessageHandler(sp => WebhookAddressPolicy.Handler(AiEnvironments.IsRelaxed(sp.GetRequiredService<IHostEnvironment>())));
         services.AddHandlersFrom(typeof(AiTasksModule).Assembly);
     }
 
@@ -89,11 +93,17 @@ public sealed class AiTasksModule : ModuleBase
         var limits = configuration.GetSection("AiTasks:RateLimit");
         var perAgent = limits.GetValue("AgentPerMinute", 120);
         var perTask = limits.GetValue("TaskPerMinute", 60);
+        var perIp = limits.GetValue("IpPerMinute", 1200);
         services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            o.AddPolicy(AiRateLimits.Agent, ctx => Window(ctx, perAgent));
-            o.AddPolicy(AiRateLimits.Task, ctx => Window(ctx, perTask));
+            // Спершу ліміт на IP для /agent і /mcp (до автентифікації, яка читає БД): вигадані токени не обходять його ротацією.
+            o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => IsAgentPath(ctx.Request.Path)
+                ? RateLimitPartition.GetFixedWindowLimiter("ip:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = perIp, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+                : RateLimitPartition.GetNoLimiter(""));
+            o.AddPolicy(AiRateLimits.Agent, ctx => Window(ctx, perAgent, AgentTokens.AgentPrefix));
+            o.AddPolicy(AiRateLimits.Task, ctx => Window(ctx, perTask, AgentTokens.TaskPrefix));
         });
 
         services.AddMcpServer()
@@ -101,18 +111,27 @@ public sealed class AiTasksModule : ModuleBase
             .WithTools<AgentToolbox>();
     }
 
-    /// <summary>Розділ ліміту — хеш токена (на токен, не на IP).</summary>
-    private static RateLimitPartition<string> Window(HttpContext ctx, int perMinute)
+    internal static bool IsAgentPath(PathString path) => path.StartsWithSegments("/agent") || path.StartsWithSegments("/mcp");
+
+    /// <summary>
+    /// Розділ ліміту — хеш токена схожого формату (на токен); без токена чи з токеном іншого формату — IP. Чинність токена тут
+    /// невідома (автентифікація йде пізніше), тож ротацію вигаданих токенів стримує ліміт на IP.
+    /// </summary>
+    private static RateLimitPartition<string> Window(HttpContext ctx, int perMinute, string prefix)
     {
         var header = ctx.Request.Headers.Authorization.ToString();
-        var key = header.Length == 0
-            ? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"
-            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(header)));
+        var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null;
+        var key = AgentTokens.LooksLike(token, prefix)
+            ? "token:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token!)))
+            : "ip:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown");
         return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
         });
     }
+
+    /// <summary>Тіло запиту агента — не більше 1 МБ (результат обмежено 256 КБ; більше — лише навантаження).</summary>
+    public const long MaxAgentRequestBytes = 1024 * 1024;
 
     public override void MapEndpoints(IEndpointRouteBuilder endpoints) => AiEndpoints.MapStaff(endpoints);
 
@@ -122,6 +141,6 @@ public sealed class AiTasksModule : ModuleBase
         root.MapMcp("/mcp")
             .RequireAuthorization(AgentSchemes.TaskOrCompletedPolicy)
             .RequireRateLimiting(AiRateLimits.Task)
-            .WithMetadata(new RequireAgentAuthMetadata(AgentSchemes.Task));
+            .WithMetadata(new RequireAgentAuthMetadata(AgentSchemes.Task), new RequestBodyLimit(MaxAgentRequestBytes));
     }
 }

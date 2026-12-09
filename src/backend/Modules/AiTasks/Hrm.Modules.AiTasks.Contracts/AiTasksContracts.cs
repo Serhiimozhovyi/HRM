@@ -54,6 +54,12 @@ public interface IAiTaskType
     /// <summary>true, якщо задачі цього предмета читають ПД кандидатів (для типу з предметом-вакансією — інакше).</summary>
     bool ReadsCandidateData(string subjectType) => ContainsCandidatePersonalData;
 
+    /// <summary>
+    /// Предмети задач типу (<c>subject_type</c>). Для типу, де ПД залежать від предмета (<see cref="ReadsCandidateData"/>),
+    /// замок і доступність рахуються окремо для кожного предмета (і в SQL захоплення).
+    /// </summary>
+    IReadOnlyList<string> SubjectTypes => [];
+
     /// <summary>Строк за замовчуванням; Settings <c>ai.deadline-minutes.&lt;type&gt;</c> перекриває.</summary>
     TimeSpan Deadline { get; }
 
@@ -107,13 +113,22 @@ public sealed record AiTaskCreated(Guid TaskId, string Type) : IIntegrationEvent
 public sealed record AiTaskFinished(
     Guid TaskId, string Type, string Status, string SubjectType, Guid SubjectId, Guid? RequestedBy) : IIntegrationEvent;
 
-public sealed record AgentHookMessage(string Type, Guid TaskId, DateTimeOffset At);
+/// <summary>Підказка одному агенту (<see cref="ClientId"/>) про нову задачу.</summary>
+public sealed record AgentHookMessage(string Type, Guid TaskId, DateTimeOffset At, Guid ClientId);
 
-/// <summary>Порт (ADR-0011): підказка агентам про нову задачу. Реалізація — вебхук; ручного адаптера немає (працює опитування).</summary>
+/// <summary>Порт (ADR-0011): підказка агенту про нову задачу. Реалізація — вебхук; ручного адаптера немає (працює опитування).</summary>
 public interface IAgentHook
 {
+    /// <summary>Доставка одному агенту; виняток — outbox повторить лише цю доставку.</summary>
     Task Notify(AgentHookMessage message, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Вебхук-підказка одному агенту: окреме повідомлення outbox на кожного агента, щоб збій одного не повторював доставку іншим.
+/// Без ПД: лише id задачі, тип і id агента.
+/// </summary>
+[IntegrationEvent("ai.agent-webhook-due")]
+public sealed record AgentWebhookDue(Guid TaskId, string Type, Guid ClientId) : IIntegrationEvent;
 
 /// <summary>Джоби Worker: <c>ai-task-expiry</c> і <c>ai-retention</c>.</summary>
 public interface IAiTaskJobs
@@ -127,9 +142,14 @@ public interface IAiTaskJobs
 
 public static class AiResultJson
 {
-    /// <summary>Строгі налаштування: зайві поля й числа-рядки недопустимі.</summary>
+    /// <summary>
+    /// Строгі налаштування: зайві поля, числа-рядки, null у ненульових полях і відсутні <c>required</c>-поля недопустимі
+    /// (null-елементи списків відхиляє <see cref="AiResultSchema.Validate"/>).
+    /// </summary>
     public static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
     {
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
         TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict,

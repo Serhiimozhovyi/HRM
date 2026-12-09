@@ -17,12 +17,16 @@ public sealed class AgentContext
 {
     public const string TaskActive = "active";
     public const string TaskCompleted = "completed";
+    public const string TaskLost = "lost";
 
     public Guid ClientId { get; set; }
     public Guid? TaskId { get; set; }
     public Guid? TokenId { get; set; }
 
-    /// <summary><see cref="TaskActive"/> або <see cref="TaskCompleted"/> (токен відкликано завершенням: лише ідемпотентний повтор результату).</summary>
+    /// <summary>
+    /// <see cref="TaskActive"/>, <see cref="TaskCompleted"/> (токен відкликано завершенням: лише ідемпотентний повтор результату) або
+    /// <see cref="TaskLost"/> (оренду втрачено: кожна дія — 409 lease_lost).
+    /// </summary>
     public string TaskState { get; set; } = TaskActive;
     public IReadOnlyList<string> AllowedTypes { get; set; } = [];
 }
@@ -51,7 +55,7 @@ public sealed class AgentCallException(string code, string message, int status) 
 /// </summary>
 internal sealed class AgentWorkflow(
     AiDbContext db, AgentContext agent, AiAvailability availability, TaskTransitions transitions, ISettings settings,
-    TimeProvider time, IAccessLog accessLog, IHttpContextAccessor http)
+    TimeProvider time, IAccessLog accessLog, IHttpContextAccessor http, AgentResourceCache resources)
 {
     // ---- Токен агента ----
 
@@ -77,26 +81,30 @@ internal sealed class AgentWorkflow(
         var now = time.GetUtcNow();
         var lease = TimeSpan.FromMinutes(await settings.Get(AiSettingKeys.LeaseMinutes, AiSettingKeys.DefaultLeaseMinutes, ct));
         var typeArray = usable.Types.ToArray();
+        // Пари (тип, предмет), які замок закриває (питання за заявкою): виключаються в SQL, тож блокується рівно один рядок.
+        var closedTypes = usable.Closed.Select(c => c.Type).ToArray();
+        var closedSubjects = usable.Closed.Select(c => c.SubjectType).ToArray();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Задачі, які замок закриває (заявка в питаннях), пропускаємо: беремо кілька кандидатів у порядку черги.
-        var candidates = await db.Tasks.FromSql($"""
+        var task = (await db.Tasks.FromSql($"""
                 select t.*, t.xmin from ai.task t
-                where status = 'queued' and type = any({typeArray}) and next_attempt_at <= {now} and deadline_at > {now}
-                  and ({taskId}::uuid is null or id = {taskId}::uuid)
-                order by priority, created_at
-                limit 20
+                where t.status = 'queued' and t.type = any({typeArray}) and t.next_attempt_at <= {now} and t.deadline_at > {now}
+                  and ({taskId}::uuid is null or t.id = {taskId}::uuid)
+                  and not exists (select 1 from unnest({closedTypes}::text[], {closedSubjects}::text[]) as c(type, subject_type)
+                                  where c.type = t.type and c.subject_type = t.subject_type)
+                order by t.priority, t.created_at
+                limit 1
                 for update skip locked
-                """).ToListAsync(ct);
-        var task = candidates.FirstOrDefault(t => !usable.GateClosedFor(t));
+                """).ToListAsync(ct)).FirstOrDefault();
         if (task is null)
         {
-            // Задача, яку замок виключає (тип з ПД не потрапив до переліку, або ПД лише в заявці), — 409, а не тиша.
-            var excluded = taskId is not null && usable.BlockedByGate
-                && (candidates.Count > 0 || await db.Tasks.AsNoTracking().AnyAsync(
-                    t => t.Id == taskId && t.Status == AiTaskStatuses.Queued && usable.BlockedTypes.Contains(t.Type), ct));
-            if (excluded)
-                throw new AgentCallException("ai_pd_not_approved", "Задача обробляє ПД кандидатів: немає висновку юриста.", 409);
+            // Конкретна задача, яку замок виключає (тип з ПД або ПД лише в заявці), — 409, а не тиша.
+            if (taskId is not null && usable.BlockedByGate)
+            {
+                var queued = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId && t.Status == AiTaskStatuses.Queued, ct);
+                if (queued is not null && (usable.BlockedTypes.Contains(queued.Type) || usable.GateClosedFor(queued)))
+                    throw new AgentCallException("ai_pd_not_approved", "Задача обробляє ПД кандидатів: немає висновку юриста.", 409);
+            }
             return null;
         }
 
@@ -115,16 +123,22 @@ internal sealed class AgentWorkflow(
         return request is null ? "/mcp" : $"{request.Scheme}://{request.Host}{request.PathBase}/mcp";
     }
 
-    private sealed record Usable(HashSet<string> Types, Func<AiTask, bool> GateClosedFor, bool BlockedByGate, HashSet<string> BlockedTypes);
+    private sealed record ClosedSubject(string Type, string SubjectType);
+
+    private sealed record Usable(HashSet<string> Types, IReadOnlyList<ClosedSubject> Closed, bool BlockedByGate, HashSet<string> BlockedTypes)
+    {
+        public bool GateClosedFor(AiTask t) => Closed.Any(c => c.Type == t.Type && c.SubjectType == t.SubjectType);
+    }
 
     /// <summary>
     /// Типи, які агент може брати: allowed_types ∩ запитані ∩ типи з увімкненим тоглом. Типи з ПД кандидатів при закритому
-    /// замку виключаються (для типу, де ПД лише в заявках, такі задачі пропускаються окремо).
+    /// замку виключаються цілком; для типу, де ПД залежать від предмета (<see cref="IAiTaskType.SubjectTypes"/>), закриваються
+    /// лише предмети з ПД.
     /// </summary>
     private async Task<Usable> UsableTypes(IReadOnlyList<string>? requested, CancellationToken ct)
     {
         var result = new HashSet<string>();
-        var closed = new Dictionary<string, IAiTaskType>();
+        var closed = new List<ClosedSubject>();
         var blocked = false;
         var blockedTypes = new HashSet<string>();
         foreach (var type in availability.All)
@@ -135,31 +149,59 @@ internal sealed class AgentWorkflow(
             if (status == Availability.NotApproved)
             {
                 blocked = true;
-                if (type.ContainsCandidatePersonalData) { blockedTypes.Add(type.Type); continue; }
-                // ПД лише в задачах про заявку: тип доступний, такі задачі пропускаються.
-                closed[type.Type] = type;
+                blockedTypes.Add(type.Type);
+                continue;
             }
+            foreach (var subject in type.SubjectTypes)
+                if (await availability.Check(type, subject, ct) == Availability.NotApproved)
+                {
+                    blocked = true;
+                    closed.Add(new ClosedSubject(type.Type, subject));
+                }
             result.Add(type.Type);
         }
-        return new Usable(result, t => closed.TryGetValue(t.Type, out var type) && type.ReadsCandidateData(t.SubjectType), blocked, blockedTypes);
+        return new Usable(result, closed, blocked, blockedTypes);
     }
 
     // ---- Токен задачі ----
 
+    private static AgentCallException TokenNotActive() => new("token_not_active", "Токен задачі більше не дійсний.", 401);
+
+    private static AgentCallException LeaseLost() => new("lease_lost", "Оренду задачі втрачено: зупиніть обробку, результат не приймається.", 409);
+
+    /// <summary>
+    /// Задача поточної спроби під блокуванням рядка: токен не відкликано й не прострочено, спроба токена = спроба задачі, агент
+    /// той самий. Перевірка тут, а не лише в автентифікації: між ними задачу могли повернути в чергу й захопити знову
+    /// (старий токен не повинен діяти на нову спробу). <paramref name="forUpdate"/> — FOR UPDATE у транзакції викликача;
+    /// інакше FOR SHARE у власній короткій транзакції.
+    /// </summary>
     private async Task<AiTask> LoadActive(CancellationToken ct, bool forUpdate = false)
     {
-        if (agent.TaskId is not { } id || agent.TaskState != AgentContext.TaskActive)
-            throw new AgentCallException("token_not_active", "Токен задачі більше не дійсний.", 401);
-        var task = forUpdate ? await transitions.Lock(id, ct) : await db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
-        if (task is null || task.Status != AiTaskStatuses.Claimed)
-            throw new AgentCallException("lease_lost", "Оренду задачі втрачено.", 409);
+        if (agent.TaskId is not { } id || agent.TokenId is not { } tokenId) throw TokenNotActive();
+        if (agent.TaskState == AgentContext.TaskLost) throw LeaseLost();
+        if (agent.TaskState != AgentContext.TaskActive) throw TokenNotActive();
+        if (forUpdate) return await EnsureCurrent(await transitions.Lock(id, ct), tokenId, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var task = await EnsureCurrent(await transitions.Lock(id, ct, shared: true), tokenId, ct);
+        await tx.CommitAsync(ct);
+        return task;
+    }
+
+    private async Task<AiTask> EnsureCurrent(AiTask? task, Guid tokenId, CancellationToken ct)
+    {
+        var token = await db.TaskTokens.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tokenId, ct);
+        var now = time.GetUtcNow();
+        if (task is null || token is null || token.TaskId != task.Id || task.Status != AiTaskStatuses.Claimed
+            || token.RevokedAt is not null || token.ExpiresAt <= now || token.Attempt != task.Attempts || task.ClaimedByClientId != agent.ClientId)
+            throw LeaseLost();
         return task;
     }
 
     public async Task<TaskStateDto> GetState(CancellationToken ct)
     {
-        var task = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == agent.TaskId, ct)
-            ?? throw new AgentCallException("token_not_active", "Токен задачі більше не дійсний.", 401);
+        if (agent.TaskState == AgentContext.TaskLost) throw LeaseLost();
+        var task = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == agent.TaskId, ct) ?? throw TokenNotActive();
         return new TaskStateDto(task.Id, task.Status, task.LeaseUntil, task.DeadlineAt);
     }
 
@@ -186,10 +228,12 @@ internal sealed class AgentWorkflow(
     {
         var task = await LoadActive(ct);
         var type = TypeOf(task);
-        AiResource? resource;
+        // Витяг тексту (PDF/DOCX) дорогий: у межах однієї спроби ресурс береться з обмеженого кешу в пам'яті.
+        var cached = resources.Get(task.Id, task.Attempts, resourceRef);
+        AiResource? resource = cached;
         try
         {
-            resource = await type.OpenResource(AiTaskQueue.Ref(task), resourceRef, ct);
+            resource ??= await type.OpenResource(AiTaskQueue.Ref(task), resourceRef, ct);
         }
         catch (AiSubjectUnavailableException)
         {
@@ -200,6 +244,7 @@ internal sealed class AgentWorkflow(
         var max = await settings.Get(AiSettingKeys.FileMaxBytes, AiSettingKeys.DefaultFileMaxBytes, ct);
         if ((resource.Bytes?.Length ?? 0) > max || Encoding.UTF8.GetByteCount(resource.Text ?? "") > max)
             throw new AgentCallException("resource_too_large", "Ресурс завеликий для передачі агенту.", 413);
+        if (cached is null) resources.Set(task.Id, task.Attempts, resourceRef, resource, task.LeaseUntil ?? time.GetUtcNow().AddMinutes(10));
         if (resource.CandidateIds.Count > 0) await accessLog.RecordMany("candidate", resource.CandidateIds, AccessActions.AiRead, ct);
         return resource;
     }
@@ -248,25 +293,25 @@ internal sealed class AgentWorkflow(
 
     public async Task<SubmitOutcome> Submit(JsonElement result, string model, string? agentRunId, CancellationToken ct)
     {
-        if (agent.TaskId is not { } id) throw new AgentCallException("token_not_active", "Токен задачі більше не дійсний.", 401);
+        if (agent.TaskId is not { } id || agent.TokenId is not { } tokenId) throw TokenNotActive();
+        // Токен, відкликаний втратою оренди (або оренда минула до відкликання): 409 lease_lost, а не 401 (контракт агента).
+        if (agent.TaskState == AgentContext.TaskLost) throw LeaseLost();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var task = await transitions.Lock(id, ct) ?? throw new AgentCallException("token_not_active", "Токен задачі більше не дійсний.", 401);
+        var task = await transitions.Lock(id, ct) ?? throw TokenNotActive();
         var type = TypeOf(task);
         var now = time.GetUtcNow();
 
         // Повтор результату вже завершеної задачі: той самий SHA-256 — 200 already_completed, інший — 409.
         if (task.Status == AiTaskStatuses.Completed)
         {
-            var (typed, _) = Parse(result, type);
-            if (typed is not null && Sha(typed, type) == task.ResultSha256 && task.ClaimedByClientId == agent.ClientId)
+            var (typed, errors0) = SafeParse(result, type, task);
+            if (typed is not null && errors0.Count == 0 && Sha(typed, type) == task.ResultSha256 && task.ClaimedByClientId == agent.ClientId)
                 return new SubmitCompleted(true);
             throw new AgentCallException("task_already_completed", "Задачу вже виконано з іншим результатом.", 409);
         }
-        // Токен відкликано втратою оренди між перевіркою автентифікації й цим викликом.
-        var token = await db.TaskTokens.FirstOrDefaultAsync(t => t.Id == agent.TokenId, ct);
-        if (agent.TaskState != AgentContext.TaskActive || task.Status != AiTaskStatuses.Claimed
-            || token is null || token.RevokedAt is not null || token.Attempt != task.Attempts || task.ClaimedByClientId != agent.ClientId)
-            throw new AgentCallException("lease_lost", "Оренду задачі втрачено: результат не приймається.", 409);
+        if (agent.TaskState != AgentContext.TaskActive) throw TokenNotActive();
+        // Токен відкликано втратою оренди між перевіркою автентифікації й цим викликом, або це токен старої спроби.
+        await EnsureCurrent(task, tokenId, ct);
 
         var max = await settings.Get(AiSettingKeys.ResultMaxBytes, AiSettingKeys.DefaultResultMaxBytes, ct);
         IReadOnlyList<string> errors;
@@ -274,13 +319,11 @@ internal sealed class AgentWorkflow(
         if (Encoding.UTF8.GetByteCount(result.GetRawText()) > max)
             errors = [$"Результат завеликий: не більше {max} байтів."];
         else
-        {
-            (value, errors) = Parse(result, type);
-            if (value is not null && errors.Count == 0) errors = type.Validate(AiTaskQueue.Ref(task), value);
-        }
+            (value, errors) = SafeParse(result, type, task);
 
-        if (errors.Count > 0)
+        if (errors.Count > 0 || value is null)
         {
+            if (errors.Count == 0) errors = ["Результат порожній."];
             var failed = task.RegisterInvalidSubmission(now);
             if (failed) await transitions.RevokeTokens(task.Id, TokenRevokeReasons.Failed, ct);
             await db.SaveChangesAsync(ct);
@@ -291,13 +334,31 @@ internal sealed class AgentWorkflow(
         }
 
         var json = JsonSerializer.Serialize(value, type.ResultType, AiResultJson.Strict);
-        task.Complete(json, Sha(value!, type), string.IsNullOrWhiteSpace(model) ? "unknown" : model.Trim(), agentRunId, now);
+        task.Complete(json, Sha(value, type), model, agentRunId, now);
         await transitions.RevokeTokens(task.Id, TokenRevokeReasons.Completed, ct);
         await db.SaveChangesAsync(ct);
         await transitions.Notify(task, ct);
         await tx.CommitAsync(ct);
         if (task.ClaimedAt is { } claimed) AiMetrics.ClaimToComplete.Record((now - claimed).TotalSeconds);
         return new SubmitCompleted(false);
+    }
+
+    /// <summary>
+    /// Розбір і смислова перевірка; будь-який виняток (null там, де його не чекають, тощо) — невалідний результат, а не 500:
+    /// він рахується в ліміт невалідних спроб.
+    /// </summary>
+    private static (object? Value, IReadOnlyList<string> Errors) SafeParse(JsonElement result, IAiTaskType type, AiTask task)
+    {
+        try
+        {
+            var (value, errors) = Parse(result, type);
+            if (value is not null && errors.Count == 0) errors = type.Validate(AiTaskQueue.Ref(task), value);
+            return (value, errors);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (null, ["Результат не відповідає схемі: перевірте обов'язкові поля, типи значень і відсутність null."]);
+        }
     }
 
     /// <summary>Строгий розбір із прибиранням керівних символів; хеш рахується від типізованого результату.</summary>
@@ -316,7 +377,7 @@ internal sealed class AgentWorkflow(
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var task = await LoadActive(ct, forUpdate: true);
-        var outcome = task.ReportFailure(string.IsNullOrWhiteSpace(code) ? "agent_failure" : code.Trim(), message, retryable, time.GetUtcNow());
+        var outcome = task.ReportFailure(code, message, retryable, time.GetUtcNow());
         await transitions.RevokeTokens(task.Id, outcome == FailureOutcome.Requeued ? TokenRevokeReasons.Requeued : TokenRevokeReasons.Failed, ct);
         await db.SaveChangesAsync(ct);
         if (outcome == FailureOutcome.Failed)
@@ -326,4 +387,31 @@ internal sealed class AgentWorkflow(
         }
         await tx.CommitAsync(ct);
     }
+}
+
+/// <summary>
+/// Кеш ресурсів задачі в пам'яті процесу: ключ — задача, спроба й ref (нова спроба читає заново), строк — до кінця оренди
+/// (не більше 10 хв), сумарний розмір обмежено (<see cref="MaxBytes"/>). На диск і в БД нічого не пишеться.
+/// </summary>
+internal sealed class AgentResourceCache : IDisposable
+{
+    public const long MaxBytes = 64L * 1024 * 1024;
+    private readonly Microsoft.Extensions.Caching.Memory.MemoryCache _cache = new(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions { SizeLimit = MaxBytes });
+
+    private static string Key(Guid taskId, int attempt, string resourceRef) => $"{taskId:N}:{attempt}:{resourceRef}";
+
+    public AiResource? Get(Guid taskId, int attempt, string resourceRef) =>
+        _cache.TryGetValue(Key(taskId, attempt, resourceRef), out AiResource? value) ? value : null;
+
+    public void Set(Guid taskId, int attempt, string resourceRef, AiResource resource, DateTimeOffset leaseUntil)
+    {
+        var size = (resource.Bytes?.LongLength ?? 0) + 2L * (resource.Text?.Length ?? 0) + 256;
+        if (size > MaxBytes / 4) return;
+        var expires = leaseUntil < DateTimeOffset.UtcNow.AddMinutes(10) ? leaseUntil : DateTimeOffset.UtcNow.AddMinutes(10);
+        if (expires <= DateTimeOffset.UtcNow) return;
+        Microsoft.Extensions.Caching.Memory.CacheExtensions.Set(_cache, Key(taskId, attempt, resourceRef), resource,
+            new Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions { Size = size, AbsoluteExpiration = expires });
+    }
+
+    public void Dispose() => _cache.Dispose();
 }

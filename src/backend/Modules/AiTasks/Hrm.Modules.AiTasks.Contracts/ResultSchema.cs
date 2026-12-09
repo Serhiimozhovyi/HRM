@@ -50,7 +50,7 @@ public static class AiResultSchema
             var value = json.Deserialize(resultType, AiResultJson.Strict);
             return value is null ? (null, ["Результат порожній."]) : (value, Validate(value));
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or ArgumentException)
         {
             return (null, [$"Результат не відповідає схемі: {Short(ex.Message)}"]);
         }
@@ -74,7 +74,13 @@ public static class AiResultSchema
         if (value is IEnumerable items)
         {
             var i = 0;
-            foreach (var item in items) Walk(item, $"{path}[{i++}]", errors, depth + 1);
+            foreach (var item in items)
+            {
+                // null-елемент списку (["a", null]) анотації nullable не ловлять: відхиляємо тут, інакше перевірки впадуть з NRE.
+                if (item is null) errors.Add($"{(path.Length == 0 ? "" : path)}[{i}]: порожній елемент (null) недопустимий.");
+                else Walk(item, $"{path}[{i}]", errors, depth + 1);
+                i++;
+            }
             return;
         }
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))

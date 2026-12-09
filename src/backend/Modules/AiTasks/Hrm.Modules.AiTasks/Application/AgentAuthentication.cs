@@ -20,7 +20,11 @@ public static class AgentSchemes
     /// <summary>Політика токена задачі: лише токен, що ще діє.</summary>
     public const string TaskPolicy = "AgentTask";
 
-    /// <summary>Політика /mcp: токен, відкликаний завершенням, ще проходить (ідемпотентний повтор submit_result); решта інструментів його відхиляють.</summary>
+    /// <summary>
+    /// Політика /mcp і /agent/v1/task*: крім чинного токена, проходить токен, відкликаний завершенням (ідемпотентний повтор
+    /// submit_result) або втратою оренди (відповідь 409 lease_lost), — обидва лише <see cref="AgentTaskAuthHandler.Grace"/>
+    /// після відкликання. Стан перевіряє <see cref="AgentWorkflow"/> у кожній дії.
+    /// </summary>
     public const string TaskOrCompletedPolicy = "AgentTaskOrCompleted";
     public const string ClientPolicy = "AgentClient";
 
@@ -77,6 +81,17 @@ internal abstract class AgentAuthHandlerBase(
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Невідомий токен (хешу немає в БД): рядка в tool_call_log не пишемо (інакше кожен вигаданий токен — запис у БД), лише
+    /// лічильник і зведене попередження в лог не частіше за раз на хвилину.
+    /// </summary>
+    protected void UnknownToken()
+    {
+        AiMetrics.Denied.Add(1, new KeyValuePair<string, object?>("reason", "unknown_token"));
+        UnknownTokenLog.Record(Logger, Context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow(),
+            EndpointName(Request), Context.Connection.RemoteIpAddress?.ToString());
+    }
+
     protected async Task Denied(AiDbContext db, Guid? taskId, Guid? tokenId, Guid? clientId, TimeProvider time)
     {
         AiMetrics.Denied.Add(1);
@@ -108,9 +123,14 @@ internal sealed class AgentClientAuthHandler(
         var now = time.GetUtcNow();
         var hash = AgentTokens.Hash(token);
         var client = await db.AgentClients.AsNoTracking().FirstOrDefaultAsync(c => c.TokenHash == hash, Context.RequestAborted);
-        if (client is null || !client.IsActive(now))
+        if (client is null)
         {
-            await Denied(db, null, null, client?.Id, time);
+            UnknownToken();
+            return AuthenticateResult.Fail("denied");
+        }
+        if (!client.IsActive(now))
+        {
+            await Denied(db, null, null, client.Id, time);
             return AuthenticateResult.Fail("denied");
         }
         // last_used_at — сирим SQL і не частіше за хвилину: інакше кожен опит додавав би рядок аудиту.
@@ -128,6 +148,9 @@ internal sealed class AgentTaskAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
     : AgentAuthHandlerBase(options, logger, encoder)
 {
+    /// <summary>Скільки після відкликання токен ще впізнається (повтор результату, 409 lease_lost); далі — 401.</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromMinutes(15);
+
     protected override string TokenPrefix => AgentTokens.TaskPrefix;
 
     protected override async Task<AuthenticateResult> Authenticate(string token, IServiceProvider services)
@@ -139,21 +162,19 @@ internal sealed class AgentTaskAuthHandler(
         var row = await db.TaskTokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == hash, Context.RequestAborted);
         if (row is null)
         {
-            await Denied(db, null, null, null, time);
+            UnknownToken();
             return AuthenticateResult.Fail("denied");
         }
         var task = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == row.TaskId, Context.RequestAborted);
         var client = await db.AgentClients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == row.ClientId, Context.RequestAborted);
         var type = task is null ? null : services.GetRequiredService<AiAvailability>().Find(task.Type);
 
-        var active = task is { Status: AiTaskStatuses.Claimed } && row.RevokedAt is null && row.ExpiresAt > now && row.Attempt == task.Attempts;
-        // Токен, відкликаний завершенням: лише для ідемпотентного повтору результату (інші виклики відхиляє AgentContext.TaskState).
-        var completed = task is { Status: AiTaskStatuses.Completed } && row.RevokeReason == TokenRevokeReasons.Completed && row.Attempt == task.Attempts;
+        var state = task is null ? null : StateOf(row, task, now);
         var clientOk = client is not null && client.IsActive(now) && type is not null && client.AllowedTypes.Contains(type.Type);
         var available = type is not null
             && await services.GetRequiredService<AiAvailability>().Check(type, task!.SubjectType, Context.RequestAborted) == Availability.Available;
 
-        if (!clientOk || !available || !(active || completed))
+        if (!clientOk || !available || state is null)
         {
             await Denied(db, row.TaskId, row.Id, row.ClientId, time);
             return AuthenticateResult.Fail("denied");
@@ -163,7 +184,7 @@ internal sealed class AgentTaskAuthHandler(
         context.ClientId = row.ClientId;
         context.TaskId = row.TaskId;
         context.TokenId = row.Id;
-        context.TaskState = active ? AgentContext.TaskActive : AgentContext.TaskCompleted;
+        context.TaskState = state;
         context.AllowedTypes = client!.AllowedTypes;
         services.GetRequiredService<CurrentActor>().SetAgent(row.ClientId, row.TaskId);
         return Success(AgentSchemes.Task,
@@ -171,5 +192,50 @@ internal sealed class AgentTaskAuthHandler(
             new Claim("client_id", row.ClientId.ToString()), new Claim("task_id", row.TaskId.ToString()),
             new Claim(AgentSchemes.StateClaim, context.TaskState)
         ]);
+    }
+
+    /// <summary>
+    /// <see cref="AgentContext.TaskActive"/> — токен поточної спроби задачі в обробці; <see cref="AgentContext.TaskCompleted"/> —
+    /// відкликано завершенням цієї спроби (лише повтор результату); <see cref="AgentContext.TaskLost"/> — оренду втрачено
+    /// (409 lease_lost). Обидва останні — не довше <see cref="Grace"/>. null — відмова (401).
+    /// </summary>
+    internal static string? StateOf(TaskToken row, AiTask task, DateTimeOffset now)
+    {
+        var current = row.Attempt == task.Attempts && task.ClaimedByClientId == row.ClientId;
+        if (row.RevokedAt is null)
+        {
+            if (task.Status == AiTaskStatuses.Claimed && current && row.ExpiresAt > now) return AgentContext.TaskActive;
+            // Оренда минула, а джоба прострочення ще не відкликала токен.
+            return row.ExpiresAt > now - Grace && !task.IsFinal ? AgentContext.TaskLost : null;
+        }
+        if (row.RevokedAt < now - Grace) return null;
+        return row.RevokeReason switch
+        {
+            TokenRevokeReasons.Completed when task.Status == AiTaskStatuses.Completed && current => AgentContext.TaskCompleted,
+            TokenRevokeReasons.LeaseExpired or TokenRevokeReasons.Requeued => AgentContext.TaskLost,
+            _ => null
+        };
+    }
+}
+
+/// <summary>Зведення відмов за невідомими токенами: одне попередження на хвилину з кількістю (без токенів і їхніх хешів).</summary>
+internal static class UnknownTokenLog
+{
+    private static readonly Lock Gate = new();
+    private static long _count;
+    private static DateTimeOffset _last = DateTimeOffset.MinValue;
+
+    public static void Record(ILogger logger, DateTimeOffset now, string endpoint, string? ip)
+    {
+        long count;
+        lock (Gate)
+        {
+            _count++;
+            if (now - _last < TimeSpan.FromMinutes(1)) return;
+            count = _count;
+            _count = 0;
+            _last = now;
+        }
+        logger.LogWarning("Невідомі токени агента: {Count} відмов за останню хвилину (остання: {Endpoint}, IP {Ip})", count, endpoint, ip);
     }
 }

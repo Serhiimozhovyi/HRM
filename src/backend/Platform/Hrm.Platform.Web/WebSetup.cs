@@ -150,11 +150,12 @@ public static class WebSetup
         var spa = !app.Environment.IsDevelopment() && File.Exists(Path.Combine(app.Environment.WebRootPath ?? "", "index.html"));
         if (spa) app.UseStaticFiles();
 
+        app.UseMiddleware<RequestBodyLimitMiddleware>();
+        app.UseMiddleware<HubOriginMiddleware>();
         app.UseAuthentication();
         app.UseMiddleware<CurrentUserMiddleware>();
         app.UseRateLimiter();
         app.UseAuthorization();
-        app.UseMiddleware<HubOriginMiddleware>();
         app.UseMiddleware<AntiforgeryMiddleware>();
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
@@ -197,6 +198,60 @@ internal sealed class CurrentUserMiddleware(RequestDelegate next)
             }
         }
         await next(ctx);
+    }
+}
+
+/// <summary>
+/// Межа тіла запиту з метаданих ендпоінта (<see cref="Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata"/>): більший
+/// <c>Content-Length</c> — 413 одразу; тіло без довжини обривається на межі (413). Працює й там, де сервер не має
+/// <see cref="Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature"/> (TestServer).
+/// </summary>
+internal sealed class RequestBodyLimitMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext ctx)
+    {
+        if (ctx.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>() is { MaxRequestBodySize: { } max })
+        {
+            if (ctx.Request.ContentLength > max)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                return;
+            }
+            if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
+                feature.MaxRequestBodySize = max;
+            ctx.Request.Body = new LimitedReadStream(ctx.Request.Body, max);
+        }
+        await next(ctx);
+    }
+
+    private sealed class LimitedReadStream(Stream inner, long max) : Stream
+    {
+        private long _read;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            Count(await inner.ReadAsync(buffer, ct));
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
+            ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+
+        private int Count(int n)
+        {
+            _read += n;
+            if (_read > max) throw new BadHttpRequestException("Тіло запиту завелике.", StatusCodes.Status413PayloadTooLarge);
+            return n;
+        }
     }
 }
 

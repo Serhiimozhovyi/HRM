@@ -27,6 +27,21 @@ describe('AiAvailability', () => {
     expect(ai.status('unknown.type')).toBe('disabled');
   });
 
+  it('запис предмета має перевагу над записом типу (бекенд віддає обидва для кожного предмета)', async () => {
+    get.mockReturnValue(of({ types: [
+      { type: AI_TYPES.interviewQuestions, subjectType: null, status: 'available' },
+      { type: AI_TYPES.interviewQuestions, subjectType: 'vacancy', status: 'available' },
+      { type: AI_TYPES.interviewQuestions, subjectType: 'application', status: 'not_approved' },
+      { type: AI_TYPES.shortlist, subjectType: null, status: 'not_approved' },
+      { type: AI_TYPES.shortlist, subjectType: 'vacancy', status: 'not_approved' },
+    ] }));
+    const ai = TestBed.inject(AiAvailability);
+    await ai.load();
+    expect(ai.isAvailable(AI_TYPES.interviewQuestions, 'vacancy')).toBe(true);
+    expect(ai.isAvailable(AI_TYPES.interviewQuestions, 'application')).toBe(false);
+    expect(ai.status(AI_TYPES.shortlist, 'vacancy')).toBe('not_approved');
+  });
+
   it('помилка завантаження = AI недоступний (кнопок немає)', async () => {
     get.mockReturnValue(throwError(() => new Error('x')));
     const ai = TestBed.inject(AiAvailability);

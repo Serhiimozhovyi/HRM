@@ -123,7 +123,7 @@ public sealed class HrmFixture : IAsyncLifetime
         await _db.StartAsync();
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
-            b.UseEnvironment("Test");
+            b.UseEnvironment("Testing");
             b.UseSetting("ConnectionStrings:Hrm", _db.GetConnectionString());
             b.UseSetting("Auth:Authority", "http://keycloak.invalid/realms/test");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
@@ -164,7 +164,7 @@ public sealed class HrmFixture : IAsyncLifetime
     /// <paramref name="insecureCookies"/> = false лишає Auth:CookieSecure за замовчуванням (true), як у проді.
     /// </summary>
     public WebApplicationFactory<publichost::Program> CreatePublicFactory(
-        Dictionary<string, string?>? settings = null, bool insecureCookies = true, string environment = "Test") =>
+        Dictionary<string, string?>? settings = null, bool insecureCookies = true, string environment = "Testing") =>
         new WebApplicationFactory<publichost::Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment(environment);

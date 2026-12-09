@@ -20,8 +20,8 @@ interface DraftCriterion extends Required<CriterionItem> { from?: string; }
 const sameQuestion = (a: QuestionItem, b: QuestionItem) =>
   a.competency === b.competency && a.question === b.question && a.type === b.type && a.listenFor === b.listenFor;
 const sameCriterion = (a: CriterionItem, b: CriterionItem) => a.key === b.key && a.name === b.name && a.description === b.description;
-const q = (x: QuestionItem): DraftQuestion => ({ competency: x.competency ?? '', question: x.question ?? '', type: x.type ?? 'behavioral', listenFor: x.listenFor ?? '' });
-const c = (x: CriterionItem): DraftCriterion => ({ key: x.key ?? '', name: x.name ?? '', description: x.description ?? '' });
+const q = (x: Partial<QuestionItem>): DraftQuestion => ({ competency: x.competency ?? '', question: x.question ?? '', type: x.type ?? 'behavioral', listenFor: x.listenFor ?? '' });
+const c = (x: Partial<CriterionItem>): DraftCriterion => ({ key: x.key ?? '', name: x.name ?? '', description: x.description ?? '' });
 
 /**
  * Питання до інтерв'ю: набір вакансії (без `applicationId`) або заявки (з урахуванням профілю кандидата).

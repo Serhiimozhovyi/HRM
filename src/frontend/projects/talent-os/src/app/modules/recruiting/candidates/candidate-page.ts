@@ -130,8 +130,8 @@ export class CandidatePage implements OnInit {
   private readonly ai = inject(AiAvailability);
   private readonly canRequest = inject(AuthService).hasPermission(PERMISSIONS.aiRequest);
   /** Кнопку «Розібрати резюме» бачить лише той, хто має дозвіл, коли тип увімкнено й юридичний замок відкрито. */
-  protected readonly canParse = computed(() => this.canRequest && this.ai.isAvailable(AI_TYPES.resumeParse));
-  protected readonly resumeNotApproved = computed(() => this.canRequest && this.ai.status(AI_TYPES.resumeParse) === 'not_approved');
+  protected readonly canParse = computed(() => this.canRequest && this.ai.isAvailable(AI_TYPES.resumeParse, 'candidate'));
+  protected readonly resumeNotApproved = computed(() => this.canRequest && this.ai.status(AI_TYPES.resumeParse, 'candidate') === 'not_approved');
 
   ngOnInit(): void {
     this.load();
