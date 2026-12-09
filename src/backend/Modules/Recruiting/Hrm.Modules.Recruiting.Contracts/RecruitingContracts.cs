@@ -58,12 +58,31 @@ public static class RecruitingStages
 {
     public const string SecurityCheck = "security_check";
     public const string Hired = "hired";
+    public const string Rejected = "rejected";
+
+    /// <summary>
+    /// Не етап воронки, а службовий код події: заявку знято, бо вакансію закрито (статус заявки withdrawn). Подія без листа
+    /// й без сповіщення керівника.
+    /// </summary>
+    public const string Withdrawn = "withdrawn";
 }
 
-/// <summary>Заявка кандидата на вакансію без персональних даних: достатньо, щоб прив'язати до неї форму.</summary>
+/// <summary>Значення <see cref="ApplicationRef.Status"/>.</summary>
+public static class ApplicationStatuses
+{
+    public const string Active = "active";
+    public const string Hired = "hired";
+    public const string Rejected = "rejected";
+    public const string Withdrawn = "withdrawn";
+}
+
+/// <summary>
+/// Заявка кандидата на вакансію без персональних даних: достатньо, щоб прив'язати до неї форму. <see cref="CreatedBy"/> —
+/// автор заявки (область видимості own), <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>.
+/// </summary>
 public sealed record ApplicationRef(
     Guid ApplicationId, Guid CandidateId, Guid VacancyId, Guid DepartmentId, string VacancyTitle, string DepartmentName,
-    string StageCode, string Status);
+    string StageCode, string Status, Guid? CreatedBy = null);
 
 /// <summary>
 /// Пошук заявки за id без перевірки прав: викликач (інший модуль) сам перевіряє дозвіл і область підрозділу

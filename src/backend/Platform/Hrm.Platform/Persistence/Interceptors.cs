@@ -113,8 +113,9 @@ public sealed class HrmSaveChangesInterceptor(
         db.AuditEntries.AddRange(audit);
         added.AddRange(audit);
 
-        // Перший SaveChanges обробника події фіксує inbox у тій самій транзакції, що й наслідки.
-        if (idempotency is { Key: { } key, Consumed: false })
+        // Перший SaveChanges власного DbContext обробника події фіксує inbox у тій самій транзакції, що й наслідки.
+        // Збереження чужого модуля (через Contracts) inbox не забирає: див. IdempotencyScope.
+        if (idempotency is { Key: { } key, Consumed: false } && idempotency.Owns(db.GetType()))
         {
             var inbox = new InboxMessage { MessageId = key.MessageId, Handler = key.Handler, ProcessedAt = now };
             db.InboxMessages.Add(inbox);

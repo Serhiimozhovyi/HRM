@@ -27,13 +27,20 @@ public sealed record OrgImported(Guid ImportId, string Source, int Processed, in
 
 /// <summary>
 /// «Майбутній працівник» (RFC, розділ 2): особа з джерелом <c>hrm</c>, створена з перевіреної анкети кандидата, поки
-/// 1С не знає її. Команда ідемпотентна за <see cref="SourceRef"/> (id анкети) і за <see cref="TaxIdHash"/>. Відкритий
-/// РНОКПП в Org не передається й не зберігається: лише blind index (HMAC), за яким синхронізація з 1С зв'яже особу.
-/// Повертає id особи.
+/// 1С не знає її. Команда ідемпотентна за <see cref="SourceRef"/> (id анкети). Відкритий РНОКПП в Org не передається й
+/// не зберігається: лише blind index (HMAC), за яким синхронізація з 1С зв'яже особу. Якщо особа з тим самим
+/// <see cref="TaxIdHash"/> уже є, але з іншим джерелом чи <see cref="SourceRef"/>, особа не створюється й не зв'язується
+/// автоматично: результат — конфлікт, який розбирає кадровик.
 /// </summary>
 public sealed record RegisterFutureEmployeeCommand(
     string SourceRef, string LastName, string FirstName, string? MiddleName, string? Email, string? TaxIdHash)
-    : ICommand<Guid>;
+    : ICommand<FutureEmployeeRegistration>;
+
+/// <summary>
+/// Результат <see cref="RegisterFutureEmployeeCommand"/>: <see cref="PersonId"/> — особа цієї анкети (створена або наявна
+/// за SourceRef); <see cref="Conflict"/> — РНОКПП уже належить іншій особі, нічого не створено.
+/// </summary>
+public sealed record FutureEmployeeRegistration(Guid? PersonId, bool Conflict);
 
 public static class OrgSources
 {

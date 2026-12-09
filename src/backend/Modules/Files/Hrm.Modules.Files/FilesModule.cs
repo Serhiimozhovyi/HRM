@@ -32,6 +32,7 @@ public sealed class FilesModule : ModuleBase
         services.Configure<DiskStorageOptions>(configuration.GetSection("Files:Disk"));
         services.Configure<S3StorageOptions>(configuration.GetSection("Files:S3"));
         services.Configure<ClamAvOptions>(configuration.GetSection("Files:ClamAv"));
+        services.Configure<FilesHostOptions>(configuration.GetSection(FilesHostOptions.Section));
 
         // Files:Storage = S3 (за замовчуванням: MinIO, AWS, будь-яке S3-сумісне) | Disk (лише Local і тести, Root обов'язковий).
         if (string.Equals(configuration["Files:Storage"], "Disk", StringComparison.OrdinalIgnoreCase))

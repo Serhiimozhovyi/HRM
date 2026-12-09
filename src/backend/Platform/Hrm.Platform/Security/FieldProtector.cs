@@ -14,11 +14,17 @@ public interface IFieldProtector
     /// <summary>Поточна версія ключа шифрування (її отримують нові значення).</summary>
     int CurrentVersion { get; }
 
-    /// <summary>AES-GCM поточним ключем. Для порожнього значення повертає порожній рядок.</summary>
-    string Protect(string plaintext);
+    /// <summary>
+    /// AES-GCM поточним ключем. Для порожнього значення повертає порожній рядок. <paramref name="context"/> — додаткові дані
+    /// AEAD (напр. id запису й шлях поля): шифротекст, перенесений в інший запис чи поле, не розшифровується.
+    /// </summary>
+    string Protect(string plaintext, string? context = null);
 
-    /// <summary>Розшифровує значення будь-якої відомої версії ключа; чужий або пошкоджений шифротекст — CryptographicException.</summary>
-    string Unprotect(string protectedValue);
+    /// <summary>
+    /// Розшифровує значення будь-якої відомої версії ключа з тим самим <paramref name="context"/>, що й при шифруванні;
+    /// чужий, пошкоджений або перенесений з іншого контексту шифротекст — CryptographicException.
+    /// </summary>
+    string Unprotect(string protectedValue, string? context = null);
 
     /// <summary>true, якщо значення є шифротекстом цього протектора (префікс версії).</summary>
     bool IsProtected(string value);
@@ -26,8 +32,22 @@ public interface IFieldProtector
     /// <summary>true, якщо значення зашифровано не поточним ключем (кандидат на перешифрування).</summary>
     bool NeedsRotation(string protectedValue);
 
-    /// <summary>HMAC-SHA256 (hex, нижній регістр) з ключем Encryption:BlindIndexKey: детермінований, не розшифровується.</summary>
-    string BlindIndex(string value);
+    /// <summary>
+    /// HMAC-SHA256 (hex, нижній регістр): детермінований, не розшифровується. Ключ для кожного призначення
+    /// (<see cref="BlindIndexPurposes"/>) виводиться з Encryption:BlindIndexKey через HKDF-SHA256, тож хеші різних
+    /// призначень (РНОКПП, коди підтвердження) не зіставляються між собою.
+    /// </summary>
+    string BlindIndex(string purpose, string value);
+}
+
+/// <summary>Призначення blind index: кожне має власний ключ, виведений HKDF з Encryption:BlindIndexKey.</summary>
+public static class BlindIndexPurposes
+{
+    /// <summary>РНОКПП: зв'язок «майбутнього працівника» з 1С (org.person.tax_id_hash).</summary>
+    public const string TaxId = "tax-id";
+
+    /// <summary>Хеш одноразового коду підтвердження (portal.otp).</summary>
+    public const string Otp = "otp";
 }
 
 public sealed class FieldProtectionOptions
@@ -53,6 +73,7 @@ public sealed class FieldProtector : IFieldProtector
     private const int TagSize = 16;
     private readonly Dictionary<int, byte[]> _keys;
     private readonly byte[] _blindKey;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _purposeKeys = new(StringComparer.Ordinal);
 
     public FieldProtector(FieldProtectionOptions options)
     {
@@ -77,7 +98,7 @@ public sealed class FieldProtector : IFieldProtector
 
     public int CurrentVersion { get; }
 
-    public string Protect(string plaintext)
+    public string Protect(string plaintext, string? context = null)
     {
         if (plaintext.Length == 0) return "";
         var data = Encoding.UTF8.GetBytes(plaintext);
@@ -85,7 +106,7 @@ public sealed class FieldProtector : IFieldProtector
         var cipher = new byte[data.Length];
         var tag = new byte[TagSize];
         using (var aes = new AesGcm(_keys[CurrentVersion], TagSize))
-            aes.Encrypt(nonce, data, cipher, tag, Aad(CurrentVersion));
+            aes.Encrypt(nonce, data, cipher, tag, Aad(CurrentVersion, context));
         var payload = new byte[NonceSize + TagSize + cipher.Length];
         nonce.CopyTo(payload, 0);
         tag.CopyTo(payload, NonceSize);
@@ -93,7 +114,7 @@ public sealed class FieldProtector : IFieldProtector
         return $"v{CurrentVersion}:{Convert.ToBase64String(payload)}";
     }
 
-    public string Unprotect(string protectedValue)
+    public string Unprotect(string protectedValue, string? context = null)
     {
         if (protectedValue.Length == 0) return "";
         var (version, payload) = Parse(protectedValue);
@@ -105,7 +126,7 @@ public sealed class FieldProtector : IFieldProtector
         var cipher = payload.AsSpan(NonceSize + TagSize);
         var data = new byte[cipher.Length];
         using var aes = new AesGcm(key, TagSize);
-        aes.Decrypt(nonce, cipher, tag, data, Aad(version));
+        aes.Decrypt(nonce, cipher, tag, data, Aad(version, context));
         return Encoding.UTF8.GetString(data);
     }
 
@@ -114,11 +135,18 @@ public sealed class FieldProtector : IFieldProtector
     public bool NeedsRotation(string protectedValue) =>
         TryParse(protectedValue, out var version, out _) && version != CurrentVersion;
 
-    public string BlindIndex(string value) =>
-        Convert.ToHexStringLower(HMACSHA256.HashData(_blindKey, Encoding.UTF8.GetBytes(value)));
+    public string BlindIndex(string purpose, string value)
+    {
+        if (string.IsNullOrWhiteSpace(purpose)) throw new ArgumentException("Призначення blind index обов'язкове.", nameof(purpose));
+        var key = _purposeKeys.GetOrAdd(purpose, p =>
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, _blindKey, 32, salt: null, info: Encoding.UTF8.GetBytes($"hrm-blind-index:{p}")));
+        return Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value)));
+    }
 
-    // Версія входить у додаткові дані AEAD: підміна префікса не дає розшифрувати значення іншим ключем.
-    private static byte[] Aad(int version) => Encoding.ASCII.GetBytes($"hrm-field:v{version}");
+    // Версія ключа й контекст запису входять у додаткові дані AEAD: підміна префікса не дає розшифрувати значення іншим
+    // ключем, а шифротекст, скопійований в інший запис чи поле, не розшифровується.
+    private static byte[] Aad(int version, string? context) =>
+        Encoding.UTF8.GetBytes(context is null ? $"hrm-field:v{version}" : $"hrm-field:v{version}|{context}");
 
     private static (int Version, byte[] Payload) Parse(string value) =>
         TryParse(value, out var version, out var payload)

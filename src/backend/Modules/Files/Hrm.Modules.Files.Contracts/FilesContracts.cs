@@ -55,3 +55,20 @@ public interface IFileAccessPolicy
     /// </summary>
     Task<bool> CanRead(Guid ownerId, Guid fileId, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Правила завантаження для модуля-власника (реєструє власник, по одному на модуль): білий список розширень (перетин із
+/// Settings files.allowed-extensions) і обов'язкова антивірусна перевірка. Без правил діють лише загальні ліміти Files.
+/// </summary>
+public sealed record FileUploadRules(string OwnerModule, IReadOnlySet<string> AllowedExtensions, bool RequireScan);
+
+/// <summary>
+/// Обмеження хоста: які модулі-власники файлів йому доступні (Files:AllowedOwnerModules). Порожньо — усі (Hrm.Web, Worker).
+/// Hrm.Public отримує лише CandidatePortal: чужі файли не читаються, не пишуться й не видаляються навіть за помилки в коді.
+/// </summary>
+public sealed class FilesHostOptions
+{
+    public const string Section = "Files";
+
+    public string[] AllowedOwnerModules { get; set; } = [];
+}

@@ -261,33 +261,8 @@ namespace Hrm.Modules.CandidatePortal.Migrations
                 column: "token_hash",
                 unique: true);
 
-            // Роль публічного хоста (SDR-0001): створюється, лише якщо роль мігратора це дозволяє; інакше — DBA за інструкцією
-            // в deploy/ (CREATE ROLE hrm_public LOGIN PASSWORD ...; далі міграція видасть гранти при наступному запуску).
-            migrationBuilder.Sql(@"do $$ begin
-  if not exists (select 1 from pg_roles where rolname = 'hrm_public') then
-    begin
-      create role hrm_public nologin;
-    exception when insufficient_privilege then
-      raise notice 'Роль hrm_public не створено: у ролі мігратора немає CREATEROLE. Створіть її за інструкцією в deploy/.';
-    end;
-  end if;
-end $$;");
-
-            // Матриця грантів hrm_public: portal (select, insert, update; delete лише для службових таблиць), files.file (метадані
-            // власних документів: select, insert, delete), settings (тогли й налаштування, лише читання), platform.outbox_message
-            // (insert), audit.change_log (insert). Жодних recruit, org, access, notify.
-            migrationBuilder.Sql(@"do $$ begin
-  if exists (select 1 from pg_roles where rolname = 'hrm_public') then
-    grant usage on schema portal, files, settings, platform, audit to hrm_public;
-    grant select, insert, update on all tables in schema portal to hrm_public;
-    grant delete on portal.session, portal.otp, portal.questionnaire_document to hrm_public;
-    alter default privileges in schema portal grant select, insert, update on tables to hrm_public;
-    grant select, insert, delete on files.file to hrm_public;
-    grant select on settings.feature_toggle, settings.setting to hrm_public;
-    grant insert on platform.outbox_message to hrm_public;
-    grant insert on audit.change_log to hrm_public;
-  end if;
-end $$;");
+            // Роль hrm_public і її гранти не тут: їх щоразу ідемпотентно видає Hrm.Migrator (PublicRoleGrants), бо міграція
+            // виконується один раз, а роль може з'явитися пізніше (DBA) чи гранти можуть розійтися з матрицею SDR-0001.
         }
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

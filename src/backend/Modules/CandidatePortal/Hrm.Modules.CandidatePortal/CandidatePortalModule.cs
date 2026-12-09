@@ -35,10 +35,7 @@ public sealed class CandidatePortalModule : ModuleBase
 
     public static readonly FeatureDefinition RetentionFeature = new(
         "portal.retention", "—", "Ретенція анкет",
-        "Вмикає щоденну джобу portal-retention: видаляє анкети кандидатів без найму й їхні документи після строку Settings portal.retention-days. Вимкнено — джоба нічого не робить.");
-
-    /// <summary>Назва політики rate limit для ендпоінтів із токеном посилання (розділ ключа — токен із шляху).</summary>
-    public const string TokenRateLimitPolicy = "portal-token";
+        "Вмикає щоденну джобу portal-retention: знеособлює анкети заявок, закритих без найму, і видаляє їхні документи через строк Settings portal.retention-days від закриття заявки. Вимкнено — джоба нічого не робить.");
 
     public override string Name => "CandidatePortal";
     public override string Schema => "portal";
@@ -64,7 +61,12 @@ public sealed class CandidatePortalModule : ModuleBase
         services.AddScoped<Application.QuestionnaireAccess>();
         services.AddScoped<Application.QuestionnaireIssuer>();
         services.AddScoped<Application.FutureEmployeeRegistrar>();
+        services.AddScoped<Application.QuestionnaireCloser>();
+        services.AddSingleton(PublicRoleGrants.Script);
+        services.AddHostedService<Application.PortalConfigurationCheck>();
         services.AddScoped<IFileAccessPolicy, QuestionnaireFileAccessPolicy>();
+        // Анонімні завантаження кандидата: лише PDF/JPG/PNG і обов'язкова антивірусна перевірка (поза Local і тестами).
+        services.AddSingleton(new FileUploadRules(Application.PortalFileOwner.Module, new HashSet<string> { "pdf", "jpg", "png" }, RequireScan: true));
         services.AddScoped<IQuestionnaireStatusSource, QuestionnaireStatusSource>();
         services.AddScoped<IPortalJobs, Application.PortalJobs>();
         services.AddHandlersFrom(typeof(CandidatePortalModule).Assembly);

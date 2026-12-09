@@ -29,7 +29,7 @@ public sealed record TemplateField(
 /// <summary>Вид документа розділу «Документи» (БВ-11): <see cref="Required"/> або умовна обов'язковість.</summary>
 public sealed record DocumentKind(string Code, string Label, bool Required = false, RequiredWhen? RequiredWhen = null);
 
-/// <summary>Розділ анкети. <see cref="SecurityOnly"/> — розділ СБ (IV): його зміст бачить лише роль security і кадровик.</summary>
+/// <summary>Розділ анкети. <see cref="SecurityOnly"/> — розділ СБ (IV): його зміст бачить лише дозвіл portal.questionnaire.security; у пакет для 1С не йде.</summary>
 public sealed record TemplateSection(
     string Id, string Title, IReadOnlyList<TemplateField> Fields, bool SecurityOnly = false, string? Description = null,
     IReadOnlyList<DocumentKind>? Documents = null);
@@ -134,7 +134,7 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
                 new("reason", "Причина", FieldType.Text, Required: true, MaxLength: 500)
             ]),
             new("verification_consent", "Погоджуюсь на перевірку наданих даних службою безпеки", FieldType.Checkbox, Required: true)
-        ], SecurityOnly: true, Description: "Цей розділ бачить лише служба безпеки й кадрова служба.");
+        ], SecurityOnly: true, Description: "Цей розділ бачить лише служба безпеки.");
 
         var consent = new TemplateSection("consent", "V. Згода", [
             new("personal_data_consent", "Даю згоду на обробку моїх персональних даних для цілей відбору та прийняття на роботу", FieldType.Checkbox, Required: true),

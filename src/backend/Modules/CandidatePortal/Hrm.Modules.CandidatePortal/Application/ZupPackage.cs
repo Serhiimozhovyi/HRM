@@ -7,7 +7,8 @@ namespace Hrm.Modules.CandidatePortal.Application;
 
 /// <summary>
 /// Пакет для 1С: поля «Особового листка» з назвами, близькими до реквізитів ЗУП. Мапінг на реальну конфігурацію —
-/// після доступу до 1С (відкрите питання 2 BRD). Розділ IV (судимості, періоди без роботи, згода СБ) у пакет не йде.
+/// після доступу до 1С (відкрите питання 2 BRD). Розділ IV (SecurityOnly: склад сім'ї, періоди без роботи, згода СБ) у пакет
+/// не йде ніколи: його бачить лише служба безпеки (TDD, «Зміни після рев'ю»).
 /// </summary>
 internal sealed class ZupPackage
 {
@@ -65,10 +66,6 @@ internal sealed class ZupPackage
             [("Початок роботи", "startedOn"), ("Закінчення роботи", "endedOn"), ("Роботодавець", "employer"), ("ЄДРПОУ", "edrpou"), ("Посада", "position"),
              ("Підрозділ", "department"), ("Причина звільнення", "dismissalReason"), ("Рекомендації (ПІБ)", "referenceName"), ("Рекомендації (телефон)", "referencePhone")],
             ["started_on", "ended_on", "employer", "edrpou", "position", "department", "dismissal_reason", "reference_name", "reference_phone"]);
-        p.Table(data, template, "family", "family", "Склад сім'ї", "family",
-            [("Ступінь спорідненості", "relation"), ("ПІБ", "fullName"), ("Дата народження", "birthDate"), ("ІНН (РНОКПП)", "taxId"),
-             ("Місце роботи / навчання", "workplace"), ("Місце проживання", "residence")],
-            ["relation", "full_name", "birth_date", "tax_id", "workplace", "residence"]);
         return p;
     }
 

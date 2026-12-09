@@ -6,19 +6,21 @@ import { provideFakeAuth, provideTestI18n } from '../../../testing/test-provider
 import { QuestionnaireDetail } from './questionnaire-detail';
 import { QuestionnaireTemplates } from './questionnaire-common';
 
-const TEMPLATE = { version: 1, sections: [{ id: 'personal', title: 'I. Персональні дані', fields: [{ key: 'birth_place', label: 'Місце народження', type: 'text', required: true }] }] };
-const content = (status: string) => ({
+const TEMPLATE = { version: 1, sections: [{ id: 'personal', title: 'I. Персональні дані', fields: [{ key: 'birth_place', label: 'Місце народження', type: 'text', required: true }] },
+  { id: 'family', title: 'IV. Родина', securityOnly: true, fields: [{ key: 'notes', label: 'Примітки', type: 'text', required: false }] }] };
+const content = (status: string, extra: Record<string, unknown> = {}) => ({
   status: { id: 'q1', applicationId: 'a1', candidateId: 'c1', vacancyTitle: 'Менеджер', departmentName: 'Схід', status, sentAt: '2026-12-09T10:00:00Z', openedAt: null, submittedAt: null, verifiedAt: null, transferredAt: null },
   templateVersion: 1, data: { personal: { birth_place: 'Київ' } }, corrections: [{ path: 'personal.birth_place', by: null, at: '2026-12-09T10:00:00Z' }], documents: [], futurePersonId: null,
+  futurePersonConflict: false, securitySectionIncluded: false, ...extra,
 });
 
 describe('QuestionnaireDetail', () => {
   const api = { getQuestionnaire: vi.fn(), verifyQuestionnaire: vi.fn(), exportQuestionnaire: vi.fn(), markQuestionnaireTransferred: vi.fn(), correctQuestionnaireSection: vi.fn() };
   const ALL = ['portal.questionnaire.read', 'portal.questionnaire.verify', 'portal.questionnaire.export'];
 
-  async function setup(status: string, perms = ALL) {
+  async function setup(status: string, perms = ALL, extra: Record<string, unknown> = {}) {
     Object.values(api).forEach((m) => m.mockReset());
-    api.getQuestionnaire.mockReturnValue(of(content(status)));
+    api.getQuestionnaire.mockReturnValue(of(content(status, extra)));
     TestBed.configureTestingModule({ providers: [
       provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
       { provide: PortalService, useValue: api }, { provide: QuestionnaireTemplates, useValue: { get: () => of(TEMPLATE) } },
@@ -70,5 +72,22 @@ describe('QuestionnaireDetail', () => {
     (el.querySelector('[data-test="save-correction"]') as HTMLButtonElement).click();
     await f.whenStable();
     expect(api.correctQuestionnaireSection).toHaveBeenCalledWith({ id: 'q1', sectionId: 'personal', body: { data: { birth_place: 'Львів' } } });
+  });
+
+  it('розділ IV не показується, якщо бекенд його не віддав (немає права СБ)', async () => {
+    const { el } = await setup('submitted');
+    expect(el.querySelector('[data-test="section-personal"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="section-family"]')).toBeNull();
+    expect(el.querySelector('[data-test="future-person-conflict"]')).toBeNull();
+  });
+
+  it('розділ IV показується з позначкою, коли бекенд його включив', async () => {
+    const { el } = await setup('submitted', ALL, { securitySectionIncluded: true, data: { personal: {}, family: { notes: 'x' } } });
+    expect(el.querySelector('[data-test="section-family"]')!.textContent).toContain('розділ СБ');
+  });
+
+  it('конфлікт ІПН: показує попередження', async () => {
+    const { el } = await setup('submitted', ALL, { futurePersonConflict: true });
+    expect(el.querySelector('[data-test="future-person-conflict"]')!.textContent).toContain('Можливий дублікат особи');
   });
 });

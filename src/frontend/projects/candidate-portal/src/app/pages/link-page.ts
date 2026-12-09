@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { Location } from '@angular/common';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PublicQuestionnaireService } from 'portal-api';
 import { UiButton, UiFormField } from 'ui';
@@ -10,8 +11,10 @@ import { PageShell } from './page-shell';
 type Step = 'start' | 'code' | 'invalid';
 
 /**
- * Вхід за посиланням з листа: запит коду на email → введення коду → сесія анкети (cookie). Відповіді на невідомий,
- * прострочений і відкликаний токен однакові (404), тож сторінка не підказує, що саме не так.
+ * Вхід за посиланням з листа (`/q#<токен>`): запит коду на email → введення коду → сесія анкети (cookie). Токен — у
+ * фрагменті адреси: браузер не надсилає його на сервер (журнали доступу, Referer); сторінка забирає його в пам'ять і
+ * прибирає з адресного рядка, а на API передає лише в тілі POST. Відповіді на невідомий, прострочений і відкликаний
+ * токен однакові (404), тож сторінка не підказує, що саме не так.
  */
 @Component({
   selector: 'portal-link-page',
@@ -60,8 +63,10 @@ type Step = 'start' | 'code' | 'invalid';
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class LinkPage {
-  readonly token = input.required<string>();
+export class LinkPage implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  private readonly location = inject(Location);
+  private readonly token = signal('');
 
   private readonly api = inject(PublicQuestionnaireService);
   private readonly router = inject(Router);
@@ -72,11 +77,19 @@ export class LinkPage {
   protected readonly error = signal('');
   protected readonly code = new FormControl('', { nonNullable: true, validators: [Validators.required] });
 
+  ngOnInit(): void {
+    const token = (this.route.snapshot.fragment ?? '').trim();
+    if (!token) { this.step.set('invalid'); return; }
+    this.token.set(token);
+    // Токен не лишається в адресному рядку й історії браузера.
+    this.location.replaceState('/q');
+  }
+
   protected requestCode(): void {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set('');
-    this.api.requestQuestionnaireCode({ token: this.token() }).subscribe({
+    this.api.requestQuestionnaireCode({ body: { token: this.token() } }).subscribe({
       next: () => { this.busy.set(false); this.code.reset(''); this.step.set('code'); },
       error: (e) => this.fail(e),
     });
@@ -91,7 +104,7 @@ export class LinkPage {
     }
     this.busy.set(true);
     this.error.set('');
-    this.api.createQuestionnaireSession({ token: this.token(), body: { code: value } }).subscribe({
+    this.api.createQuestionnaireSession({ body: { token: this.token(), code: value } }).subscribe({
       next: () => { this.busy.set(false); void this.router.navigateByUrl('/form'); },
       error: (e) => this.fail(e),
     });

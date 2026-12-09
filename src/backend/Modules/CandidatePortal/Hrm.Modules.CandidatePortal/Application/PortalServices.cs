@@ -9,6 +9,8 @@ using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace Hrm.Modules.CandidatePortal.Application;
 
@@ -89,6 +91,14 @@ internal sealed class QuestionnaireAccess(PortalDbContext db, IDataScope scope, 
         return query.Where(q => ids.Contains(q.DepartmentId) || (own && me != null && q.CreatedBy == me));
     }
 
+    /// <summary>
+    /// Розділ IV (SecurityOnly) бачить і виправляє лише той, хто має portal.questionnaire.security з областю на цю анкету;
+    /// кадровик без цього дозволу розділу не бачить (TDD, «Зміни після рев'ю»).
+    /// </summary>
+    public async Task<bool> SeesSecuritySection(Questionnaire q, CancellationToken ct) =>
+        user.Has(PortalPermissions.QuestionnaireSecurity)
+        && Allows(await scope.DepartmentIds(PortalPermissions.QuestionnaireSecurity, ct), q.DepartmentId, q.CreatedBy);
+
     public bool Allows(DepartmentScope allowed, Guid departmentId, Guid? createdBy) =>
         allowed.Allows(departmentId) || (allowed.Own && user.UserId is { } me && createdBy == me);
 
@@ -119,30 +129,67 @@ internal sealed class QuestionnaireIssuer(PortalDbContext db, ISettings settings
         else
         {
             if (!questionnaire.IsEditableByCandidate) return null;
-            if (!resend) return questionnaire;
+            if (!resend)
+            {
+                RegisterHiredIfSo(questionnaire, application, now);
+                return questionnaire;
+            }
             foreach (var old in await db.FormLinks.Where(l => l.QuestionnaireId == questionnaire.Id && l.RevokedAt == null).ToListAsync(ct))
                 old.Revoke(now);
         }
+        // Анкету надіслано вже найнятому кандидату: подія «Найм» була раніше за анкету, тож фіксуємо найм тут, інакше
+        // анкета лишилася б без HiredAt (без «майбутнього працівника» й під ретенцією).
+        RegisterHiredIfSo(questionnaire, application, now);
 
         var days = await settings.Get(PortalSettings.LinkTtlDays, PortalSettings.DefaultLinkTtlDays, ct);
         var token = PortalTokens.NewToken();
         var link = new FormLink(questionnaire.Id, PortalTokens.Hash(token), now.AddDays(Math.Max(1, days)));
         db.FormLinks.Add(link);
-        db.OutgoingEmails.Add(OutgoingEmail.Request(OutgoingEmailKinds.Link, link.Id, protector.Protect(token)));
+        db.OutgoingEmails.Add(OutgoingEmail.Request(OutgoingEmailKinds.Link, link.Id, token, (v, c) => protector.Protect(v, c)));
         return questionnaire;
+    }
+
+    private static void RegisterHiredIfSo(Questionnaire questionnaire, ApplicationRef application, DateTimeOffset now)
+    {
+        if (application.Status == ApplicationStatuses.Hired || application.StageCode == RecruitingStages.Hired)
+            questionnaire.RegisterHired(now);
+    }
+}
+
+/// <summary>
+/// Заявку закрито без найму (відмова або зняття): посилання відкликаються, сесії й коди закриваються, незашифровані
+/// секрети листів стираються. Від цієї дати рахується строк зберігання анкети.
+/// </summary>
+internal sealed class QuestionnaireCloser(PortalDbContext db)
+{
+    public async Task Close(Questionnaire questionnaire, DateTimeOffset now, CancellationToken ct)
+    {
+        questionnaire.RegisterClosed(now);
+        var links = await db.FormLinks.Where(l => l.QuestionnaireId == questionnaire.Id).ToListAsync(ct);
+        var linkIds = links.Select(l => l.Id).ToList();
+        foreach (var link in links) link.Revoke(now);
+        foreach (var session in await db.Sessions.Where(s => linkIds.Contains(s.FormLinkId) && s.ExpiresAt > now).ToListAsync(ct))
+            session.Close(now);
+        foreach (var otp in await db.Otps.Where(o => linkIds.Contains(o.FormLinkId) && o.ConsumedAt == null && o.ExpiresAt > now).ToListAsync(ct))
+            otp.Invalidate(now);
+        foreach (var email in await db.OutgoingEmails.Where(e => linkIds.Contains(e.FormLinkId) && e.SecretProtected != null).ToListAsync(ct))
+            email.DiscardSecret();
     }
 }
 
 /// <summary>
 /// «Майбутній працівник»: коли анкету перевірено й кандидата найнято, просить Org створити особу (source = hrm). У команді
-/// немає відкритого РНОКПП, лише blind index. Org ідемпотентний, тож повторний виклик безпечний.
+/// немає відкритого РНОКПП, лише blind index. Org ідемпотентний, тож повторний виклик безпечний. Якщо Org уже має особу
+/// з тим самим РНОКПП з іншого джерела, анкета отримує позначку конфлікту для кадровика замість автоматичного зв'язку.
 /// </summary>
 internal sealed class FutureEmployeeRegistrar(IFieldProtector protector, IDispatcher dispatcher)
 {
     public async Task TryRegister(Questionnaire questionnaire, CancellationToken ct)
     {
         if (!questionnaire.ReadyForFutureEmployee) return;
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector);
+        var personalSection = QuestionnaireTemplate.V1.Section("personal")!;
+        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector,
+            questionnaire.Id, s => s.Id == personalSection.Id);
         var personal = data["personal"] as JsonObject;
         string? Get(string key) => personal?[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
@@ -150,10 +197,11 @@ internal sealed class FutureEmployeeRegistrar(IFieldProtector protector, IDispat
         var firstName = Get("first_name");
         if (lastName is null || firstName is null) return;
         var taxId = Get("tax_id");
-        var personId = await dispatcher.Send(new RegisterFutureEmployeeCommand(
+        var result = await dispatcher.Send(new RegisterFutureEmployeeCommand(
             questionnaire.Id.ToString("N"), lastName, firstName, Get("middle_name"), Get("email"),
-            taxId is null ? null : protector.BlindIndex(taxId)), ct);
-        questionnaire.SetFuturePerson(personId);
+            taxId is null ? null : protector.BlindIndex(BlindIndexPurposes.TaxId, taxId)), ct);
+        if (result.PersonId is { } personId) questionnaire.SetFuturePerson(personId);
+        else if (result.Conflict) questionnaire.FlagFuturePersonConflict();
     }
 }
 
@@ -163,4 +211,32 @@ internal static class JsonExtensions
         JsonNode.Parse(element.GetRawText()) as JsonObject ?? new JsonObject();
 
     public static JsonElement ToElement(this JsonNode node) => JsonSerializer.SerializeToElement(node);
+}
+
+/// <summary>
+/// Без Portal:PublicBaseUrl посилання в листі кандидату вийшло б відносним і непрацюючим: поза Local, Development і тестами
+/// хост не стартує. Адреса має бути абсолютною https (у Local дозволено http).
+/// </summary>
+internal sealed class PortalConfigurationCheck(IConfiguration configuration, IHostEnvironment environment) : IHostedService
+{
+    private static readonly string[] Relaxed = ["Local", "Development", "Test", "Testing"];
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Збірка генерує OpenAPI, запускаючи хост без конфігурації середовища (GetDocument.Insider): там перевірка не потрібна.
+        if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") return Task.CompletedTask;
+        Validate(configuration[PortalLinks.BaseUrlKey], environment.EnvironmentName);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public static void Validate(string? baseUrl, string environmentName)
+    {
+        if (Relaxed.Contains(environmentName, StringComparer.OrdinalIgnoreCase)) return;
+        if (string.IsNullOrWhiteSpace(baseUrl)
+            || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException(
+                $"Не задано {PortalLinks.BaseUrlKey} (абсолютна https-адреса Hrm.Public) у середовищі {environmentName}: посилання в листах кандидатам не працювали б.");
+    }
 }

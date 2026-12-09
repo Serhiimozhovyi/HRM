@@ -35,8 +35,9 @@ internal static class PublicRules
     public static ValidationException Invalid(IEnumerable<ValidationIssue> issues) =>
         new(issues.Select(i => new ValidationFailure(i.Path, i.Message)));
 
+    /// <summary>HMAC коду з окремим ключем призначення «otp» (HKDF): не той ключ, що в blind index РНОКПП.</summary>
     public static string OtpHash(IFieldProtector protector, Guid otpId, string code) =>
-        protector.BlindIndex($"portal-otp:{otpId:N}:{code}");
+        protector.BlindIndex(BlindIndexPurposes.Otp, $"{otpId:N}:{code}");
 
     public static QuestionnaireChecker Checker(TimeProvider time) =>
         new(QuestionnaireTemplate.V1, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime));
@@ -65,7 +66,7 @@ internal sealed class RequestOtpHandler(PortalDbContext db, LinkResolver links, 
         var id = Guid.CreateVersion7();
         var code = PortalTokens.NewCode();
         db.Otps.Add(new Otp(id, link.Id, PublicRules.OtpHash(protector, id, code), now));
-        db.OutgoingEmails.Add(OutgoingEmail.Request(OutgoingEmailKinds.Otp, link.Id, protector.Protect(code)));
+        db.OutgoingEmails.Add(OutgoingEmail.Request(OutgoingEmailKinds.Otp, link.Id, code, (v, c) => protector.Protect(v, c)));
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -92,7 +93,12 @@ internal sealed class CreateSessionHandler(PortalDbContext db, LinkResolver link
             && PortalTokens.FixedTimeEquals(otp.CodeHash, PublicRules.OtpHash(protector, otp.Id, code));
         if (!ok)
         {
+            // Ліміт на все життя посилання (усі коди разом): після нього посилання відкликається, потрібне нове від рекрутера.
+            var revoked = link.RegisterFailedOtp(now);
             await SaveAttempt(ct);
+            if (revoked)
+                throw new AppException("link_locked", "Забагато невдалих спроб. Посилання заблоковано: попросіть рекрутера надіслати нове.",
+                    StatusCodes.Status429TooManyRequests);
             var left = Otp.MaxAttempts - otp.Attempts;
             throw left > 0
                 ? new AppException("otp_invalid", $"Невірний код. Залишилось спроб: {left}.")
@@ -147,7 +153,7 @@ internal sealed class GetPublicQuestionnaireHandler(
     public async Task<PublicQuestionnaireDto> Handle(GetPublicQuestionnaireQuery query, CancellationToken ct)
     {
         var (session, questionnaire) = await sessions.Require(query.SessionToken, ct);
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector);
+        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id);
         return new PublicQuestionnaireDto(questionnaire.Status, questionnaire.IsEditableByCandidate, questionnaire.TemplateVersion,
             data.ToElement(), await Documents(db, files, questionnaire.Id, ct), session.ExpiresAt);
     }
@@ -182,7 +188,7 @@ internal sealed class SaveSectionHandler(PortalDbContext db, PublicSessions sess
         if (!result.IsValid) throw PublicRules.Invalid(result.Issues);
 
         if (result.Data.Count == 0) stored.Remove(section.Id);
-        else stored[section.Id] = QuestionnaireData.ProtectSection(section, result.Data, protector);
+        else stored[section.Id] = QuestionnaireData.ProtectSection(section, result.Data, protector, questionnaire.Id);
         questionnaire.SaveByCandidate(stored.ToJsonString());
         await db.SaveChangesAsync(ct);
         return new SectionSaved(section.Id, time.GetUtcNow());
@@ -200,7 +206,7 @@ internal sealed class SubmitQuestionnaireHandler(PortalDbContext db, PublicSessi
         if (!questionnaire.IsEditableByCandidate)
             throw new AppException("questionnaire_locked", "Анкету вже надіслано.", StatusCodes.Status409Conflict);
 
-        var revealed = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector);
+        var revealed = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id);
         var kinds = (await db.Documents.AsNoTracking().Where(d => d.QuestionnaireId == questionnaire.Id).Select(d => d.Kind).ToListAsync(ct)).ToHashSet();
         var issues = PublicRules.Checker(time).CheckAll(revealed, kinds);
         if (issues.Count > 0) throw PublicRules.Invalid(issues);
@@ -235,6 +241,9 @@ internal sealed class UploadPublicDocumentHandler(PortalDbContext db, PublicSess
         try
         {
             db.Documents.Add(new QuestionnaireDocument(questionnaire.Id, stored.Id, command.Kind));
+            // Рядок анкети оновлюється разом із документом: паралельне завантаження чи подання отримає конфлікт xmin (409),
+            // тож ліміт документів і «без документів після подання» не обходяться гонкою.
+            db.Touch(questionnaire);
             await db.SaveChangesAsync(ct);
         }
         catch
@@ -259,6 +268,7 @@ internal sealed class DeletePublicDocumentHandler(PortalDbContext db, PublicSess
         var document = await db.Documents.FirstOrDefaultAsync(d => d.QuestionnaireId == questionnaire.Id && d.FileId == command.FileId, ct)
             ?? throw new NotFoundException("document_not_found", "Документ не знайдено.");
         db.Documents.Remove(document);
+        db.Touch(questionnaire);
         await db.SaveChangesAsync(ct);
         await files.Delete(document.FileId, ct);
         return true;

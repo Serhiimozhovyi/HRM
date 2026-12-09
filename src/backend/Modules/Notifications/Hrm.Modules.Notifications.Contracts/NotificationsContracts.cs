@@ -26,11 +26,19 @@ public static class PortalTemplateCodes
 
 /// <summary>
 /// Ставить лист зовнішньому одержувачу (кандидат без облікового запису) в чергу email за шаблоном Scriban.
-/// Дедуплікація за (адреса, <c>dedupeKey</c>): повторний виклик нічого не додає. Тіло листа з секретом (код, посилання)
-/// не потрапляє в журнали: поля черги позначені [Sensitive].
+/// Дедуплікація за (адреса, <c>dedupeKey</c>): повторний виклик нічого не додає. Поля черги позначені [Sensitive] і не
+/// потрапляють у журнали.
 /// </summary>
 public interface IExternalEmailQueue
 {
-    /// <summary>true, якщо лист поставлено; false — дубль або немає шаблону.</summary>
-    Task<bool> Enqueue(string templateCode, string toEmail, IReadOnlyDictionary<string, string> model, string dedupeKey, CancellationToken ct = default);
+    /// <summary>
+    /// true, якщо лист поставлено; false — дубль або немає шаблону. <paramref name="containsSecret"/> — тіло містить секрет
+    /// (посилання з токеном, код): у черзі воно зашифроване й стирається після відправлення.
+    /// </summary>
+    Task<bool> Enqueue(
+        string templateCode, string toEmail, IReadOnlyDictionary<string, string> model, string dedupeKey, bool containsSecret = false,
+        CancellationToken ct = default);
+
+    /// <summary>Видаляє з черги листи зовнішнім одержувачам за ключами дедуплікації (ретенція модуля-джерела). Повертає кількість.</summary>
+    Task<int> Forget(IReadOnlyCollection<string> dedupeKeys, CancellationToken ct = default);
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using Hrm.Modules.CandidatePortal;
+using Hrm.Modules.CandidatePortal.Endpoints;
 using Hrm.Modules.Files;
 using Hrm.Modules.Settings;
 using Hrm.Platform.Messaging;
@@ -30,17 +31,39 @@ public static class PublicHost
     public static IReadOnlyList<IModule> Modules { get; } =
         [new PlatformModule(), new SettingsModule(), new FilesModule(), new CandidatePortalModule()];
 
+    /// <summary>Модуль-власник файлів, з яким працює хост (Files:AllowedOwnerModules; у БД — RLS для hrm_public).</summary>
+    public const string FilesOwnerModule = "CandidatePortal";
+
+    /// <summary>Секрети Key Vault, які завантажує хост: лише <c>hrm-public--*</c>, без <c>hrm--</c> і <c>common--</c>.</summary>
+    public static IReadOnlyList<string> SecretPrefixes => HrmKeyVaultSecretManager.PublicPrefixes;
+
     public static void ConfigureConfiguration(WebApplicationBuilder builder)
     {
         builder.Configuration.AddHrmFiles(builder.Environment.EnvironmentName);
-        builder.Configuration.AddHrmKeyVault(builder.Environment);
+        builder.Configuration.AddHrmKeyVault(builder.Environment, SecretPrefixes);
+        Narrow(builder.Configuration);
+        if (builder.Configuration["Public:Urls"] is { Length: > 0 } urls) builder.Configuration["Urls"] = urls;
+    }
 
-        // Власна адреса й власне підключення: хост не наслідує привілейований рядок підключення Hrm.Web.
-        var connection = builder.Configuration.GetConnectionString("HrmPublic");
+    /// <summary>
+    /// Звужує успадковану конфігурацію до потреб хоста: власний рядок підключення ролі hrm_public замість привілейованого
+    /// ConnectionStrings:Hrm; власні ключі S3 із секції Public:Files (успадковані Files:S3:AccessKey/SecretKey Hrm.Web
+    /// скидаються, без них — ланцюжок облікових даних середовища); бакет не створюється (його створює Hrm.Web); файли —
+    /// лише модуля CandidatePortal.
+    /// </summary>
+    public static void Narrow(IConfigurationManager configuration)
+    {
+        var connection = configuration.GetConnectionString("HrmPublic");
         if (string.IsNullOrWhiteSpace(connection))
             throw new InvalidOperationException("Не задано ConnectionStrings:HrmPublic (підключення ролі hrm_public).");
-        builder.Configuration[$"ConnectionStrings:{DbRegistration.ConnectionStringName}"] = connection;
-        if (builder.Configuration["Public:Urls"] is { Length: > 0 } urls) builder.Configuration["Urls"] = urls;
+        configuration[$"ConnectionStrings:{DbRegistration.ConnectionStringName}"] = connection;
+
+        configuration["Files:S3:AccessKey"] = null;
+        configuration["Files:S3:SecretKey"] = null;
+        foreach (var (key, value) in configuration.GetSection("Public:Files").AsEnumerable(makePathsRelative: true))
+            if (value is not null) configuration[$"Files:{key}"] = value;
+        configuration["Files:S3:CreateBucket"] = "false";
+        configuration["Files:AllowedOwnerModules:0"] = FilesOwnerModule;
     }
 
     public static void AddServices(WebApplicationBuilder builder)
@@ -84,12 +107,11 @@ public static class PublicHost
             o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
                 RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions { PermitLimit = limits.IpPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-            // Запити коду й підтвердження: ще й на токен посилання (з шляху), щоб підбір не обходили зміною IP.
-            o.AddPolicy(CandidatePortalModule.TokenRateLimitPolicy, ctx =>
-                RateLimitPartition.GetFixedWindowLimiter(
-                    ctx.GetRouteValue("token")?.ToString() ?? "no-token",
-                    _ => new FixedWindowRateLimiterOptions { PermitLimit = limits.TokenPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
+        // Запити коду й підтвердження обмежуються ще й на токен посилання (з тіла запиту, див. TokenRateLimiter), щоб підбір
+        // не обходили зміною IP.
+        services.AddSingleton<ILinkRateLimiter>(_ => new TokenRateLimiter(
+            (configuration.GetSection("Public:RateLimit").Get<PublicRateLimitOptions>() ?? new()).TokenPerMinute));
         // Без CORS: кандидатський застосунок віддається тим самим хостом.
     }
 
@@ -103,7 +125,7 @@ public static class PublicHost
         {
             // Відповіді з персональними даними не кешуються ні браузером, ні проксі.
             if (ctx.Request.Path.StartsWithSegments("/public")) ctx.Response.Headers.CacheControl = "no-store";
-            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            SecurityHeaders.Apply(ctx.Response.Headers);
             await next();
         });
 
@@ -136,6 +158,25 @@ public static class PublicHost
         return app;
     }
 
+    /// <summary>
+    /// Заголовки безпеки для всіх відповідей: без Referer (адреса сторінки не йде третім сторонам), заборона вбудовування у
+    /// фрейми, CSP лише з власного походження (стилі компонентів Angular — інлайн), без MIME-sniffing.
+    /// </summary>
+    public static class SecurityHeaders
+    {
+        public const string ContentSecurityPolicy =
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
+            "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+        public static void Apply(IHeaderDictionary headers)
+        {
+            headers.XContentTypeOptions = "nosniff";
+            headers["Referrer-Policy"] = "no-referrer";
+            headers.ContentSecurityPolicy = ContentSecurityPolicy;
+            headers.XFrameOptions = "DENY";
+        }
+    }
+
     private sealed class DatabaseCheck(PlatformDbContext db) : Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck
     {
         public async Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult> CheckHealthAsync(
@@ -144,4 +185,27 @@ public static class PublicHost
                 ? Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy()
                 : Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy("БД недоступна");
     }
+}
+
+/// <summary>
+/// Фіксоване вікно (1 хв) на токен посилання для запиту коду й створення сесії. Токен приходить у тілі запиту (не в шляху:
+/// шлях потрапляє в журнали доступу), тож ліміт застосовує фільтр ендпоінта після прив'язки тіла, а не middleware.
+/// Ключ розділу — SHA-256 токена, самого токена в пам'яті лімітера немає.
+/// </summary>
+public sealed class TokenRateLimiter(int permitPerMinute) : ILinkRateLimiter, IDisposable
+{
+    private readonly PartitionedRateLimiter<string> _limiter = PartitionedRateLimiter.Create<string, string>(key =>
+        RateLimitPartition.GetFixedWindowLimiter(key,
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(1, permitPerMinute), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+
+    public bool TryAcquire(string? token)
+    {
+        var key = string.IsNullOrEmpty(token)
+            ? "no-token"
+            : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)));
+        using var lease = _limiter.AttemptAcquire(key);
+        return lease.IsAcquired;
+    }
+
+    public void Dispose() => _limiter.Dispose();
 }

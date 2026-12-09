@@ -195,7 +195,8 @@ internal sealed class MoveApplicationHandler(
             // Решта активних заявок знімається тією ж транзакцією: без листів і сповіщень.
             var others = await db.Applications.Where(a => a.VacancyId == vacancy.Id && a.Status == ApplicationStatus.Active && a.Id != application.Id)
                 .ToListAsync(ct);
-            foreach (var other in others) db.Transitions.Add(other.Withdraw(now, user.UserId, VacancyClosedReason));
+            var withdrawContext = await Context.For(db, vacancy, false, ct);
+            foreach (var other in others) db.Transitions.Add(other.Withdraw(now, user.UserId, VacancyClosedReason, withdrawContext));
         }
         await db.SaveChangesAsync(ct);
         return application.ToDto(now, target.Name);

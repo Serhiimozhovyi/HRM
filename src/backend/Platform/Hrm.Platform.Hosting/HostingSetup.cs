@@ -14,8 +14,10 @@ public static class HostingSetup
 {
     public static void AddHrmLogging(this IHostApplicationBuilder builder)
     {
-        builder.Services.AddSerilog((_, lc) => lc
+        // ReadFrom.Services: додаткові приймачі з DI (ILogEventSink) — так тести перевіряють, що секрети не потрапляють у журнал.
+        builder.Services.AddSerilog((sp, lc) => lc
             .ReadFrom.Configuration(builder.Configuration)
+            .ReadFrom.Services(sp)
             .Enrich.FromLogContext()
             .WriteTo.Console());
     }

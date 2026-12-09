@@ -14,6 +14,13 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) :
     public DbSet<QuestionnaireDocument> Documents => Set<QuestionnaireDocument>();
     public DbSet<OutgoingEmail> OutgoingEmails => Set<OutgoingEmail>();
 
+    /// <summary>
+    /// Примушує UPDATE рядка анкети з перевіркою xmin, навіть якщо полів не змінено: паралельні завантаження документів і
+    /// подання анкети конфліктують, тож ліміт документів і «без документів після подання» не обходяться гонкою.
+    /// </summary>
+    public void Touch(Questionnaire questionnaire) =>
+        Entry(questionnaire).Property(nameof(Hrm.Platform.Domain.Entity.UpdatedAt)).IsModified = true;
+
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Questionnaire>(b =>
@@ -27,6 +34,7 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) :
             b.HasIndex(x => x.ApplicationId).IsUnique();
             b.HasIndex(x => x.DepartmentId);
             b.HasIndex(x => new { x.Status, x.CreatedAt });
+            b.HasIndex(x => x.ClosedAt).HasFilter("purged_at is null and hired_at is null");
         });
         modelBuilder.Entity<FormLink>(b =>
         {
@@ -68,6 +76,8 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) :
             b.ToTable("outgoing_email");
             b.Property(x => x.Kind).HasMaxLength(16);
             b.Property(x => x.SecretProtected).HasMaxLength(500);
+            b.Ignore(x => x.SecretContext);
+            b.Ignore(x => x.DedupeKey);
             b.HasOne<FormLink>().WithMany().HasForeignKey(x => x.FormLinkId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => x.FormLinkId);
         });

@@ -42,6 +42,10 @@ namespace Hrm.Modules.CandidatePortal.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<int>("FailedOtpAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_otp_attempts");
+
                     b.Property<int>("OpenCount")
                         .HasColumnType("integer")
                         .HasColumnName("open_count");
@@ -251,6 +255,10 @@ namespace Hrm.Modules.CandidatePortal.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("candidate_id");
 
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
                     b.Property<string>("CorrectionsJson")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -278,6 +286,10 @@ namespace Hrm.Modules.CandidatePortal.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("department_name");
+
+                    b.Property<bool>("FuturePersonConflict")
+                        .HasColumnType("boolean")
+                        .HasColumnName("future_person_conflict");
 
                     b.Property<Guid?>("FuturePersonId")
                         .HasColumnType("uuid")
@@ -359,6 +371,10 @@ namespace Hrm.Modules.CandidatePortal.Migrations
                     b.HasIndex("ApplicationId")
                         .IsUnique()
                         .HasDatabaseName("ix_questionnaire_application_id");
+
+                    b.HasIndex("ClosedAt")
+                        .HasDatabaseName("ix_questionnaire_closed_at")
+                        .HasFilter("purged_at is null and hired_at is null");
 
                     b.HasIndex("DepartmentId")
                         .HasDatabaseName("ix_questionnaire_department_id");

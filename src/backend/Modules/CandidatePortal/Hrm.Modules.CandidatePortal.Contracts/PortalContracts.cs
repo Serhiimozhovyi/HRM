@@ -32,8 +32,8 @@ public sealed record PortalEmailRequested(Guid OutgoingEmailId) : IIntegrationEv
 public interface IPortalJobs
 {
     /// <summary>
-    /// Видаляє анкети без найму, старші за строк Settings <c>portal.retention-days</c>, і їхні документи (файли фізично);
-    /// рядок анкети знеособлюється. Повертає кількість знеособлених анкет.
+    /// Знеособлює анкети заявок, закритих без найму (відмова, зняття) довше за строк Settings <c>portal.retention-days</c>,
+    /// і видаляє їхні документи (файли фізично). Анкети активних і найнятих заявок не видаляються. Повертає кількість.
     /// </summary>
     Task<int> PurgeExpired(CancellationToken ct = default);
 }

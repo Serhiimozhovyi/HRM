@@ -12,7 +12,8 @@ import { QuestionnaireTemplates, fieldErrors, saveBlob, sectionsOf, statusTone }
 import { QuestionnaireDocuments } from './questionnaire-documents';
 
 /**
- * Анкета для кадровика: усі розділи (поля Protected розшифровує бекенд, перегляд пишеться в журнал доступу), виправлення
+ * Анкета для кадровика: розділи I–III (розділ IV — лише з правом служби безпеки; бекенд його не віддає без права),
+ * поля Protected розшифровує бекенд, перегляд пишеться в журнал доступу; виправлення
  * очевидних помилок із позначкою «виправлено кадровиком», «Перевірено», експорт пакета для 1С і «Внесено в 1С».
  */
 @Component({
@@ -34,6 +35,12 @@ import { QuestionnaireDocuments } from './questionnaire-documents';
       </ui-page-header>
 
       <div class="grid">
+        @if (c.futurePersonConflict) {
+          <section class="card wide warn" role="alert" data-test="future-person-conflict">
+            <h2>{{ 'questionnaire.detail.conflictTitle' | transloco }}</h2>
+            <p>{{ 'questionnaire.detail.conflictText' | transloco }}</p>
+          </section>
+        }
         <section class="card wide">
           <h2>{{ 'questionnaire.detail.package' | transloco }}</h2>
           <dl>
@@ -108,6 +115,7 @@ import { QuestionnaireDocuments } from './questionnaire-documents';
     .chip { font-size: 11px; background: var(--ui-ai-2); color: var(--ui-ai); border-radius: 999px; padding: 1px 8px; }
     .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .form .wide { grid-column: 1 / -1; }
+    .warn { border-color: var(--ui-warn); background: var(--ui-warn-2); }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -127,7 +135,8 @@ export class QuestionnaireDetail implements OnInit {
   protected readonly errors = signal<Record<string, string[]>>({});
   protected readonly busy = signal(false);
 
-  protected readonly sections = computed<QSection[]>(() => sectionsOf(this.template()).filter((s) => s.fields.length > 0));
+  protected readonly sections = computed<QSection[]>(() => sectionsOf(this.template())
+    .filter((s) => s.fields.length > 0 && (!s.securityOnly || this.content()?.securitySectionIncluded === true)));
   protected readonly tone = computed(() => statusTone(this.content()?.status.status ?? ''));
   protected readonly isVerified = computed(() => ['verified', 'transferred_1c'].includes(this.content()?.status.status ?? ''));
   protected readonly canEdit = computed(() => this.content()?.status.status !== 'transferred_1c');

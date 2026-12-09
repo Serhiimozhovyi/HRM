@@ -31,11 +31,23 @@ public sealed class Questionnaire : Entity
     public DateTimeOffset? TransferredAt { get; private set; }
     public Guid? TransferredBy { get; private set; }
 
-    /// <summary>Коли заявку кандидата переведено на етап «Найм»; без найму анкета підпадає під ретенцію.</summary>
+    /// <summary>Коли заявку кандидата переведено на етап «Найм»; анкета найнятого під ретенцію не підпадає.</summary>
     public DateTimeOffset? HiredAt { get; private set; }
+
+    /// <summary>
+    /// Коли заявку закрито без найму (відмова або зняття з закритої вакансії). Строк зберігання рахується від цієї дати;
+    /// анкета активної заявки (ClosedAt порожній) не видаляється.
+    /// </summary>
+    public DateTimeOffset? ClosedAt { get; private set; }
 
     /// <summary>org.person «майбутнього працівника»: створюється один раз, коли анкету перевірено й кандидата найнято.</summary>
     public Guid? FuturePersonId { get; private set; }
+
+    /// <summary>
+    /// Org уже має особу з тим самим РНОКПП (blind index), але з іншого джерела: автоматично не зв'язуємо, кадровик
+    /// бачить попередження й розбирається вручну.
+    /// </summary>
+    public bool FuturePersonConflict { get; private set; }
 
     /// <summary>Анкету знеособлено за строком зберігання.</summary>
     public DateTimeOffset? PurgedAt { get; private set; }
@@ -112,16 +124,30 @@ public sealed class Questionnaire : Entity
 
     public void RegisterHired(DateTimeOffset now) => HiredAt ??= now;
 
+    /// <summary>Заявку закрито без найму: від цієї дати рахується строк зберігання.</summary>
+    public void RegisterClosed(DateTimeOffset now)
+    {
+        if (HiredAt is null) ClosedAt ??= now;
+    }
+
     public bool ReadyForFutureEmployee =>
         HiredAt is not null && FuturePersonId is null && PurgedAt is null
         && Status is QuestionnaireStatuses.Verified or QuestionnaireStatuses.Transferred1C;
 
-    public void SetFuturePerson(Guid personId) => FuturePersonId ??= personId;
+    public void SetFuturePerson(Guid personId)
+    {
+        FuturePersonId ??= personId;
+        FuturePersonConflict = false;
+    }
+
+    /// <summary>Org знайшов особу з тим самим РНОКПП з іншого джерела: не зв'язуємо автоматично.</summary>
+    public void FlagFuturePersonConflict() => FuturePersonConflict = true;
 
     public void Purge(DateTimeOffset now)
     {
         DataJson = "{}";
         CorrectionsJson = "[]";
+        FuturePersonConflict = false;
         PurgedAt = now;
     }
 }
@@ -134,6 +160,12 @@ public sealed class FormLink : Entity
     public DateTimeOffset ExpiresAt { get; private set; }
     public int OpenCount { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
+
+    /// <summary>Невдалі спроби коду за весь час життя посилання (усі коди разом).</summary>
+    public int FailedOtpAttempts { get; private set; }
+
+    /// <summary>Після стільки невдалих спроб коду посилання відкликається; кадровик чи рекрутер надсилає нове.</summary>
+    public const int MaxFailedOtpAttempts = 20;
 
     private FormLink() { }
 
@@ -149,6 +181,15 @@ public sealed class FormLink : Entity
     public void Revoke(DateTimeOffset now) => RevokedAt ??= now;
 
     public void RegisterOpen() => OpenCount++;
+
+    /// <summary>Рахує невдалу спробу коду; true — ліміт вичерпано й посилання відкликано.</summary>
+    public bool RegisterFailedOtp(DateTimeOffset now)
+    {
+        FailedOtpAttempts++;
+        if (FailedOtpAttempts < MaxFailedOtpAttempts) return false;
+        Revoke(now);
+        return true;
+    }
 }
 
 /// <summary>
@@ -277,9 +318,11 @@ public sealed class OutgoingEmail : Entity
 
     private OutgoingEmail() { }
 
-    public static OutgoingEmail Request(string kind, Guid formLinkId, string secretProtected)
+    /// <summary><paramref name="protect"/> шифрує секрет із контекстом цього запису (<see cref="SecretContext"/>).</summary>
+    public static OutgoingEmail Request(string kind, Guid formLinkId, string secret, Func<string, string, string> protect)
     {
-        var email = new OutgoingEmail { Kind = kind, FormLinkId = formLinkId, SecretProtected = secretProtected };
+        var email = new OutgoingEmail { Kind = kind, FormLinkId = formLinkId };
+        email.SecretProtected = protect(secret, email.SecretContext);
         email.Raise(new PortalEmailRequested(email.Id));
         return email;
     }
@@ -289,6 +332,14 @@ public sealed class OutgoingEmail : Entity
         QueuedAt = now;
         SecretProtected = null;
     }
+
+    /// <summary>Додаткові дані AEAD секрету: шифротекст не переноситься в інший лист.</summary>
+    public string SecretContext => SecretContextFor(Id);
+
+    public static string SecretContextFor(Guid id) => $"portal.outgoing_email:{id:N}:secret";
+
+    /// <summary>Ключ дедуплікації листа в черзі Notifications (і для видалення листа з черги при ретенції).</summary>
+    public string DedupeKey => $"portal.{Kind}:{Id}";
 
     public void DiscardSecret() => SecretProtected = null;
 }

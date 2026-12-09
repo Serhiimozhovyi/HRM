@@ -3305,7 +3305,9 @@
           "data",
           "corrections",
           "documents",
-          "futurePersonId"
+          "futurePersonId",
+          "futurePersonConflict",
+          "securitySectionIncluded"
         ],
         "type": "object",
         "properties": {
@@ -3341,6 +3343,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "futurePersonConflict": {
+            "type": "boolean"
+          },
+          "securitySectionIncluded": {
+            "type": "boolean"
           }
         }
       },

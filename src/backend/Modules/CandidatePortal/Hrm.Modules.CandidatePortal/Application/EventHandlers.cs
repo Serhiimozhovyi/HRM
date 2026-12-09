@@ -14,18 +14,24 @@ namespace Hrm.Modules.CandidatePortal.Application;
 
 /// <summary>
 /// Реакція на переходи заявки (Recruiting → Portal): етап «Перевірка СБ» створює анкету й ставить лист із посиланням
-/// (тогл portal.auto-send); етап «Найм» фіксує найм і, якщо анкету вже перевірено, створює «майбутнього працівника».
-/// Один SaveChanges у кінці: inbox-запис потрапляє в ту саму транзакцію.
+/// (тогл portal.auto-send); етап «Найм» фіксує найм і, якщо анкету вже перевірено, створює «майбутнього працівника»;
+/// відмова чи зняття закривають посилання й сесії та запускають відлік строку зберігання.
+/// Inbox-запис потрапляє в транзакцію SaveChanges цього обробника (PortalDbContext у конструкторі), а не в транзакцію
+/// команди Org, яку обробник викликає раніше: збій збереження тут поверне подію на повтор, а Org ідемпотентний.
 /// </summary>
 internal sealed class ApplicationStageChangedHandler(
     PortalDbContext db, IFeatureToggles toggles, IApplicationDirectory applications, QuestionnaireIssuer issuer,
-    FutureEmployeeRegistrar registrar, TimeProvider time)
+    FutureEmployeeRegistrar registrar, QuestionnaireCloser closer, TimeProvider time)
     : IIntegrationEventHandler<ApplicationStageChanged>
 {
     public async Task Handle(ApplicationStageChanged evt, CancellationToken ct)
     {
-        if (evt.ToStage == RecruitingStages.SecurityCheck) await AutoSend(evt, ct);
-        else if (evt.ToStage == RecruitingStages.Hired) await Hired(evt, ct);
+        switch (evt.ToStage)
+        {
+            case RecruitingStages.SecurityCheck: await AutoSend(evt, ct); break;
+            case RecruitingStages.Hired: await Hired(evt, ct); break;
+            case RecruitingStages.Rejected or RecruitingStages.Withdrawn: await Closed(evt, ct); break;
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -34,7 +40,7 @@ internal sealed class ApplicationStageChangedHandler(
         if (!await toggles.IsEnabled(CandidatePortalModule.QuestionnairesFeature.Key, ct)
             || !await toggles.IsEnabled(CandidatePortalModule.AutoSendFeature.Key, ct)) return;
         var application = await applications.Get(evt.ApplicationId, ct);
-        if (application is null) return;
+        if (application is null || application.Status != ApplicationStatuses.Active) return;
         // Анкета вже є (повторна подія, ручне надсилання раніше) — нічого не дублюємо.
         await issuer.Issue(application, resend: false, ct);
     }
@@ -46,11 +52,20 @@ internal sealed class ApplicationStageChangedHandler(
         questionnaire.RegisterHired(time.GetUtcNow());
         await registrar.TryRegister(questionnaire, ct);
     }
+
+    private async Task Closed(ApplicationStageChanged evt, CancellationToken ct)
+    {
+        var questionnaire = await db.Questionnaires.FirstOrDefaultAsync(q => q.ApplicationId == evt.ApplicationId, ct);
+        if (questionnaire is null || questionnaire.PurgedAt is not null) return;
+        await closer.Close(questionnaire, time.GetUtcNow(), ct);
+    }
 }
 
 /// <summary>
-/// Ставить лист кандидату (посилання на анкету або код) у чергу Notifications. Секрет розшифровується тут і одразу
-/// обнуляється; дедуплікація за id запису робить обробник ідемпотентним.
+/// Ставить лист кандидату (посилання на анкету або код) у чергу Notifications: секрет розшифровується тут, у черзі
+/// лежить лише зашифрованим (containsSecret) і стирається там після відправлення; у Portal він обнуляється одразу.
+/// Порядок: спершу лист (Notifications, дедуплікація за id запису), потім збереження Portal з inbox у тій самій
+/// транзакції — повтор після збою не задублює лист і не загубить подію.
 /// </summary>
 internal sealed class PortalEmailRequestedHandler(
     PortalDbContext db, ICandidateContactDirectory contacts, IExternalEmailQueue emails, IFieldProtector protector,
@@ -67,17 +82,18 @@ internal sealed class PortalEmailRequestedHandler(
         var link = await db.FormLinks.AsNoTracking().FirstAsync(l => l.Id == item.FormLinkId, ct);
         var questionnaire = await db.Questionnaires.AsNoTracking().FirstAsync(q => q.Id == link.QuestionnaireId, ct);
         var contact = await contacts.Get(questionnaire.CandidateId, ct);
-        if (item.SecretProtected is null || contact is null || string.IsNullOrWhiteSpace(contact.Email))
+        if (item.SecretProtected is null || contact is null || string.IsNullOrWhiteSpace(contact.Email)
+            || !link.IsActive(time.GetUtcNow()))
         {
-            // Без адреси чи секрету лист не потрібен; не повторюємо.
-            logger.LogWarning("Лист кандидату {Kind} не поставлено: немає адреси або секрету (запис {Id})", item.Kind, item.Id);
+            // Без адреси, секрету чи живого посилання лист не потрібен; не повторюємо.
+            logger.LogWarning("Лист кандидату {Kind} не поставлено: немає адреси, секрету або посилання вже недійсне (запис {Id})", item.Kind, item.Id);
             item.DiscardSecret();
             item.MarkQueued(time.GetUtcNow());
             await db.SaveChangesAsync(ct);
             return;
         }
 
-        var secret = protector.Unprotect(item.SecretProtected);
+        var secret = protector.Unprotect(item.SecretProtected, item.SecretContext);
         var model = new Dictionary<string, string>
         {
             ["candidate_name"] = contact.FullName,
@@ -90,7 +106,8 @@ internal sealed class PortalEmailRequestedHandler(
         if (item.Kind == OutgoingEmailKinds.Link)
         {
             template = PortalTemplateCodes.QuestionnaireLink;
-            model["link"] = $"{(configuration["Portal:PublicBaseUrl"] ?? "").TrimEnd('/')}/q/{secret}";
+            // Токен — у фрагменті (#): браузер не надсилає його на сервер, тож він не потрапляє в журнали доступу й Referer.
+            model["link"] = PortalLinks.ForToken(configuration, secret);
         }
         else
         {
@@ -98,9 +115,17 @@ internal sealed class PortalEmailRequestedHandler(
             model["code"] = secret;
         }
 
-        // Спершу лист (дедуплікація за id), потім обнулення секрету: повтор після збою не задублює лист.
-        await emails.Enqueue(template, contact.Email, model, $"portal.{item.Kind}:{item.Id}", ct);
+        await emails.Enqueue(template, contact.Email, model, item.DedupeKey, containsSecret: true, ct);
         item.MarkQueued(time.GetUtcNow());
         await db.SaveChangesAsync(ct);
     }
+}
+
+/// <summary>Адреса анкети в листі: <c>{Portal:PublicBaseUrl}/q#{токен}</c>.</summary>
+public static class PortalLinks
+{
+    public const string BaseUrlKey = "Portal:PublicBaseUrl";
+
+    public static string ForToken(IConfiguration configuration, string token) =>
+        $"{(configuration[BaseUrlKey] ?? "").TrimEnd('/')}/q#{token}";
 }

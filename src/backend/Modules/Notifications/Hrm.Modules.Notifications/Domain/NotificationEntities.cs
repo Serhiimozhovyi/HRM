@@ -68,7 +68,24 @@ public sealed class EmailOutboxItem : Entity
     /// <summary><see cref="RecipientKinds.User"/> або <see cref="RecipientKinds.ExternalEmail"/> (кандидат без облікового запису).</summary>
     public string RecipientKind { get; private set; } = RecipientKinds.User;
 
+    /// <summary>
+    /// Тіло листа містить секрет (посилання з токеном, код підтвердження): у БД воно зашифроване (IFieldProtector, контекст —
+    /// <see cref="BodyContext"/>) і стирається, щойно лист надіслано або остаточно не надіслано.
+    /// </summary>
+    public bool BodyProtected { get; private set; }
+
     private EmailOutboxItem() { }
+
+    /// <summary>Лист із секретом: <paramref name="protect"/> шифрує тіло з контекстом цього запису.</summary>
+    public static EmailOutboxItem WithSecret(string toEmail, string subject, string body, string dedupeKey, Func<string, string, string> protect)
+    {
+        var item = new EmailOutboxItem(null, toEmail, subject, "", dedupeKey, RecipientKinds.ExternalEmail) { BodyProtected = true };
+        item.Body = protect(body, item.BodyContext);
+        return item;
+    }
+
+    /// <summary>Додаткові дані AEAD тіла: шифротекст не переноситься в інший лист.</summary>
+    public string BodyContext => $"notify.email_outbox:{Id:N}:body";
 
     public EmailOutboxItem(Guid? userId, string toEmail, string subject, string body, string dedupeKey, string recipientKind = RecipientKinds.User)
     {
@@ -92,6 +109,13 @@ public sealed class EmailOutboxItem : Entity
         SentAt = now;
         NextAttemptAt = null;
         LastError = null;
+        WipeSecret();
+    }
+
+    /// <summary>Секрет у тілі листа після відправлення не потрібен: тіло стирається (лишаються тема й службові поля).</summary>
+    private void WipeSecret()
+    {
+        if (BodyProtected) Body = "";
     }
 
     /// <summary>Експоненційна затримка 30 с · 2^спроба (не більше години); після maxAttempts — failed.</summary>
@@ -103,6 +127,7 @@ public sealed class EmailOutboxItem : Entity
         {
             Status = "failed";
             NextAttemptAt = null;
+            WipeSecret();
             return;
         }
         Status = "pending";

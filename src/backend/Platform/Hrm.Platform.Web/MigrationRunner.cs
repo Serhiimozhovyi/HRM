@@ -29,5 +29,18 @@ public static class MigrationRunner
             log.LogInformation("Міграції {Module}", module.Name);
             await context.Database.MigrateAsync(ct);
         }
+
+        // Гранти ролей хостів — щоразу, ідемпотентно (не лише в міграції, яка виконується один раз).
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            foreach (var grants in scope.ServiceProvider.GetServices<DatabaseGrants>())
+            {
+                log.LogInformation("Гранти {Name}", grants.Name);
+#pragma warning disable EF1002 // Скрипт — константа модуля в коді, без користувацького вводу.
+                await db.Database.ExecuteSqlRawAsync(grants.Sql, ct);
+#pragma warning restore EF1002
+            }
+        }
     }
 }

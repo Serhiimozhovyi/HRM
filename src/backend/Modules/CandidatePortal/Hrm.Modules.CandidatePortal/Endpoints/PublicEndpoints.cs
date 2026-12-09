@@ -8,18 +8,30 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Hrm.Modules.CandidatePortal.Endpoints;
 
-public sealed record CodeRequest(string Code);
+/// <summary>Токен посилання з листа (фрагмент <c>/q#токен</c>): у тілі запиту, а не в шляху — шлях потрапляє в журнали доступу.</summary>
+public sealed record LinkRequest(string Token);
+
+public sealed record SessionRequest(string Token, string Code);
+
 public sealed record PublicSessionDto(DateTimeOffset ExpiresAt, string Status);
 
 /// <summary>
+/// Ліміт запитів на один токен посилання (реалізує хост Hrm.Public). Перевіряється фільтром ендпоінтів коду й сесії після
+/// прив'язки тіла. Без реєстрації ліміту немає (лише ліміти в БД: коди на годину, спроби коду, спроби за життя посилання).
+/// </summary>
+public interface ILinkRateLimiter
+{
+    bool TryAcquire(string? token);
+}
+
+/// <summary>
 /// Кандидатський API (Hrm.Public). Автентифікація — cookie сесії анкети (HttpOnly, SameSite=Strict, лише /public), яку
-/// видає підтвердження кодом із email. Без токена посилання в шляху відповіді на невідоме, прострочене й відкликане
-/// посилання однакові (404).
+/// видає підтвердження кодом із email. Токен посилання — лише в тілі POST; відповіді на невідоме, прострочене й
+/// відкликане посилання однакові (404).
 /// </summary>
 internal static class PublicEndpoints
 {
     public const string SessionCookie = "portal.session";
-    public const string TokenRateLimitPolicy = CandidatePortalModule.TokenRateLimitPolicy;
     public const string Prefix = "/public/v1/questionnaire";
 
     public static void Map(IEndpointRouteBuilder app)
@@ -32,16 +44,17 @@ internal static class PublicEndpoints
         g.MapGet("/template", (IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(), ct))
             .WithName("getQuestionnaireTemplate").RequireFeature(feature);
 
-        g.MapPost("/links/{token}/otp", async (string token, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/otp", async (LinkRequest body, IDispatcher d, CancellationToken ct) =>
             {
-                await d.Send(new RequestOtpCommand(token), ct);
+                await d.Send(new RequestOtpCommand(body.Token), ct);
                 return Results.NoContent();
             })
-            .WithName("requestQuestionnaireCode").RequireFeature(feature).RequireRateLimiting(TokenRateLimitPolicy);
+            .WithName("requestQuestionnaireCode").RequireFeature(feature)
+            .AddEndpointFilter(async (ctx, next) => await LimitByToken(ctx, ctx.GetArgument<LinkRequest>(0)?.Token, next));
 
-        g.MapPost("/links/{token}/session", async (string token, CodeRequest body, HttpContext http, IConfiguration config, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/session", async (SessionRequest body, HttpContext http, IConfiguration config, IDispatcher d, CancellationToken ct) =>
             {
-                var issued = await d.Send(new CreateSessionCommand(token, body.Code), ct);
+                var issued = await d.Send(new CreateSessionCommand(body.Token, body.Code), ct);
                 http.Response.Cookies.Append(SessionCookie, issued.SessionToken, new CookieOptions
                 {
                     HttpOnly = true,
@@ -52,7 +65,8 @@ internal static class PublicEndpoints
                 });
                 return new PublicSessionDto(issued.ExpiresAt, issued.Status);
             })
-            .WithName("createQuestionnaireSession").RequireFeature(feature).RequireRateLimiting(TokenRateLimitPolicy);
+            .WithName("createQuestionnaireSession").RequireFeature(feature)
+            .AddEndpointFilter(async (ctx, next) => await LimitByToken(ctx, ctx.GetArgument<SessionRequest>(0)?.Token, next));
 
         g.MapDelete("/session", async (HttpContext http, IDispatcher d, CancellationToken ct) =>
             {
@@ -95,4 +109,13 @@ internal static class PublicEndpoints
     }
 
     private static string? Session(HttpContext http) => http.Request.Cookies[SessionCookie];
+
+    private static async ValueTask<object?> LimitByToken(EndpointFilterInvocationContext ctx, string? token, EndpointFilterDelegate next)
+    {
+        var limiter = ctx.HttpContext.RequestServices.GetService<ILinkRateLimiter>();
+        if (limiter is not null && !limiter.TryAcquire(token))
+            return Results.Problem(title: "Забагато запитів. Спробуйте трохи пізніше.", statusCode: StatusCodes.Status429TooManyRequests,
+                extensions: new Dictionary<string, object?> { ["code"] = "rate_limited" });
+        return await next(ctx);
+    }
 }

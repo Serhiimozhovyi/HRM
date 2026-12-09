@@ -44,10 +44,10 @@ internal sealed class ApplicationDirectory(RecruitingDbContext db) : IApplicatio
         var row = await (from a in db.Applications.AsNoTracking()
                          join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                          where a.Id == applicationId
-                         select new { a.Id, a.CandidateId, a.VacancyId, a.DepartmentId, v.Title, v.DepartmentName, a.StageCode, a.Status })
+                         select new { a.Id, a.CandidateId, a.VacancyId, a.DepartmentId, v.Title, v.DepartmentName, a.StageCode, a.Status, a.CreatedBy })
             .FirstOrDefaultAsync(ct);
         return row is null ? null
             : new ApplicationRef(row.Id, row.CandidateId, row.VacancyId, row.DepartmentId, row.Title, row.DepartmentName,
-                row.StageCode, row.Status.ToString().ToLowerInvariant());
+                row.StageCode, row.Status.ToString().ToLowerInvariant(), row.CreatedBy);
     }
 }

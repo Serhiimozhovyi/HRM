@@ -25,22 +25,22 @@
         }
       }
     },
-    "/public/v1/questionnaire/links/{token}/otp": {
+    "/public/v1/questionnaire/otp": {
       "post": {
         "tags": [
           "PublicQuestionnaire"
         ],
         "operationId": "requestQuestionnaireCode",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK"
@@ -48,27 +48,17 @@
         }
       }
     },
-    "/public/v1/questionnaire/links/{token}/session": {
+    "/public/v1/questionnaire/session": {
       "post": {
         "tags": [
           "PublicQuestionnaire"
         ],
         "operationId": "createQuestionnaireSession",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CodeRequest"
+                "$ref": "#/components/schemas/SessionRequest"
               }
             }
           },
@@ -86,9 +76,7 @@
             }
           }
         }
-      }
-    },
-    "/public/v1/questionnaire/session": {
+      },
       "delete": {
         "tags": [
           "PublicQuestionnaire"
@@ -253,17 +241,6 @@
   },
   "components": {
     "schemas": {
-      "CodeRequest": {
-        "required": [
-          "code"
-        ],
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          }
-        }
-      },
       "DocumentKind": {
         "required": [
           "code",
@@ -310,6 +287,17 @@
         "format": "binary"
       },
       "JsonElement": { },
+      "LinkRequest": {
+        "required": [
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        }
+      },
       "PublicDocumentDto": {
         "required": [
           "fileId",
@@ -467,6 +455,21 @@
           "savedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SessionRequest": {
+        "required": [
+          "token",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
           }
         }
       },

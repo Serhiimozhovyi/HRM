@@ -7,18 +7,16 @@ import { filter, map } from 'rxjs/operators';
 import { StrictHttpResponse } from '../../strict-http-response';
 import { RequestBuilder } from '../../request-builder';
 
-import { CodeRequest } from '../../models/code-request';
 import { PublicSessionDto } from '../../models/public-session-dto';
+import { SessionRequest } from '../../models/session-request';
 
 export interface CreateQuestionnaireSession$Params {
-  token: string;
-      body: CodeRequest
+      body: SessionRequest
 }
 
 export function createQuestionnaireSession(http: HttpClient, rootUrl: string, params: CreateQuestionnaireSession$Params, context?: HttpContext): Observable<StrictHttpResponse<PublicSessionDto>> {
   const rb = new RequestBuilder(rootUrl, createQuestionnaireSession.PATH, 'post');
   if (params) {
-    rb.path('token', params.token, {});
     rb.body(params.body, 'application/json');
   }
 
@@ -32,4 +30,4 @@ export function createQuestionnaireSession(http: HttpClient, rootUrl: string, pa
   );
 }
 
-createQuestionnaireSession.PATH = '/public/v1/questionnaire/links/{token}/session';
+createQuestionnaireSession.PATH = '/public/v1/questionnaire/session';

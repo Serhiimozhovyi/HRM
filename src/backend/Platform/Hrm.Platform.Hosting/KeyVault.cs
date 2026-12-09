@@ -5,14 +5,24 @@ using Microsoft.Extensions.Hosting;
 
 namespace Hrm.Platform.Web;
 
-/// <summary>Секрети Key Vault за ADR-0006: <c>hrm--Section--Key</c> і <c>common--Section--Key</c> → <c>Section:Key</c>.</summary>
-public sealed class HrmKeyVaultSecretManager : KeyVaultSecretManager
+/// <summary>
+/// Секрети Key Vault за ADR-0006: <c>{префікс}Section--Key</c> → <c>Section:Key</c>. Hrm.Web, Worker і Migrator читають
+/// <see cref="StaffPrefixes"/> (<c>hrm--</c>, <c>common--</c>); Hrm.Public — лише <see cref="PublicPrefixes"/>
+/// (<c>hrm-public--</c>): власний рядок підключення ролі hrm_public, ключі шифрування й ключ S3 з доступом лише до префікса
+/// файлів анкети. Секрети з чужими префіксами не завантажуються взагалі.
+/// </summary>
+public sealed class HrmKeyVaultSecretManager(IReadOnlyList<string> prefixes) : KeyVaultSecretManager
 {
-    private static readonly string[] Prefixes = ["common--", "hrm--"];
+    public static readonly IReadOnlyList<string> StaffPrefixes = ["common--", "hrm--"];
+    public static readonly IReadOnlyList<string> PublicPrefixes = ["hrm-public--"];
 
-    public static bool TryMap(string secretName, out string key)
+    public HrmKeyVaultSecretManager() : this(StaffPrefixes) { }
+
+    public static bool TryMap(string secretName, out string key) => TryMap(secretName, StaffPrefixes, out key);
+
+    public static bool TryMap(string secretName, IReadOnlyList<string> prefixes, out string key)
     {
-        foreach (var prefix in Prefixes)
+        foreach (var prefix in prefixes)
         {
             if (secretName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && secretName.Length > prefix.Length)
             {
@@ -24,20 +34,25 @@ public sealed class HrmKeyVaultSecretManager : KeyVaultSecretManager
         return false;
     }
 
-    public override bool Load(SecretProperties secret) => TryMap(secret.Name, out _);
+    public override bool Load(SecretProperties secret) => TryMap(secret.Name, prefixes, out _);
 
-    public override string GetKey(KeyVaultSecret secret) => TryMap(secret.Name, out var key) ? key : secret.Name;
+    public override string GetKey(KeyVaultSecret secret) => TryMap(secret.Name, prefixes, out var key) ? key : secret.Name;
 }
 
 public static class KeyVaultConfiguration
 {
-    /// <summary>Підключає Key Vault, якщо задано KeyVault:Uri. У Local не викликається.</summary>
-    public static IConfigurationBuilder AddHrmKeyVault(this ConfigurationManager configuration, IHostEnvironment env)
+    /// <summary>
+    /// Підключає Key Vault, якщо задано KeyVault:Uri. У Local не викликається. <paramref name="prefixes"/> — які секрети
+    /// завантажувати (за замовчуванням <see cref="HrmKeyVaultSecretManager.StaffPrefixes"/>).
+    /// </summary>
+    public static IConfigurationBuilder AddHrmKeyVault(
+        this ConfigurationManager configuration, IHostEnvironment env, IReadOnlyList<string>? prefixes = null)
     {
         if (env.IsEnvironment("Local")) return configuration;
         var uri = configuration["KeyVault:Uri"] ?? configuration["KeyVault:VaultUri"];
         if (string.IsNullOrWhiteSpace(uri)) return configuration;
-        configuration.AddAzureKeyVault(new Uri(uri), new DefaultAzureCredential(), new HrmKeyVaultSecretManager());
+        configuration.AddAzureKeyVault(new Uri(uri), new DefaultAzureCredential(),
+            new HrmKeyVaultSecretManager(prefixes ?? HrmKeyVaultSecretManager.StaffPrefixes));
         return configuration;
     }
 }

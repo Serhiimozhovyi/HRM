@@ -5,6 +5,7 @@ using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Hrm.Platform.Security;
 using MimeKit;
 
 namespace Hrm.Modules.Notifications.Infrastructure;
@@ -60,7 +61,7 @@ internal static class EmailErrors
 }
 
 internal sealed class EmailQueueProcessor(
-    NotificationsDbContext db, IEmailTransport transport, TimeProvider time, ILogger<EmailQueueProcessor> logger)
+    NotificationsDbContext db, IEmailTransport transport, IFieldProtector protector, TimeProvider time, ILogger<EmailQueueProcessor> logger)
     : IEmailQueueProcessor
 {
     private const int MaxAttempts = 5;
@@ -75,7 +76,9 @@ internal sealed class EmailQueueProcessor(
         {
             try
             {
-                await transport.Send(item.ToEmail, item.Subject, item.Body, ct);
+                // Тіло з секретом розшифровується лише на час відправлення; після MarkSent його в БД немає.
+                var body = item.BodyProtected ? protector.Unprotect(item.Body, item.BodyContext) : item.Body;
+                await transport.Send(item.ToEmail, item.Subject, body, ct);
                 item.MarkSent(time.GetUtcNow());
                 sent++;
             }

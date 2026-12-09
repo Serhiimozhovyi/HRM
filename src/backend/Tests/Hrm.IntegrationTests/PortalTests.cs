@@ -23,7 +23,7 @@ public sealed partial class PortalTests(HrmFixture fx)
     private const string PassportNumber = "987654321";
     private const string BirthDate = "1990-05-15";
 
-    [GeneratedRegex(@"/q/([A-Za-z0-9_-]{43})")]
+    [GeneratedRegex(@"/q#([A-Za-z0-9_-]{43})")]
     private static partial Regex LinkRegex();
 
     [GeneratedRegex(@"\b(\d{6})\b")]
@@ -56,10 +56,16 @@ public sealed partial class PortalTests(HrmFixture fx)
         return LinkRegex().Match(body).Groups[1].Value;
     }
 
+    private static Task<HttpResponseMessage> PostOtp(HttpClient http, string token) =>
+        http.PostAsJsonAsync($"{Pub}/otp", new { token });
+
+    private static Task<HttpResponseMessage> PostSession(HttpClient http, string token, string code) =>
+        http.PostAsJsonAsync($"{Pub}/session", new { token, code });
+
     private async Task<string> RequestCode(HttpClient http, Flow f, string? token = null)
     {
         var before = EmailCount(f.Email);
-        (await http.PostAsync($"{Pub}/links/{token ?? f.Token}/otp", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await PostOtp(http, token ?? f.Token)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await fx.Drain();
         await fx.SendAllEmails();
         lock (fx.Email.Sent)
@@ -78,7 +84,7 @@ public sealed partial class PortalTests(HrmFixture fx)
     {
         var http = fx.PublicFactory.CreateClient();
         var code = await RequestCode(http, f);
-        var response = await http.PostAsJsonAsync($"{Pub}/links/{f.Token}/session", new { code });
+        var response = await PostSession(http, f.Token, code);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         return http;
     }
@@ -172,6 +178,13 @@ public sealed partial class PortalTests(HrmFixture fx)
         full["data"]!["personal"]!["tax_id"]!.GetValue<string>().ShouldBe(TaxId);
         full["data"]!["personal"]!["birth_date"]!.GetValue<string>().ShouldBe(BirthDate);
         full["documents"]!.AsArray().Count.ShouldBe(2);
+        // Розділ IV кадровику без дозволу СБ не віддається й не виправляється.
+        full["data"]!["family"].ShouldBeNull();
+        full["securitySectionIncluded"]!.GetValue<bool>().ShouldBeFalse();
+        full.ToJsonString().ShouldNotContain("Кандидатенко Марія");
+        var correctFamily = await f.S.Hr.Put($"{Api}/questionnaires/{f.Questionnaire}/sections/family",
+            new { data = new { family = Array.Empty<object>(), verification_consent = true } });
+        correctFamily.StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // Експорт лише з перевіреної анкети.
         (await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/export?format=xlsx")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -187,21 +200,33 @@ public sealed partial class PortalTests(HrmFixture fx)
         (await xlsx.Content.ReadAsByteArrayAsync()).Length.ShouldBeGreaterThan(1000);
         var json = await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/export?format=json");
         json.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await json.Content.ReadAsStringAsync()).ShouldContain(TaxId);
+        var jsonText = await json.Content.ReadAsStringAsync();
+        jsonText.ShouldContain(TaxId);
+        // Розділ IV (родина: ПІБ, РНОКПП, дати народження, адреси родичів) у пакет для 1С не йде.
+        jsonText.ShouldNotContain("Кандидатенко Марія");
+        jsonText.ShouldNotContain("1992-02-02");
+        JsonNode.Parse(jsonText)!["family"].ShouldBeNull();
+        using (var book = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await (await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/export?format=xlsx")).Content.ReadAsByteArrayAsync())))
+        {
+            book.Worksheets.Select(w => w.Name).ShouldNotContain("Склад сім'ї");
+            book.Worksheets.SelectMany(w => w.CellsUsed()).Select(c => c.GetString()).ShouldNotContain("Кандидатенко Марія");
+        }
 
         var transferred = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Post($"{Api}/questionnaires/{f.Questionnaire}/transferred"));
         transferred["status"]!.GetValue<string>().ShouldBe("transferred_1c");
 
         // Перегляд і експорт лишають слід у журналі доступу.
         (await Count($"audit.access_log where entity_id = '{f.Questionnaire}' and action = 'view'")).ShouldBeGreaterThanOrEqualTo(1);
-        (await Count($"audit.access_log where entity_id = '{f.Questionnaire}' and action = 'export'")).ShouldBe(2);
+        (await Count($"audit.access_log where entity_id = '{f.Questionnaire}' and action = 'export'")).ShouldBe(3);
     }
 
     [Fact]
-    public async Task Protected_fields_are_ciphertext_in_the_database_and_absent_from_audit_and_logs()
+    public async Task Protected_fields_are_ciphertext_in_the_database_and_absent_from_audit_logs_and_the_email_queue()
     {
         var f = await Start();
-        var http = await Login(f);
+        var http = fx.PublicFactory.CreateClient();
+        var code = await RequestCode(http, f);
+        (await PostSession(http, f.Token, code)).StatusCode.ShouldBe(HttpStatusCode.OK);
         await FillAndSubmit(http, f);
 
         var raw = await fx.Sql<string>($"select data::text as \"Value\" from portal.questionnaire where id = '{f.Questionnaire}'");
@@ -216,6 +241,39 @@ public sealed partial class PortalTests(HrmFixture fx)
         audit.ShouldNotContain(TaxId);
         audit.ShouldNotContain(PassportNumber);
         audit.ShouldNotContain("Вигадана");
+
+        // Черга листів після відправлення: ні токена посилання, ні коду (тіло з секретом шифрується й стирається).
+        var queue = await fx.Sql<string>(
+            $"select coalesce(string_agg(subject || ' ' || body, ' '), '') as \"Value\" from notify.email_outbox where to_email = '{f.Email}'");
+        queue.ShouldNotContain(f.Token);
+        queue.ShouldNotContain(code);
+        (await Count($"notify.email_outbox where to_email = '{f.Email}' and body_protected")).ShouldBe(2);
+        (await Count($"notify.email_outbox where to_email = '{f.Email}' and body_protected and body <> ''")).ShouldBe(0);
+        // Секрет у portal.outgoing_email після постановки в чергу обнулено.
+        (await Count($"portal.outgoing_email where secret_protected is not null and form_link_id in (select id from portal.form_link where questionnaire_id = '{f.Questionnaire}')")).ShouldBe(0);
+
+        // Журнали хостів (Hrm.Web/Worker і Hrm.Public): без токена, коду й захищених полів.
+        var log = fx.Log.Text();
+        log.ShouldContain("Міграції"); // приймач справді підключений до журналу хостів
+        log.ShouldNotContain(f.Token);
+        Regex.IsMatch(log, $@"\b{code}\b").ShouldBeFalse();
+        log.ShouldNotContain(TaxId);
+        log.ShouldNotContain(PassportNumber);
+        log.ShouldNotContain("Вигадана");
+    }
+
+    [Fact]
+    public async Task Link_token_goes_in_the_fragment_and_the_request_body_never_in_a_path()
+    {
+        var f = await Start();
+        string body;
+        lock (fx.Email.Sent) body = fx.Email.Sent.Last(m => m.To == f.Email && LinkRegex().IsMatch(m.Body)).Body;
+        body.ShouldContain($"{HrmFixture.PublicBaseUrl}/q#{f.Token}");
+        body.ShouldNotContain($"/q/{f.Token}");
+
+        var response = await PostOtp(fx.PublicFactory.CreateClient(), f.Token);
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        response.RequestMessage!.RequestUri!.ToString().ShouldNotContain(f.Token);
     }
 
     [Fact]
@@ -224,25 +282,25 @@ public sealed partial class PortalTests(HrmFixture fx)
         var f = await Start();
         var http = fx.PublicFactory.CreateClient();
 
-        var unknown = await http.PostAsync($"{Pub}/links/{PortalTokenSample()}/otp", null);
+        var unknown = await PostOtp(http, PortalTokenSample());
 
         // Прострочене.
         await fx.Exec($"update portal.form_link set expires_at = now() - interval '1 minute' where questionnaire_id = '{f.Questionnaire}'");
-        var expired = await http.PostAsync($"{Pub}/links/{f.Token}/otp", null);
+        var expired = await PostOtp(http, f.Token);
 
         // Відкликане повторним надсиланням: старий токен мертвий, новий живий.
         await fx.Exec($"update portal.form_link set expires_at = now() + interval '7 days' where questionnaire_id = '{f.Questionnaire}'");
         (await f.S.RecruiterEast.Post($"{Api}/applications/{f.Application}/questionnaire/send")).EnsureSuccessStatusCode();
         var newToken = await LinkFor(f.Email);
         newToken.ShouldNotBe(f.Token);
-        var revoked = await http.PostAsync($"{Pub}/links/{f.Token}/otp", null);
+        var revoked = await PostOtp(http, f.Token);
 
-        var garbage = await http.PostAsync($"{Pub}/links/abc/otp", null);
+        var garbage = await PostOtp(http, "abc");
 
         foreach (var r in new[] { unknown, expired, revoked, garbage }) r.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var bodies = new[] { unknown, expired, revoked, garbage }.Select(r => Regex.Replace(r.Content.ReadAsStringAsync().Result, "\"traceId\":\"[^\"]*\"", "")).ToList();
         bodies.Distinct().Count().ShouldBe(1, string.Join(" | ", bodies));
-        (await http.PostAsync($"{Pub}/links/{newToken}/otp", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await PostOtp(http, newToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
     private static string PortalTokenSample() => Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i * 7 + 3)).ToArray())
@@ -256,16 +314,16 @@ public sealed partial class PortalTests(HrmFixture fx)
         var code = await RequestCode(http, f);
         var wrong = code == "000000" ? "111111" : "000000";
         HttpResponseMessage last = null!;
-        for (var i = 0; i < 5; i++) last = await http.PostAsJsonAsync($"{Pub}/links/{f.Token}/session", new { code = wrong });
+        for (var i = 0; i < 5; i++) last = await PostSession(http, f.Token, wrong);
         last.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         (await last.Code()).ShouldBe("otp_locked");
         // Навіть правильний код після блокування не діє.
-        (await http.PostAsJsonAsync($"{Pub}/links/{f.Token}/session", new { code })).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await PostSession(http, f.Token, code)).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         (await http.GetAsync(Pub)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // Новий код скидає блокування, але запитів не більше п'яти на годину.
-        for (var i = 0; i < 4; i++) (await http.PostAsync($"{Pub}/links/{f.Token}/otp", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        var limited = await http.PostAsync($"{Pub}/links/{f.Token}/otp", null);
+        for (var i = 0; i < 4; i++) (await PostOtp(http, f.Token)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var limited = await PostOtp(http, f.Token);
         limited.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         (await limited.Code()).ShouldBe("otp_rate_limited");
     }
@@ -277,7 +335,7 @@ public sealed partial class PortalTests(HrmFixture fx)
         var http = fx.PublicFactory.CreateClient();
         var code = await RequestCode(http, f);
         await fx.Exec($"update portal.otp set expires_at = now() - interval '1 minute' where form_link_id in (select id from portal.form_link where questionnaire_id = '{f.Questionnaire}')");
-        var response = await http.PostAsJsonAsync($"{Pub}/links/{f.Token}/session", new { code });
+        var response = await PostSession(http, f.Token, code);
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await response.Code()).ShouldBe("otp_invalid");
     }
@@ -302,7 +360,7 @@ public sealed partial class PortalTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task Recruiter_sees_status_only_security_sees_section_four_only_hr_sees_everything()
+    public async Task Recruiter_sees_status_only_security_sees_section_four_and_hr_sees_it_only_with_the_security_permission()
     {
         var f = await Start();
         var http = await Login(f);
@@ -337,6 +395,15 @@ public sealed partial class PortalTests(HrmFixture fx)
         (await security.Get($"{Api}/questionnaires")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await recruiter.Get($"{Api}/security/questionnaires")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await f.S.Hr.Get($"{Api}/questionnaires/template")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Кадровик бачить розділ IV лише з дозволом служби безпеки.
+        (await f.S.Hr.Read<JsonNode>(await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}")))["data"]!["family"].ShouldBeNull();
+        var hrSecurityUser = await fx.CreateUser("hr_admin", ScopeKind.All, null);
+        await fx.Grant(hrSecurityUser, "security", ScopeKind.All, null);
+        var hrSecurity = fx.ClientFor(hrSecurityUser);
+        var withFamily = await hrSecurity.Read<JsonNode>(await hrSecurity.Get($"{Api}/questionnaires/{f.Questionnaire}"));
+        withFamily["securitySectionIncluded"]!.GetValue<bool>().ShouldBeTrue();
+        withFamily["data"]!["family"]!["family"]![0]!["full_name"]!.GetValue<string>().ShouldBe("Кандидатенко Марія");
 
         // Документ відкривається службі безпеки через Files, рекрутеру — ні.
         var fileId = section["documents"]![0]!["fileId"]!.GetValue<Guid>();
@@ -423,30 +490,66 @@ public sealed partial class PortalTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task Retention_job_purges_old_unhired_questionnaires_and_keeps_hired_ones()
+    public async Task Retention_purges_only_applications_closed_longer_than_the_term_and_never_active_or_hired_ones()
     {
-        var old = await Start();
-        await FillAndSubmit(await Login(old), old);
+        var closed = await Start();
+        await FillAndSubmit(await Login(closed), closed);
+        var recentlyClosed = await Start();
+        var active = await Start();
+        await FillAndSubmit(await Login(active), active);
         var hired = await Start();
         await FillAndSubmit(await Login(hired), hired);
+        await closed.S.MoveOk(closed.S.Hr, closed.Application, "rejected", sendLetter: false, rejectReason: "Не підійшов (тест)");
+        await recentlyClosed.S.MoveOk(recentlyClosed.S.Hr, recentlyClosed.Application, "rejected", sendLetter: false, rejectReason: "Не підійшов (тест)");
         await hired.S.MoveOk(hired.S.Hr, hired.Application, "hired", sendLetter: false);
         await fx.Drain();
-        var files = await fx.Sql<int>($"select count(*)::int as \"Value\" from files.file where owner_id = '{old.Questionnaire}'");
-        files.ShouldBe(2);
+        (await Count($"portal.questionnaire where id = '{closed.Questionnaire}' and closed_at is not null")).ShouldBe(1);
+        (await Count($"portal.questionnaire where id = '{active.Questionnaire}' and closed_at is null")).ShouldBe(1);
+        var keys = new List<string>();
+        foreach (var key in await StorageKeys(closed.Questionnaire)) keys.Add(key);
+        keys.Count.ShouldBe(2);
+        foreach (var key in keys) File.Exists(Path.Combine(fx.FilesRoot, key)).ShouldBeTrue(key);
+        (await Count($"notify.email_outbox where to_email = '{closed.Email}'")).ShouldBeGreaterThan(0);
 
-        await fx.Exec($"update portal.questionnaire set created_at = now() - interval '400 days' where id in ('{old.Questionnaire}', '{hired.Questionnaire}')");
+        // Усі анкети давні, але відлік строку — від закриття заявки: давно закрита лише перша.
+        var all = $"'{closed.Questionnaire}', '{recentlyClosed.Questionnaire}', '{active.Questionnaire}', '{hired.Questionnaire}'";
+        await fx.Exec($"update portal.questionnaire set created_at = now() - interval '400 days' where id in ({all})");
+        await fx.Exec($"update portal.questionnaire set closed_at = now() - interval '200 days' where id = '{closed.Questionnaire}'");
         await using (var scope = fx.Factory.Services.CreateAsyncScope())
             (await scope.ServiceProvider.GetRequiredService<IPortalJobs>().PurgeExpired()).ShouldBeGreaterThanOrEqualTo(1);
 
-        (await Count($"portal.questionnaire where id = '{old.Questionnaire}' and purged_at is not null")).ShouldBe(1);
-        (await fx.Sql<string>($"select data::text as \"Value\" from portal.questionnaire where id = '{old.Questionnaire}'")).ShouldNotContain("Кандидатенко");
-        (await Count($"files.file where owner_id = '{old.Questionnaire}'")).ShouldBe(0);
-        (await Count($"portal.questionnaire_document where questionnaire_id = '{old.Questionnaire}'")).ShouldBe(0);
-        (await Count($"portal.session where questionnaire_id = '{old.Questionnaire}'")).ShouldBe(0);
-        // Знеособлена анкета: посилання мертве.
-        (await fx.PublicFactory.CreateClient().PostAsync($"{Pub}/links/{old.Token}/otp", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Count($"portal.questionnaire where id = '{closed.Questionnaire}' and purged_at is not null")).ShouldBe(1);
+        (await fx.Sql<string>($"select data::text as \"Value\" from portal.questionnaire where id = '{closed.Questionnaire}'")).ShouldNotContain("Кандидатенко");
+        (await Count($"files.file where owner_id = '{closed.Questionnaire}'")).ShouldBe(0);
+        // Вміст файлів фізично видалено зі сховища, не лише метадані.
+        foreach (var key in keys) File.Exists(Path.Combine(fx.FilesRoot, key)).ShouldBeFalse(key);
+        (await Count($"portal.questionnaire_document where questionnaire_id = '{closed.Questionnaire}'")).ShouldBe(0);
+        (await Count($"portal.session where questionnaire_id = '{closed.Questionnaire}'")).ShouldBe(0);
+        // Листи з посиланням і кодом (адреса, ПІБ) прибрано з черги Notifications.
+        (await Count($"notify.email_outbox where to_email = '{closed.Email}' and dedupe_key like 'portal.%'")).ShouldBe(0);
+        (await PostOtp(fx.PublicFactory.CreateClient(), closed.Token)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        (await Count($"portal.questionnaire where id = '{hired.Questionnaire}' and purged_at is null")).ShouldBe(1);
+        foreach (var kept in new[] { recentlyClosed, active, hired })
+            (await Count($"portal.questionnaire where id = '{kept.Questionnaire}' and purged_at is null")).ShouldBe(1, kept.Questionnaire.ToString());
+        (await Count($"files.file where owner_id = '{active.Questionnaire}'")).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Retention_never_purges_an_active_application_even_if_its_closure_date_was_set_wrongly()
+    {
+        var active = await Start();
+        await FillAndSubmit(await Login(active), active);
+        await fx.Exec($"update portal.questionnaire set created_at = now() - interval '400 days', closed_at = now() - interval '400 days' where id = '{active.Questionnaire}'");
+        await using (var scope = fx.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IPortalJobs>().PurgeExpired();
+        (await Count($"portal.questionnaire where id = '{active.Questionnaire}' and purged_at is null")).ShouldBe(1);
+        (await Count($"files.file where owner_id = '{active.Questionnaire}'")).ShouldBe(2);
+    }
+
+    private async Task<List<string>> StorageKeys(Guid questionnaire)
+    {
+        var joined = await fx.Sql<string>($"select coalesce(string_agg(storage_key, '|'), '') as \"Value\" from files.file where owner_id = '{questionnaire}'");
+        return joined.Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
     }
 
     [Fact]
@@ -474,7 +577,7 @@ public sealed partial class PortalTests(HrmFixture fx)
         var http = limited.CreateClient();
         var token = PortalTokenSample();
         var codes = new List<HttpStatusCode>();
-        for (var i = 0; i < 6; i++) codes.Add((await http.PostAsync($"{Pub}/links/{token}/otp", null)).StatusCode);
+        for (var i = 0; i < 6; i++) codes.Add((await PostOtp(http, token)).StatusCode);
         codes.Take(3).ShouldAllBe(c => c == HttpStatusCode.NotFound);
         codes.Skip(3).ShouldAllBe(c => c == HttpStatusCode.TooManyRequests);
 
@@ -491,13 +594,13 @@ public sealed partial class PortalTests(HrmFixture fx)
         var f = await Start();
         var http = fx.PublicFactory.CreateClient();
         var code = await RequestCode(http, f);
-        var response = await http.PostAsJsonAsync($"{Pub}/links/{f.Token}/session", new { code });
+        var response = await PostSession(http, f.Token, code);
         var cookie = response.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("portal.session="));
         cookie.ShouldContain("httponly", Case.Insensitive);
         cookie.ShouldContain("samesite=strict", Case.Insensitive);
         cookie.ShouldContain("path=/public", Case.Insensitive);
         // Код одноразовий.
-        (await fx.PublicFactory.CreateClient().PostAsJsonAsync($"{Pub}/links/{f.Token}/session", new { code })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await PostSession(fx.PublicFactory.CreateClient(), f.Token, code)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
     private async Task<int> Count(string from) => await fx.Sql<int>($"select count(*)::int as \"Value\" from {from}");

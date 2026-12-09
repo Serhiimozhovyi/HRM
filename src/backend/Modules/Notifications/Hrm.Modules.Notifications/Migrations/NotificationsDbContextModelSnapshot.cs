@@ -39,6 +39,10 @@ namespace Hrm.Modules.Notifications.Migrations
                         .HasColumnType("text")
                         .HasColumnName("body");
 
+                    b.Property<bool>("BodyProtected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("body_protected");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -111,6 +115,9 @@ namespace Hrm.Modules.Notifications.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_email_outbox");
+
+                    b.HasIndex("DedupeKey")
+                        .HasDatabaseName("ix_email_outbox_dedupe_key");
 
                     b.HasIndex("Status", "NextAttemptAt")
                         .HasDatabaseName("ix_email_outbox_status_next_attempt_at");

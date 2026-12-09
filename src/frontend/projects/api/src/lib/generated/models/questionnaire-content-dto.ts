@@ -9,7 +9,9 @@ export interface QuestionnaireContentDto {
   corrections: Array<CorrectionDto>;
   data: JsonElement;
   documents: Array<QuestionnaireDocumentDto>;
+  futurePersonConflict: boolean;
   futurePersonId: (string | null);
+  securitySectionIncluded: boolean;
   status: QuestionnaireStatusDto;
   templateVersion: (number | string);
 }

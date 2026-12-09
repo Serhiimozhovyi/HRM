@@ -7,15 +7,16 @@ import { filter, map } from 'rxjs/operators';
 import { StrictHttpResponse } from '../../strict-http-response';
 import { RequestBuilder } from '../../request-builder';
 
+import { LinkRequest } from '../../models/link-request';
 
 export interface RequestQuestionnaireCode$Params {
-  token: string;
+      body: LinkRequest
 }
 
 export function requestQuestionnaireCode(http: HttpClient, rootUrl: string, params: RequestQuestionnaireCode$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
   const rb = new RequestBuilder(rootUrl, requestQuestionnaireCode.PATH, 'post');
   if (params) {
-    rb.path('token', params.token, {});
+    rb.body(params.body, 'application/json');
   }
 
   return http.request(
@@ -28,4 +29,4 @@ export function requestQuestionnaireCode(http: HttpClient, rootUrl: string, para
   );
 }
 
-requestQuestionnaireCode.PATH = '/public/v1/questionnaire/links/{token}/otp';
+requestQuestionnaireCode.PATH = '/public/v1/questionnaire/otp';

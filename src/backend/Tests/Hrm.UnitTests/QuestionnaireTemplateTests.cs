@@ -260,8 +260,9 @@ public class QuestionnaireTemplateTests
         var personal = ValidPersonal();
         var family = JsonNode.Parse("""{ "family": [ { "relation": "child", "full_name": "Шевченко Іван", "birth_date": "2015-05-05", "residence": "м. Львів" } ] }""")!.AsObject();
 
-        var storedPersonal = QuestionnaireData.ProtectSection(personalSection, personal, protector);
-        var storedFamily = QuestionnaireData.ProtectSection(familySection, family, protector);
+        var id = Guid.CreateVersion7();
+        var storedPersonal = QuestionnaireData.ProtectSection(personalSection, personal, protector, id);
+        var storedFamily = QuestionnaireData.ProtectSection(familySection, family, protector, id);
 
         // Захищені поля — шифротекст, решта — відкритий текст.
         storedPersonal["last_name"]!.GetValue<string>().ShouldBe("Шевченко");
@@ -278,8 +279,16 @@ public class QuestionnaireTemplateTests
         storedPersonal.ToJsonString().ShouldNotContain(personal["tax_id"]!.GetValue<string>());
         storedFamily.ToJsonString().ShouldNotContain("м. Львів");
 
-        QuestionnaireData.RevealSection(personalSection, storedPersonal, protector).ToJsonString().ShouldBe(personal.ToJsonString());
-        QuestionnaireData.RevealSection(familySection, storedFamily, protector).ToJsonString().ShouldBe(family.ToJsonString());
+        QuestionnaireData.RevealSection(personalSection, storedPersonal, protector, id).ToJsonString().ShouldBe(personal.ToJsonString());
+        QuestionnaireData.RevealSection(familySection, storedFamily, protector, id).ToJsonString().ShouldBe(family.ToJsonString());
+
+        // Шифротекст прив'язаний до анкети й поля: в іншій анкеті чи іншому полі не розшифровується.
+        Should.Throw<System.Security.Cryptography.CryptographicException>(() =>
+            QuestionnaireData.RevealSection(personalSection, storedPersonal, protector, Guid.CreateVersion7()));
+        var swapped = storedPersonal.DeepClone().AsObject();
+        swapped["registration_address"] = storedPersonal["tax_id"]!.DeepClone();
+        Should.Throw<System.Security.Cryptography.CryptographicException>(() =>
+            QuestionnaireData.RevealSection(personalSection, swapped, protector, id));
     }
 
     [Fact]

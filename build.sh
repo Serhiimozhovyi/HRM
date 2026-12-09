@@ -23,13 +23,13 @@ frontend() {
 up() {
   docker compose -f "$ROOT/deploy/local/docker-compose.yml" up -d --wait postgres mailpit keycloak minio
   (cd "$BACKEND" && ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local dotnet run --project Hosts/Hrm.Migrator)
-  # Міграція створює роль hrm_public (хост кандидатської анкети) без входу; у Local вмикаємо вхід з паролем з appsettings.Local.json.
+  # Hrm.Migrator створює роль hrm_public (хост кандидатської анкети) без входу й видає їй гранти; у Local вмикаємо вхід з паролем з appsettings.Local.json.
   docker compose -f "$ROOT/deploy/local/docker-compose.yml" exec -T postgres \
     psql -U hrm -d hrm -v ON_ERROR_STOP=1 -c "alter role hrm_public login password 'hrm-public-local-dev'"
   echo "Далі (SPA віддаються з dist після ./build.sh frontend; без збірки працюють лише API):"
-  echo "  ASPNETCORE_WEBROOT=$FRONTEND/dist/talent-os/browser dotnet run --project src/backend/Hosts/Hrm.Web --environment Local   # 5080"
-  echo "  ASPNETCORE_WEBROOT=$FRONTEND/dist/candidate-portal/browser dotnet run --project src/backend/Hosts/Hrm.Public --environment Local   # 5090"
-  echo "  dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # листи, outbox (DOTNET_ENVIRONMENT=Local)"
+  echo "  ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local ASPNETCORE_WEBROOT=$FRONTEND/dist/talent-os/browser dotnet run --project src/backend/Hosts/Hrm.Web   # 5080"
+  echo "  ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local ASPNETCORE_WEBROOT=$FRONTEND/dist/candidate-portal/browser dotnet run --project src/backend/Hosts/Hrm.Public   # 5090"
+  echo "  ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local dotnet run --project src/backend/Hosts/Hrm.Worker   # листи, outbox (DOTNET_ENVIRONMENT=Local)"
 }
 
 case "${1:-}" in
