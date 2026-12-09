@@ -91,4 +91,36 @@ public class DependencyRules
             calls.ShouldBeEmpty($"Модуль {module.Name} викликає {string.Join(", ", calls)}: це оминає аудит");
         }
     }
+
+    /// <summary>AI лише пропонує (SDR-0001): код AI-обробників Recruiting не викликає переходів етапів і відмов.</summary>
+    [Fact]
+    public void Recruiting_ai_handlers_never_move_or_reject_applications()
+    {
+        var recruiting = Modules.All.Single(m => m.Name == "Recruiting").Implementation;
+        var offenders = recruiting.GetTypes()
+            .Where(t => t.Namespace is "Hrm.Modules.Recruiting.Application.Ai")
+            .Where(t => t.GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
+                    | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly)
+                .Any(m => m.GetMethodBody() is not null && CallsForbidden(m)))
+            .Select(t => t.FullName).ToList();
+        offenders.ShouldBeEmpty("AI-обробники викликають MoveTo чи Withdraw");
+    }
+
+    private static bool CallsForbidden(System.Reflection.MethodInfo method)
+    {
+        var il = method.GetMethodBody()!.GetILAsByteArray()!;
+        var module = method.Module;
+        for (var i = 0; i < il.Length - 4; i++)
+        {
+            if (il[i] is not (0x28 or 0x6F)) continue; // call, callvirt
+            var token = BitConverter.ToInt32(il, i + 1);
+            try
+            {
+                var target = module.ResolveMethod(token);
+                if (target?.DeclaringType?.Name == "JobApplication" && target.Name is "MoveTo" or "Withdraw") return true;
+            }
+            catch (ArgumentException) { }
+        }
+        return false;
+    }
 }

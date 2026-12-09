@@ -23,6 +23,9 @@ public static class RecruitingPermissions
     public const string DecisionWrite = "recruiting.decision.write";
     public const string PublicationWrite = "recruiting.publication.write";
     public const string SecurityCheckWrite = "recruiting.security-check.write";
+    public const string AiRequest = "recruiting.ai.request";
+    public const string ShortlistWrite = "recruiting.shortlist.write";
+    public const string InterviewQuestionsWrite = "recruiting.interview-questions.write";
 }
 
 /// <summary>Еталонний модуль: нові модулі копіюють його структуру.</summary>
@@ -40,10 +43,23 @@ public sealed class RecruitingModule : ModuleBase
         "recruiting.letters", "—", "Листи кандидатам",
         "Вмикає автоматичні листи кандидату на переході етапу воронки й перегляд листа. Вимкнено — листи не ставляться в чергу.");
 
+    public static readonly FeatureDefinition AiResumeParseFeature = new(
+        "recruiting.ai.resume-parse", "—", "AI: розбір резюме",
+        "Вмикає задачу AI «розібрати резюме» (кнопка в картці кандидата). Обробляє ПД кандидата: поза Local потребує висновку юриста (AiTasks:CandidatePersonalData). Вимкнено — кнопки немає, ендпоінти 404; профіль заповнюється вручну.");
+
+    public static readonly FeatureDefinition AiShortlistFeature = new(
+        "recruiting.ai.shortlist", "—", "AI: short list",
+        "Вмикає задачу AI «short list» на дошці вакансії (рейтинг кандидатів із профілем). Обробляє ПД кандидатів: поза Local потребує висновку юриста. Вимкнено — кнопки немає; позначка short list ставиться вручну.");
+
+    public static readonly FeatureDefinition AiInterviewQuestionsFeature = new(
+        "recruiting.ai.interview-questions", "—", "AI: питання до інтерв'ю",
+        "Вмикає задачу AI «питання до інтерв'ю» за вакансією і за заявкою кандидата. Питання за вакансією ПД не містять; за заявкою — потребують висновку юриста поза Local. Вимкнено — набір питань редагується вручну.");
+
     public override string Name => "Recruiting";
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [RequisitionsFeature, CandidatesFeature, LettersFeature];
+    public override IReadOnlyList<FeatureDefinition> Features =>
+        [RequisitionsFeature, CandidatesFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -59,7 +75,10 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.ScorecardWrite, "Оцінки інтерв'юера й коментарі в карті найму"),
         new(RecruitingPermissions.DecisionWrite, "Рішення керівника за кандидатом"),
         new(RecruitingPermissions.PublicationWrite, "Фіксація публікацій вакансії на сайтах"),
-        new(RecruitingPermissions.SecurityCheckWrite, "Висновок служби безпеки за заявкою кандидата")
+        new(RecruitingPermissions.SecurityCheckWrite, "Висновок служби безпеки за заявкою кандидата"),
+        new(RecruitingPermissions.AiRequest, "Запуск AI-задач рекрутингу (розбір резюме, short list, питання до інтерв'ю)"),
+        new(RecruitingPermissions.ShortlistWrite, "Позначка short list на заявці кандидата"),
+        new(RecruitingPermissions.InterviewQuestionsWrite, "Набір питань до інтерв'ю й критеріїв оцінки")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -73,6 +92,9 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
         services.AddScoped<IApplicationDirectory, ApplicationDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
+        services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();
+        services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ShortlistTaskType>();
+        services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.InterviewQuestionsTaskType>();
         services.AddHandlersFrom(typeof(RecruitingModule).Assembly);
     }
 

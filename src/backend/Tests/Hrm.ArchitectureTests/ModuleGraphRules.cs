@@ -12,12 +12,14 @@ public class ModuleGraphRules
     private static readonly Dictionary<string, string[]> Allowed = new()
     {
         ["Access"] = ["Org"],
+        ["AiTasks"] = ["Audit"],
         ["Audit"] = [],
         ["Settings"] = [],
         ["Org"] = [],
         ["Files"] = ["Audit"],
-        ["Notifications"] = ["Recruiting", "Access"],
-        ["Recruiting"] = ["Org", "Access", "Files", "Notifications"],
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks"],
+        // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
+        ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
         // Notifications (лист кандидату), Audit (журнал доступу).
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"]
@@ -55,5 +57,19 @@ public class ModuleGraphRules
             .Distinct().ToList();
         cyclic.ShouldBe(["Notifications<->Recruiting"],
             "Цикл між модулями; Recruiting ↔ Notifications — відома реакція на події воронки");
+    }
+
+    [Fact]
+    public void Ai_tasks_knows_nothing_about_domain_modules()
+    {
+        Actual()["AiTasks"].ShouldBe(["Audit"], "AI Tasks не залежить від доменних модулів: типи задач підключаються портом IAiTaskType");
+    }
+
+    [Fact]
+    public void Candidate_portal_and_psychology_do_not_reference_ai_tasks()
+    {
+        // Психологія й анкети кандидата ніколи не потрапляють до агента (SDR-0001, ADR-0007).
+        Actual()["CandidatePortal"].ShouldNotContain("AiTasks");
+        Modules.All.Where(m => m.Name == "Psychology").ShouldAllBe(m => !Actual()[m.Name].Contains("AiTasks"));
     }
 }

@@ -263,6 +263,14 @@ internal sealed class MergeCandidatesHandler(
         var sourceFiles = await db.CandidateFiles.Where(f => f.CandidateId == source.Id).ToListAsync(ct);
         foreach (var file in sourceFiles) file.ReassignTo(target.Id);
 
+        // Профіль: переходить до основного кандидата, а якщо в нього вже є свій, профіль джерела видаляється (запис в аудит).
+        var sourceProfile = await db.CandidateProfiles.FirstOrDefaultAsync(p => p.CandidateId == source.Id, ct);
+        if (sourceProfile is not null)
+        {
+            if (await db.CandidateProfiles.AnyAsync(p => p.CandidateId == target.Id, ct)) db.CandidateProfiles.Remove(sourceProfile);
+            else sourceProfile.ReassignTo(target.Id);
+        }
+
         var targetNames = (await db.CandidateIdentities.Where(i => i.CandidateId == target.Id && i.Kind == IdentityKind.Name)
             .Select(i => i.Value).ToListAsync(ct)).ToHashSet();
         foreach (var identity in await db.CandidateIdentities.Where(i => i.CandidateId == source.Id).ToListAsync(ct))

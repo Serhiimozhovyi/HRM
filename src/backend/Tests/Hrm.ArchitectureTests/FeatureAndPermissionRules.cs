@@ -51,4 +51,26 @@ public class FeatureAndPermissionRules
             registered.ShouldContain(requirement.Permission, $"{endpoint.RoutePattern.RawText}: дозвіл не зареєстровано модулем");
         }
     }
+
+    [Fact]
+    public void Agent_endpoints_require_agent_authentication_and_never_cookie_auth()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText is { } t && (t.StartsWith("/agent/", StringComparison.OrdinalIgnoreCase)
+                || t.StartsWith("/mcp", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        endpoints.Count.ShouldBeGreaterThanOrEqualTo(6);
+        foreach (var endpoint in endpoints)
+        {
+            var authorize = endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>();
+            authorize.ShouldNotBeEmpty($"{endpoint.RoutePattern.RawText}: ендпоінт агента без авторизації");
+            authorize.ShouldAllBe(a => a.Policy != null && a.Policy.StartsWith("Agent", StringComparison.Ordinal),
+                $"{endpoint.RoutePattern.RawText}: політика не агентська");
+            endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>()
+                .ShouldBeNull($"{endpoint.RoutePattern.RawText}: анонімний доступ");
+        }
+    }
 }

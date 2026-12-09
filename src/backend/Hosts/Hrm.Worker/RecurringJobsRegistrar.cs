@@ -17,6 +17,9 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<VacancyAgeJob>("vacancy-age", j => j.Run(CancellationToken.None), "5 8 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Щодня о 03:00 за Києвом: ретенція анкет кандидатів (SDR-0001, п. 8).
         jobs.AddOrUpdate<PortalRetentionJob>("portal-retention", j => j.Run(CancellationToken.None), "0 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // AI-задачі: щохвилини оренда й строки; щодня о 03:30 ретенція.
+        jobs.AddOrUpdate<AiTaskExpiryJob>("ai-task-expiry", j => j.Run(CancellationToken.None), Cron.Minutely());
+        jobs.AddOrUpdate<AiRetentionJob>("ai-retention", j => j.Run(CancellationToken.None), "30 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         return Task.CompletedTask;
     }
 

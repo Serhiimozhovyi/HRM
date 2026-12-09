@@ -1,4 +1,6 @@
 using Hrm.Modules.Access.Domain;
+using Hrm.Modules.AiTasks.Domain;
+using Hrm.Modules.AiTasks.Infrastructure;
 using Hrm.Modules.Files;
 using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Org.Application;
@@ -33,6 +35,7 @@ internal static class LocalSeeder
     {
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
+        await SeedAgent(sp.GetRequiredService<AiDbContext>(), sp.GetRequiredService<IConfiguration>().GetSection("AiTasks:LocalAgent"), sp.GetRequiredService<TimeProvider>(), ct);
         await SeedToggles(sp.GetRequiredService<SettingsDbContext>(), ct);
         await ImportSample(sp, ct);
         var sales = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking()
@@ -59,6 +62,18 @@ internal static class LocalSeeder
             if (File.Exists(candidate)) return candidate;
         }
         return null;
+    }
+
+    /// <summary>Агент для ручної перевірки (curl, MCP-клієнт): dev-токен із appsettings.Local.json; усі типи, без вебхука.</summary>
+    private static async Task SeedAgent(AiDbContext db, IConfigurationSection config, TimeProvider time, CancellationToken ct)
+    {
+        var token = config["Token"];
+        if (!AgentTokens.LooksLike(token, AgentTokens.AgentPrefix)) return;
+        var hash = AgentTokens.Hash(token!);
+        if (await db.AgentClients.AnyAsync(c => c.TokenHash == hash, ct)) return;
+        db.AgentClients.Add(new AgentClient(config["Name"] ?? "local-fake-agent", hash, AgentTokens.PrefixOf(token!),
+            ["recruiting.resume-parse", "recruiting.shortlist", "recruiting.interview-questions"], time.GetUtcNow().AddYears(1), null));
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task SeedToggles(SettingsDbContext db, CancellationToken ct)

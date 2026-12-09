@@ -48,7 +48,7 @@ public sealed record VacancyDetailDto(
 
 public sealed record BoardCardDto(
     Guid ApplicationId, Guid CandidateId, string CandidateName, string Status, DateTimeOffset StageEnteredAt,
-    DateTimeOffset? SlaDueAt, bool IsOverdue);
+    DateTimeOffset? SlaDueAt, bool IsOverdue, bool Shortlisted = false, string? ShortlistSource = null, int? AiScore = null);
 
 public sealed record BoardColumnDto(StageDto Stage, IReadOnlyList<BoardCardDto> Cards);
 
@@ -56,7 +56,7 @@ public sealed record BoardDto(VacancySummaryDto Vacancy, IReadOnlyList<BoardColu
 
 public sealed record ApplicationDto(
     Guid Id, Guid CandidateId, Guid VacancyId, string Stage, string StageName, string Status, string? RejectReason,
-    DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, bool IsOverdue, Guid? RecruiterId);
+    DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, bool IsOverdue, Guid? RecruiterId, bool Shortlisted = false);
 
 public sealed record HiringCardCandidateDto(Guid Id, string FullName, string? Email, IReadOnlyList<string> Phones, string? City);
 
@@ -82,7 +82,7 @@ internal static class Mapping
 
     public static ApplicationDto ToDto(this JobApplication a, DateTimeOffset now, string stageName) =>
         new(a.Id, a.CandidateId, a.VacancyId, a.StageCode, stageName, a.Status.ToString().ToLowerInvariant(), a.RejectReason,
-            a.StageEnteredAt, a.SlaDueAt, a.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(a.SlaDueAt, now), a.RecruiterId);
+            a.StageEnteredAt, a.SlaDueAt, a.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(a.SlaDueAt, now), a.RecruiterId, a.IsShortlisted);
 
     public static CandidateFileDto ToDto(this CandidateFile f, StoredFile stored) =>
         new(f.FileId, f.Kind, stored.Name, stored.Size, stored.ScanStatus, f.CreatedAt);

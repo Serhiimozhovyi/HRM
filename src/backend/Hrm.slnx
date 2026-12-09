@@ -28,6 +28,10 @@
     <Project Path="Modules/Notifications/Hrm.Modules.Notifications/Hrm.Modules.Notifications.csproj" />
     <Project Path="Modules/Notifications/Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/AiTasks/">
+    <Project Path="Modules/AiTasks/Hrm.Modules.AiTasks/Hrm.Modules.AiTasks.csproj" />
+    <Project Path="Modules/AiTasks/Hrm.Modules.AiTasks.Contracts/Hrm.Modules.AiTasks.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Modules/Recruiting/">
     <Project Path="Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />
     <Project Path="Modules/Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />

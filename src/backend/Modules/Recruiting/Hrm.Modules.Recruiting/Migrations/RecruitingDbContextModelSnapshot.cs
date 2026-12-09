@@ -25,6 +25,67 @@ namespace Hrm.Modules.Recruiting.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.AiSuggestionDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AiTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_task_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("ItemKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("item_key");
+
+                    b.Property<string>("ItemKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("item_kind");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_suggestion_decision");
+
+                    b.HasIndex("AiTaskId", "ItemKind", "ItemKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_suggestion_decision_ai_task_id_item_kind_item_key");
+
+                    b.ToTable("ai_suggestion_decision", "recruit");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ApplicationComment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -269,6 +330,94 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.ToTable("candidate_identity", "recruit");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.CandidateProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AiTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_task_id");
+
+                    b.Property<Guid>("CandidateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("candidate_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("EducationJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("education");
+
+                    b.Property<string>("ExperienceJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("experience");
+
+                    b.Property<string>("LanguagesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("languages");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
+                    b.PrimitiveCollection<List<string>>("Skills")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("skills");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("summary");
+
+                    b.Property<decimal?>("TotalExperienceYears")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("total_experience_years");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_candidate_profile");
+
+                    b.HasIndex("CandidateId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_candidate_profile_candidate_id");
+
+                    b.ToTable("candidate_profile", "recruit");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.CandidateSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -328,12 +477,97 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.ToTable("candidate_source", "recruit");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.InterviewQuestionSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AiTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_task_id");
+
+                    b.Property<Guid?>("ApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("application_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CriteriaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("criteria");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
+                    b.Property<string>("QuestionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("questions");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("VacancyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vacancy_id");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_interview_question_set");
+
+                    b.HasIndex("ApplicationId")
+                        .HasDatabaseName("ix_interview_question_set_application_id");
+
+                    b.HasIndex("VacancyId", "ApplicationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_interview_question_set_vacancy_id_application_id");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("VacancyId", "ApplicationId"), false);
+
+                    b.ToTable("interview_question_set", "recruit");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.JobApplication", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<int?>("AiScore")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_score");
+
+                    b.Property<Guid?>("AiTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_task_id");
 
                     b.Property<Guid>("CandidateId")
                         .HasColumnType("uuid")
@@ -359,6 +593,19 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("reject_reason");
+
+                    b.Property<string>("ShortlistSource")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("shortlist_source");
+
+                    b.Property<DateTimeOffset?>("ShortlistedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shortlisted_at");
+
+                    b.Property<Guid?>("ShortlistedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shortlisted_by");
 
                     b.Property<DateTimeOffset?>("SlaDueAt")
                         .HasColumnType("timestamp with time zone")
@@ -411,6 +658,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.HasIndex("SlaDueAt")
                         .HasDatabaseName("ix_application_sla_pending")
                         .HasFilter("status = 'Active' and sla_notified_at is null");
+
+                    b.HasIndex("VacancyId")
+                        .HasDatabaseName("ix_application_shortlist")
+                        .HasFilter("shortlisted_at is not null");
 
                     b.HasIndex("CandidateId", "VacancyId")
                         .IsUnique()
@@ -1181,6 +1432,32 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_candidate_identity_candidate_candidate_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.CandidateProfile", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.Candidate", null)
+                        .WithMany()
+                        .HasForeignKey("CandidateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_candidate_profile_candidate_candidate_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.InterviewQuestionSet", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.JobApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_interview_question_set_application_application_id");
+
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.Vacancy", null)
+                        .WithMany()
+                        .HasForeignKey("VacancyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_interview_question_set_vacancy_vacancy_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.JobApplication", b =>

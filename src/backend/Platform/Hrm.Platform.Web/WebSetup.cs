@@ -99,6 +99,9 @@ public static class WebSetup
                 o.Events.OnTokenValidated = ProvisionUser;
             });
         services.AddAuthorization();
+        services.AddSignalR();
+        services.AddHostedService<RealtimeListener>();
+        foreach (var module in ModuleCatalog.All) module.AddWebServices(services, configuration);
         return services;
     }
 
@@ -149,7 +152,9 @@ public static class WebSetup
 
         app.UseAuthentication();
         app.UseMiddleware<CurrentUserMiddleware>();
+        app.UseRateLimiter();
         app.UseAuthorization();
+        app.UseMiddleware<HubOriginMiddleware>();
         app.UseMiddleware<AntiforgeryMiddleware>();
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
@@ -159,13 +164,14 @@ public static class WebSetup
         if (app.Environment.IsLocalOrDevelopment()) app.MapScalarApiReference();
 
         BffEndpoints.Map(app);
+        app.MapHub<HrmHub>("/hubs/app", o => o.CloseOnAuthenticationExpiration = true).RequireAuthorization();
         app.MapHrmEndpoints();
 
         if (spa)
             app.MapFallback(ctx =>
             {
                 var path = ctx.Request.Path;
-                if (path.StartsWithSegments("/api") || path.StartsWithSegments("/bff") || path.StartsWithSegments("/health"))
+                if (path.StartsWithSegments("/api") || path.StartsWithSegments("/bff") || path.StartsWithSegments("/health") || path.StartsWithSegments("/hubs"))
                 {
                     ctx.Response.StatusCode = StatusCodes.Status404NotFound;
                     return Task.CompletedTask;
@@ -199,7 +205,8 @@ internal sealed class AntiforgeryMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext ctx, IAntiforgery antiforgery)
     {
-        if (ctx.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(ctx.Request.Method)
+        if ((ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/hubs"))
+            && !HttpMethods.IsGet(ctx.Request.Method)
             && !HttpMethods.IsHead(ctx.Request.Method) && !HttpMethods.IsOptions(ctx.Request.Method))
         {
             try { await antiforgery.ValidateRequestAsync(ctx); }

@@ -1,4 +1,5 @@
 using Hrm.Modules.Access;
+using Hrm.Modules.AiTasks;
 using Hrm.Modules.Audit;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.Files;
@@ -24,6 +25,7 @@ public static class ModuleCatalog
         new OrgModule(),
         new FilesModule(),
         new NotificationsModule(),
+        new AiTasksModule(),
         new RecruitingModule(),
         new CandidatePortalModule()
     ];
@@ -40,5 +42,6 @@ public static class ModuleCatalog
     {
         var api = endpoints.MapGroup("/api/v1");
         foreach (var module in All) module.MapEndpoints(api);
+        foreach (var module in All) module.MapRootEndpoints(endpoints);
     }
 }

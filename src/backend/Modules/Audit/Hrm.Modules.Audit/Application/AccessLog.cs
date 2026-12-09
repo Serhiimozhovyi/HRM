@@ -5,22 +5,27 @@ using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Audit.Application;
 
-internal sealed class AccessLog(AuditDbContext db, ICurrentUser user, IHttpContextAccessor http, TimeProvider time) : IAccessLog
+internal sealed class AccessLog(AuditDbContext db, ICurrentActor actor, IHttpContextAccessor http, TimeProvider time) : IAccessLog
 {
-    private static readonly string[] Actions = [AccessActions.View, AccessActions.Download, AccessActions.Export];
+    private static readonly string[] Actions = [AccessActions.View, AccessActions.Download, AccessActions.Export, AccessActions.AiRead];
 
-    public async Task Record(string entityType, Guid entityId, string action, CancellationToken ct = default)
+    public Task Record(string entityType, Guid entityId, string action, CancellationToken ct = default) =>
+        RecordMany(entityType, [entityId], action, ct);
+
+    public async Task RecordMany(string entityType, IReadOnlyCollection<Guid> entityIds, string action, CancellationToken ct = default)
     {
         if (!Actions.Contains(action)) throw new ArgumentException($"Невідома дія журналу доступу: {action}.", nameof(action));
-        db.AccessLog.Add(new AccessLogEntry
-        {
-            UserId = user.UserId?.ToString() ?? "system",
-            EntityType = entityType,
-            EntityId = entityId,
-            Action = action,
-            OccurredAt = time.GetUtcNow(),
-            Ip = http.HttpContext?.Connection.RemoteIpAddress?.ToString()
-        });
+        var (userId, kind) = actor.AgentClientId is { } agent
+            ? ($"agent:{agent}", "agent")
+            : (actor.UserId?.ToString() ?? "system", actor.UserId is null ? "system" : "user");
+        var now = time.GetUtcNow();
+        var ip = http.HttpContext?.Connection.RemoteIpAddress?.ToString();
+        foreach (var id in entityIds.Distinct())
+            db.AccessLog.Add(new AccessLogEntry
+            {
+                UserId = userId, ActorKind = kind, AiTaskId = actor.AiTaskId, EntityType = entityType, EntityId = id,
+                Action = action, OccurredAt = now, Ip = ip
+            });
         await db.SaveChangesAsync(ct);
     }
 }

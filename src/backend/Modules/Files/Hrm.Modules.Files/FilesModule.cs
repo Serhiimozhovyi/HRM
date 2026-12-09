@@ -44,6 +44,7 @@ public sealed class FilesModule : ModuleBase
             services.TryAddSingleton<IFileStorage, S3FileStorage>();
         services.TryAddScoped<IVirusScanner, ClamAvScanner>();
         services.AddScoped<IFileStore, FileStore>();
+        services.AddSingleton<IFileTextExtractor, FileTextExtractor>();
         services.AddHandlersFrom(typeof(FilesModule).Assembly);
     }
 

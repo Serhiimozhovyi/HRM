@@ -72,3 +72,12 @@ public sealed class FilesHostOptions
 
     public string[] AllowedOwnerModules { get; set; } = [];
 }
+
+/// <summary>
+/// Витяг тексту з файлу на льоту (PDF, DOCX); результат не зберігається. Інші типи, скани без текстового шару й пошкоджені
+/// файли → null (викликач віддає сам файл). Довжина обмежена.
+/// </summary>
+public interface IFileTextExtractor
+{
+    Task<string?> Extract(Stream content, string fileName, string contentType, CancellationToken ct = default);
+}

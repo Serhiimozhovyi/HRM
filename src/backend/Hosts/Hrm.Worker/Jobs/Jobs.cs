@@ -1,4 +1,6 @@
 using Hangfire;
+using Hrm.Modules.AiTasks;
+using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Notifications;
@@ -71,5 +73,29 @@ public sealed class PortalRetentionJob(IFeatureToggles toggles, IPortalJobs jobs
         if (!await toggles.IsEnabled(CandidatePortalModule.RetentionFeature.Key, ct)) return;
         var count = await jobs.PurgeExpired(ct);
         if (count > 0) log.LogInformation("Знеособлено анкет кандидатів: {Count}", count);
+    }
+}
+
+/// <summary>Щохвилини: оренда, що минула, повертає задачу в чергу (або failed); задачі після строку стають expired; токени відкликаються.</summary>
+public sealed class AiTaskExpiryJob(IFeatureToggles toggles, IAiTaskJobs jobs, ILogger<AiTaskExpiryJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(AiTasksModule.TasksFeature.Key, ct)) return;
+        var count = await jobs.ExpireTasks(ct);
+        if (count > 0) log.LogInformation("AI-задач змінено за орендою чи строком: {Count}", count);
+    }
+}
+
+/// <summary>Щодня: стирає вхід і результат старих AI-задач, прострочені токени й журнал викликів агентів.</summary>
+public sealed class AiRetentionJob(IFeatureToggles toggles, IAiTaskJobs jobs, ILogger<AiRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(AiTasksModule.TasksFeature.Key, ct)) return;
+        var count = await jobs.Retention(ct);
+        if (count > 0) log.LogInformation("AI-задач знеособлено за строком зберігання: {Count}", count);
     }
 }
