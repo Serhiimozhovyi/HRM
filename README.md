@@ -5,7 +5,15 @@ HR-платформа: рекрутинг і ATS, онбординг і офбо
 
 | Тека | Що |
 |---|---|
-| [`specs/`](specs/README.md) | вимоги й рішення (BRD, ADR, TDD) за процесом `agrichain.specs`; згодом `specs/projects/hrm/` переїде в `agrichainkyiv/agrichain.specs` |
+| [`specs/`](specs/README.md) | вимоги й рішення (BRD, RFC, ADR, SDR, TDD) за процесом `agrichain.specs`; згодом `specs/projects/hrm/` переїде в `agrichainkyiv/agrichain.specs` |
+| [`src/backend/`](src/backend/CLAUDE.md) | .NET 10: модульний моноліт (ADR-0010), хости Web, Worker, Migrator |
+| [`src/frontend/`](src/frontend/CLAUDE.md) | Angular 22: застосунок `talent-os`, дизайн-система `ui`, згенерований клієнт `api` |
+| [`deploy/local/`](deploy/local/README.md) | локальний стенд: PostgreSQL, Keycloak (realm `hrm-local`), Mailpit |
 
-Код (.NET 10 + Angular) з'явиться в `src/` після затвердження BRD і плану розробки. Стек і архітектурні рішення —
+Архітектура — [RFC](specs/projects/hrm/initiatives/2026-12-platform-architecture/rfc.md), рішення —
 [`specs/projects/hrm/adr/`](specs/projects/hrm/adr/).
+
+```bash
+./build.sh verify   # збірка й усі тести бекенду та фронту (те саме в CI)
+./build.sh up       # локальний стенд + міграції
+```

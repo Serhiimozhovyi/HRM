@@ -1,0 +1,41 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Access.Endpoints;
+using Hrm.Modules.Access.Infrastructure;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Security;
+
+namespace Hrm.Modules.Access;
+
+public static class AccessPermissions
+{
+    public const string MeRead = "access.me.read";
+    public const string RoleRead = "access.role.read";
+    public const string AssignmentWrite = "access.assignment.write";
+}
+
+public sealed class AccessModule : ModuleBase
+{
+    public override string Name => "Access";
+    public override string Schema => "access";
+    public override Type DbContextType => typeof(AccessDbContext);
+
+    public override IReadOnlyList<Permission> Permissions =>
+    [
+        new(AccessPermissions.MeRead, "Перегляд власного профілю й прав"),
+        new(AccessPermissions.RoleRead, "Перегляд ролей і матриці дозволів"),
+        new(AccessPermissions.AssignmentWrite, "Призначення ролей користувачам")
+    ];
+
+    public override void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddHrmDbContext<AccessDbContext>(configuration, Schema);
+        services.AddScoped<IAccessResolver, AccessResolver>();
+        services.AddScoped<IDataScope, DataScope>();
+        services.AddScoped<IAccessDirectory, AccessDirectory>();
+        services.AddHandlersFrom(typeof(AccessModule).Assembly);
+    }
+
+    public override void MapEndpoints(IEndpointRouteBuilder endpoints) => AccessEndpoints.Map(endpoints);
+}

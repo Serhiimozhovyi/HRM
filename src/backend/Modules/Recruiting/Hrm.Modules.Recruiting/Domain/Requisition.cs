@@ -1,0 +1,113 @@
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Platform.Domain;
+
+namespace Hrm.Modules.Recruiting.Domain;
+
+public enum RequisitionStatus { Draft, Submitted, Approved, Rejected }
+
+public sealed class Requisition : Entity
+{
+    public RequisitionStatus Status { get; private set; }
+    public Guid StaffingUnitId { get; private set; }
+    public Guid DepartmentId { get; private set; }
+
+    public string PositionName { get; private set; } = "";
+    public string DepartmentName { get; private set; } = "";
+    [Sensitive] public decimal? Salary { get; private set; }
+    public Guid? ManagerPersonId { get; private set; }
+    [Sensitive] public string? ManagerName { get; private set; }
+
+    public int Headcount { get; private set; }
+    public string FieldsJson { get; private set; } = "{}";
+    public DateTimeOffset? SubmittedAt { get; private set; }
+    public DateTimeOffset? DecidedAt { get; private set; }
+    public Guid? DecidedBy { get; private set; }
+    public string? DecisionComment { get; private set; }
+
+    private Requisition() { }
+
+    /// <summary>Знімок посади, окладу, підрозділу й керівника береться зі штатної одиниці на момент створення.</summary>
+    public static Requisition Create(StaffingUnitInfo unit, int headcount, string fieldsJson) => new()
+    {
+        Status = RequisitionStatus.Draft,
+        StaffingUnitId = unit.Id,
+        DepartmentId = unit.DepartmentId,
+        PositionName = unit.PositionName,
+        DepartmentName = unit.DepartmentName,
+        Salary = unit.Salary,
+        ManagerPersonId = unit.ManagerPersonId,
+        ManagerName = unit.ManagerName,
+        Headcount = headcount,
+        FieldsJson = fieldsJson
+    };
+
+    public void Submit(Guid? by, DateTimeOffset now)
+    {
+        EnsureStatus(RequisitionStatus.Draft, "Подати можна лише чернетку.");
+        Status = RequisitionStatus.Submitted;
+        SubmittedAt = now;
+        Raise(new RequisitionSubmitted(Id, DepartmentId, DepartmentName, PositionName, by));
+    }
+
+    public Vacancy Approve(Guid? by, DateTimeOffset now, string? comment)
+    {
+        EnsureStatus(RequisitionStatus.Submitted, "Погодити можна лише подану заявку.");
+        EnsureNotAuthor(by);
+        Decide(RequisitionStatus.Approved, by, now, comment);
+        var vacancy = new Vacancy(this, now);
+        Raise(new RequisitionApproved(Id, vacancy.Id, DepartmentId, PositionName));
+        return vacancy;
+    }
+
+    public void Reject(Guid? by, DateTimeOffset now, string comment)
+    {
+        EnsureStatus(RequisitionStatus.Submitted, "Відхилити можна лише подану заявку.");
+        EnsureNotAuthor(by);
+        Decide(RequisitionStatus.Rejected, by, now, comment);
+    }
+
+    private void Decide(RequisitionStatus status, Guid? by, DateTimeOffset now, string? comment)
+    {
+        Status = status;
+        DecidedAt = now;
+        DecidedBy = by;
+        DecisionComment = comment;
+    }
+
+    private void EnsureNotAuthor(Guid? by)
+    {
+        if (by is not null && CreatedBy == by)
+            throw new AppException("self_approval", "Не можна погоджувати або відхиляти власну заявку.", 409);
+    }
+
+    private void EnsureStatus(RequisitionStatus expected, string message)
+    {
+        if (Status != expected) throw new AppException("requisition_invalid_status", message, 409);
+    }
+}
+
+public sealed class Vacancy : Entity
+{
+    public Guid RequisitionId { get; private set; }
+    public Guid DepartmentId { get; private set; }
+    public string Title { get; private set; } = "";
+    public string DepartmentName { get; private set; } = "";
+    [Sensitive] public decimal? Salary { get; private set; }
+    public int Openings { get; private set; }
+    public string Status { get; private set; } = "open";
+    public DateTimeOffset OpenedAt { get; private set; }
+
+    private Vacancy() { }
+
+    internal Vacancy(Requisition requisition, DateTimeOffset now)
+    {
+        RequisitionId = requisition.Id;
+        DepartmentId = requisition.DepartmentId;
+        Title = requisition.PositionName;
+        DepartmentName = requisition.DepartmentName;
+        Salary = requisition.Salary;
+        Openings = requisition.Headcount;
+        OpenedAt = now;
+    }
+}

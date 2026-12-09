@@ -1,0 +1,46 @@
+@if (requisition(); as r) {
+  <ui-page-header [title]="r.positionName ?? ('requisitions.detail.title' | transloco)" [crumbs]="'requisitions.title' | transloco">
+    <app-requisition-status [status]="r.status" />
+    @if (r.status === 'draft') {
+      <button *hasPermission="perms.requisitionSubmit" uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()">
+        {{ 'requisitions.detail.submit' | transloco }}
+      </button>
+    }
+    @if (r.status === 'submitted') {
+      <ng-container *hasPermission="perms.requisitionApprove">
+        <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="approve()">
+          {{ 'requisitions.detail.approve' | transloco }}
+        </button>
+        <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="rejecting.set(true)">
+          {{ 'requisitions.detail.reject' | transloco }}
+        </button>
+      </ng-container>
+    }
+  </ui-page-header>
+
+  @if (rejecting()) {
+    <form class="reject" (ngSubmit)="reject()">
+      <ui-form-field #rf [label]="'requisitions.detail.rejectReasonLabel' | transloco">
+        <textarea [id]="rf.controlId" [formControl]="reason" rows="3"></textarea>
+      </ui-form-field>
+      <div class="row">
+        <button uiButton variant="danger" type="submit" [disabled]="busy()">{{ 'requisitions.detail.rejectConfirm' | transloco }}</button>
+        <button uiButton variant="ghost" type="button" (click)="rejecting.set(false)">{{ 'app.cancel' | transloco }}</button>
+      </div>
+    </form>
+  }
+
+  <section class="card">
+    <dl>
+      <dt>{{ 'requisitions.columns.position' | transloco }}</dt><dd>{{ r.positionName }}</dd>
+      <dt>{{ 'requisitions.columns.department' | transloco }}</dt><dd>{{ r.departmentName }}</dd>
+      <dt>{{ 'requisitions.columns.manager' | transloco }}</dt><dd>{{ r.managerName }}</dd>
+      <dt>{{ 'requisitions.columns.salary' | transloco }}</dt><dd class="ui-mono">{{ r.salary | uah }}</dd>
+      <dt>{{ 'requisitions.detail.created' | transloco }}</dt><dd class="ui-mono">{{ r.createdAt | kyivDate: true }}</dd>
+      @if (r.decisionComment) {
+        <dt>{{ 'requisitions.detail.rejectReason' | transloco }}</dt><dd>{{ r.decisionComment }}</dd>
+      }
+    </dl>
+  </section>
+  <a uiButton variant="ghost" routerLink="/recruiting/requisitions">{{ 'app.back' | transloco }}</a>
+}

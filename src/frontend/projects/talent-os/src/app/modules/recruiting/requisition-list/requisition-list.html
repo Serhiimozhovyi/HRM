@@ -1,0 +1,24 @@
+<ui-page-header [title]="'requisitions.title' | transloco" [subtitle]="'requisitions.subtitle' | transloco">
+  <a *hasPermission="perms.requisitionCreate" uiButton variant="primary" routerLink="new">
+    {{ 'requisitions.create' | transloco }}
+  </a>
+</ui-page-header>
+
+<ui-data-table
+  [caption]="'requisitions.title' | transloco"
+  [columns]="columns"
+  [rows]="rows()"
+  [hasMore]="nextCursor() !== null"
+  [loading]="loading()"
+  [clickable]="true"
+  [emptyTitle]="'requisitions.empty' | transloco"
+  [emptyDescription]="'requisitions.emptyText' | transloco"
+  [loadMoreLabel]="'requisitions.loadMore' | transloco"
+  [loadingLabel]="'app.loading' | transloco"
+  (loadMore)="load()"
+  (rowActivate)="open($any($event))"
+>
+  <ng-template uiCell="salary" let-row>{{ $any(row).salary | uah }}</ng-template>
+  <ng-template uiCell="status" let-row><app-requisition-status [status]="$any(row).status" /></ng-template>
+  <ng-template uiCell="createdAt" let-row>{{ $any(row).createdAt | kyivDate }}</ng-template>
+</ui-data-table>

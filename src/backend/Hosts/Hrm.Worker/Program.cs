@@ -1,0 +1,28 @@
+using Hangfire;
+using Hangfire.PostgreSql;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Web;
+using Hrm.Worker;
+using Hrm.Worker.Jobs;
+using Microsoft.Extensions.Hosting;
+
+var builder = Host.CreateApplicationBuilder(args);
+builder.Configuration.AddHrmFiles(builder.Environment.EnvironmentName);
+builder.Configuration.AddHrmKeyVault(builder.Environment);
+builder.AddHrmLogging();
+builder.Services.AddHrmModules(builder.Configuration);
+
+var connectionString = builder.Configuration.GetConnectionString(DbRegistration.ConnectionStringName)
+    ?? throw new InvalidOperationException("Не задано ConnectionStrings:Hrm.");
+builder.Services.AddHangfire(c => c
+    .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+    .UseSimpleAssemblyNameTypeSerializer()
+    .UseRecommendedSerializerSettings()
+    .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(connectionString),
+        new PostgreSqlStorageOptions { SchemaName = "hangfire", PrepareSchemaIfNecessary = true }));
+builder.Services.AddHangfireServer();
+builder.Services.AddScoped<OutboxDispatchJob>();
+builder.Services.AddScoped<EmailSendJob>();
+builder.Services.AddHostedService<RecurringJobsRegistrar>();
+
+await builder.Build().RunAsync();

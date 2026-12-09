@@ -1,0 +1,14 @@
+// Шрифти: лише кирилиця й латиниця (OFL). Токени й база — з бібліотеки ui.
+@use '@fontsource/inter/latin-400.css' as inter-l4;
+@use '@fontsource/inter/latin-500.css' as inter-l5;
+@use '@fontsource/inter/latin-600.css' as inter-l6;
+@use '@fontsource/inter/latin-700.css' as inter-l7;
+@use '@fontsource/inter/cyrillic-400.css' as inter-c4;
+@use '@fontsource/inter/cyrillic-500.css' as inter-c5;
+@use '@fontsource/inter/cyrillic-600.css' as inter-c6;
+@use '@fontsource/inter/cyrillic-700.css' as inter-c7;
+@use '@fontsource/jetbrains-mono/latin-400.css' as mono-l4;
+@use '@fontsource/jetbrains-mono/latin-600.css' as mono-l6;
+@use '@fontsource/jetbrains-mono/cyrillic-400.css' as mono-c4;
+@use '@fontsource/jetbrains-mono/cyrillic-600.css' as mono-c6;
+@use '../../ui/src/styles';

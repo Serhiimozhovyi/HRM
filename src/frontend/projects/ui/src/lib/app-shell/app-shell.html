@@ -1,0 +1,26 @@
+<a class="skip" href="#ui-main">{{ skipLabel() }}</a>
+<div class="app">
+  <nav class="nav" [attr.aria-label]="navLabel()">
+    <div class="brand"><b aria-hidden="true">T</b>{{ brand() }}</div>
+    @for (group of groups(); track group.label) {
+      <div class="grp" role="presentation">{{ group.label }}</div>
+      @for (item of group.items; track item.label) {
+        @if (item.link && !item.disabled) {
+          <a class="item" [routerLink]="item.link" routerLinkActive="on" #rla="routerLinkActive"
+             [attr.aria-current]="rla.isActive ? 'page' : null">
+            <ui-icon [name]="item.icon" />{{ item.label }}
+          </a>
+        } @else {
+          <span class="item off" aria-disabled="true" [attr.title]="item.disabledHint ?? null">
+            <ui-icon [name]="item.icon" />{{ item.label }}
+          </span>
+        }
+      }
+    }
+  </nav>
+  <div class="panel">
+    <div class="topbar"><ng-content select="[uiShellTopbar]" /></div>
+    <main id="ui-main" tabindex="-1"><ng-content /></main>
+  </div>
+</div>
+<ui-toast-host />

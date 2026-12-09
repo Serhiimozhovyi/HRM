@@ -1,0 +1,50 @@
+@use 'tokens';
+
+@include tokens.ui-tokens;
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  min-width: tokens.$ui-min-width;
+  background: var(--ui-bg-3);
+  color: var(--ui-ink);
+  font: 400 14px/1.5 var(--ui-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, p { margin: 0; }
+
+a { color: var(--ui-acc); }
+
+.ui-mono { font-family: var(--ui-mono); }
+.ui-mute { color: var(--ui-mute); }
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus);
+}
+
+.ui-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

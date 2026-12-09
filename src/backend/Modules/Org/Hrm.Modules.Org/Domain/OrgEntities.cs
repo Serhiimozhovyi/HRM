@@ -1,0 +1,169 @@
+using Hrm.Platform.Domain;
+
+namespace Hrm.Modules.Org.Domain;
+
+/// <summary>Зовнішній ключ запису: пара (Source, ExtRef). Source — база 1С або file:назва.</summary>
+public abstract class ExternalEntity : Entity
+{
+    public string Source { get; protected set; } = "";
+    public string ExtRef { get; protected set; } = "";
+}
+
+public sealed class Enterprise : ExternalEntity
+{
+    public string Name { get; private set; } = "";
+    public string? Edrpou { get; private set; }
+
+    private Enterprise() { }
+
+    public Enterprise(string source, string extRef, string name)
+    {
+        Source = source;
+        ExtRef = extRef;
+        Name = name;
+    }
+}
+
+public sealed class Department : ExternalEntity
+{
+    public Guid EnterpriseId { get; private set; }
+    public Guid? ParentId { get; private set; }
+    public string Name { get; private set; } = "";
+
+    /// <summary>Матеріалізований шлях: /id/id/…/ (id без дефісів).</summary>
+    public string Path { get; private set; } = "/";
+
+    public Guid? HeadPersonId { get; private set; }
+
+    private Department() { }
+
+    public Department(string source, string extRef, Guid enterpriseId, string name)
+    {
+        Source = source;
+        ExtRef = extRef;
+        EnterpriseId = enterpriseId;
+        Name = name;
+    }
+
+    public void Update(Guid enterpriseId, string name, Guid? parentId)
+    {
+        EnterpriseId = enterpriseId;
+        Name = name;
+        ParentId = parentId;
+    }
+
+    public void SetPath(string path) => Path = path;
+    public void SetHead(Guid? personId) => HeadPersonId = personId;
+
+    public static string BuildPath(string parentPath, Guid id) => $"{parentPath}{id:N}/";
+}
+
+public sealed class Position : ExternalEntity
+{
+    public string Name { get; private set; } = "";
+    public string? Category { get; private set; }
+
+    private Position() { }
+
+    public Position(string source, string extRef, string name, string? category)
+    {
+        Source = source;
+        ExtRef = extRef;
+        Update(name, category);
+    }
+
+    public void Update(string name, string? category)
+    {
+        Name = name;
+        Category = category;
+    }
+}
+
+public sealed class StaffingUnit : ExternalEntity
+{
+    public Guid DepartmentId { get; private set; }
+    public Guid PositionId { get; private set; }
+    public decimal Rate { get; private set; }
+    [Sensitive] public decimal? Salary { get; private set; }
+
+    private StaffingUnit() { }
+
+    public StaffingUnit(string source, string extRef, Guid departmentId, Guid positionId, decimal rate, decimal? salary)
+    {
+        Source = source;
+        ExtRef = extRef;
+        Update(departmentId, positionId, rate, salary);
+    }
+
+    public void Update(Guid departmentId, Guid positionId, decimal rate, decimal? salary)
+    {
+        DepartmentId = departmentId;
+        PositionId = positionId;
+        Rate = rate;
+        Salary = salary;
+    }
+}
+
+/// <summary>Фізособа. Трудові відносини — окремо (Employment), як у ЗУП.</summary>
+public sealed class Person : ExternalEntity
+{
+    [Sensitive] public string LastName { get; private set; } = "";
+    [Sensitive] public string FirstName { get; private set; } = "";
+    [Sensitive] public string? MiddleName { get; private set; }
+    [Sensitive] public string? Email { get; private set; }
+
+    [Sensitive] public string? TaxId { get; private set; }
+
+    private Person() { }
+
+    public Person(string source, string extRef, string lastName, string firstName, string? middleName, string? email, string? taxId)
+    {
+        Source = source;
+        ExtRef = extRef;
+        Update(lastName, firstName, middleName, email, taxId);
+    }
+
+    public void Update(string lastName, string firstName, string? middleName, string? email, string? taxId)
+    {
+        LastName = lastName;
+        FirstName = firstName;
+        MiddleName = middleName;
+        Email = email;
+        TaxId = taxId;
+    }
+
+    public string FullName => string.Join(' ', new[] { LastName, FirstName, MiddleName }.Where(s => !string.IsNullOrWhiteSpace(s)));
+}
+
+public sealed class Employment : ExternalEntity
+{
+    public Guid PersonId { get; private set; }
+    public Guid StaffingUnitId { get; private set; }
+    public decimal Fte { get; private set; }
+    public DateOnly StartDate { get; private set; }
+    public DateOnly? EndDate { get; private set; }
+    [Sensitive] public decimal? Salary { get; private set; }
+    public Guid? ManagerPersonId { get; private set; }
+
+    private Employment() { }
+
+    public Employment(string source, string extRef, Guid personId, Guid staffingUnitId, decimal fte,
+        DateOnly startDate, DateOnly? endDate, decimal? salary)
+    {
+        Source = source;
+        ExtRef = extRef;
+        Update(personId, staffingUnitId, fte, startDate, endDate, salary);
+    }
+
+    public void Update(Guid personId, Guid staffingUnitId, decimal fte, DateOnly startDate, DateOnly? endDate, decimal? salary)
+    {
+        PersonId = personId;
+        StaffingUnitId = staffingUnitId;
+        Fte = fte;
+        StartDate = startDate;
+        EndDate = endDate;
+        Salary = salary;
+    }
+
+    public void SetManager(Guid? managerPersonId) => ManagerPersonId = managerPersonId;
+}

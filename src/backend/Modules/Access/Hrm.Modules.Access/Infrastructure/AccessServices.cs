@@ -1,0 +1,107 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Access.Domain;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Access.Infrastructure;
+
+internal sealed class AccessResolver(AccessDbContext db, TimeProvider time, ICorrelation correlation) : IAccessResolver
+{
+    public async Task<UserAccess> Provision(string subject, string name, string? email, CancellationToken ct)
+    {
+        var user = await FindOrCreate(subject, name, email, ct);
+        if (user.Name != name || user.Email != email)
+        {
+            user.UpdateProfile(name, email);
+            await db.SaveChangesAsync(ct);
+        }
+        return await Load(user, subject, ct);
+    }
+
+    public async Task<bool> IsActive(string subject, CancellationToken ct) =>
+        await db.Users.AsNoTracking().AnyAsync(u => u.KeycloakId == subject && u.IsActive, ct);
+
+    public async Task<UserAccess> Resolve(string subject, string name, string? email, CancellationToken ct) =>
+        await Load(await FindOrCreate(subject, name, email, ct), subject, ct);
+
+    /// <summary>Читає користувача; якщо немає, вставляє з ON CONFLICT DO NOTHING (гонка першого входу) і читає знову.</summary>
+    private async Task<AccessUser> FindOrCreate(string subject, string name, string? email, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == subject, ct);
+        if (user is not null) return user;
+
+        var id = Guid.CreateVersion7();
+        var now = time.GetUtcNow();
+        var inserted = await db.Database.ExecuteSqlAsync($"""
+            insert into access."user" (id, keycloak_id, name, email, is_active, created_at)
+            values ({id}, {subject}, {name}, {email}, true, {now})
+            on conflict (keycloak_id) do nothing
+            """, ct);
+        if (inserted == 1)
+        {
+            db.AuditEntries.Add(new AuditEntry
+            {
+                Module = db.Schema, EntityType = nameof(AccessUser), EntityId = id, Action = "create",
+                Changes = """{"keycloakId":{"masked":true},"name":{"masked":true},"email":{"masked":true}}""",
+                UserId = "system", OccurredAt = now, CorrelationId = correlation.Id
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        return await db.Users.FirstAsync(u => u.KeycloakId == subject, ct);
+    }
+
+    private async Task<UserAccess> Load(AccessUser user, string subject, CancellationToken ct)
+    {
+        var assignments = await db.RoleAssignments.AsNoTracking()
+            .Where(a => a.UserId == user.Id && user.IsActive)
+            .Join(db.Roles, a => a.RoleId, r => r.Id, (a, r) => new { a.RoleId, r.Code, a.Scope, a.RootDepartmentId })
+            .ToListAsync(ct);
+        var roleIds = assignments.Select(a => a.RoleId).Distinct().ToList();
+        var permissions = (await db.RolePermissions.AsNoTracking()
+                .Where(p => roleIds.Contains(p.RoleId))
+                .Select(p => new { p.RoleId, p.PermissionCode })
+                .ToListAsync(ct))
+            .GroupBy(p => p.RoleId)
+            .ToDictionary(g => g.Key, g => (IReadOnlySet<string>)g.Select(p => p.PermissionCode).ToHashSet());
+
+        var grants = assignments
+            .Select(a => new RoleGrant(a.Code, permissions.GetValueOrDefault(a.RoleId) ?? new HashSet<string>(), a.Scope, a.RootDepartmentId))
+            .ToList();
+        return new UserAccess(user.Id, subject, user.Name, user.Email, user.EmployeeId, grants);
+    }
+}
+
+internal sealed class DataScope(ICurrentUser user, IOrgDirectory org) : IDataScope
+{
+    public Task<DepartmentScope> DepartmentIds(string permission, CancellationToken ct = default) =>
+        ScopeResolver.Resolve(user.Grants, permission, (id, c) => org.GetSubtree(id, c),
+            (id, c) => org.GetEnterpriseDepartments(id, c), ct);
+}
+
+internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : IAccessDirectory
+{
+    public async Task<IReadOnlyList<UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default)
+    {
+        var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();
+        var enterprise = (await org.GetEnterpriseDepartments(departmentId, ct)).ToHashSet();
+
+        var rows = await db.RoleAssignments.AsNoTracking()
+            .Join(db.Roles.Where(r => r.Code == roleCode), a => a.RoleId, r => r.Id, (a, _) => a)
+            .Join(db.Users, a => a.UserId, u => u.Id, (a, u) => new { a.Scope, a.RootDepartmentId, u.Id, u.Name, u.Email })
+            .ToListAsync(ct);
+
+        return rows
+            .Where(r => r.Scope switch
+            {
+                ScopeKind.All => true,
+                ScopeKind.Subtree => r.RootDepartmentId is { } root && ancestors.Contains(root),
+                ScopeKind.Enterprise => r.RootDepartmentId is { } root && enterprise.Contains(root),
+                _ => false
+            })
+            .Select(r => new UserRef(r.Id, r.Name, r.Email))
+            .DistinctBy(u => u.UserId)
+            .ToList();
+    }
+}
