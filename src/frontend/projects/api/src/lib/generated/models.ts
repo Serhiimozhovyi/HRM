@@ -4,6 +4,7 @@
 export type { AnonymousTypeOfGuid } from './models/anonymous-type-of-guid';
 export type { ApplicationDecisionRequest } from './models/application-decision-request';
 export type { ApplicationDto } from './models/application-dto';
+export type { ApplyByContactRequest } from './models/apply-by-contact-request';
 export type { ApplyRequest } from './models/apply-request';
 export type { AssignRoleRequest } from './models/assign-role-request';
 export type { AuditEntryDto } from './models/audit-entry-dto';

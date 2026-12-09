@@ -19,6 +19,8 @@ import { AddScorecard$Params } from '../fn/recruiting/add-scorecard';
 import { ApplicationDto } from '../models/application-dto';
 import { applyCandidate } from '../fn/recruiting/apply-candidate';
 import { ApplyCandidate$Params } from '../fn/recruiting/apply-candidate';
+import { applyCandidateByContact } from '../fn/recruiting/apply-candidate-by-contact';
+import { ApplyCandidateByContact$Params } from '../fn/recruiting/apply-candidate-by-contact';
 import { approveRequisition } from '../fn/recruiting/approve-requisition';
 import { ApproveRequisition$Params } from '../fn/recruiting/approve-requisition';
 import { BoardDto } from '../models/board-dto';
@@ -569,6 +571,33 @@ export class RecruitingService extends BaseService {
    */
   applyCandidate(params: ApplyCandidate$Params, context?: HttpContext): Observable<ApplicationDto> {
     const resp = this.applyCandidate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ApplicationDto>): ApplicationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `applyCandidateByContact()` */
+  static readonly ApplyCandidateByContactPath = '/api/v1/recruiting/vacancies/{id}/applications/by-contact';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `applyCandidateByContact()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applyCandidateByContact$Response(params: ApplyCandidateByContact$Params, context?: HttpContext): Observable<StrictHttpResponse<ApplicationDto>> {
+    const obs = applyCandidateByContact(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `applyCandidateByContact$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applyCandidateByContact(params: ApplyCandidateByContact$Params, context?: HttpContext): Observable<ApplicationDto> {
+    const resp = this.applyCandidateByContact$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ApplicationDto>): ApplicationDto => r.body)
     );

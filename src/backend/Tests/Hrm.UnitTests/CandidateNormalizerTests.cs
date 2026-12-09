@@ -21,6 +21,9 @@ public class CandidateNormalizerTests
     [InlineData("Мар'яна Кузьменко", "mariana kuzmenko")]
     [InlineData("Мар’яна Кузьменко", "mariana kuzmenko")]
     [InlineData("Іваненко-Петренко Ірина", "ivanenko-petrenko iryna")]
+    [InlineData("Сергей Рыжов", "serhei ryzhov")]
+    [InlineData("Эдуард Фёдоров", "eduard fiodorov")]
+    [InlineData("Объедов Иван", "obedov yvan")]
     public void Name_is_transliterated_by_kmu_2010(string input, string expected) =>
         CandidateNormalizer.Name(input).ShouldBe(expected);
 
@@ -97,5 +100,13 @@ public class CandidateNormalizerTests
             ("name", "oleksandr shcherbyna"), ("name", "shcherbyna oleksandr"), ("email", "a@b.ua"), ("phone", "380501234567")
         ], ignoreOrder: true);
         identities.ShouldAllBe(i => i.CandidateId == id);
+    }
+
+    [Fact]
+    public void Candidate_full_name_loses_control_characters_and_newlines()
+    {
+        var candidate = Candidate.Create("  Іван\r\nПетренко\tІванович\0 ", null, ["380501234567"], null, Guid.NewGuid(), new DateOnly(2026, 12, 1));
+
+        candidate.FullName.ShouldBe("Іван Петренко Іванович");
     }
 }

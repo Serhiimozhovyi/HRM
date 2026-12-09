@@ -822,6 +822,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("department_name");
 
+                    b.Property<int>("HiredCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("hired_count");
+
                     b.Property<DateTimeOffset>("OpenedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_at");
@@ -1111,7 +1115,7 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.HasOne("Hrm.Modules.Recruiting.Domain.Candidate", null)
                         .WithMany()
                         .HasForeignKey("CandidateId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_candidate_file_candidate_candidate_id");
                 });
@@ -1131,14 +1135,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.HasOne("Hrm.Modules.Recruiting.Domain.Candidate", null)
                         .WithMany()
                         .HasForeignKey("CandidateId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_application_candidate_candidate_id");
 
                     b.HasOne("Hrm.Modules.Recruiting.Domain.Vacancy", null)
                         .WithMany()
                         .HasForeignKey("VacancyId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_application_vacancy_vacancy_id");
                 });

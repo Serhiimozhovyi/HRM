@@ -42,5 +42,25 @@
       }
     </dl>
   </section>
+  <section class="card" data-test="requisition-fields">
+    <dl>
+      @if (meta().vacancyType; as t) {
+        <dt>{{ 'requisitions.form.vacancyType' | transloco }}</dt><dd>{{ 'requisitions.vacancyType.' + t | transloco }}</dd>
+      }
+      @if (meta().expectedReturnDate; as d) {
+        <dt>{{ 'requisitions.form.expectedReturnDate' | transloco }}</dt><dd class="ui-mono">{{ d | kyivDate }}</dd>
+      }
+      @if (meta().reservationNeeded !== null) {
+        <dt>{{ 'requisitions.form.reservationNeeded' | transloco }}</dt>
+        <dd>{{ (meta().reservationNeeded ? 'requisitions.detail.yes' : 'requisitions.detail.no') | transloco }}</dd>
+      }
+    </dl>
+    @for (s of sections(); track s.key) {
+      <h3>{{ 'hiring.sections.' + s.key | transloco }}</h3>
+      @if (s.lines.length === 1) { <p>{{ s.lines[0] }}</p> } @else {
+        <ul>@for (l of s.lines; track $index) { <li>{{ l }}</li> }</ul>
+      }
+    }
+  </section>
   <a uiButton variant="ghost" routerLink="/recruiting/requisitions">{{ 'app.back' | transloco }}</a>
 }

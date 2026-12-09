@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } fro
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { CandidateDto, CandidateMatchDto, RecruitingService, SourceDto } from 'api';
+import { HttpErrorResponse } from '@angular/common/http';
+import { CandidateDto, CandidateMatchDto, RecruitingService, SourceDto, VacancyDto } from 'api';
 import { Observable, of, switchMap } from 'rxjs';
 import { UiButton, UiFormField, UiPageHeader, UiToastService } from 'ui';
 import { MatchPanel } from './match-panel';
@@ -18,6 +19,23 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
     <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
       @if (matches().length > 0) {
         <app-match-panel [matches]="matches()" (useExisting)="useExisting($event)" (createNew)="create()" />
+      }
+      @if (duplicate()) {
+        <section class="duplicate" role="alert" data-test="duplicate-panel">
+          <h2>{{ 'candidates.duplicate.title' | transloco }}</h2>
+          <p>{{ 'candidates.duplicate.text' | transloco }}</p>
+          @if (!vacancyId()) {
+            <ui-form-field #dv [label]="'candidates.duplicate.vacancy' | transloco">
+              <select [id]="dv.controlId" [value]="duplicateVacancy()" (change)="duplicateVacancy.set($any($event.target).value)" data-test="duplicate-vacancy">
+                <option value="">{{ 'candidates.duplicate.vacancyPlaceholder' | transloco }}</option>
+                @for (v of openVacancies(); track v.id) { <option [value]="v.id">{{ v.title }}, {{ v.departmentName }}</option> }
+              </select>
+            </ui-form-field>
+            @if (openVacancies().length === 0) { <p class="ui-mute">{{ 'candidates.duplicate.noVacancies' | transloco }}</p> }
+          }
+          <button uiButton variant="primary" type="button" [disabled]="saving() || !(vacancyId() || duplicateVacancy())"
+            (click)="addByContact()" data-test="add-by-contact">{{ 'candidates.duplicate.add' | transloco }}</button>
+        </section>
       }
       <ui-form-field #fn [label]="'candidates.form.fullName' | transloco" [required]="true" [error]="err('fullName')">
         <input [id]="fn.controlId" formControlName="fullName" autocomplete="off" data-test="full-name" />
@@ -55,6 +73,9 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
   styles: `
     .form { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
     .row { display: flex; gap: 8px; }
+    .duplicate { border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); background: var(--ui-bg-2); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .duplicate h2 { font-size: 13px; font-weight: 600; margin: 0; }
+    .duplicate p { margin: 0; font-size: 13px; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -70,6 +91,10 @@ export class CandidateForm implements OnInit {
   protected readonly sources = signal<SourceDto[]>([]);
   protected readonly matches = signal<CandidateMatchDto[]>([]);
   protected readonly saving = signal(false);
+  /** Створення відхилено 409 `candidate_possible_duplicate`: пропонуємо додати наявного кандидата на вакансію за контактом. */
+  protected readonly duplicate = signal(false);
+  protected readonly openVacancies = signal<VacancyDto[]>([]);
+  protected readonly duplicateVacancy = signal('');
   private file: File | null = null;
   private submitted = false;
 
@@ -85,7 +110,7 @@ export class CandidateForm implements OnInit {
   ngOnInit(): void {
     this.api.listSources().subscribe((s) => this.sources.set(s));
     // Зміна даних скидає панель збігів: перевіряємо знову при наступному збереженні.
-    this.form.valueChanges.subscribe(() => this.matches.set([]));
+    this.form.valueChanges.subscribe(() => { this.matches.set([]); this.duplicate.set(false); });
   }
 
   protected err(name: 'fullName' | 'email' | 'sourceCode'): string {
@@ -130,6 +155,37 @@ export class CandidateForm implements OnInit {
       },
     }).pipe(switchMap((c) => this.finish(c))).subscribe({
       next: (c) => this.done(c.id),
+      error: (e: unknown) => {
+        this.saving.set(false);
+        if (e instanceof HttpErrorResponse && e.status === 409 && (e.error as { code?: string } | null)?.code === 'candidate_possible_duplicate')
+          this.offerByContact();
+      },
+    });
+  }
+
+  private offerByContact(): void {
+    this.duplicate.set(true);
+    if (!this.vacancyId() && this.openVacancies().length === 0)
+      this.api.listVacancies().subscribe((v) => this.openVacancies.set(v.filter((x) => x.status === 'open')));
+  }
+
+  /** «Додати на вакансію за контактом»: наявний кандидат (будь-якої області) отримує заявку у вашому підрозділі. */
+  protected addByContact(): void {
+    const vid = this.vacancyId() || this.duplicateVacancy();
+    if (!vid || this.saving()) return;
+    const v = this.form.getRawValue();
+    this.saving.set(true);
+    const phone = this.phones()[0] ?? null;
+    this.api.applyCandidateByContact({ id: vid, body: { email: v.email.trim() || null, phone, sendLetter: true } }).pipe(
+      switchMap((a) => this.file
+        ? this.api.uploadCandidateFile({ id: a.candidateId, kind: 'resume', body: { file: this.file } }).pipe(switchMap(() => of(a)))
+        : of(a)),
+    ).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.toast.success(this.i18n.translate('candidates.duplicate.done'));
+        void this.router.navigate(['/recruiting/vacancies', vid]);
+      },
       error: () => this.saving.set(false),
     });
   }

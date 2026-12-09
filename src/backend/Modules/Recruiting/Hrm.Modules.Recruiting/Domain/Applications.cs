@@ -82,6 +82,22 @@ public sealed class JobApplication : Entity
         return transition;
     }
 
+    /// <summary>
+    /// Знімає активну заявку, коли вакансію закрито: статус <see cref="ApplicationStatus.Withdrawn"/>, причина в
+    /// <see cref="RejectReason"/> й історії, без листа й події (етап заявки лишається тим, на якому вона була).
+    /// </summary>
+    public StageTransition Withdraw(DateTimeOffset now, Guid? by, string reason)
+    {
+        if (Status != ApplicationStatus.Active)
+            throw new AppException("application_not_active", "Заявка вже закрита: етап змінити не можна.", 409);
+        var from = StageCode;
+        Status = ApplicationStatus.Withdrawn;
+        SlaDueAt = null;
+        SlaNotifiedAt = null;
+        RejectReason = reason;
+        return new StageTransition(Id, from, StageCodes.Withdrawn, now, by, reason, false);
+    }
+
     public void MarkSlaOverdueNotified(DateTimeOffset now, string vacancyTitle, string stageName)
     {
         if (SlaNotifiedAt is not null || SlaDueAt is not { } due) return;

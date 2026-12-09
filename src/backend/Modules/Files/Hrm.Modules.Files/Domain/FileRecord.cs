@@ -31,4 +31,11 @@ public sealed class FileRecord : Entity
         StorageKey = storageKey;
         ScanStatus = scanStatus;
     }
+
+    public void ReassignTo(string ownerModule, string ownerType, Guid ownerId)
+    {
+        OwnerModule = ownerModule;
+        OwnerType = ownerType;
+        OwnerId = ownerId;
+    }
 }

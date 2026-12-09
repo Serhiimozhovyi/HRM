@@ -4,6 +4,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Util;
 using Hrm.Platform.Domain;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Hrm.Modules.Files.Infrastructure;
@@ -18,8 +19,59 @@ public interface IFileStorage
 
 public sealed class DiskStorageOptions
 {
-    /// <summary>Каталог зберігання; за замовчуванням — тимчасовий каталог ОС (лише Local і тести).</summary>
+    /// <summary>Каталог зберігання (обов'язковий): диск дозволено лише в Local і тестах.</summary>
     public string? Root { get; set; }
+}
+
+/// <summary>Правила запуску з дисковим сховищем: лише Local/Test(ing) і лише з явно заданим Root.</summary>
+public static class DiskStoragePolicy
+{
+    private static readonly string[] AllowedEnvironments = ["Local", "Test", "Testing"];
+
+    /// <summary>Нормалізований абсолютний корінь без кінцевого роздільника; інакше InvalidOperationException.</summary>
+    public static string Validate(string? root, string environmentName)
+    {
+        if (!AllowedEnvironments.Contains(environmentName, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Files:Storage=Disk дозволено лише в середовищах Local і Testing, поточне — {environmentName}. Налаштуйте Files:Storage=S3.");
+        return NormalizeRoot(root);
+    }
+
+    /// <summary>Абсолютний корінь без кінцевого роздільника; порожній Root — помилка.</summary>
+    public static string NormalizeRoot(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+            throw new InvalidOperationException("Files:Storage=Disk потребує явно заданого Files:Disk:Root.");
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Trim()));
+    }
+
+    /// <summary>Створює каталог; на Unix — з правами 0700 (лише власник).</summary>
+    public static void EnsureDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(path);
+            return;
+        }
+        // Режим застосовується лише до останнього каталогу ланцюжка, тому відсутні предки створюються по одному.
+        var missing = new Stack<string>();
+        for (var dir = path; !string.IsNullOrEmpty(dir) && !Directory.Exists(dir); dir = Path.GetDirectoryName(dir))
+            missing.Push(dir);
+        foreach (var dir in missing)
+            Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+}
+
+/// <summary>Зупиняє запуск, якщо дискове сховище налаштовано неприпустимо (див. <see cref="DiskStoragePolicy"/>).</summary>
+public sealed class DiskStorageStartupCheck(IOptions<DiskStorageOptions> options, IHostEnvironment environment) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        DiskStoragePolicy.EnsureDirectory(DiskStoragePolicy.Validate(options.Value.Root, environment.EnvironmentName));
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public sealed class S3StorageOptions
@@ -35,12 +87,13 @@ public sealed class S3StorageOptions
 
 public sealed class DiskFileStorage(IOptions<DiskStorageOptions> options) : IFileStorage
 {
-    private readonly string _root = Path.GetFullPath(options.Value.Root ?? Path.Combine(Path.GetTempPath(), "hrm-files"));
+    // Середовище перевіряє DiskStorageStartupCheck при старті; тут — лише нормалізація кореня.
+    private readonly string _root = DiskStoragePolicy.NormalizeRoot(options.Value.Root);
 
     public async Task Put(string key, Stream content, string contentType, CancellationToken ct)
     {
         var path = PathOf(key);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        DiskStoragePolicy.EnsureDirectory(Path.GetDirectoryName(path)!);
         await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
         await content.CopyToAsync(target, ct);
     }

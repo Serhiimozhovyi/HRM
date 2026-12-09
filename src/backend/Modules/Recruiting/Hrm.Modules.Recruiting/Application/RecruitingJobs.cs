@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Recruiting.Application;
 
-/// <summary>Денні задачі: події про прострочені етапи й «старі» вакансії. Одна транзакція на пачку; повторний запуск нічого не дублює.</summary>
+/// <summary>Денні задачі: події про прострочені етапи й «старі» вакансії. Прострочення — одна транзакція на заявку; повторний запуск нічого не дублює.</summary>
 internal sealed class RecruitingJobs(RecruitingDbContext db, ISettings settings, TimeProvider time) : IRecruitingJobs
 {
     private const int Batch = 200;
@@ -14,11 +14,15 @@ internal sealed class RecruitingJobs(RecruitingDbContext db, ISettings settings,
     public async Task<int> NotifyOverdueApplications(CancellationToken ct = default)
     {
         var total = 0;
+        var skipped = new List<Guid>();
         while (true)
         {
             var now = time.GetUtcNow();
+            // Лише відкриті вакансії: після закриття заявки знімаються, а прострочення на закритій вакансії нікого не стосується.
             var due = await db.Applications
-                .Where(a => a.Status == ApplicationStatus.Active && a.SlaDueAt < now && a.SlaNotifiedAt == null)
+                .Where(a => a.Status == ApplicationStatus.Active && a.SlaDueAt < now && a.SlaNotifiedAt == null
+                    && !skipped.Contains(a.Id)
+                    && db.Vacancies.Any(v => v.Id == a.VacancyId && v.Status == VacancyStatus.Open))
                 .OrderBy(a => a.SlaDueAt).Take(Batch).ToListAsync(ct);
             if (due.Count == 0) return total;
 
@@ -26,10 +30,21 @@ internal sealed class RecruitingJobs(RecruitingDbContext db, ISettings settings,
             var titles = await db.Vacancies.AsNoTracking().Where(v => vacancyIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Title, ct);
             var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Name, ct);
             foreach (var application in due)
+            {
+                // Одна заявка — одна транзакція: паралельний перехід цієї заявки не зриває решту пачки.
                 application.MarkSlaOverdueNotified(now, titles.GetValueOrDefault(application.VacancyId, ""),
                     stages.GetValueOrDefault(application.StageCode, application.StageCode));
-            await db.SaveChangesAsync(ct);
-            total += due.Count;
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    total++;
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    skipped.Add(application.Id);
+                    db.Entry(application).State = EntityState.Detached;
+                }
+            }
             if (due.Count < Batch) return total;
         }
     }

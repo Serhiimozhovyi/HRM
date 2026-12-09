@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 
 namespace Hrm.Modules.Files.Application;
@@ -53,6 +54,37 @@ public static class FileRules
         foreach (var signature in options)
             if (head.Length >= signature.Length && head[..signature.Length].SequenceEqual(signature)) return true;
         return false;
+    }
+
+    /// <summary>Обов'язковий запис усередині zip-контейнера: docx — <c>[Content_Types].xml</c>, odt — <c>mimetype</c>.</summary>
+    public static string? RequiredZipEntry(string extension) => extension switch
+    {
+        "docx" => "[Content_Types].xml",
+        "odt" => "mimetype",
+        _ => null
+    };
+
+    /// <summary>
+    /// true, якщо вміст — справжній zip із потрібним записом (читається лише центральний каталог, без розпакування).
+    /// Для розширень без вимоги завжди true.
+    /// </summary>
+    public static bool ContainerIsValid(string extension, Stream content)
+    {
+        if (RequiredZipEntry(extension) is not { } entry) return true;
+        try
+        {
+            content.Position = 0;
+            using var zip = new ZipArchive(content, ZipArchiveMode.Read, leaveOpen: true);
+            return zip.Entries.Any(e => string.Equals(e.FullName, entry, StringComparison.Ordinal));
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
+        {
+            return false;
+        }
+        finally
+        {
+            content.Position = 0;
+        }
     }
 
     /// <summary>Лише ім'я без каталогів і керівних символів, не довше 255.</summary>

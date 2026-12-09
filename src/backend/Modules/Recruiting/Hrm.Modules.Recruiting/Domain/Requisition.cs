@@ -95,6 +95,9 @@ public sealed class Vacancy : Entity
     public string DepartmentName { get; private set; } = "";
     [Sensitive] public decimal? Salary { get; private set; }
     public int Openings { get; private set; }
+
+    /// <summary>Скільки місць уже заповнено; змінюється разом із наймом в одній транзакції (xmin серіалізує паралельні найми).</summary>
+    public int HiredCount { get; private set; }
     public string Status { get; private set; } = VacancyStatus.Open;
     public DateTimeOffset OpenedAt { get; private set; }
     public DateTimeOffset? ClosedAt { get; private set; }
@@ -122,6 +125,20 @@ public sealed class Vacancy : Entity
     {
         Status = VacancyStatus.Closed;
         ClosedAt = now;
+    }
+
+    /// <summary>
+    /// Реєструє найм: збільшує лічильник (рядок вакансії завжди оновлюється, тому паралельний найм отримає конфлікт xmin)
+    /// і закриває вакансію, коли місця закінчилися. Повертає true, якщо вакансію щойно закрито.
+    /// </summary>
+    public bool RegisterHire(DateTimeOffset now)
+    {
+        if (!IsOpen) throw new AppException("vacancy_closed", "Вакансію закрито: усі місця заповнено.", 409);
+        if (HiredCount >= Openings) throw new AppException("vacancy_filled", "Усі місця за вакансією вже заповнено.", 409);
+        HiredCount++;
+        if (HiredCount < Openings) return false;
+        Close(now);
+        return true;
     }
 
     public void MarkAgeNotified(int days)

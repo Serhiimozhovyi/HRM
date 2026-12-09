@@ -16,6 +16,7 @@ public sealed record CreateCandidateRequest(
 public sealed record MatchCandidatesRequest(string? FullName, string? Email, IReadOnlyList<string>? Phones);
 public sealed record MergeCandidateRequest(Guid SourceId);
 public sealed record ApplyRequest(Guid CandidateId, bool? SendLetter);
+public sealed record ApplyByContactRequest(string? Email, string? Phone, bool? SendLetter);
 public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter, string? RejectReason);
 public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Scores, string Recommendation, string? Comment);
 public sealed record CommentRequest(string Text);
@@ -79,7 +80,8 @@ internal static class RecruitingEndpoints
     private static void MapCandidates(RouteGroupBuilder g)
     {
         var feature = RecruitingModule.CandidatesFeature.Key;
-        const long maxUpload = 64L * 1024 * 1024;
+        // 20 МБ — ліміт Settings files.max-bytes; +1 МБ на службові частини multipart.
+        const long maxUpload = 21L * 1024 * 1024;
 
         g.MapGet("/stages", (IDispatcher d, CancellationToken ct) => d.Query(new ListStagesQuery(), ct))
             .WithName("listStages").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
@@ -135,6 +137,13 @@ internal static class RecruitingEndpoints
                 return TypedResults.Created($"/api/v1/recruiting/applications/{result.Id}", result);
             })
             .WithName("applyCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapPost("/vacancies/{id:guid}/applications/by-contact", async (Guid id, ApplyByContactRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new ApplyByContactCommand(id, body.Email, body.Phone, body.SendLetter ?? true), ct);
+                return TypedResults.Created($"/api/v1/recruiting/applications/{result.Id}", result);
+            })
+            .WithName("applyCandidateByContact").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
 
         g.MapPost("/vacancies/{id:guid}/publications", async (Guid id, PublicationRequest body, IDispatcher d, CancellationToken ct) =>
                 TypedResults.Created($"/api/v1/recruiting/vacancies/{id}", await d.Send(new AddPublicationCommand(id, body.Site, body.Url, body.PublishedOn), ct)))

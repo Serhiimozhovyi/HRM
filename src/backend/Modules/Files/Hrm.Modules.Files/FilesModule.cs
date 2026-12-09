@@ -33,11 +33,14 @@ public sealed class FilesModule : ModuleBase
         services.Configure<S3StorageOptions>(configuration.GetSection("Files:S3"));
         services.Configure<ClamAvOptions>(configuration.GetSection("Files:ClamAv"));
 
-        // Files:Storage = Disk (за замовчуванням, Local і тести) | S3 (MinIO, AWS, будь-яке S3-сумісне).
-        if (string.Equals(configuration["Files:Storage"], "S3", StringComparison.OrdinalIgnoreCase))
-            services.TryAddSingleton<IFileStorage, S3FileStorage>();
-        else
+        // Files:Storage = S3 (за замовчуванням: MinIO, AWS, будь-яке S3-сумісне) | Disk (лише Local і тести, Root обов'язковий).
+        if (string.Equals(configuration["Files:Storage"], "Disk", StringComparison.OrdinalIgnoreCase))
+        {
             services.TryAddSingleton<IFileStorage, DiskFileStorage>();
+            services.AddHostedService<DiskStorageStartupCheck>();
+        }
+        else
+            services.TryAddSingleton<IFileStorage, S3FileStorage>();
         services.TryAddScoped<IVirusScanner, ClamAvScanner>();
         services.AddScoped<IFileStore, FileStore>();
         services.AddHandlersFrom(typeof(FilesModule).Assembly);

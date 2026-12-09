@@ -124,19 +124,48 @@ public class PipelineTests(HrmFixture fx)
         detail["vacancy"]!["closedAt"].ShouldNotBeNull();
         detail["vacancy"]!["hired"]!.GetValue<int>().ShouldBe(2);
         detail["applicationsTotal"]!.GetValue<int>().ShouldBe(3);
-        detail["applicationsActive"]!.GetValue<int>().ShouldBe(1);
+        detail["applicationsActive"]!.GetValue<int>().ShouldBe(0);
+        (await fx.Sql<int>($"select hired_count as \"Value\" from recruit.vacancy where id = '{vacancy}'")).ShouldBe(2);
 
-        // Третього найняти не можна, нових кандидатів на закриту вакансію додати теж.
+        // Закриття знімає решту активних заявок у тій самій транзакції: статус, причина й запис в історії, без листа.
+        var withdrawn = await Card(s.RecruiterEast, apps[2]);
+        withdrawn["application"]!["status"]!.GetValue<string>().ShouldBe("withdrawn");
+        withdrawn["application"]!["rejectReason"]!.GetValue<string>().ShouldBe("Вакансію закрито");
+        withdrawn["application"]!["slaDueAt"].ShouldBeNull();
+        var last = withdrawn["stages"]!.AsArray().Last()!;
+        last["toStage"]!.GetValue<string>().ShouldBe("withdrawn");
+        last["comment"]!.GetValue<string>().ShouldBe("Вакансію закрито");
+        last["letterSent"]!.GetValue<bool>().ShouldBeFalse();
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from platform.outbox_message where type = 'recruiting.application-stage-changed' and payload->>'ApplicationId' = '{apps[2]}'")).ShouldBe(1);
+
+        // Знятого кандидата перемістити не можна, найняти третього теж; нових кандидатів на закриту вакансію додати теж.
         var third = await s.Move(s.RecruiterEast, apps[2], "hired");
         third.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await third.Code()).ShouldBe("vacancy_closed");
+        (await third.Code()).ShouldBe("application_not_active");
         var late = await s.NewCandidate(s.RecruiterEast, "Запізнілий Кандидат");
         var lateApply = await s.RecruiterEast.Post($"{Api}/vacancies/{vacancy}/applications", new { candidateId = late });
         lateApply.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await lateApply.Code()).ShouldBe("vacancy_closed");
-        // Відмову інших кандидатів закрита вакансія не блокує.
-        await s.MoveOk(s.RecruiterEast, apps[2], "rejected", rejectReason: "Місце зайнято");
-        (await s.RecruiterEast.Post($"{Api}/vacancies/{vacancy}/applications", new { candidateId = late })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Parallel_hires_never_exceed_the_number_of_openings()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy(headcount: 2);
+        var apps = new List<Guid>();
+        for (var i = 0; i < 4; i++)
+            apps.Add(await s.Apply(s.RecruiterEast, vacancy, await s.NewCandidate(s.RecruiterEast, $"Паралельний Найм{i}")));
+
+        var results = await Task.WhenAll(apps.Select(app => s.Move(s.RecruiterEast, app, "hired")));
+
+        var ok = results.Count(r => r.StatusCode == HttpStatusCode.OK);
+        ok.ShouldBe(2);
+        results.Where(r => r.StatusCode != HttpStatusCode.OK).ShouldAllBe(r => r.StatusCode == HttpStatusCode.Conflict);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.application where vacancy_id = '{vacancy}' and status = 'Hired'")).ShouldBe(2);
+        (await fx.Sql<int>($"select hired_count as \"Value\" from recruit.vacancy where id = '{vacancy}'")).ShouldBe(2);
+        (await fx.Sql<string>($"select status as \"Value\" from recruit.vacancy where id = '{vacancy}'")).ShouldBe("closed");
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.application where vacancy_id = '{vacancy}' and status = 'Active'")).ShouldBe(0);
     }
 
     [Fact]
@@ -270,6 +299,22 @@ public class PipelineTests(HrmFixture fx)
             .ShouldNotContain(i => i!["title"]!.GetValue<string>().Contains("Співбесіда з керівником"));
         // Кандидату пішов лист «передано керівнику».
         (await fx.Sql<int>("select count(*)::int as \"Value\" from notify.email_outbox where subject like 'Ваше резюме передано керівнику%' and recipient_kind = 'external_email'")).ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task Audit_log_holds_no_candidate_name_or_email_after_a_stage_move_with_letters_and_notifications()
+    {
+        var (s, _, _, application, email) = await Started(name: "Аудитенко Безперсональний");
+        await s.MoveOk(s.RecruiterEast, application, "screening");
+        await s.MoveOk(s.RecruiterEast, application, "manager_interview");
+        await fx.Drain();
+        await fx.SendAllEmails();
+
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.inbox_item where body like '%Аудитенко%'")).ShouldBeGreaterThan(0);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where to_email = '{email}'")).ShouldBeGreaterThan(0);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from audit.change_log where changes::text like '%Аудитенко%' or changes::text like '%Безперсональний%'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from audit.change_log where changes::text like '%{email}%'")).ShouldBe(0);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from audit.change_log where entity_type in ('InboxItem', 'EmailOutboxItem') and changes::text like '%Співбесіда%'")).ShouldBe(0);
     }
 
     [Fact]

@@ -56,7 +56,7 @@ public sealed class FakeEmailTransport : IEmailTransport
     {
         lock (Sent)
         {
-            if (FailFor.Contains(to)) throw new InvalidOperationException("SMTP недоступний (тест).");
+            if (FailFor.Contains(to)) throw new InvalidOperationException($"SMTP недоступний (тест): <{to}> відхилено.");
             Sent.Add((to, subject, body));
         }
         return Task.CompletedTask;

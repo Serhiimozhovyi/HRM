@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Files.Domain;
 using Hrm.Modules.Files.Infrastructure;
@@ -35,6 +36,9 @@ internal sealed class FileStore(
         if (!FileRules.MatchesSignature(extension, head))
             throw new AppException("file_content_mismatch", "Вміст файлу не відповідає його розширенню.", StatusCodes.Status415UnsupportedMediaType);
 
+        if (!FileRules.ContainerIsValid(extension, buffer))
+            throw new AppException("file_content_mismatch", "Вміст файлу не відповідає його розширенню.", StatusCodes.Status415UnsupportedMediaType);
+
         var status = FileScanStatus.Skipped;
         if (await toggles.IsEnabled(FilesModule.AntivirusFeature.Key, ct))
         {
@@ -47,8 +51,13 @@ internal sealed class FileStore(
                 throw new AppException("file_scan_unavailable", "Не вдалося перевірити файл антивірусом. Спробуйте пізніше.",
                     StatusCodes.Status503ServiceUnavailable);
             }
-            status = result.Infected ? FileScanStatus.Infected : FileScanStatus.Clean;
-            if (result.Infected) logger.LogWarning("Антивірус позначив файл {Sha256}: {Signature}", sha256, result.Signature);
+            status = FileScanStatus.Clean;
+            if (result.Infected)
+            {
+                // Заражений файл не зберігається й не прив'язується до власника.
+                logger.LogWarning("Антивірус відхилив файл {Sha256}: {Signature}", sha256, result.Signature);
+                throw new AppException("file_infected", "Файл заблоковано антивірусом і не збережено.", StatusCodes.Status422UnprocessableEntity);
+            }
         }
 
         var id = Guid.CreateVersion7();
@@ -91,6 +100,14 @@ internal sealed class FileStore(
         await TryDelete(record.StorageKey);
     }
 
+    public async Task Reassign(IReadOnlyCollection<Guid> fileIds, FileOwner newOwner, CancellationToken ct = default)
+    {
+        if (fileIds.Count == 0) return;
+        foreach (var record in await db.Files.Where(f => fileIds.Contains(f.Id)).ToListAsync(ct))
+            record.ReassignTo(newOwner.Module, newOwner.Type, newOwner.Id);
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task TryDelete(string key)
     {
         try { await storage.Delete(key, CancellationToken.None); }
@@ -127,7 +144,7 @@ internal sealed class FileStore(
 
 public sealed record GetFileQuery(Guid Id) : IQuery<FileContent>;
 
-internal sealed class GetFileHandler(FilesDbContext db, IEnumerable<IFileAccessPolicy> policies, IFileStore store)
+internal sealed class GetFileHandler(FilesDbContext db, IEnumerable<IFileAccessPolicy> policies, IFileStore store, IAccessLog accessLog)
     : IQueryHandler<GetFileQuery, FileContent>
 {
     public async Task<FileContent> Handle(GetFileQuery query, CancellationToken ct)
@@ -136,8 +153,18 @@ internal sealed class GetFileHandler(FilesDbContext db, IEnumerable<IFileAccessP
         // Немає файлу, немає політики власника або власник недоступний — однаково 404.
         var policy = record is null ? null
             : policies.FirstOrDefault(p => p.OwnerModule == record.OwnerModule && p.OwnerType == record.OwnerType);
-        if (record is null || policy is null || !await policy.CanRead(record.OwnerId, ct))
+        if (record is null || policy is null || !await policy.CanRead(record.OwnerId, record.Id, ct))
             throw new NotFoundException("file_not_found", "Файл не знайдено.");
-        return await store.Open(record.Id, ct);
+        var content = await store.Open(record.Id, ct);
+        try
+        {
+            await accessLog.Record("File", record.Id, AccessActions.Download, ct);
+        }
+        catch
+        {
+            await content.Content.DisposeAsync();
+            throw;
+        }
+        return content;
     }
 }

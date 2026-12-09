@@ -41,6 +41,9 @@ Requirements and decisions live in `specs/` (see root `CLAUDE.md`). Design of th
 - Key Vault (ADR-0006): when `KeyVault:Uri` is set (never in Local), secrets `hrm--Section--Key` and `common--Section--Key` become `Section:Key`.
 - Npgsql `Include Error Detail` is on only in Local; logs carry only SqlState and constraint name of database errors.
 - Audit grants: the migration of `audit.change_log` grants `select, insert` and revokes `update, delete, truncate` for the single application role `hrm_app` (slice 0) if it exists in the environment. Production connects as `hrm_app`, not as the schema owner. To use another role name, change `hrm_app` in the Audit migration SQL before the first deploy.
+- Extensions: `pg_trgm` (duplicate search) is created by the Recruiting migration `WITH SCHEMA public`; its `Down` never drops it (the extension is shared). The migrator role needs `CREATE` on the database (and rights to create extensions: PostgreSQL 13+ allows trusted extensions such as `pg_trgm` to database owners; on Azure Flexible Server allow-list `PG_TRGM` first). The application role (`hrm_app`) does not need it.
+- Files: `Files:Storage` is `S3` by default; `Disk` is accepted only in `Local`/`Testing` and needs an explicit `Files:Disk:Root` (checked at startup, directories are created with mode 0700 on Unix). An infected upload is rejected with 422 `file_infected` and not stored. `docx`/`odt` must be real zip containers (`[Content_Types].xml` / `mimetype`).
+- Access log: `audit.access_log` (insert-only, like `change_log`) is written through `IAccessLog` (Audit.Contracts) on file download; use it for any new view/export of personal data.
 - `LocalSeeder` runs only when the environment is `Local` and `LocalSeed:Enabled=true`.
 
 ## Commands (run from `src/backend`)

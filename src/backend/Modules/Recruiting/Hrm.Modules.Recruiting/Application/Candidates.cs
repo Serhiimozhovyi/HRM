@@ -7,6 +7,7 @@ using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Recruiting.Application;
 
@@ -93,11 +94,12 @@ internal sealed class CreateCandidateHandler(RecruitingDbContext db, CandidateVi
         var candidate = Candidate.Create(command.FullName, email, phones, command.City, source.Id, command.ConsentGivenOn);
         var identities = CandidateIdentity.For(candidate.Id, candidate.FullName, email, phones).ToList();
 
-        // Email і телефон унікальні серед усіх кандидатів: збіг означає, що кандидат уже є (можливо, в іншому підрозділі).
+        // Email і телефон унікальні серед усіх кандидатів. Збіг не розкриває ні даних, ні області видимості знайденого
+        // кандидата: відповідь однакова для свого й чужого запису. Додати його на вакансію можна за контактом (by-contact).
         var exact = identities.Where(i => i.Kind != IdentityKind.Name).Select(i => i.Value).ToList();
         if (exact.Count > 0 && await db.CandidateIdentities.AnyAsync(i => i.Kind != IdentityKind.Name && exact.Contains(i.Value), ct))
-            throw new AppException("candidate_identity_taken",
-                "Кандидат з таким email або телефоном уже є в базі. Знайдіть його через пошук збігів.", 409);
+            throw new AppException("candidate_possible_duplicate",
+                "Кандидат з такими контактами може вже бути в базі. Додайте його на вакансію за email або телефоном.", 409);
 
         db.Candidates.Add(candidate);
         db.CandidateIdentities.AddRange(identities);
@@ -216,15 +218,35 @@ internal sealed class ListCandidatesHandler(RecruitingDbContext db, Visibility v
 
 public sealed record MergeCandidatesCommand(Guid TargetId, Guid SourceId) : ICommand<CandidateDto>;
 
-internal sealed class MergeCandidatesHandler(RecruitingDbContext db, Visibility visibility, CandidateViews views)
+internal sealed class MergeCandidatesHandler(
+    RecruitingDbContext db, Visibility visibility, CandidateViews views, IDataScope scope, IFileStore files,
+    ILogger<MergeCandidatesHandler> logger)
     : ICommandHandler<MergeCandidatesCommand, CandidateDto>
 {
     public async Task<CandidateDto> Handle(MergeCandidatesCommand command, CancellationToken ct)
     {
         if (command.TargetId == command.SourceId)
             throw new AppException("merge_same_candidate", "Не можна об'єднати кандидата із самим собою.", 400);
+        var (target, movedFiles) = await Concurrency.Retry(db, () => Merge(command, ct));
+
+        // Файли Files живуть в окремому контексті: owner оновлюємо після коміту. Якщо це не вдалося, політика доступу
+        // однаково знаходить власника за прив'язкою candidate_file, тож файл лишається доступним.
+        try
+        {
+            await files.Reassign(movedFiles, new FileOwner(RecruitingFileOwner.Module, RecruitingFileOwner.Candidate, target.Id), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Не вдалося оновити власника файлів після злиття в {CandidateId}", target.Id);
+        }
+        return await views.Build(target, ct);
+    }
+
+    private async Task<(Candidate Target, List<Guid> Files)> Merge(MergeCandidatesCommand command, CancellationToken ct)
+    {
         var target = await visibility.Candidate(command.TargetId, RecruitingPermissions.CandidateMerge, ct);
         var source = await visibility.Candidate(command.SourceId, RecruitingPermissions.CandidateMerge, ct);
+        await EnsureMergeScopeCoversBoth(target, source, ct);
         if (target.MergedIntoId is not null)
             throw new AppException("candidate_already_merged", "Кандидата вже об'єднано з іншим записом.", 409);
 
@@ -233,10 +255,13 @@ internal sealed class MergeCandidatesHandler(RecruitingDbContext db, Visibility 
         if (sourceApplications.Any(a => targetVacancies.Contains(a.VacancyId)))
             throw new AppException("merge_same_vacancy", "Обидва кандидати мають заявку на одну вакансію: об'єднання неможливе.", 409);
 
+        // Обидва рядки оновлюються завжди: паралельна заявка чи інше злиття змінить xmin, і одна зі сторін повторить дію.
+        Concurrency.Touch(db, target);
         target.AbsorbDuplicate(source);
         foreach (var application in sourceApplications) application.ReassignTo(target.Id);
 
-        foreach (var file in await db.CandidateFiles.Where(f => f.CandidateId == source.Id).ToListAsync(ct)) file.ReassignTo(target.Id);
+        var sourceFiles = await db.CandidateFiles.Where(f => f.CandidateId == source.Id).ToListAsync(ct);
+        foreach (var file in sourceFiles) file.ReassignTo(target.Id);
 
         var targetNames = (await db.CandidateIdentities.Where(i => i.CandidateId == target.Id && i.Kind == IdentityKind.Name)
             .Select(i => i.Value).ToListAsync(ct)).ToHashSet();
@@ -247,7 +272,19 @@ internal sealed class MergeCandidatesHandler(RecruitingDbContext db, Visibility 
         }
 
         await db.SaveChangesAsync(ct);
-        return await views.Build(target, ct);
+        return (target, sourceFiles.Select(f => f.FileId).ToList());
+    }
+
+    /// <summary>Область злиття має покривати підрозділи всіх заявок обох кандидатів (або бути «все»), інакше — 404.</summary>
+    private async Task EnsureMergeScopeCoversBoth(Candidate target, Candidate source, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(RecruitingPermissions.CandidateMerge, ct);
+        if (allowed.Unrestricted) return;
+        var ids = new[] { target.Id, source.Id };
+        var departments = await db.Applications.AsNoTracking().Where(a => ids.Contains(a.CandidateId))
+            .Select(a => a.DepartmentId).Distinct().ToListAsync(ct);
+        if (departments.Any(d => !allowed.DepartmentIds.Contains(d)))
+            throw new NotFoundException("candidate_not_found", "Кандидата не знайдено.");
     }
 }
 

@@ -36,10 +36,10 @@ internal sealed class Slice1Scenario
     }
 
     /// <summary>Заявку створює й подає керівник, погоджує HR Admin: відкривається вакансія (повертається її id).</summary>
-    public async Task<Guid> OpenVacancy(int headcount = 1, object? fields = null)
+    public async Task<Guid> OpenVacancy(int headcount = 1, object? fields = null, bool west = false)
     {
         var created = await Manager.Read<JsonNode>(await Manager.Post("/api/v1/recruiting/requisitions",
-            new { staffingUnitId = Org.EastUnit, headcount, fields = fields ?? new { reason = "Розширення команди" } }));
+            new { staffingUnitId = west ? Org.WestUnit : Org.EastUnit, headcount, fields = fields ?? new { reason = "Розширення команди" } }));
         var requisitionId = created["id"]!.GetValue<Guid>();
         (await Manager.Post($"/api/v1/recruiting/requisitions/{requisitionId}/submit")).EnsureSuccessStatusCode();
         (await Hr.Post($"/api/v1/recruiting/requisitions/{requisitionId}/approve")).EnsureSuccessStatusCode();

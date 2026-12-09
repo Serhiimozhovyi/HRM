@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
     <ProjectReference Include="../Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>

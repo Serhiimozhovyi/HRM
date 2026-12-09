@@ -92,7 +92,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
         {
             b.ToTable("candidate_file");
             b.Property(x => x.Kind).HasMaxLength(16);
-            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId);
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.CandidateId);
             b.HasIndex(x => x.FileId).IsUnique();
         });
@@ -102,8 +102,9 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.StageCode).HasMaxLength(50);
             b.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
             b.Property(x => x.RejectReason).HasMaxLength(1000);
-            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId);
-            b.HasOne<Vacancy>().WithMany().HasForeignKey(x => x.VacancyId);
+            // Заявки не видаляються каскадом: видалення кандидата чи вакансії з історією блокується.
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Vacancy>().WithMany().HasForeignKey(x => x.VacancyId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.CandidateId, x.VacancyId }).IsUnique();
             b.HasIndex(x => new { x.VacancyId, x.StageCode });
             b.HasIndex(x => x.DepartmentId);

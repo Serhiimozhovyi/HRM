@@ -5,6 +5,7 @@ using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
@@ -16,29 +17,115 @@ namespace Hrm.Modules.Recruiting.Application;
 public sealed record ApplyCandidateCommand(Guid VacancyId, Guid CandidateId, bool SendLetter) : ICommand<ApplicationDto>;
 
 internal sealed class ApplyCandidateHandler(
-    RecruitingDbContext db, Visibility visibility, ICurrentUser user, TimeProvider time)
-    : ICommandHandler<ApplyCandidateCommand, ApplicationDto>
+    RecruitingDbContext db, Visibility visibility, ApplicationStarter starter) : ICommandHandler<ApplyCandidateCommand, ApplicationDto>
 {
-    public async Task<ApplicationDto> Handle(ApplyCandidateCommand command, CancellationToken ct)
+    public Task<ApplicationDto> Handle(ApplyCandidateCommand command, CancellationToken ct) =>
+        Concurrency.Retry(db, async () =>
+        {
+            var vacancy = await visibility.Vacancy(command.VacancyId, RecruitingPermissions.CandidateWrite, ct);
+            var candidate = await visibility.Candidate(command.CandidateId, RecruitingPermissions.CandidateWrite, ct);
+            return await starter.Start(vacancy, candidate, command.SendLetter, ct);
+        });
+}
+
+/// <summary>
+/// Додає наявного кандидата на вакансію за точним збігом нормалізованого email або телефону, у будь-якій області видимості:
+/// заявка в підрозділі користувача робить кандидата видимим йому. Так HRM не розкриває, що кандидат є в чужій області.
+/// </summary>
+public sealed record ApplyByContactCommand(Guid VacancyId, string? Email, string? Phone, bool SendLetter) : ICommand<ApplicationDto>;
+
+internal sealed class ApplyByContactValidator : AbstractValidator<ApplyByContactCommand>
+{
+    public ApplyByContactValidator()
     {
-        var vacancy = await visibility.Vacancy(command.VacancyId, RecruitingPermissions.CandidateWrite, ct);
-        var candidate = await visibility.Candidate(command.CandidateId, RecruitingPermissions.CandidateWrite, ct);
+        RuleFor(x => x).Must(x => !string.IsNullOrWhiteSpace(x.Email) || !string.IsNullOrWhiteSpace(x.Phone))
+            .OverridePropertyName("contacts").WithMessage("Вкажіть email або телефон кандидата.");
+        RuleFor(x => x.Email).Must(e => string.IsNullOrWhiteSpace(e) || CandidateNormalizer.Email(e) is not null)
+            .WithMessage("Некоректна адреса електронної пошти.");
+        RuleFor(x => x.Phone).Must(p => string.IsNullOrWhiteSpace(p) || CandidateNormalizer.Phone(p) is not null)
+            .WithMessage("Некоректний номер телефону.");
+    }
+}
+
+internal sealed class ApplyByContactHandler(
+    RecruitingDbContext db, Visibility visibility, ApplicationStarter starter) : ICommandHandler<ApplyByContactCommand, ApplicationDto>
+{
+    public Task<ApplicationDto> Handle(ApplyByContactCommand command, CancellationToken ct) =>
+        Concurrency.Retry(db, async () =>
+        {
+            var vacancy = await visibility.Vacancy(command.VacancyId, RecruitingPermissions.CandidateWrite, ct);
+            var email = CandidateNormalizer.Email(command.Email);
+            var phone = CandidateNormalizer.Phone(command.Phone);
+
+            Guid? candidateId = null;
+            if (email is not null)
+                candidateId = await db.CandidateIdentities.AsNoTracking().Where(i => i.Kind == IdentityKind.Email && i.Value == email)
+                    .Select(i => (Guid?)i.CandidateId).FirstOrDefaultAsync(ct);
+            if (candidateId is null && phone is not null)
+                candidateId = await db.CandidateIdentities.AsNoTracking().Where(i => i.Kind == IdentityKind.Phone && i.Value == phone)
+                    .Select(i => (Guid?)i.CandidateId).FirstOrDefaultAsync(ct);
+            if (candidateId is null) throw new NotFoundException("candidate_not_found", "Кандидата з такими контактами не знайдено.");
+
+            var candidate = await db.Candidates.FirstAsync(c => c.Id == candidateId, ct);
+            return await starter.Start(vacancy, candidate, command.SendLetter, ct);
+        });
+}
+
+/// <summary>Спільна частина «кандидат на вакансію»: перевірки, перший етап, історія, лист (з урахуванням тоглу).</summary>
+internal sealed class ApplicationStarter(RecruitingDbContext db, IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
+{
+    public async Task<ApplicationDto> Start(Vacancy vacancy, Candidate candidate, bool sendLetter, CancellationToken ct)
+    {
         if (!vacancy.IsOpen) throw new AppException("vacancy_closed", "Вакансію закрито: додати кандидата неможливо.", 409);
         if (candidate.MergedIntoId is not null)
             throw new AppException("candidate_already_merged", "Кандидата об'єднано з іншим записом: оберіть основний запис.", 409);
         if (await db.Applications.AnyAsync(a => a.CandidateId == candidate.Id && a.VacancyId == vacancy.Id, ct))
             throw new AppException("application_exists", "Кандидат уже доданий на цю вакансію.", 409);
 
+        // Рядок кандидата «торкаємося»: паралельне злиття змінює його xmin, і одна зі сторін отримає конфлікт, а не заявку до об'єднаного запису.
+        Concurrency.Touch(db, candidate);
+
         var first = await db.Stages.AsNoTracking().Where(s => s.IsActive && !s.IsTerminal).OrderBy(s => s.SortOrder).FirstAsync(ct);
         var now = time.GetUtcNow();
+        var letters = sendLetter && await toggles.IsEnabled(RecruitingModule.LettersFeature.Key, ct);
         var application = JobApplication.Start(candidate.Id, vacancy, user.UserId);
-        var transition = application.MoveTo(first, null, now, user.UserId, null, command.SendLetter, null,
+        var transition = application.MoveTo(first, null, now, user.UserId, null, letters, null,
             await Context.For(db, vacancy, candidate.Email is not null, ct));
         db.Applications.Add(application);
         db.Transitions.Add(transition);
         await db.SaveChangesAsync(ct);
         return application.ToDto(now, first.Name);
     }
+}
+
+internal static class Concurrency
+{
+    private const int Attempts = 3;
+
+    /// <summary>
+    /// Виконує дію знову, якщо рядок змінили паралельно (xmin): контекст очищається, дані читаються заново.
+    /// Після останньої спроби — 409 concurrent_update.
+    /// </summary>
+    public static async Task<T> Retry<T>(RecruitingDbContext db, Func<Task<T>> action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await action();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                if (attempt >= Attempts)
+                    throw new AppException("concurrent_update", "Дані змінено паралельно. Оновіть сторінку й повторіть дію.", 409);
+            }
+        }
+    }
+
+    /// <summary>Примушує UPDATE рядка (UpdatedAt) із перевіркою xmin, навіть якщо полів не змінено.</summary>
+    public static void Touch(DbContext db, Entity entity) =>
+        db.Entry(entity).Property(nameof(Entity.UpdatedAt)).IsModified = true;
 }
 
 internal static class Context
@@ -67,10 +154,16 @@ internal sealed class MoveApplicationValidator : AbstractValidator<MoveApplicati
     }
 }
 
-internal sealed class MoveApplicationHandler(RecruitingDbContext db, Visibility visibility, ICurrentUser user, TimeProvider time)
+internal sealed class MoveApplicationHandler(
+    RecruitingDbContext db, Visibility visibility, IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
     : ICommandHandler<MoveApplicationCommand, ApplicationDto>
 {
-    public async Task<ApplicationDto> Handle(MoveApplicationCommand command, CancellationToken ct)
+    public const string VacancyClosedReason = "Вакансію закрито";
+
+    public Task<ApplicationDto> Handle(MoveApplicationCommand command, CancellationToken ct) =>
+        Concurrency.Retry(db, () => Run(command, ct));
+
+    private async Task<ApplicationDto> Run(MoveApplicationCommand command, CancellationToken ct)
     {
         var application = await visibility.Application(command.Id, RecruitingPermissions.ApplicationMove, ct);
         var target = await db.Stages.AsNoTracking().FirstOrDefaultAsync(s => s.Code == command.Stage && s.IsActive, ct)
@@ -79,20 +172,30 @@ internal sealed class MoveApplicationHandler(RecruitingDbContext db, Visibility 
         var candidateHasEmail = await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == application.CandidateId && c.Email != null, ct);
         var now = time.GetUtcNow();
         var from = application.StageCode;
+        var active = application.Status == ApplicationStatus.Active;
+
+        // Переміщення можливі лише на відкритій вакансії.
+        if (active && !vacancy.IsOpen)
+            throw new AppException("vacancy_closed", "Вакансію закрито: кандидата не можна переміщувати.", 409);
+
+        // Лист ставимо в чергу лише коли тогл recruiting.letters увімкнено: історія відображає фактичний стан.
+        var sendLetter = command.SendLetter && await toggles.IsEnabled(RecruitingModule.LettersFeature.Key, ct);
 
         var closesVacancy = false;
-        if (application.Status == ApplicationStatus.Active && target.Code == StageCodes.Hired)
-        {
-            if (!vacancy.IsOpen) throw new AppException("vacancy_closed", "Вакансію закрито: усі місця заповнено.", 409);
-            var hired = await db.Applications.CountAsync(a => a.VacancyId == vacancy.Id && a.Status == ApplicationStatus.Hired, ct);
-            if (hired >= vacancy.Openings) throw new AppException("vacancy_filled", "Усі місця за вакансією вже заповнено.", 409);
-            closesVacancy = hired + 1 >= vacancy.Openings;
-        }
+        if (active && target.Code == StageCodes.Hired)
+            closesVacancy = vacancy.RegisterHire(now);
 
-        var transition = application.MoveTo(target, from, now, user.UserId, command.Comment, command.SendLetter, command.RejectReason,
+        var transition = application.MoveTo(target, from, now, user.UserId, command.Comment, sendLetter, command.RejectReason,
             await Context.For(db, vacancy, candidateHasEmail, ct));
         db.Transitions.Add(transition);
-        if (closesVacancy) vacancy.Close(now);
+
+        if (closesVacancy)
+        {
+            // Решта активних заявок знімається тією ж транзакцією: без листів і сповіщень.
+            var others = await db.Applications.Where(a => a.VacancyId == vacancy.Id && a.Status == ApplicationStatus.Active && a.Id != application.Id)
+                .ToListAsync(ct);
+            foreach (var other in others) db.Transitions.Add(other.Withdraw(now, user.UserId, VacancyClosedReason));
+        }
         await db.SaveChangesAsync(ct);
         return application.ToDto(now, target.Name);
     }
@@ -114,7 +217,7 @@ internal sealed class GetHiringCardHandler(
         var requisitionFields = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId)
             .Select(r => r.FieldsJson).FirstOrDefaultAsync(ct) ?? "{}";
         var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Name, ct);
-        string StageName(string code) => stages.GetValueOrDefault(code, code);
+        string StageName(string code) => code == StageCodes.Withdrawn ? "Знято: вакансію закрито" : stages.GetValueOrDefault(code, code);
 
         var transitions = await db.Transitions.AsNoTracking().Where(t => t.ApplicationId == application.Id).OrderBy(t => t.ChangedAt).ThenBy(t => t.Id).ToListAsync(ct);
         var scorecards = await db.Scorecards.AsNoTracking().Where(s => s.ApplicationId == application.Id).OrderBy(s => s.Id).ToListAsync(ct);
@@ -135,7 +238,7 @@ internal sealed class GetHiringCardHandler(
             application.ToDto(now, StageName(application.StageCode)),
             new HiringCardCandidateDto(candidate.Id, candidate.FullName, candidate.Email, candidate.Phones, candidate.City),
             VacancyViews.Summary(vacancy, hired),
-            JsonDocument.Parse(requisitionFields).RootElement.Clone(),
+            RequisitionFields.PublicOnly(requisitionFields),
             Name(application.RecruiterId),
             transitions.Select(t => new TransitionDto(t.Id, t.FromStage, t.ToStage, StageName(t.ToStage), t.ChangedAt, t.ChangedBy,
                 Name(t.ChangedBy), t.Comment, t.LetterSent)).ToList(),

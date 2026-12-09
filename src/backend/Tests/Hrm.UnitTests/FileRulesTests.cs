@@ -50,4 +50,26 @@ public class FileRulesTests
     [InlineData("a\u0000b.pdf", "ab.pdf")]
     public void File_name_is_reduced_to_a_safe_name(string input, string expected) =>
         FileRules.SafeName(input).ShouldBe(expected);
+
+    private static MemoryStream Zip(params string[] entries)
+    {
+        var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var entry in entries) zip.CreateEntry(entry);
+        ms.Position = 0;
+        return ms;
+    }
+
+    [Theory]
+    [InlineData("docx", "[Content_Types].xml", true)]
+    [InlineData("docx", "mimetype", false)]
+    [InlineData("odt", "mimetype", true)]
+    [InlineData("odt", "[Content_Types].xml", false)]
+    [InlineData("pdf", "anything", true)]
+    public void Zip_containers_need_the_format_marker(string extension, string entry, bool expected) =>
+        FileRules.ContainerIsValid(extension, Zip(entry)).ShouldBe(expected);
+
+    [Fact]
+    public void Non_zip_bytes_are_not_a_valid_docx() =>
+        FileRules.ContainerIsValid("docx", new MemoryStream([0x50, 0x4B, 0x03, 0x04, 0x00, 0x01])).ShouldBeFalse();
 }

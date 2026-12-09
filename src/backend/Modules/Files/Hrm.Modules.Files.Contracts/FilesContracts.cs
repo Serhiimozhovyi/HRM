@@ -32,6 +32,12 @@ public interface IFileStore
     Task<IReadOnlyList<StoredFile>> Describe(IReadOnlyCollection<Guid> fileIds, CancellationToken ct = default);
 
     Task Delete(Guid fileId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Передає файли іншому власникові (злиття кандидатів): оновлює owner у метаданих. Відсутні id пропускаються.
+    /// Окрема транзакція Files: політика власника має запасний шлях пошуку за id файлу.
+    /// </summary>
+    Task Reassign(IReadOnlyCollection<Guid> fileIds, FileOwner newOwner, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -43,6 +49,9 @@ public interface IFileAccessPolicy
     string OwnerModule { get; }
     string OwnerType { get; }
 
-    /// <summary>true, якщо поточний користувач бачить власника файлу (з урахуванням дозволів і області видимості).</summary>
-    Task<bool> CanRead(Guid ownerId, CancellationToken ct = default);
+    /// <summary>
+    /// true, якщо поточний користувач бачить власника файлу (з урахуванням дозволів, тоглів і області видимості).
+    /// <paramref name="fileId"/> дозволяє модулю знайти актуального власника, якщо owner у Files ще не оновлено (злиття).
+    /// </summary>
+    Task<bool> CanRead(Guid ownerId, Guid fileId, CancellationToken ct = default);
 }

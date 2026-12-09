@@ -18,13 +18,18 @@ public sealed class Candidate : Entity
 
     public static Candidate Create(string fullName, string? email, IEnumerable<string> phones, string? city, Guid sourceId, DateOnly consentGivenOn) => new()
     {
-        FullName = fullName.Trim(),
+        FullName = CleanName(fullName),
         Email = email,
         Phones = phones.ToList(),
         City = string.IsNullOrWhiteSpace(city) ? null : city.Trim(),
         SourceId = sourceId,
         ConsentGivenOn = consentGivenOn
     };
+
+    /// <summary>Керівні символи й переноси рядків (журнали, листи, заголовки) стають пробілом; повторні пробіли згортаються.</summary>
+    internal static string CleanName(string value) =>
+        string.Join(' ', new string(value.Select(c => char.IsControl(c) ? ' ' : c).ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Об'єднання: цей запис лишається, джерело (<paramref name="source"/>) стає посиланням на нього.</summary>
     public void AbsorbDuplicate(Candidate source)

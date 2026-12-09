@@ -28,8 +28,8 @@ public sealed class Template : Entity
 public sealed class InboxItem : Entity
 {
     public Guid UserId { get; private set; }
-    public string Title { get; private set; } = "";
-    public string Body { get; private set; } = "";
+    [Sensitive] public string Title { get; private set; } = "";
+    [Sensitive] public string Body { get; private set; } = "";
     public string? Link { get; private set; }
     public DateTimeOffset? ReadAt { get; private set; }
 
@@ -54,13 +54,14 @@ public sealed class EmailOutboxItem : Entity
 {
     public Guid? UserId { get; private set; }
     [Sensitive] public string ToEmail { get; private set; } = "";
-    public string Subject { get; private set; } = "";
-    public string Body { get; private set; } = "";
+    [Sensitive] public string Subject { get; private set; } = "";
+    [Sensitive] public string Body { get; private set; } = "";
     /// <summary>pending → sending (оренда) → sent | failed. Для pending це час наступної спроби, для sending — кінець оренди.</summary>
     public string Status { get; private set; } = "pending";
     public DateTimeOffset? NextAttemptAt { get; private set; }
     public int Attempts { get; private set; }
-    public string? LastError { get; private set; }
+    /// <summary>Знеособлена причина збою (тип помилки й код SMTP), без адрес.</summary>
+    [Sensitive] public string? LastError { get; private set; }
     public DateTimeOffset? SentAt { get; private set; }
     public string DedupeKey { get; private set; } = "";
 

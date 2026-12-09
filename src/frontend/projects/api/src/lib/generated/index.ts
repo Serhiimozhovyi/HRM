@@ -10,6 +10,7 @@ export { Api } from './api';
 export type { AnonymousTypeOfGuid } from './models/anonymous-type-of-guid';
 export type { ApplicationDecisionRequest } from './models/application-decision-request';
 export type { ApplicationDto } from './models/application-dto';
+export type { ApplyByContactRequest } from './models/apply-by-contact-request';
 export type { ApplyRequest } from './models/apply-request';
 export type { AssignRoleRequest } from './models/assign-role-request';
 export type { AuditEntryDto } from './models/audit-entry-dto';
@@ -136,6 +137,8 @@ export type { GetVacancyBoard$Params as GetVacancyBoard$Params } from './fn/recr
 export { getVacancyBoard as getVacancyBoard } from './fn/recruiting/get-vacancy-board';
 export type { ApplyCandidate$Params as ApplyCandidate$Params } from './fn/recruiting/apply-candidate';
 export { applyCandidate as applyCandidate } from './fn/recruiting/apply-candidate';
+export type { ApplyCandidateByContact$Params as ApplyCandidateByContact$Params } from './fn/recruiting/apply-candidate-by-contact';
+export { applyCandidateByContact as applyCandidateByContact } from './fn/recruiting/apply-candidate-by-contact';
 export type { AddPublication$Params as AddPublication$Params } from './fn/recruiting/add-publication';
 export { addPublication as addPublication } from './fn/recruiting/add-publication';
 export type { GetPublicationText$Params as GetPublicationText$Params } from './fn/recruiting/get-publication-text';

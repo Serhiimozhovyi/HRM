@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.IntegrationTests;
 
-public sealed record OrgTree(Guid Hq, Guid Sales, Guid East, Guid West, Guid Hr, Guid EastUnit, string Source);
+public sealed record OrgTree(Guid Hq, Guid Sales, Guid East, Guid West, Guid Hr, Guid EastUnit, string Source, Guid WestUnit = default);
 
 public static class Helpers
 {
@@ -24,8 +24,11 @@ public static class Helpers
         var east = Dept("Відділ продажів Схід");
         var units = (await admin.Read<JsonNode>(await admin.Get($"/api/v1/org/staffing-units?departmentId={east}"))).AsArray();
         var unit = units.First(u => u!["positionName"]!.GetValue<string>() == "Менеджер з продажу")!["id"]!.GetValue<Guid>();
+        var west = Dept("Відділ продажів Захід");
+        var westUnits = (await admin.Read<JsonNode>(await admin.Get($"/api/v1/org/staffing-units?departmentId={west}"))).AsArray();
+        var westUnit = westUnits.First(u => u!["positionName"]!.GetValue<string>() == "Менеджер з продажу")!["id"]!.GetValue<Guid>();
         return new OrgTree(Dept("Центральний офіс"), Dept("Комерційний департамент"), east,
-            Dept("Відділ продажів Захід"), Dept("HR-департамент"), unit, source);
+            west, Dept("HR-департамент"), unit, source, westUnit);
     }
 
     public static async Task<int> Dispatch(this HrmFixture fx)

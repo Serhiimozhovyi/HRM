@@ -1009,6 +1009,47 @@
         }
       }
     },
+    "/api/v1/recruiting/vacancies/{id}/applications/by-contact": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "applyCandidateByContact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyByContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/vacancies/{id}/publications": {
       "post": {
         "tags": [
@@ -1411,6 +1452,34 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ApplyByContactRequest": {
+        "required": [
+          "email",
+          "phone",
+          "sendLetter"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sendLetter": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

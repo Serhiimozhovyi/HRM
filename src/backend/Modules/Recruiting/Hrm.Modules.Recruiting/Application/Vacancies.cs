@@ -101,10 +101,10 @@ internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility 
 {
     private static readonly (string Key, string Heading)[] Sections =
     [
-        ("description", "Про вакансію"),
-        ("responsibilities", "Обов'язки"),
-        ("requirements", "Вимоги"),
-        ("conditions", "Ми пропонуємо")
+        (RequisitionFields.Description, "Про вакансію"),
+        (RequisitionFields.Responsibilities, "Обов'язки"),
+        (RequisitionFields.Requirements, "Вимоги"),
+        (RequisitionFields.Conditions, "Ми пропонуємо")
     ];
 
     public async Task<PublicationTextDto> Handle(PublicationTextQuery query, CancellationToken ct)
@@ -112,14 +112,14 @@ internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility 
         var vacancy = await visibility.Vacancy(query.VacancyId, RecruitingPermissions.VacancyRead, ct);
         var fieldsJson = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId)
             .Select(r => r.FieldsJson).FirstOrDefaultAsync(ct) ?? "{}";
-        using var fields = JsonDocument.Parse(fieldsJson);
+        var fields = RequisitionFields.PublicOnly(fieldsJson);
 
         var text = new StringBuilder();
         text.AppendLine(vacancy.Title).AppendLine($"Підрозділ: {vacancy.DepartmentName}");
         if (vacancy.Openings > 1) text.AppendLine($"Кількість місць: {vacancy.Openings}");
         foreach (var (key, heading) in Sections)
         {
-            if (!fields.RootElement.TryGetProperty(key, out var value)) continue;
+            if (!fields.TryGetProperty(key, out var value)) continue;
             List<string> lines = value.ValueKind switch
             {
                 JsonValueKind.String => [value.GetString()!],

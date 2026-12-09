@@ -7,6 +7,9 @@ public static class StageCodes
     public const string Received = "received";
     public const string Hired = "hired";
     public const string Rejected = "rejected";
+
+    /// <summary>Службовий код в історії переходів: заявку знято, бо вакансію закрито. Не є етапом воронки.</summary>
+    public const string Withdrawn = "withdrawn";
 }
 
 /// <summary>Довідник етапів воронки (БВ-10); сідиться міграцією, налаштовується.</summary>

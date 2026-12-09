@@ -74,21 +74,20 @@ public class FilesTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task Infected_file_is_stored_flagged_and_never_served()
+    public async Task Infected_file_is_rejected_with_422_and_neither_stored_nor_linked()
     {
         var (s, candidate) = await WithCandidate();
+        var filesBefore = await fx.Sql<int>("select count(*)::int as \"Value\" from files.file");
+        var linksBefore = await fx.Sql<int>("select count(*)::int as \"Value\" from recruit.candidate_file");
 
         var response = await s.RecruiterEast.PostUpload(Url(candidate, "other"),
             Encoding.ASCII.GetBytes("%PDF-1.4 EICAR-TEST virus"), "virus.pdf", "application/pdf");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var dto = await s.RecruiterEast.Read<JsonNode>(response);
-        dto["scanStatus"]!.GetValue<string>().ShouldBe("infected");
-        var served = await s.RecruiterEast.Get($"/api/v1/files/{dto["fileId"]!.GetValue<Guid>()}");
-        served.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await served.Code()).ShouldBe("file_infected");
-        (await s.Hr.Get($"/api/v1/files/{dto["fileId"]!.GetValue<Guid>()}")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await s.RecruiterEast.Read<JsonNode>(await s.RecruiterEast.Get($"{Api}/candidates/{candidate}")))["files"]![0]!["scanStatus"]!.GetValue<string>().ShouldBe("infected");
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await response.Code()).ShouldBe("file_infected");
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from files.file")).ShouldBe(filesBefore);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from recruit.candidate_file")).ShouldBe(linksBefore);
+        (await s.RecruiterEast.Read<JsonNode>(await s.RecruiterEast.Get($"{Api}/candidates/{candidate}")))["files"]!.AsArray().ShouldBeEmpty();
     }
 
     [Fact]
@@ -150,10 +149,38 @@ public class FilesTests(HrmFixture fx)
         // Прийнятні формати: png, jpg, docx.
         (await s.RecruiterEast.PostUpload(Url(candidate), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A], "scan.png")).StatusCode.ShouldBe(HttpStatusCode.Created);
         (await s.RecruiterEast.PostUpload(Url(candidate), [0xFF, 0xD8, 0xFF, 0xE0, 0x00], "photo.JPG")).StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await s.RecruiterEast.PostUpload(Url(candidate), [0x50, 0x4B, 0x03, 0x04, 0x00], "cv.docx")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await s.RecruiterEast.PostUpload(Url(candidate), Zip("[Content_Types].xml"), "cv.docx")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await s.RecruiterEast.PostUpload(Url(candidate), Zip("mimetype"), "cv.odt")).StatusCode.ShouldBe(HttpStatusCode.Created);
         // Ім'я зі шляхом зводиться до імені файлу.
         var traversal = await s.RecruiterEast.Read<JsonNode>(await s.RecruiterEast.PostUpload(Url(candidate), Slice1Scenario.Pdf("t"), "../../etc/cv.pdf"));
         traversal["name"]!.GetValue<string>().ShouldBe("cv.pdf");
+    }
+
+    [Fact]
+    public async Task Docx_and_odt_must_be_real_zip_containers_with_the_format_marker()
+    {
+        var (s, candidate) = await WithCandidate();
+
+        // PK-сигнатура без справжнього zip, zip без маркера формату й чужий маркер відхиляються.
+        foreach (var (bytes, name) in new (byte[], string)[]
+                 {
+                     ([0x50, 0x4B, 0x03, 0x04, 0x00], "fake.docx"), ([0x50, 0x4B, 0x03, 0x04, 0x00], "fake.odt"),
+                     (Zip("readme.txt"), "plain.docx"), (Zip("mimetype"), "wrong.docx"), (Zip("[Content_Types].xml"), "wrong.odt")
+                 })
+        {
+            var response = await s.RecruiterEast.PostUpload(Url(candidate), bytes, name);
+            response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType, name);
+            (await response.Code()).ShouldBe("file_content_mismatch", name);
+        }
+    }
+
+    internal static byte[] Zip(params string[] entries)
+    {
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var entry in entries)
+                using (var writer = new StreamWriter(zip.CreateEntry(entry).Open())) writer.Write("x");
+        return ms.ToArray();
     }
 
     [Fact]

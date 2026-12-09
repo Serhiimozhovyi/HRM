@@ -80,13 +80,18 @@ public class CandidateTests(HrmFixture fx)
 
         // Рекрутер чужого підрозділу не бачить кандидата й у збігах.
         (await Match(s.RecruiterWest, new { email, fullName = "Oleksandr Shcherbyna" })).ShouldBeEmpty();
-        // Але той самий email не дозволяє створити другого кандидата.
+        // Але той самий email не дозволяє створити другого кандидата; відповідь нейтральна й нічого не розкриває.
         var duplicate = await s.RecruiterWest.Post($"{Api}/candidates", new
         {
             fullName = "Інший", email, phones = Array.Empty<string>(), sourceCode = "work.ua", consentGivenOn = "2026-12-01"
         });
         duplicate.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await duplicate.Code()).ShouldBe("candidate_identity_taken");
+        (await duplicate.Code()).ShouldBe("candidate_possible_duplicate");
+        var body = await duplicate.Content.ReadAsStringAsync();
+        body.ShouldContain("Кандидат з такими контактами може вже бути в базі. Додайте його на вакансію за email або телефоном.");
+        body.ShouldNotContain(id.ToString());
+        body.ShouldNotContain("Щербина");
+        body.ShouldNotContain(email);
     }
 
     [Fact]

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
 import { CandidateMatchDto, RecruitingService } from 'api';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { provideTestI18n } from '../../../../testing/test-providers';
 import { CandidateForm } from './candidate-form';
 
@@ -12,6 +13,7 @@ const MATCH: CandidateMatchDto = {
 describe('CandidateForm — панель збігів', () => {
   const api = {
     listSources: vi.fn(), matchCandidates: vi.fn(), createCandidate: vi.fn(), uploadCandidateFile: vi.fn(), applyCandidate: vi.fn(),
+    applyCandidateByContact: vi.fn(), listVacancies: vi.fn(),
   };
 
   function setup(matches: CandidateMatchDto[], vacancyId?: string) {
@@ -21,6 +23,8 @@ describe('CandidateForm — панель збігів', () => {
     api.createCandidate.mockReturnValue(of({ id: 'c-new' }));
     api.uploadCandidateFile.mockReturnValue(of({}));
     api.applyCandidate.mockReturnValue(of({}));
+    api.applyCandidateByContact.mockReturnValue(of({ id: 'a1', candidateId: 'c-old' }));
+    api.listVacancies.mockReturnValue(of([{ id: 'v-open', title: 'Менеджер', departmentName: 'Схід', status: 'open' }, { id: 'v-closed', title: 'Старий', departmentName: 'Схід', status: 'closed' }]));
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n(), { provide: RecruitingService, useValue: api }] });
     const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const f = TestBed.createComponent(CandidateForm);
@@ -76,5 +80,43 @@ describe('CandidateForm — панель збігів', () => {
     await fill(f, el);
     expect(el.querySelector('[data-test="match-panel"]')).toBeNull();
     expect(api.createCandidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('409 candidate_possible_duplicate: пропонує додати наявного на вакансію за контактом, без даних кандидата', async () => {
+    const { f, el, nav } = setup([]);
+    api.createCandidate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'candidate_possible_duplicate' } })));
+    await fill(f, el);
+    expect(el.querySelector('[data-test="duplicate-panel"]')).not.toBeNull();
+    expect(api.listVacancies).toHaveBeenCalledTimes(1);
+    const options = Array.from(el.querySelectorAll('[data-test="duplicate-vacancy"] option')).map((o) => (o as HTMLOptionElement).value);
+    expect(options).toEqual(['', 'v-open']);
+    const add = () => el.querySelector('[data-test="add-by-contact"]') as HTMLButtonElement;
+    expect(add().disabled).toBe(true);
+
+    const select = el.querySelector('[data-test="duplicate-vacancy"]') as HTMLSelectElement;
+    select.value = 'v-open';
+    select.dispatchEvent(new Event('change'));
+    await f.whenStable();
+    add().click();
+    await f.whenStable();
+    expect(api.applyCandidateByContact).toHaveBeenCalledWith({ id: 'v-open', body: { email: 'o@x.ua', phone: null, sendLetter: true } });
+    expect(nav).toHaveBeenCalledWith(['/recruiting/vacancies', 'v-open']);
+  });
+
+  it('409 з відомою вакансією: додає за контактом одразу, без вибору вакансії', async () => {
+    const { f, el } = setup([], 'v1');
+    api.createCandidate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'candidate_possible_duplicate' } })));
+    await fill(f, el);
+    expect(el.querySelector('[data-test="duplicate-vacancy"]')).toBeNull();
+    (el.querySelector('[data-test="add-by-contact"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    expect(api.applyCandidateByContact).toHaveBeenCalledWith({ id: 'v1', body: { email: 'o@x.ua', phone: null, sendLetter: true } });
+  });
+
+  it('інша помилка 409 панель дубліката не показує', async () => {
+    const { f, el } = setup([]);
+    api.createCandidate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'other' } })));
+    await fill(f, el);
+    expect(el.querySelector('[data-test="duplicate-panel"]')).toBeNull();
   });
 });
