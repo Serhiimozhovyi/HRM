@@ -111,7 +111,7 @@ public sealed class OutboxDispatcher(
             // Окрема область на обробник: збій одного не залишає стану в контексті іншого.
             using var scope = services.CreateScope();
             var idempotency = scope.ServiceProvider.GetRequiredService<IdempotencyScope>();
-            idempotency.Begin(new InboxKey(message.Id, name));
+            idempotency.Begin(new InboxKey(message.Id, name), OwnContexts(implementation));
             var handler = scope.ServiceProvider.GetServices(handlerType).First(h => h!.GetType() == implementation)!;
             try
             {
@@ -131,6 +131,14 @@ public sealed class OutboxDispatcher(
             if (!idempotency.Consumed) await MarkInbox(message.Id, name, ct);
         }
     }
+
+    /// <summary>DbContext-и, які обробник отримує в конструкторі: лише їхній SaveChanges забирає inbox.</summary>
+    private static IReadOnlySet<Type> OwnContexts(Type handler) =>
+        handler.GetConstructors()
+            .SelectMany(c => c.GetParameters())
+            .Select(p => p.ParameterType)
+            .Where(t => typeof(DbContext).IsAssignableFrom(t))
+            .ToHashSet();
 
     private async Task MarkInbox(Guid messageId, string handler, CancellationToken ct)
     {

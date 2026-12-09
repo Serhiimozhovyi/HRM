@@ -315,6 +315,11 @@ namespace Hrm.Modules.Org.Migrations
                         .HasColumnType("character varying(12)")
                         .HasColumnName("tax_id");
 
+                    b.Property<string>("TaxIdHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("tax_id_hash");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -331,6 +336,11 @@ namespace Hrm.Modules.Org.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_person");
+
+                    b.HasIndex("TaxIdHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_person_tax_id_hash")
+                        .HasFilter("tax_id_hash is not null");
 
                     b.HasIndex("Source", "ExtRef")
                         .IsUnique()

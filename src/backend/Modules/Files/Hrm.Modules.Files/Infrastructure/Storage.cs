@@ -83,6 +83,12 @@ public sealed class S3StorageOptions
     public string? SecretKey { get; set; }
     public string Bucket { get; set; } = "hrm-files";
     public bool ForcePathStyle { get; set; } = true;
+
+    /// <summary>
+    /// Створювати бакет, якщо його немає (Hrm.Web, Local). Hrm.Public вимикає: його ключ має доступ лише до об'єктів
+    /// префікса анкети, а не до операцій з бакетом.
+    /// </summary>
+    public bool CreateBucket { get; set; } = true;
 }
 
 public sealed class DiskFileStorage(IOptions<DiskStorageOptions> options) : IFileStorage
@@ -126,6 +132,7 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
 {
     private readonly AmazonS3Client _client;
     private readonly string _bucket;
+    private readonly bool _createBucket;
     private readonly SemaphoreSlim _bucketGate = new(1, 1);
     private bool _bucketReady;
 
@@ -142,6 +149,7 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
         if (!string.IsNullOrWhiteSpace(o.ServiceUrl)) config.ServiceURL = o.ServiceUrl;
         else config.RegionEndpoint = RegionEndpoint.GetBySystemName(o.Region ?? "eu-central-1");
         _bucket = o.Bucket;
+        _createBucket = o.CreateBucket;
         _client = string.IsNullOrWhiteSpace(o.AccessKey)
             ? new AmazonS3Client(config)
             : new AmazonS3Client(new BasicAWSCredentials(o.AccessKey, o.SecretKey), config);
@@ -178,7 +186,7 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
 
     private async Task EnsureBucket(CancellationToken ct)
     {
-        if (_bucketReady) return;
+        if (_bucketReady || !_createBucket) return;
         await _bucketGate.WaitAsync(ct);
         try
         {

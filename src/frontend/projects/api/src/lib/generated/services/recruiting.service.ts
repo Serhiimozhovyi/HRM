@@ -53,6 +53,8 @@ import { listCandidates } from '../fn/recruiting/list-candidates';
 import { ListCandidates$Params } from '../fn/recruiting/list-candidates';
 import { listRequisitions } from '../fn/recruiting/list-requisitions';
 import { ListRequisitions$Params } from '../fn/recruiting/list-requisitions';
+import { listSecurityChecks } from '../fn/recruiting/list-security-checks';
+import { ListSecurityChecks$Params } from '../fn/recruiting/list-security-checks';
 import { listSources } from '../fn/recruiting/list-sources';
 import { ListSources$Params } from '../fn/recruiting/list-sources';
 import { listStages } from '../fn/recruiting/list-stages';
@@ -71,10 +73,13 @@ import { previewLetter } from '../fn/recruiting/preview-letter';
 import { PreviewLetter$Params } from '../fn/recruiting/preview-letter';
 import { PublicationDto } from '../models/publication-dto';
 import { PublicationTextDto } from '../models/publication-text-dto';
+import { recordSecurityCheck } from '../fn/recruiting/record-security-check';
+import { RecordSecurityCheck$Params } from '../fn/recruiting/record-security-check';
 import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
 import { ScorecardDto } from '../models/scorecard-dto';
+import { SecurityCheckDto } from '../models/security-check-dto';
 import { SourceDto } from '../models/source-dto';
 import { StageDto } from '../models/stage-dto';
 import { submitRequisition } from '../fn/recruiting/submit-requisition';
@@ -816,6 +821,60 @@ export class RecruitingService extends BaseService {
     const resp = this.decideApplication$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<DecisionDto>): DecisionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listSecurityChecks()` */
+  static readonly ListSecurityChecksPath = '/api/v1/recruiting/applications/{id}/security-check';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listSecurityChecks()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listSecurityChecks$Response(params: ListSecurityChecks$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<SecurityCheckDto>>> {
+    const obs = listSecurityChecks(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listSecurityChecks$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listSecurityChecks(params: ListSecurityChecks$Params, context?: HttpContext): Observable<Array<SecurityCheckDto>> {
+    const resp = this.listSecurityChecks$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<SecurityCheckDto>>): Array<SecurityCheckDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `recordSecurityCheck()` */
+  static readonly RecordSecurityCheckPath = '/api/v1/recruiting/applications/{id}/security-check';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `recordSecurityCheck()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  recordSecurityCheck$Response(params: RecordSecurityCheck$Params, context?: HttpContext): Observable<StrictHttpResponse<SecurityCheckDto>> {
+    const obs = recordSecurityCheck(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `recordSecurityCheck$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  recordSecurityCheck(params: RecordSecurityCheck$Params, context?: HttpContext): Observable<SecurityCheckDto> {
+    const resp = this.recordSecurityCheck$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<SecurityCheckDto>): SecurityCheckDto => r.body)
     );
   }
 

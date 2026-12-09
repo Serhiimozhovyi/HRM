@@ -52,3 +52,57 @@ public interface IRecruitingJobs
     /// <summary>Публікує події про вакансії, відкриті довше за пороги Settings (по одній на поріг). Повертає кількість.</summary>
     Task<int> NotifyAgedVacancies(CancellationToken ct = default);
 }
+
+/// <summary>Коди етапів воронки, на які реагують інші модулі (довідник сідиться міграцією Recruiting).</summary>
+public static class RecruitingStages
+{
+    public const string SecurityCheck = "security_check";
+    public const string Hired = "hired";
+    public const string Rejected = "rejected";
+
+    /// <summary>
+    /// Не етап воронки, а службовий код події: заявку знято, бо вакансію закрито (статус заявки withdrawn). Подія без листа
+    /// й без сповіщення керівника.
+    /// </summary>
+    public const string Withdrawn = "withdrawn";
+}
+
+/// <summary>Значення <see cref="ApplicationRef.Status"/>.</summary>
+public static class ApplicationStatuses
+{
+    public const string Active = "active";
+    public const string Hired = "hired";
+    public const string Rejected = "rejected";
+    public const string Withdrawn = "withdrawn";
+}
+
+/// <summary>
+/// Заявка кандидата на вакансію без персональних даних: достатньо, щоб прив'язати до неї форму. <see cref="CreatedBy"/> —
+/// автор заявки (область видимості own), <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>.
+/// </summary>
+public sealed record ApplicationRef(
+    Guid ApplicationId, Guid CandidateId, Guid VacancyId, Guid DepartmentId, string VacancyTitle, string DepartmentName,
+    string StageCode, string Status, Guid? CreatedBy = null);
+
+/// <summary>
+/// Пошук заявки за id без перевірки прав: викликач (інший модуль) сам перевіряє дозвіл і область підрозділу
+/// за <see cref="ApplicationRef.DepartmentId"/> і відповідає 404 для чужого.
+/// </summary>
+public interface IApplicationDirectory
+{
+    Task<ApplicationRef?> Get(Guid applicationId, CancellationToken ct = default);
+}
+
+/// <summary>Статус анкети кандидата без змісту: рекрутер і керівник бачать лише його (карта найму).</summary>
+public sealed record QuestionnaireStatusInfo(
+    Guid Id, string Status, DateTimeOffset SentAt, DateTimeOffset? OpenedAt, DateTimeOffset? SubmittedAt, DateTimeOffset? VerifiedAt);
+
+/// <summary>
+/// Порт, який реалізує Candidate Portal: Recruiting показує статус анкети в карті найму, не посилаючись на Portal
+/// (залежність інвертована, граф модулів лишається ациклічним: Portal → Recruiting). Повертає null, якщо анкети немає
+/// або поточний користувач не має права бачити її статус.
+/// </summary>
+public interface IQuestionnaireStatusSource
+{
+    Task<QuestionnaireStatusInfo?> Get(Guid applicationId, CancellationToken ct = default);
+}

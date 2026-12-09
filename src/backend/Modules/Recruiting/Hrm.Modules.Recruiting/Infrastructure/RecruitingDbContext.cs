@@ -20,6 +20,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<ApplicationComment> Comments => Set<ApplicationComment>();
     public DbSet<ManagerDecision> Decisions => Set<ManagerDecision>();
     public DbSet<VacancyPublication> Publications => Set<VacancyPublication>();
+    public DbSet<SecurityCheck> SecurityChecks => Set<SecurityCheck>();
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -143,6 +144,14 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Decision).HasMaxLength(16);
             b.Property(x => x.Comment).HasMaxLength(2000);
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
+            b.HasIndex(x => x.ApplicationId);
+        });
+        modelBuilder.Entity<SecurityCheck>(b =>
+        {
+            b.ToTable("security_check");
+            b.Property(x => x.Conclusion).HasMaxLength(20);
+            b.Property(x => x.Comment).HasMaxLength(2000);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.ApplicationId);
         });
         modelBuilder.Entity<VacancyPublication>(b =>

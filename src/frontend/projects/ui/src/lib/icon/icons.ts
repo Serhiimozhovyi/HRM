@@ -1,5 +1,5 @@
 import {
-  ArrowRight, Bell, Clock, Copy, Download, BriefcaseBusiness, CalendarDays, ChartColumn, Check, ChevronDown, CircleCheck, CircleX,
+  ArrowRight, Bell, Clock, Copy, Download, BriefcaseBusiness, CalendarDays, ChartColumn, Check, ChevronDown, CircleCheck, CircleX, ClipboardList,
   FilePlus, FileText, FileUp, GraduationCap, Heart, House, Info, LogIn, LogOut, Medal, Network,
   Plus, Search, Settings, Shield, ToggleRight, TriangleAlert, Upload, UserCog, Users, X,
   type IconNode,
@@ -19,6 +19,7 @@ export const UI_ICONS = {
   'chevron-down': ChevronDown,
   'circle-check': CircleCheck,
   'circle-x': CircleX,
+  'clipboard-list': ClipboardList,
   'file-plus': FilePlus,
   'file-text': FileText,
   'file-up': FileUp,

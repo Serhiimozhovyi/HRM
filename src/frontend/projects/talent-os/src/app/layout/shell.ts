@@ -53,6 +53,8 @@ export class Shell {
         ...slice('file-text', 'requisitions', '/recruiting/requisitions', PERMISSIONS.requisitionRead),
         ...slice('briefcase', 'vacancies', '/recruiting/vacancies', PERMISSIONS.vacancyRead),
         ...slice('users', 'candidates', '/recruiting/candidates', PERMISSIONS.candidateRead),
+        ...slice('clipboard-list', 'questionnaires', '/portal/questionnaires', PERMISSIONS.questionnaireRead),
+        ...slice('shield', 'securityQueue', '/security/questionnaires', PERMISSIONS.questionnaireSecurity),
         off('calendar', 'interviews'),
       ]),
       g('staff', [

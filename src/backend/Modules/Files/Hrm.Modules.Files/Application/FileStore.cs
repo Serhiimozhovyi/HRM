@@ -7,22 +7,29 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Hrm.Modules.Files.Application;
 
 internal sealed class FileStore(
     FilesDbContext db, IFileStorage storage, IVirusScanner scanner, IFeatureToggles toggles, ISettings settings,
+    IEnumerable<FileUploadRules> uploadRules, IOptions<FilesHostOptions> hostOptions, IHostEnvironment environment,
     TimeProvider time, ILogger<FileStore> logger) : IFileStore
 {
     public const string MaxBytesKey = "files.max-bytes";
     public const string AllowedExtensionsKey = "files.allowed-extensions";
+    private static readonly string[] ScanOptionalEnvironments = ["Local", "Test", "Testing"];
 
     public async Task<StoredFile> Save(FileOwner owner, Stream content, string name, string contentType, CancellationToken ct = default)
     {
+        EnsureOwnerAllowed(owner.Module);
+        var rules = uploadRules.FirstOrDefault(r => string.Equals(r.OwnerModule, owner.Module, StringComparison.Ordinal));
         var safeName = FileRules.SafeName(name);
         var extension = FileRules.ExtensionOf(safeName);
         var allowed = FileRules.ParseAllowed(await settings.Get(AllowedExtensionsKey, FileRules.DefaultAllowedExtensions, ct));
+        if (rules is not null) allowed.IntersectWith(FileRules.ParseAllowed(string.Join(',', rules.AllowedExtensions)));
         if (extension.Length == 0 || !allowed.Contains(extension) || FileRules.ContentTypeFor(extension) is not { } canonicalType)
             throw new AppException("file_type_not_allowed",
                 $"Тип файлу не дозволено. Дозволені: {string.Join(", ", allowed.Where(e => e != "jpeg").Order())}.", StatusCodes.Status415UnsupportedMediaType);
@@ -40,7 +47,22 @@ internal sealed class FileStore(
             throw new AppException("file_content_mismatch", "Вміст файлу не відповідає його розширенню.", StatusCodes.Status415UnsupportedMediaType);
 
         var status = FileScanStatus.Skipped;
-        if (await toggles.IsEnabled(FilesModule.AntivirusFeature.Key, ct))
+        var scan = await toggles.IsEnabled(FilesModule.AntivirusFeature.Key, ct);
+        if (!scan && rules is { RequireScan: true })
+        {
+            // Власник вимагає перевірки (анонімні завантаження кандидата): без антивіруса файл не приймається. Лише Local і
+            // тести дозволяють прийняти його без перевірки — з явним попередженням у журналі.
+            if (!ScanOptionalEnvironments.Contains(environment.EnvironmentName, StringComparer.OrdinalIgnoreCase))
+            {
+                logger.LogError("Антивірус вимкнено (тогл {Toggle}), а власник {Owner} вимагає перевірки: файл відхилено",
+                    FilesModule.AntivirusFeature.Key, owner.Module);
+                throw new AppException("file_scan_unavailable", "Не вдалося перевірити файл антивірусом. Спробуйте пізніше.",
+                    StatusCodes.Status503ServiceUnavailable);
+            }
+            logger.LogWarning("Антивірус вимкнено: файл власника {Owner} прийнято без перевірки (дозволено лише в {Environment})",
+                owner.Module, environment.EnvironmentName);
+        }
+        if (scan)
         {
             buffer.Position = 0;
             ScanResult result;
@@ -80,7 +102,7 @@ internal sealed class FileStore(
 
     public async Task<FileContent> Open(Guid fileId, CancellationToken ct = default)
     {
-        var record = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId, ct)
+        var record = await Visible().AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId, ct)
             ?? throw new NotFoundException("file_not_found", "Файл не знайдено.");
         if (record.ScanStatus == FileScanStatus.Infected)
             throw new AppException("file_infected", "Файл заблоковано антивірусом.", StatusCodes.Status409Conflict);
@@ -88,24 +110,43 @@ internal sealed class FileStore(
     }
 
     public async Task<IReadOnlyList<StoredFile>> Describe(IReadOnlyCollection<Guid> fileIds, CancellationToken ct = default) =>
-        (await db.Files.AsNoTracking().Where(f => fileIds.Contains(f.Id)).ToListAsync(ct))
+        (await Visible().AsNoTracking().Where(f => fileIds.Contains(f.Id)).ToListAsync(ct))
         .Select(f => new StoredFile(f.Id, f.Name, f.ContentType, f.Size, f.Sha256, f.ScanStatus)).ToList();
 
+    /// <summary>
+    /// Спершу об'єкт сховища, потім метадані: збій сховища лишає рядок (виняток іде викликачу, повтор — наступного разу),
+    /// а не «осиротілий» вміст без запису, про який ніхто не знає.
+    /// </summary>
     public async Task Delete(Guid fileId, CancellationToken ct = default)
     {
-        var record = await db.Files.FirstOrDefaultAsync(f => f.Id == fileId, ct);
+        var record = await Visible().FirstOrDefaultAsync(f => f.Id == fileId, ct);
         if (record is null) return;
+        await storage.Delete(record.StorageKey, ct);
         db.Files.Remove(record);
         await db.SaveChangesAsync(ct);
-        await TryDelete(record.StorageKey);
     }
 
     public async Task Reassign(IReadOnlyCollection<Guid> fileIds, FileOwner newOwner, CancellationToken ct = default)
     {
         if (fileIds.Count == 0) return;
-        foreach (var record in await db.Files.Where(f => fileIds.Contains(f.Id)).ToListAsync(ct))
+        EnsureOwnerAllowed(newOwner.Module);
+        foreach (var record in await Visible().Where(f => fileIds.Contains(f.Id)).ToListAsync(ct))
             record.ReassignTo(newOwner.Module, newOwner.Type, newOwner.Id);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Файли модулів-власників, доступних цьому хосту (Files:AllowedOwnerModules); у Hrm.Public ще й RLS у БД.</summary>
+    private IQueryable<FileRecord> Visible()
+    {
+        var owners = hostOptions.Value.AllowedOwnerModules;
+        return owners.Length == 0 ? db.Files : db.Files.Where(f => owners.Contains(f.OwnerModule));
+    }
+
+    private void EnsureOwnerAllowed(string ownerModule)
+    {
+        var owners = hostOptions.Value.AllowedOwnerModules;
+        if (owners.Length > 0 && !owners.Contains(ownerModule, StringComparer.Ordinal))
+            throw new InvalidOperationException($"Хост не працює з файлами модуля {ownerModule} (Files:AllowedOwnerModules).");
     }
 
     private async Task TryDelete(string key)

@@ -6,7 +6,9 @@ import { CommentDto } from '../models/comment-dto';
 import { DecisionDto } from '../models/decision-dto';
 import { HiringCardCandidateDto } from '../models/hiring-card-candidate-dto';
 import { JsonElement } from '../models/json-element';
+import { QuestionnaireStatusInfo } from '../models/questionnaire-status-info';
 import { ScorecardDto } from '../models/scorecard-dto';
+import { SecurityConclusionDto } from '../models/security-conclusion-dto';
 import { TransitionDto } from '../models/transition-dto';
 import { VacancySummaryDto } from '../models/vacancy-summary-dto';
 export interface HiringCardDto {
@@ -15,9 +17,11 @@ export interface HiringCardDto {
   comments: Array<CommentDto>;
   decision: (null | DecisionDto);
   decisions: Array<DecisionDto>;
+  questionnaire: (null | QuestionnaireStatusInfo);
   recruiterName: (string | null);
   requirements: JsonElement;
   scorecards: Array<ScorecardDto>;
+  securityConclusion: (null | SecurityConclusionDto);
   stages: Array<TransitionDto>;
   vacancy: VacancySummaryDto;
 }

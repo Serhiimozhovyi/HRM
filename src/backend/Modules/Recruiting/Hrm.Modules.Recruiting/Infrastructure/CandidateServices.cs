@@ -35,3 +35,19 @@ internal sealed class CandidateContactDirectory(RecruitingDbContext db) : ICandi
         await db.Candidates.AsNoTracking().Where(c => c.Id == candidateId)
             .Select(c => new CandidateContact(c.FullName, c.Email)).FirstOrDefaultAsync(ct);
 }
+
+/// <summary>Прив'язка форм інших модулів до заявки: без ПІБ і контактів, без перевірки прав (їх перевіряє викликач).</summary>
+internal sealed class ApplicationDirectory(RecruitingDbContext db) : IApplicationDirectory
+{
+    public async Task<ApplicationRef?> Get(Guid applicationId, CancellationToken ct = default)
+    {
+        var row = await (from a in db.Applications.AsNoTracking()
+                         join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+                         where a.Id == applicationId
+                         select new { a.Id, a.CandidateId, a.VacancyId, a.DepartmentId, v.Title, v.DepartmentName, a.StageCode, a.Status, a.CreatedBy })
+            .FirstOrDefaultAsync(ct);
+        return row is null ? null
+            : new ApplicationRef(row.Id, row.CandidateId, row.VacancyId, row.DepartmentId, row.Title, row.DepartmentName,
+                row.StageCode, row.Status.ToString().ToLowerInvariant(), row.CreatedBy);
+    }
+}

@@ -84,9 +84,11 @@ public sealed class JobApplication : Entity
 
     /// <summary>
     /// Знімає активну заявку, коли вакансію закрито: статус <see cref="ApplicationStatus.Withdrawn"/>, причина в
-    /// <see cref="RejectReason"/> й історії, без листа й події (етап заявки лишається тим, на якому вона була).
+    /// <see cref="RejectReason"/> й історії, без листа кандидату й сповіщення керівника (етап заявки лишається тим, на якому
+    /// вона була). Подія <see cref="ApplicationStageChanged"/> зі службовим кодом <see cref="RecruitingStages.Withdrawn"/>
+    /// потрібна іншим модулям (Candidate Portal закриває посилання анкети й починає рахувати строк зберігання).
     /// </summary>
-    public StageTransition Withdraw(DateTimeOffset now, Guid? by, string reason)
+    public StageTransition Withdraw(DateTimeOffset now, Guid? by, string reason, StageChangeContext context)
     {
         if (Status != ApplicationStatus.Active)
             throw new AppException("application_not_active", "Заявка вже закрита: етап змінити не можна.", 409);
@@ -95,7 +97,11 @@ public sealed class JobApplication : Entity
         SlaDueAt = null;
         SlaNotifiedAt = null;
         RejectReason = reason;
-        return new StageTransition(Id, from, StageCodes.Withdrawn, now, by, reason, false);
+        var transition = new StageTransition(Id, from, StageCodes.Withdrawn, now, by, reason, false);
+        Raise(new ApplicationStageChanged(
+            Id, transition.Id, CandidateId, VacancyId, DepartmentId, context.VacancyTitle, context.DepartmentName,
+            from, RecruitingStages.Withdrawn, "Знято", null, false, false, null, RecruiterId));
+        return transition;
     }
 
     public void MarkSlaOverdueNotified(DateTimeOffset now, string vacancyTitle, string stageName)
@@ -212,5 +218,34 @@ public sealed class VacancyPublication : Entity
         Site = site.Trim();
         Url = url.Trim();
         PublishedOn = publishedOn;
+    }
+}
+
+public static class SecurityConclusions
+{
+    public const string Recommended = "recommended";
+    public const string NotRecommended = "not_recommended";
+    public const string Conditional = "conditional";
+
+    public static readonly IReadOnlyList<string> All = [Recommended, NotRecommended, Conditional];
+}
+
+/// <summary>
+/// Висновок служби безпеки за заявкою (БВ-21 рекрутингу). Записи не змінюються: новий висновок — новий запис, чинний —
+/// останній. Коментар — лише для ролі security; автор і час — CreatedBy / CreatedAt.
+/// </summary>
+public sealed class SecurityCheck : Entity
+{
+    public Guid ApplicationId { get; private set; }
+    public string Conclusion { get; private set; } = "";
+    [Sensitive] public string? Comment { get; private set; }
+
+    private SecurityCheck() { }
+
+    public SecurityCheck(Guid applicationId, string conclusion, string? comment)
+    {
+        ApplicationId = applicationId;
+        Conclusion = conclusion;
+        Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 }

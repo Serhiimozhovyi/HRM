@@ -25,6 +25,7 @@ builder.Services.AddScoped<OutboxDispatchJob>();
 builder.Services.AddScoped<EmailSendJob>();
 builder.Services.AddScoped<RecruitingSlaJob>();
 builder.Services.AddScoped<VacancyAgeJob>();
+builder.Services.AddScoped<PortalRetentionJob>();
 builder.Services.AddHostedService<RecurringJobsRegistrar>();
 
 await builder.Build().RunAsync();

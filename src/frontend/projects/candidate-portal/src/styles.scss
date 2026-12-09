@@ -1,0 +1,18 @@
+// Кандидатський застосунок: ті самі шрифти (OFL), токени й база з ui; на відміну від talent-os — без мінімальної ширини 1280.
+@use '@fontsource/inter/latin-400.css' as inter-l4;
+@use '@fontsource/inter/latin-500.css' as inter-l5;
+@use '@fontsource/inter/latin-600.css' as inter-l6;
+@use '@fontsource/inter/latin-700.css' as inter-l7;
+@use '@fontsource/inter/cyrillic-400.css' as inter-c4;
+@use '@fontsource/inter/cyrillic-500.css' as inter-c5;
+@use '@fontsource/inter/cyrillic-600.css' as inter-c6;
+@use '@fontsource/inter/cyrillic-700.css' as inter-c7;
+@use '../../ui/src/styles';
+
+// Кандидат заповнює анкету й з телефона: база ui задає min-width десктопа, тут її знімаємо.
+body { min-width: 0; }
+@media (max-width: 640px) {
+  body ui-form-field :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+  body ui-form-field textarea { min-height: 88px; }
+  body .ui-btn { min-height: 44px; }
+}

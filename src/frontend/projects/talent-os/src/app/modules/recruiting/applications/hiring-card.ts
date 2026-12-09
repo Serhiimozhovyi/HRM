@@ -11,6 +11,7 @@ import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
 import { MoveDialog } from '../move-dialog';
 import { SlaBadge } from '../sla';
+import { QuestionnaireCard } from '../../portal/questionnaire-card';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
 const SECTIONS = ['description', 'responsibilities', 'requirements', 'conditions'] as const;
@@ -33,7 +34,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard,
   ],
   template: `
     @if (card(); as c) {
@@ -109,6 +110,10 @@ export function requirementSections(fields: unknown): RequirementSection[] {
             </div>
           </form>
         </section>
+
+        <app-questionnaire-card *hasPermission="perms.questionnaireStatus" [applicationId]="c.application.id"
+                                [info]="c.questionnaire" [security]="c.securityConclusion"
+                                [applicationStatus]="c.application.status" (changed)="load()" />
 
         <section class="card wide">
           <h2>{{ 'hiring.scorecards' | transloco }}</h2>
@@ -231,7 +236,7 @@ export class HiringCard implements OnInit {
     }
   }
 
-  private load(): void { this.api.getApplication({ id: this.id() }).subscribe((c) => this.card.set(c)); }
+  protected load(): void { this.api.getApplication({ id: this.id() }).subscribe((c) => this.card.set(c)); }
 
   protected statusTone(status: string): UiBadgeTone { return status === 'hired' ? 'ok' : status === 'rejected' ? 'bad' : 'accent'; }
   protected entries(scores: Record<string, number | string>): [string, number | string][] { return Object.entries(scores); }
