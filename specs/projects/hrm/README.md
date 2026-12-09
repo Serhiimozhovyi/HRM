@@ -21,7 +21,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 
 | Тека | Що | Документи | Статус |
 |---|---|---|---|
-| [`2026-12-recruiting-ats`](initiatives/2026-12-recruiting-ats/brd.md) | Заявка на підбір, ATS, AI-відбір, календар, листи, карта найму, аналітика | BRD, [TDD зрізу 1](initiatives/2026-12-recruiting-ats/tdd/candidates-pipeline.md) | BRD draft, TDD in-dev |
+| [`2026-12-recruiting-ats`](initiatives/2026-12-recruiting-ats/brd.md) | Заявка на підбір, ATS, AI-відбір, календар, листи, карта найму, аналітика | BRD, [TDD зрізу 1](initiatives/2026-12-recruiting-ats/tdd/candidates-pipeline.md), [TDD зрізу 3](initiatives/2026-12-recruiting-ats/tdd/recruiting-ai.md) | BRD draft, TDD in-dev |
 | [`2026-12-candidate-questionnaire`](initiatives/2026-12-candidate-questionnaire/brd.md) | Електронна анкета кандидата з передачею в 1С | BRD, [TDD зрізу 2](initiatives/2026-12-candidate-questionnaire/tdd/candidate-questionnaire.md) | BRD draft, TDD in-dev |
 | [`2026-12-onboarding-offboarding`](initiatives/2026-12-onboarding-offboarding/brd.md) | Preboarding, робоче місце, випробувальний термін, exit-процес | BRD | draft |
 | [`2026-12-hr-admin-automation`](initiatives/2026-12-hr-admin-automation/brd.md) | Кадрові події, військовий облік, ФОП, якість даних 1С, HR-метрики | BRD | draft |
