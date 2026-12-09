@@ -1,0 +1,29 @@
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { TranslocoService } from '@jsverse/transloco';
+import { UiToastService } from 'ui';
+import { catchError, throwError } from 'rxjs';
+import { AuthService } from '../auth/auth.service';
+
+/** Показує toast із `title` ProblemDetails; 401 → вхід. `/bff/user` керує guard, toast не потрібен. */
+export const errorInterceptor: HttpInterceptorFn = (req, next) => {
+  const toast = inject(UiToastService);
+  const i18n = inject(TranslocoService);
+  const auth = inject(AuthService);
+
+  return next(req).pipe(
+    catchError((err: unknown) => {
+      if (err instanceof HttpErrorResponse && !req.url.startsWith('/bff/user')) {
+        if (err.status === 401) {
+          auth.redirectToLogin(globalThis.location?.pathname ?? '/');
+        } else {
+          const title = (err.error as { title?: string } | null)?.title;
+          const fallback = err.status === 0 ? 'errors.network' : err.status === 403 ? 'errors.forbidden'
+            : err.status === 404 ? 'errors.notFound' : 'errors.generic';
+          toast.error(title || i18n.translate(fallback), (err.error as { detail?: string } | null)?.detail);
+        }
+      }
+      return throwError(() => err);
+    }),
+  );
+};

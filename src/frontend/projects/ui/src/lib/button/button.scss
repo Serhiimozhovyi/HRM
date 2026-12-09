@@ -1,0 +1,27 @@
+:host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--ui-line-2);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: 500 13px var(--ui-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+:host(:hover) { background: var(--ui-bg-3); }
+:host(.ui-btn--sm) { height: 26px; padding: 0 9px; font-size: 12px; }
+:host(.ui-btn--primary) { background: var(--ui-acc); border-color: var(--ui-acc); color: #fff; }
+:host(.ui-btn--primary:hover) { background: var(--ui-acc-hover); border-color: var(--ui-acc-hover); }
+:host(.ui-btn--ghost) { border-color: transparent; background: transparent; color: var(--ui-ink-2); }
+:host(.ui-btn--ghost:hover) { background: var(--ui-bg-3); }
+:host(.ui-btn--danger) { background: var(--ui-bg); border-color: var(--ui-bad); color: var(--ui-bad); }
+:host(.ui-btn--danger:hover) { background: var(--ui-bad-2); }
+:host(:disabled),
+:host([aria-disabled='true']) { opacity: 0.5; cursor: not-allowed; pointer-events: none; }

@@ -1,0 +1,174 @@
+using System.Text.Json;
+using FluentValidation;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Recruiting.Domain;
+using Hrm.Modules.Recruiting.Infrastructure;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Recruiting.Application;
+
+public sealed record RequisitionDto(
+    Guid Id, string Status, Guid StaffingUnitId, Guid DepartmentId, string DepartmentName, string PositionName,
+    decimal? Salary, string? ManagerName, int Headcount, JsonElement Fields, DateTimeOffset CreatedAt,
+    DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionComment)
+{
+    public static RequisitionDto From(Requisition r) => new(
+        r.Id, r.Status.ToString().ToLowerInvariant(), r.StaffingUnitId, r.DepartmentId, r.DepartmentName, r.PositionName,
+        r.Salary, r.ManagerName, r.Headcount, JsonDocument.Parse(r.FieldsJson).RootElement.Clone(), r.CreatedAt,
+        r.SubmittedAt, r.DecidedAt, r.DecisionComment);
+}
+
+public sealed record VacancyDto(
+    Guid Id, Guid RequisitionId, Guid DepartmentId, string DepartmentName, string Title, decimal? Salary,
+    int Openings, string Status, DateTimeOffset OpenedAt);
+
+public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
+
+internal static class ScopeFilter
+{
+    /// <summary>Чужий підрозділ не відрізняється від неіснуючого запису: 404.</summary>
+    public static async Task<Requisition> LoadVisible(
+        RecruitingDbContext db, IDataScope scope, ICurrentUser user, string permission, Guid id, CancellationToken ct)
+    {
+        var requisition = await db.Requisitions.FirstOrDefaultAsync(r => r.Id == id, ct);
+        var allowed = await scope.DepartmentIds(permission, ct);
+        var visible = requisition is not null && (allowed.Allows(requisition.DepartmentId)
+            || (allowed.Own && user.UserId is { } me && requisition.CreatedBy == me));
+        if (!visible)
+            throw new NotFoundException("requisition_not_found", "Заявку не знайдено.");
+        return requisition!;
+    }
+}
+
+public sealed record CreateRequisitionCommand(Guid StaffingUnitId, int Headcount, JsonElement? Fields) : ICommand<RequisitionDto>;
+
+internal sealed class CreateRequisitionValidator : AbstractValidator<CreateRequisitionCommand>
+{
+    public CreateRequisitionValidator() =>
+        RuleFor(x => x.Headcount).InclusiveBetween(1, 100).WithMessage("Кількість осіб має бути від 1 до 100.");
+}
+
+internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirectory org, IDataScope scope)
+    : ICommandHandler<CreateRequisitionCommand, RequisitionDto>
+{
+    public async Task<RequisitionDto> Handle(CreateRequisitionCommand command, CancellationToken ct)
+    {
+        var unit = await org.GetStaffingUnit(command.StaffingUnitId, ct);
+        var allowed = await scope.DepartmentIds(RecruitingPermissions.RequisitionCreate, ct);
+        if (unit is null || !allowed.Allows(unit.DepartmentId))
+            throw new NotFoundException("staffing_unit_not_found", "Штатну одиницю не знайдено.");
+
+        var fields = command.Fields is { ValueKind: JsonValueKind.Object } f ? f.GetRawText() : "{}";
+        var requisition = Requisition.Create(unit, command.Headcount, fields);
+        db.Requisitions.Add(requisition);
+        await db.SaveChangesAsync(ct);
+        return RequisitionDto.From(requisition);
+    }
+}
+
+public sealed record SubmitRequisitionCommand(Guid Id) : ICommand<RequisitionDto>;
+
+internal sealed class SubmitRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user, TimeProvider time)
+    : ICommandHandler<SubmitRequisitionCommand, RequisitionDto>
+{
+    public async Task<RequisitionDto> Handle(SubmitRequisitionCommand command, CancellationToken ct)
+    {
+        var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionSubmit, command.Id, ct);
+        requisition.Submit(user.UserId, time.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return RequisitionDto.From(requisition);
+    }
+}
+
+public sealed record ApproveRequisitionCommand(Guid Id, string? Comment) : ICommand<RequisitionDto>;
+
+internal sealed class ApproveRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user, TimeProvider time)
+    : ICommandHandler<ApproveRequisitionCommand, RequisitionDto>
+{
+    public async Task<RequisitionDto> Handle(ApproveRequisitionCommand command, CancellationToken ct)
+    {
+        var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionApprove, command.Id, ct);
+        var vacancy = requisition.Approve(user.UserId, time.GetUtcNow(), command.Comment);
+        db.Vacancies.Add(vacancy);
+        await db.SaveChangesAsync(ct);
+        return RequisitionDto.From(requisition);
+    }
+}
+
+public sealed record RejectRequisitionCommand(Guid Id, string Comment) : ICommand<RequisitionDto>;
+
+internal sealed class RejectRequisitionValidator : AbstractValidator<RejectRequisitionCommand>
+{
+    public RejectRequisitionValidator() =>
+        RuleFor(x => x.Comment).NotEmpty().WithMessage("Вкажіть причину відхилення.");
+}
+
+internal sealed class RejectRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user, TimeProvider time)
+    : ICommandHandler<RejectRequisitionCommand, RequisitionDto>
+{
+    public async Task<RequisitionDto> Handle(RejectRequisitionCommand command, CancellationToken ct)
+    {
+        var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionApprove, command.Id, ct);
+        requisition.Reject(user.UserId, time.GetUtcNow(), command.Comment);
+        await db.SaveChangesAsync(ct);
+        return RequisitionDto.From(requisition);
+    }
+}
+
+public sealed record GetRequisitionQuery(Guid Id) : IQuery<RequisitionDto>;
+
+internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+    : IQueryHandler<GetRequisitionQuery, RequisitionDto>
+{
+    public async Task<RequisitionDto> Handle(GetRequisitionQuery query, CancellationToken ct) =>
+        RequisitionDto.From(await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct));
+}
+
+/// <summary>Keyset-пагінація за Id (UUIDv7 сортується за часом створення), нові першими.</summary>
+public sealed record ListRequisitionsQuery(string? Cursor, int Limit, string? Status) : IQuery<Page<RequisitionDto>>;
+
+internal sealed class ListRequisitionsHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+    : IQueryHandler<ListRequisitionsQuery, Page<RequisitionDto>>
+{
+    public async Task<Page<RequisitionDto>> Handle(ListRequisitionsQuery query, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(RecruitingPermissions.RequisitionRead, ct);
+        var limit = Math.Clamp(query.Limit, 1, 100);
+        var q = db.Requisitions.AsNoTracking().AsQueryable();
+        if (!allowed.Unrestricted)
+        {
+            var ids = allowed.DepartmentIds.ToList();
+            var me = allowed.Own ? user.UserId : null;
+            q = q.Where(r => ids.Contains(r.DepartmentId) || (me != null && r.CreatedBy == me));
+        }
+        if (Enum.TryParse<RequisitionStatus>(query.Status, true, out var status)) q = q.Where(r => r.Status == status);
+        if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(r => r.Id.CompareTo(after) < 0);
+
+        var rows = await q.OrderByDescending(r => r.Id).Take(limit + 1).ToListAsync(ct);
+        var items = rows.Take(limit).Select(RequisitionDto.From).ToList();
+        return new Page<RequisitionDto>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
+    }
+}
+
+public sealed record ListVacanciesQuery : IQuery<IReadOnlyList<VacancyDto>>;
+
+internal sealed class ListVacanciesHandler(RecruitingDbContext db, IDataScope scope)
+    : IQueryHandler<ListVacanciesQuery, IReadOnlyList<VacancyDto>>
+{
+    public async Task<IReadOnlyList<VacancyDto>> Handle(ListVacanciesQuery query, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(RecruitingPermissions.VacancyRead, ct);
+        var q = db.Vacancies.AsNoTracking().AsQueryable();
+        if (!allowed.Unrestricted)
+        {
+            var ids = allowed.DepartmentIds.ToList();
+            q = q.Where(v => ids.Contains(v.DepartmentId));
+        }
+        var rows = await q.OrderByDescending(v => v.Id).Take(200).ToListAsync(ct);
+        return rows.Select(v => new VacancyDto(v.Id, v.RequisitionId, v.DepartmentId, v.DepartmentName, v.Title,
+            v.Salary, v.Openings, v.Status, v.OpenedAt)).ToList();
+    }
+}

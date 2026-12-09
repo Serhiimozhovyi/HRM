@@ -1,0 +1,91 @@
+{
+  "realm": "hrm-local",
+  "enabled": true,
+  "displayName": "Talent OS (локальний стенд)",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "accessTokenLifespan": 900,
+  "clients": [
+    {
+      "clientId": "hrm-web",
+      "name": "Talent OS Web (BFF)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "hrm-local-dev-secret",
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5080/signin-oidc"
+      ],
+      "webOrigins": [
+        "http://localhost:5080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5080/signout-callback-oidc##http://localhost:5080/"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "profile",
+        "email",
+        "roles"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "username": "recruiter",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Рекрутер",
+      "lastName": "Тестовий",
+      "email": "recruiter@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "recruiter-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "username": "manager",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Керівник",
+      "lastName": "Тестовий",
+      "email": "manager@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "manager-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "username": "hradmin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Кадровик",
+      "lastName": "Тестовий",
+      "email": "hradmin@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "hradmin-dev",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+using System.Text.Json.Nodes;
+using Hrm.Platform.Messaging;
+
+using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.IntegrationTests;
+
+public sealed record OrgTree(Guid Hq, Guid Sales, Guid East, Guid West, Guid Hr, Guid EastUnit, string Source);
+
+public static class Helpers
+{
+    public static async Task<OrgTree> ImportSample(this HrmFixture fx, ApiClient admin, string tag)
+    {
+        var source = $"file:test-{tag}";
+        var response = await admin.PostFile($"/api/v1/org/import?source={source}", OrgWorkbook.Sample(tag + "-"), "org.xlsx");
+        var report = await admin.Read<JsonNode>(response);
+        report["errors"]!.AsArray().ShouldBeEmpty();
+
+        var departments = (await admin.Read<JsonNode>(await admin.Get("/api/v1/org/departments"))).AsArray();
+        Guid Dept(string name) => departments.First(d => d!["name"]!.GetValue<string>() == $"{name} {tag}-")!["id"]!.GetValue<Guid>();
+        var east = Dept("Відділ продажів Схід");
+        var units = (await admin.Read<JsonNode>(await admin.Get($"/api/v1/org/staffing-units?departmentId={east}"))).AsArray();
+        var unit = units.First(u => u!["positionName"]!.GetValue<string>() == "Менеджер з продажу")!["id"]!.GetValue<Guid>();
+        return new OrgTree(Dept("Центральний офіс"), Dept("Комерційний департамент"), east,
+            Dept("Відділ продажів Захід"), Dept("HR-департамент"), unit, source);
+    }
+
+    public static async Task<int> Dispatch(this HrmFixture fx)
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchBatch(CancellationToken.None);
+    }
+
+    public static async Task<T> Sql<T>(this HrmFixture fx, string sql)
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+#pragma warning disable EF1002
+        return (await db.Database.SqlQueryRaw<T>(sql).ToListAsync()).Single();
+#pragma warning restore EF1002
+    }
+
+    public static async Task Exec(this HrmFixture fx, string sql)
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+#pragma warning disable EF1002
+        await db.Database.ExecuteSqlRawAsync(sql);
+#pragma warning restore EF1002
+    }
+}

@@ -1,0 +1,201 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Hrm.Modules.Access.Domain;
+using Hrm.Modules.Access.Infrastructure;
+using Hrm.Modules.Notifications.Infrastructure;
+using Hrm.Modules.Settings.Domain;
+using Hrm.Modules.Settings.Infrastructure;
+using Hrm.Platform.Security;
+using Hrm.Platform.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+using Testcontainers.PostgreSql;
+
+namespace Hrm.IntegrationTests;
+
+public sealed class TestAuthHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string TestScheme = "Test";
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (!Request.Headers.TryGetValue("X-Test-Sub", out var sub)) return Task.FromResult(AuthenticateResult.NoResult());
+        var claims = new List<Claim>
+        {
+            new("sub", sub.ToString()),
+            new("name", Request.Headers["X-Test-Name"].ToString()),
+            new("email", Request.Headers["X-Test-Email"].ToString())
+        };
+        var identity = new ClaimsIdentity(claims, TestScheme, "name", "role");
+        return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), TestScheme)));
+    }
+}
+
+public sealed class FakeEmailTransport : IEmailTransport
+{
+    public List<(string To, string Subject, string Body)> Sent { get; } = [];
+
+    public Task Send(string to, string subject, string body, CancellationToken ct)
+    {
+        lock (Sent) Sent.Add((to, subject, body));
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class HrmFixture : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
+    public WebApplicationFactory<Program> Factory { get; private set; } = null!;
+    public FakeEmailTransport Email { get; } = new();
+
+    public async ValueTask InitializeAsync()
+    {
+        await _db.StartAsync();
+        Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Test");
+            b.UseSetting("ConnectionStrings:Hrm", _db.GetConnectionString());
+            b.UseSetting("Auth:Authority", "http://keycloak.invalid/realms/test");
+            b.UseSetting("Auth:RequireHttpsMetadata", "false");
+            b.ConfigureTestServices(services =>
+            {
+                services.PostConfigure<AuthenticationOptions>(o =>
+                {
+                    o.DefaultScheme = TestAuthHandler.TestScheme;
+                    o.DefaultAuthenticateScheme = TestAuthHandler.TestScheme;
+                    o.DefaultChallengeScheme = TestAuthHandler.TestScheme;
+                });
+                services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.TestScheme, _ => { });
+                services.AddSingleton<IEmailTransport>(Email);
+            });
+        });
+        await MigrationRunner.Run(Factory.Services);
+        await EnableAllToggles();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Factory.DisposeAsync();
+        await _db.DisposeAsync();
+    }
+
+    public async Task EnableAllToggles()
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SettingsDbContext>();
+        var rows = await db.FeatureToggles.ToListAsync();
+        foreach (var f in ModuleCatalog.All.SelectMany(m => m.Features))
+        {
+            var row = rows.FirstOrDefault(r => r.Key == f.Key);
+            if (row is null) db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, true));
+            else row.SetEnabled(true);
+        }
+        await db.SaveChangesAsync();
+    }
+
+    public T Scoped<T>(Func<IServiceProvider, T> use)
+    {
+        using var scope = Factory.Services.CreateScope();
+        return use(scope.ServiceProvider);
+    }
+
+    /// <summary>Створює користувача з роллю й областю напряму в БД (як це зробив би адміністратор).</summary>
+    public async Task<TestUser> CreateUser(string role, ScopeKind scope, Guid? rootDepartmentId, string? name = null)
+    {
+        var sub = Guid.NewGuid().ToString();
+        var displayName = name ?? $"{role}-{sub[..4]}";
+        var email = $"{sub[..8]}@example.test";
+        await using var scope2 = Factory.Services.CreateAsyncScope();
+        var db = scope2.ServiceProvider.GetRequiredService<AccessDbContext>();
+        var user = new AccessUser(sub, displayName, email);
+        db.Users.Add(user);
+        var roleRow = await db.Roles.AsNoTracking().FirstAsync(r => r.Code == role);
+        db.RoleAssignments.Add(new RoleAssignment(user.Id, roleRow.Id, scope, rootDepartmentId));
+        await db.SaveChangesAsync();
+        return new TestUser(sub, displayName, email, user.Id);
+    }
+
+    public ApiClient ClientFor(TestUser user)
+    {
+        var http = Factory.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Test-Sub", user.Subject);
+        http.DefaultRequestHeaders.Add("X-Test-Name", user.Name);
+        http.DefaultRequestHeaders.Add("X-Test-Email", user.Email);
+        return new ApiClient(http);
+    }
+
+    public ApiClient Anonymous() => new(Factory.CreateClient());
+}
+
+public sealed record TestUser(string Subject, string Name, string Email, Guid Id);
+
+[CollectionDefinition("hrm")]
+public sealed class HrmCollection : ICollectionFixture<HrmFixture>;
+
+/// <summary>HTTP-клієнт, який проходить той самий antiforgery-протокол, що й браузер: токен із /bff/user у заголовку.</summary>
+public sealed class ApiClient(HttpClient http)
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
+
+    private bool _tokenSet;
+
+    public HttpClient Http => http;
+
+    public async Task EnsureAntiforgery()
+    {
+        if (_tokenSet) return;
+        var response = await http.GetAsync("/bff/user");
+        response.EnsureSuccessStatusCode();
+        var cookie = response.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("XSRF-TOKEN="));
+        var token = Uri.UnescapeDataString(cookie["XSRF-TOKEN=".Length..].Split(';')[0]);
+        http.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
+        http.DefaultRequestHeaders.Add("X-XSRF-TOKEN", token);
+        _tokenSet = true;
+    }
+
+    public Task<HttpResponseMessage> Get(string url) => http.GetAsync(url);
+
+    public async Task<HttpResponseMessage> Post(string url, object? body = null)
+    {
+        await EnsureAntiforgery();
+        return await http.PostAsJsonAsync(url, body ?? new { }, Json);
+    }
+
+    public async Task<HttpResponseMessage> Put(string url, object body)
+    {
+        await EnsureAntiforgery();
+        return await http.PutAsJsonAsync(url, body, Json);
+    }
+
+    public async Task<HttpResponseMessage> PostFile(string url, byte[] file, string fileName)
+    {
+        await EnsureAntiforgery();
+        using var content = new MultipartFormDataContent();
+        var part = new ByteArrayContent(file);
+        part.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        content.Add(part, "file", fileName);
+        return await http.PostAsync(url, content);
+    }
+
+    public async Task<T> Read<T>(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.ShouldBeTrue($"{(int)response.StatusCode} {response.RequestMessage?.RequestUri}: {text}");
+        return JsonSerializer.Deserialize<T>(text, Json)!;
+    }
+}

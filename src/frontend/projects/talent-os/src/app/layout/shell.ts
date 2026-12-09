@@ -1,0 +1,67 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { RouterOutlet } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { UiAppShell, UiIcon, UiNavGroup, UiNavItem } from 'ui';
+import { AuthService } from '../core/auth/auth.service';
+import { PERMISSIONS } from '../core/permissions';
+import { NotificationBell } from './notification-bell';
+
+@Component({
+  selector: 'app-shell',
+  imports: [UiAppShell, UiIcon, RouterOutlet, NotificationBell, TranslocoPipe],
+  template: `
+    <ui-app-shell [groups]="groups()" [brand]="'app.name' | transloco" [navLabel]="'nav.label' | transloco"
+                  [skipLabel]="'nav.skip' | transloco">
+      <div uiShellTopbar class="topbar">
+        <app-notification-bell />
+        <span class="user">{{ auth.user()?.name }}</span>
+        <a class="logout" href="/bff/logout" [attr.title]="'auth.logout' | transloco">
+          <ui-icon name="log-out" /><span class="ui-sr-only">{{ 'auth.logout' | transloco }}</span>
+        </a>
+      </div>
+      <router-outlet />
+    </ui-app-shell>
+  `,
+  styles: `
+    .topbar { display: contents; }
+    .user { font-size: 13px; color: var(--ui-ink-2); }
+    .logout { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; color: var(--ui-ink-2); }
+    .logout:hover { background: var(--ui-bg-3); }
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Shell {
+  protected readonly auth = inject(AuthService);
+  private readonly i18n = inject(TranslocoService);
+
+  /**
+   * Меню за прототипом. Пункти зрізу активні за наявності дозволу (без нього — приховані);
+   * решта показані неактивними до наступних зрізів.
+   */
+  protected readonly groups = computed<UiNavGroup[]>(() => {
+    const t = (k: string) => this.i18n.translate(k);
+    const soon = t('nav.soon');
+    const off = (icon: UiNavItem['icon'], key: string): UiNavItem =>
+      ({ label: t(`nav.items.${key}`), icon, disabled: true, disabledHint: soon });
+    const slice = (icon: UiNavItem['icon'], key: string, link: string, permission: string): UiNavItem[] =>
+      this.auth.hasPermission(permission) ? [{ label: t(`nav.items.${key}`), icon, link }] : [];
+    const g = (key: string, items: UiNavItem[]): UiNavGroup => ({ label: t(`nav.groups.${key}`), items });
+
+    return [
+      g('work', [{ label: t('nav.items.home'), icon: 'home', link: '/' }, off('bell', 'inbox')]),
+      g('recruiting', [
+        ...slice('file-text', 'requisitions', '/recruiting/requisitions', PERMISSIONS.requisitionRead),
+        off('briefcase', 'vacancies'), off('users', 'candidates'), off('calendar', 'interviews'),
+      ]),
+      g('staff', [
+        ...slice('file-up', 'orgImport', '/org/import', PERMISSIONS.orgImport),
+        off('log-in', 'onboarding'), off('log-out', 'offboarding'), off('file-text', 'events'), off('shield', 'military'),
+      ]),
+      g('people', [off('network', 'manager'), off('graduation', 'development'), off('heart', 'psychology'), off('medal', 'veterans')]),
+      g('analytics', [
+        off('chart', 'reports'),
+        ...slice('toggle', 'toggles', '/admin/toggles', PERMISSIONS.togglesRead),
+      ]),
+    ].filter((grp) => grp.items.length > 0);
+  });
+}

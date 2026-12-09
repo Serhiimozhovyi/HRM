@@ -1,0 +1,36 @@
+using System.Reflection;
+using Hrm.Modules.Access;
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Audit;
+using Hrm.Modules.Audit.Contracts;
+using Hrm.Modules.Notifications;
+using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Org;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Recruiting;
+using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Modules.Settings;
+using Hrm.Modules.Settings.Contracts;
+using Hrm.Platform.Modules;
+using Hrm.Platform.Web;
+
+namespace Hrm.ArchitectureTests;
+
+internal sealed record ModuleAssemblies(string Name, Assembly Implementation, Assembly Contracts);
+
+internal static class Modules
+{
+    public static readonly IReadOnlyList<ModuleAssemblies> All =
+    [
+        new("Access", typeof(AccessModule).Assembly, typeof(IAccessDirectory).Assembly),
+        new("Audit", typeof(AuditModule).Assembly, typeof(Hrm.Modules.Audit.Contracts.AssemblyMarker).Assembly),
+        new("Settings", typeof(SettingsModule).Assembly, typeof(Hrm.Modules.Settings.Contracts.AssemblyMarker).Assembly),
+        new("Org", typeof(OrgModule).Assembly, typeof(IOrgDirectory).Assembly),
+        new("Notifications", typeof(NotificationsModule).Assembly, typeof(IEmailQueueProcessor).Assembly),
+        new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly)
+    ];
+
+    public static Assembly[] Implementations => All.Select(m => m.Implementation).ToArray();
+
+    public static IEnumerable<IModule> Registered => ModuleCatalog.All;
+}

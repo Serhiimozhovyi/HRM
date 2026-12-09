@@ -1,0 +1,40 @@
+@if (rows().length === 0 && !loading()) {
+  <ui-empty-state [title]="emptyTitle()" [description]="emptyDescription()" />
+} @else {
+  <div class="wrap">
+    <table [attr.aria-busy]="loading()">
+      <caption class="ui-sr-only">{{ caption() }}</caption>
+      <thead>
+        <tr>
+          @for (col of columns(); track col.key) {
+            <th scope="col" [style.width]="col.width">{{ col.header }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track $index) {
+          <tr [class.clickable]="clickable()" [attr.tabindex]="clickable() ? 0 : null"
+              (click)="clickable() && rowActivate.emit(row)"
+              (keydown.enter)="clickable() && rowActivate.emit(row)">
+            @for (col of columns(); track col.key) {
+              <td [class.mono]="col.mono">
+                @if (cellMap().get(col.key); as tpl) {
+                  <ng-container [ngTemplateOutlet]="tpl" [ngTemplateOutletContext]="{ $implicit: row }" />
+                } @else {
+                  {{ value(row, col.key) }}
+                }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (hasMore() || loading()) {
+    <div class="more">
+      <button type="button" class="more-btn" [disabled]="loading()" (click)="loadMore.emit()">
+        {{ loading() ? loadingLabel() : loadMoreLabel() }}
+      </button>
+    </div>
+  }
+}

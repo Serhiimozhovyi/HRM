@@ -1,0 +1,62 @@
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+
+namespace Hrm.Modules.Access.Domain;
+
+public sealed class AccessUser : Entity
+{
+    public string KeycloakId { get; private set; } = "";
+    public string Name { get; private set; } = "";
+    public string? Email { get; private set; }
+    public Guid? EmployeeId { get; private set; }
+
+    private AccessUser() { }
+
+    public AccessUser(string keycloakId, string name, string? email)
+    {
+        KeycloakId = keycloakId;
+        Name = name;
+        Email = email;
+    }
+
+    public void UpdateProfile(string name, string? email)
+    {
+        Name = name;
+        Email = email;
+    }
+
+    public void LinkEmployee(Guid employeeId) => EmployeeId = employeeId;
+}
+
+public sealed class Role : Entity
+{
+    public string Code { get; private set; } = "";
+    public string Name { get; private set; } = "";
+    public bool IsSystem { get; private set; }
+
+    private Role() { }
+}
+
+public sealed class RolePermission
+{
+    public Guid RoleId { get; set; }
+    public string PermissionCode { get; set; } = "";
+}
+
+public sealed class RoleAssignment : Entity
+{
+    public Guid UserId { get; private set; }
+    public Guid RoleId { get; private set; }
+    public ScopeKind Scope { get; private set; }
+    public Guid? RootDepartmentId { get; private set; }
+
+    private RoleAssignment() { }
+
+    public RoleAssignment(Guid userId, Guid roleId, ScopeKind scope, Guid? rootDepartmentId)
+    {
+        UserId = userId;
+        RoleId = roleId;
+        Scope = scope;
+        RootDepartmentId = rootDepartmentId;
+    }
+}

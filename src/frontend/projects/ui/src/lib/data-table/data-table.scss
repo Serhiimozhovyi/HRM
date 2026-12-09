@@ -1,0 +1,14 @@
+:host { display: block; }
+.wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { font-weight: 500; color: var(--ui-mute); font-size: 12px; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--ui-line); white-space: nowrap; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--ui-line); vertical-align: middle; }
+td.mono { font-family: var(--ui-mono); font-size: 12px; }
+tr:last-child td { border-bottom: 0; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: var(--ui-bg-2); }
+tr:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ui-acc); }
+.more { display: flex; justify-content: center; padding: 12px 0 4px; }
+.more-btn { height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--ui-line-2); background: var(--ui-bg); color: var(--ui-ink); font: 500 13px var(--ui-sans); cursor: pointer; }
+.more-btn:hover:not(:disabled) { background: var(--ui-bg-3); }
+.more-btn:disabled { opacity: 0.6; cursor: progress; }

@@ -1,0 +1,69 @@
+namespace Hrm.Platform.Security;
+
+public enum ScopeKind { Own, Subtree, Enterprise, All }
+
+/// <summary>Призначення ролі: набір дозволів ролі, область й корінь області (підрозділ).</summary>
+public sealed record RoleGrant(
+    string RoleCode, IReadOnlySet<string> Permissions, ScopeKind Scope, Guid? RootDepartmentId);
+
+public sealed record UserAccess(
+    Guid UserId, string Subject, string Name, string? Email, Guid? EmployeeId, IReadOnlyList<RoleGrant> Grants)
+{
+    public IReadOnlySet<string> Permissions { get; } =
+        Grants.SelectMany(g => g.Permissions).ToHashSet(StringComparer.Ordinal);
+}
+
+public interface ICurrentUser
+{
+    bool IsAuthenticated { get; }
+    Guid? UserId { get; }
+    Guid? EmployeeId { get; }
+    string Name { get; }
+    IReadOnlySet<string> Permissions { get; }
+    IReadOnlyList<RoleGrant> Grants { get; }
+    bool Has(string permission);
+}
+
+/// <summary>Реалізація в Access: знаходить (або створює) користувача за sub із Keycloak і збирає його права.</summary>
+public interface IAccessResolver
+{
+    Task<UserAccess> Resolve(string subject, string name, string? email, CancellationToken ct);
+}
+
+/// <summary>Підрозділи, доступні користувачу для дозволу. Unrestricted — без обмеження за підрозділом.</summary>
+public sealed record DepartmentScope(bool Unrestricted, IReadOnlySet<Guid> DepartmentIds, bool Own)
+{
+    public static readonly DepartmentScope None = new(false, new HashSet<Guid>(), false);
+
+    public bool Allows(Guid departmentId) => Unrestricted || DepartmentIds.Contains(departmentId);
+}
+
+public interface IDataScope
+{
+    Task<DepartmentScope> DepartmentIds(string permission, CancellationToken ct = default);
+}
+
+public sealed class CurrentUser : ICurrentUser
+{
+    private UserAccess? _access;
+
+    public bool IsAuthenticated => _access is not null;
+    public Guid? UserId => _access?.UserId;
+    public Guid? EmployeeId => _access?.EmployeeId;
+    public string Name => _access?.Name ?? "system";
+    public IReadOnlySet<string> Permissions => _access?.Permissions ?? new HashSet<string>();
+    public IReadOnlyList<RoleGrant> Grants => _access?.Grants ?? [];
+    public bool Has(string permission) => Permissions.Contains(permission);
+
+    public void Set(UserAccess access) => _access = access;
+}
+
+public interface ICorrelation
+{
+    string Id { get; }
+}
+
+public sealed class Correlation : ICorrelation
+{
+    public string Id { get; } = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
+}

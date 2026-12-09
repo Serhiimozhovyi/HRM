@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Talent OS: збірка й перевірка. Використання: ./build.sh verify | backend | frontend | up
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKEND="$ROOT/src/backend"
+FRONTEND="$ROOT/src/frontend"
+
+backend() {
+  (cd "$BACKEND" && dotnet restore Hrm.slnx && dotnet build Hrm.slnx --no-restore -warnaserror \
+    && dotnet test --solution Hrm.slnx --no-build)
+}
+
+frontend() {
+  if [ ! -d "$FRONTEND" ]; then
+    echo "src/frontend відсутній, крок фронтенду пропущено"
+    return 0
+  fi
+  (cd "$FRONTEND" && npm ci && npm run lint --if-present && npm test && npm run build)
+}
+
+up() {
+  docker compose -f "$ROOT/deploy/local/docker-compose.yml" up -d --wait postgres mailpit keycloak
+  (cd "$BACKEND" && ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local dotnet run --project Hosts/Hrm.Migrator)
+}
+
+case "${1:-}" in
+  verify) backend; frontend ;;
+  backend) backend ;;
+  frontend) frontend ;;
+  up) up ;;
+  *) echo "Використання: $0 verify|backend|frontend|up" >&2; exit 2 ;;
+esac
