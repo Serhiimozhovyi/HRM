@@ -44,6 +44,21 @@ internal sealed class SmtpEmailTransport(IOptions<SmtpOptions> options) : IEmail
     }
 }
 
+/// <summary>Знеособлений опис помилки відправлення: тип винятку й код SMTP, без тексту повідомлення (там адреси).</summary>
+internal static class EmailErrors
+{
+    public static string Describe(Exception ex) => ex switch
+    {
+        SmtpCommandException c => $"SMTP відхилив лист: {c.StatusCode} ({c.ErrorCode})",
+        SmtpProtocolException => "Помилка протоколу SMTP",
+        AuthenticationException => "Помилка автентифікації SMTP",
+        MailKit.ServiceNotConnectedException or MailKit.ServiceNotAuthenticatedException => "Немає з'єднання з SMTP",
+        System.Net.Sockets.SocketException or IOException => "SMTP недоступний",
+        FormatException or ParseException => "Некоректна адреса одержувача",
+        _ => $"Помилка відправлення: {ex.GetType().Name}"
+    };
+}
+
 internal sealed class EmailQueueProcessor(
     NotificationsDbContext db, IEmailTransport transport, TimeProvider time, ILogger<EmailQueueProcessor> logger)
     : IEmailQueueProcessor
@@ -66,8 +81,10 @@ internal sealed class EmailQueueProcessor(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "Не вдалося надіслати лист {EmailId}", item.Id);
-                item.MarkFailed(ex.Message, MaxAttempts, time.GetUtcNow());
+                // Повідомлення винятку SMTP містить адресу одержувача: у журнал і БД йде лише знеособлений опис.
+                var reason = EmailErrors.Describe(ex);
+                logger.LogWarning("Не вдалося надіслати лист {EmailId}: {Reason}", item.Id, reason);
+                item.MarkFailed(reason, MaxAttempts, time.GetUtcNow());
             }
             await db.SaveChangesAsync(ct);
         }

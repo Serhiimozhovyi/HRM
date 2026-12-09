@@ -23,6 +23,8 @@ builder.Services.AddHangfire(c => c
 builder.Services.AddHangfireServer();
 builder.Services.AddScoped<OutboxDispatchJob>();
 builder.Services.AddScoped<EmailSendJob>();
+builder.Services.AddScoped<RecruitingSlaJob>();
+builder.Services.AddScoped<VacancyAgeJob>();
 builder.Services.AddHostedService<RecurringJobsRegistrar>();
 
 await builder.Build().RunAsync();

@@ -1,5 +1,5 @@
 import {
-  Bell, BriefcaseBusiness, CalendarDays, ChartColumn, Check, ChevronDown, CircleCheck, CircleX,
+  ArrowRight, Bell, Clock, Copy, Download, BriefcaseBusiness, CalendarDays, ChartColumn, Check, ChevronDown, CircleCheck, CircleX,
   FilePlus, FileText, FileUp, GraduationCap, Heart, House, Info, LogIn, LogOut, Medal, Network,
   Plus, Search, Settings, Shield, ToggleRight, TriangleAlert, Upload, UserCog, Users, X,
   type IconNode,
@@ -7,7 +7,11 @@ import {
 
 /** Реєстр іконок Lucide (ISC). Додаючи іконку — додайте її тут, щоб вона потрапила в збірку. */
 export const UI_ICONS = {
+  'arrow-right': ArrowRight,
   bell: Bell,
+  clock: Clock,
+  copy: Copy,
+  download: Download,
   briefcase: BriefcaseBusiness,
   calendar: CalendarDays,
   chart: ChartColumn,

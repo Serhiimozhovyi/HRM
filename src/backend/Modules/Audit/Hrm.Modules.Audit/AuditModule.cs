@@ -1,3 +1,4 @@
+using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Audit.Endpoints;
 using Hrm.Modules.Audit.Infrastructure;
 using Hrm.Platform.Messaging;
@@ -22,6 +23,8 @@ public sealed class AuditModule : ModuleBase
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddHrmDbContext<AuditDbContext>(configuration, Schema);
+        services.AddHttpContextAccessor();
+        services.AddScoped<IAccessLog, Application.AccessLog>();
         services.AddHandlersFrom(typeof(AuditModule).Assembly);
     }
 

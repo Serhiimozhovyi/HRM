@@ -1,5 +1,7 @@
-# Локальний стенд Talent OS: PostgreSQL, Keycloak з тестовим realm hrm-local, Mailpit.
+# Локальний стенд Talent OS: PostgreSQL, Keycloak з тестовим realm hrm-local, Mailpit, MinIO (файли).
 # Підйом: ./build.sh up (піднімає контейнери й застосовує міграції).
+# ClamAV (великий образ, довгий перший старт) — лише за профілем antivirus:
+#   docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wait clamav
 name: talent-os-local
 
 services:
@@ -38,5 +40,41 @@ services:
       - "1025:1025"
       - "8025:8025"
 
+  # S3-сумісне сховище файлів (резюме кандидатів). Бакет hrm-files застосунок створює сам при першому завантаженні.
+  # Ключі лише для цього стенду й збігаються з Files:S3 у appsettings.Local.json.
+  minio:
+    image: quay.io/minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: hrm-local
+      MINIO_ROOT_PASSWORD: hrm-local-dev-secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Антивірус для тогла files.antivirus. Без профілю не запускається: застосунок працює зі статусом файлу skipped.
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: ["antivirus"]
+    ports:
+      - "3310:3310"
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 120s
+
 volumes:
   postgres-data:
+  minio-data:
+  clamav-data:

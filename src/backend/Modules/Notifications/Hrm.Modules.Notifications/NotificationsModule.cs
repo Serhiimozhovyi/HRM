@@ -1,3 +1,4 @@
+using Hrm.Modules.Notifications.Application;
 using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Notifications.Endpoints;
 using Hrm.Modules.Notifications.Infrastructure;
@@ -31,6 +32,7 @@ public sealed class NotificationsModule : ModuleBase
         services.Configure<SmtpOptions>(configuration.GetSection("Smtp"));
         services.TryAddScoped<IEmailTransport, SmtpEmailTransport>();
         services.AddScoped<IEmailQueueProcessor, EmailQueueProcessor>();
+        services.AddScoped<ILetterRenderer, LetterRenderer>();
         services.AddHandlersFrom(typeof(NotificationsModule).Assembly);
     }
 

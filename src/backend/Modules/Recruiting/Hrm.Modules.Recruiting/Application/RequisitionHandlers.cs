@@ -49,8 +49,15 @@ public sealed record CreateRequisitionCommand(Guid StaffingUnitId, int Headcount
 
 internal sealed class CreateRequisitionValidator : AbstractValidator<CreateRequisitionCommand>
 {
-    public CreateRequisitionValidator() =>
+    public CreateRequisitionValidator()
+    {
         RuleFor(x => x.Headcount).InclusiveBetween(1, 100).WithMessage("Кількість осіб має бути від 1 до 100.");
+        RuleFor(x => x.Fields).Custom((fields, context) =>
+        {
+            foreach (var (field, message) in RequisitionFields.Validate(fields))
+                context.AddFailure(field, message);
+        });
+    }
 }
 
 internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirectory org, IDataScope scope)

@@ -95,8 +95,15 @@ public sealed class Vacancy : Entity
     public string DepartmentName { get; private set; } = "";
     [Sensitive] public decimal? Salary { get; private set; }
     public int Openings { get; private set; }
-    public string Status { get; private set; } = "open";
+
+    /// <summary>Скільки місць уже заповнено; змінюється разом із наймом в одній транзакції (xmin серіалізує паралельні найми).</summary>
+    public int HiredCount { get; private set; }
+    public string Status { get; private set; } = VacancyStatus.Open;
     public DateTimeOffset OpenedAt { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
+
+    /// <summary>Найвищий поріг «вакансія відкрита N днів», про який уже повідомили.</summary>
+    public int AgeNotifiedDays { get; private set; }
 
     private Vacancy() { }
 
@@ -110,4 +117,40 @@ public sealed class Vacancy : Entity
         Openings = requisition.Headcount;
         OpenedAt = now;
     }
+
+    public bool IsOpen => Status == VacancyStatus.Open;
+
+    /// <summary>Закривається, коли кількість найнятих досягла кількості ставок.</summary>
+    public void Close(DateTimeOffset now)
+    {
+        Status = VacancyStatus.Closed;
+        ClosedAt = now;
+    }
+
+    /// <summary>
+    /// Реєструє найм: збільшує лічильник (рядок вакансії завжди оновлюється, тому паралельний найм отримає конфлікт xmin)
+    /// і закриває вакансію, коли місця закінчилися. Повертає true, якщо вакансію щойно закрито.
+    /// </summary>
+    public bool RegisterHire(DateTimeOffset now)
+    {
+        if (!IsOpen) throw new AppException("vacancy_closed", "Вакансію закрито: усі місця заповнено.", 409);
+        if (HiredCount >= Openings) throw new AppException("vacancy_filled", "Усі місця за вакансією вже заповнено.", 409);
+        HiredCount++;
+        if (HiredCount < Openings) return false;
+        Close(now);
+        return true;
+    }
+
+    public void MarkAgeNotified(int days)
+    {
+        if (days <= AgeNotifiedDays) return;
+        AgeNotifiedDays = days;
+        Raise(new VacancyAgeThresholdReached(Id, DepartmentId, Title, DepartmentName, days));
+    }
+}
+
+public static class VacancyStatus
+{
+    public const string Open = "open";
+    public const string Closed = "closed";
 }

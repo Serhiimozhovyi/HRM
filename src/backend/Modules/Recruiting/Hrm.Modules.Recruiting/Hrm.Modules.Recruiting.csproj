@@ -3,6 +3,9 @@
     <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
     <ProjectReference Include="../Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
     <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+    <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
+    <ProjectReference Include="../../Files/Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
+    <ProjectReference Include="../../Notifications/Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
 

@@ -6,5 +6,6 @@ export { AuditService } from './services/audit.service';
 export { AccessService } from './services/access.service';
 export { SettingsService } from './services/settings.service';
 export { OrgService } from './services/org.service';
+export { FilesService } from './services/files.service';
 export { NotificationsService } from './services/notifications.service';
 export { RecruitingService } from './services/recruiting.service';

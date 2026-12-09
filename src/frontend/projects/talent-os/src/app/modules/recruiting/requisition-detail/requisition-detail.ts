@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -8,6 +8,7 @@ import { UiButton, UiFormField, UiPageHeader, UiToastService } from 'ui';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
+import { requirementSections } from '../applications/hiring-card';
 import { RequisitionStatusBadge } from '../requisition-status-badge';
 
 @Component({
@@ -33,6 +34,16 @@ export class RequisitionDetail implements OnInit {
   protected readonly busy = signal(false);
   protected readonly rejecting = signal(false);
   protected readonly reason = new FormControl('', { nonNullable: true });
+  protected readonly sections = computed(() => requirementSections(this.requisition()?.fields));
+  /** Поля БВ-1: тип вакансії, очікувана дата повернення, потреба в бронюванні. */
+  protected readonly meta = computed(() => {
+    const f = (this.requisition()?.fields ?? {}) as Record<string, unknown>;
+    return {
+      vacancyType: typeof f['vacancyType'] === 'string' ? (f['vacancyType'] as string) : null,
+      expectedReturnDate: typeof f['expectedReturnDate'] === 'string' ? (f['expectedReturnDate'] as string) : null,
+      reservationNeeded: typeof f['reservationNeeded'] === 'boolean' ? (f['reservationNeeded'] as boolean) : null,
+    };
+  });
 
   ngOnInit(): void {
     this.api.getRequisition({ id: this.id() }).subscribe((r) => this.requisition.set(r));

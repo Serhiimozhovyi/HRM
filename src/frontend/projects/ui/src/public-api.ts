@@ -14,3 +14,4 @@ export * from './lib/switch/switch';
 export * from './lib/data-table/data-table';
 export * from './lib/toast/toast';
 export * from './lib/app-shell/app-shell';
+export * from './lib/dialog/dialog';

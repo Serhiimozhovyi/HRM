@@ -8,6 +8,29 @@ import { UiButton, UiFormField, UiPageHeader, UiToastService } from 'ui';
 import { UahPipe } from '../../../core/format/format.pipes';
 import { TranslocoService } from '@jsverse/transloco';
 
+export type VacancyType = 'permanent' | 'temporary' | 'maternity' | 'replacement_of_mobilized';
+export const VACANCY_TYPES: VacancyType[] = ['permanent', 'temporary', 'maternity', 'replacement_of_mobilized'];
+
+const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+/** Поля БВ-1 для jsonb `fields`: текстові блоки (списки — рядками), тип вакансії, дата повернення, бронювання. */
+export function buildFields(v: {
+  comment: string; description: string; responsibilities: string; requirements: string; conditions: string;
+  vacancyType: VacancyType; expectedReturnDate: string; reservationNeeded: boolean;
+}): Record<string, unknown> {
+  const fields: Record<string, unknown> = {
+    description: v.description.trim(),
+    vacancyType: v.vacancyType,
+    reservationNeeded: v.reservationNeeded,
+  };
+  if (v.comment.trim()) fields['comment'] = v.comment.trim();
+  if (lines(v.responsibilities).length) fields['responsibilities'] = lines(v.responsibilities);
+  if (lines(v.requirements).length) fields['requirements'] = lines(v.requirements);
+  if (v.conditions.trim()) fields['conditions'] = v.conditions.trim();
+  if (v.vacancyType !== 'permanent' && v.expectedReturnDate) fields['expectedReturnDate'] = v.expectedReturnDate;
+  return fields;
+}
+
 @Component({
   selector: 'app-requisition-create',
   imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, UahPipe],
@@ -28,7 +51,19 @@ export class RequisitionCreate implements OnInit {
     staffingUnitId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     headcount: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1), Validators.max(100)] }),
     comment: new FormControl('', { nonNullable: true }),
+    description: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(4000)] }),
+    responsibilities: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(4000)] }),
+    requirements: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(4000)] }),
+    conditions: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(4000)] }),
+    vacancyType: new FormControl<VacancyType>('permanent', { nonNullable: true, validators: [Validators.required] }),
+    expectedReturnDate: new FormControl('', { nonNullable: true }),
+    reservationNeeded: new FormControl(false, { nonNullable: true }),
   });
+
+  protected readonly vacancyTypes = VACANCY_TYPES;
+  private readonly vacancyType = toSignal(this.form.controls.vacancyType.valueChanges, { initialValue: 'permanent' as VacancyType });
+  /** Для тимчасової, декретної вакансії й заміщення мобілізованого очікувана дата повернення обов'язкова (БВ-1). */
+  protected readonly needsReturnDate = computed(() => this.vacancyType() !== 'permanent');
 
   protected readonly departments = signal<DepartmentDto[]>([]);
   protected readonly units = signal<StaffingUnitDto[]>([]);
@@ -48,17 +83,26 @@ export class RequisitionCreate implements OnInit {
     });
   }
 
-  protected err(name: 'departmentId' | 'staffingUnitId' | 'headcount'): string {
+  protected err(name: 'departmentId' | 'staffingUnitId' | 'headcount' | 'description' | 'requirements'): string {
     const c = this.form.controls[name];
     return c.touched && c.invalid ? this.i18n.translate('requisitions.form.required') : '';
+  }
+
+  protected returnDateErr(): string {
+    const c = this.form.controls.expectedReturnDate;
+    return this.needsReturnDate() && c.touched && !c.value ? this.i18n.translate('requisitions.form.required') : '';
   }
 
   protected submit(): void {
     this.form.markAllAsTouched();
     if (this.form.invalid || this.saving()) return;
-    const { staffingUnitId, headcount, comment } = this.form.getRawValue();
+    const v = this.form.getRawValue();
+    if (v.vacancyType !== 'permanent' && !v.expectedReturnDate) {
+      this.form.controls.expectedReturnDate.markAsTouched();
+      return;
+    }
     this.saving.set(true);
-    this.requisitions.createRequisition({ body: { staffingUnitId, headcount, fields: comment ? { comment } : null } }).subscribe({
+    this.requisitions.createRequisition({ body: { staffingUnitId: v.staffingUnitId, headcount: v.headcount, fields: buildFields(v) } }).subscribe({
       next: (r) => {
         this.toast.success(this.i18n.translate('requisitions.form.created'));
         void this.router.navigate(['/recruiting/requisitions', r.id]);
