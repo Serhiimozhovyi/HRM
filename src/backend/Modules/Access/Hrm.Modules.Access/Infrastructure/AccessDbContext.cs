@@ -46,6 +46,7 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             b.HasOne<AccessUser>().WithMany().HasForeignKey(x => x.UserId);
             b.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId);
             b.HasIndex(x => x.UserId);
+            b.HasIndex(x => new { x.UserId, x.RoleId, x.Scope, x.RootDepartmentId }).IsUnique().AreNullsDistinct(false);
         });
     }
 }

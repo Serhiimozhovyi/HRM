@@ -67,4 +67,20 @@ public class RequisitionTests
         r.Status.ShouldBe(RequisitionStatus.Rejected);
         Should.Throw<AppException>(() => r.Approve(null, Now, null));
     }
+
+    [Fact]
+    public void Author_cannot_approve_or_reject_own_requisition()
+    {
+        var me = Guid.NewGuid();
+        var r = Requisition.Create(Unit, 1, "{}");
+        r.CreatedBy = me;
+        r.Submit(me, Now);
+
+        Should.Throw<AppException>(() => r.Approve(me, Now, null)).Code.ShouldBe("self_approval");
+        var rejected = Should.Throw<AppException>(() => r.Reject(me, Now, "ні"));
+        rejected.Code.ShouldBe("self_approval");
+        rejected.Status.ShouldBe(409);
+        r.Approve(Guid.NewGuid(), Now, null);
+        r.Status.ShouldBe(RequisitionStatus.Approved);
+    }
 }

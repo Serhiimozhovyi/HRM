@@ -37,7 +37,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             b.Property(x => x.Status).HasMaxLength(16);
             b.Property(x => x.DedupeKey).HasMaxLength(200);
             b.HasIndex(x => new { x.ToEmail, x.DedupeKey }).IsUnique();
-            b.HasIndex(x => x.Status);
+            b.HasIndex(x => new { x.Status, x.NextAttemptAt });
         });
     }
 }

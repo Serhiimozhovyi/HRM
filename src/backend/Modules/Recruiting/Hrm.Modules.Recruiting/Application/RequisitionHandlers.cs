@@ -35,8 +35,10 @@ internal static class ScopeFilter
     {
         var requisition = await db.Requisitions.FirstOrDefaultAsync(r => r.Id == id, ct);
         var allowed = await scope.DepartmentIds(permission, ct);
+        // Власна область (Own) дає лише читання й подання; рішення за заявкою — тільки за підрозділом.
+        var ownCounts = allowed.Own && permission != RecruitingPermissions.RequisitionApprove;
         var visible = requisition is not null && (allowed.Allows(requisition.DepartmentId)
-            || (allowed.Own && user.UserId is { } me && requisition.CreatedBy == me));
+            || (ownCounts && user.UserId is { } me && requisition.CreatedBy == me));
         if (!visible)
             throw new NotFoundException("requisition_not_found", "Заявку не знайдено.");
         return requisition!;
@@ -103,7 +105,14 @@ public sealed record RejectRequisitionCommand(Guid Id, string Comment) : IComman
 internal sealed class RejectRequisitionValidator : AbstractValidator<RejectRequisitionCommand>
 {
     public RejectRequisitionValidator() =>
-        RuleFor(x => x.Comment).NotEmpty().WithMessage("Вкажіть причину відхилення.");
+        RuleFor(x => x.Comment).NotEmpty().WithMessage("Вкажіть причину відхилення.")
+            .MaximumLength(2000).WithMessage("Коментар не може бути довшим за 2000 символів.");
+}
+
+internal sealed class ApproveRequisitionValidator : AbstractValidator<ApproveRequisitionCommand>
+{
+    public ApproveRequisitionValidator() =>
+        RuleFor(x => x.Comment).MaximumLength(2000).WithMessage("Коментар не може бути довшим за 2000 символів.");
 }
 
 internal sealed class RejectRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user, TimeProvider time)

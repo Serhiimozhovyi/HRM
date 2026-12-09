@@ -24,9 +24,16 @@ public interface ICurrentUser
     bool Has(string permission);
 }
 
-/// <summary>Реалізація в Access: знаходить (або створює) користувача за sub із Keycloak і збирає його права.</summary>
+/// <summary>Реалізація в Access: збирає права користувача за sub із Keycloak.</summary>
 public interface IAccessResolver
 {
+    /// <summary>Створює користувача при першому вході й оновлює профіль (виклик при вході через OIDC).</summary>
+    Task<UserAccess> Provision(string subject, string name, string? email, CancellationToken ct);
+
+    /// <summary>Користувач існує й не деактивований (періодична перевірка сесії).</summary>
+    Task<bool> IsActive(string subject, CancellationToken ct);
+
+    /// <summary>Лише читає (на кожному запиті); якщо запису ще немає, безпечно створює його.</summary>
     Task<UserAccess> Resolve(string subject, string name, string? email, CancellationToken ct);
 }
 

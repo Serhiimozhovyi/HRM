@@ -11,10 +11,15 @@ namespace Hrm.Platform.Persistence;
 /// <summary>
 /// Заповнює службові поля, пише аудит і outbox у тій самій транзакції, що й зміну.
 /// </summary>
-public sealed class HrmSaveChangesInterceptor(TimeProvider time, ICurrentUser user, ICorrelation correlation)
+public sealed class HrmSaveChangesInterceptor(
+    TimeProvider time, ICurrentUser user, ICorrelation correlation, IdempotencyScope idempotency)
     : SaveChangesInterceptor
 {
     private static readonly Dictionary<PropertyInfo, bool> SensitiveCache = new();
+
+    /// <summary>Рядки, додані Apply для поточного SaveChanges; при збої їх прибираємо, щоб повтор не дублював.</summary>
+    private readonly Dictionary<DbContext, List<object>> _added = [];
+    private readonly HashSet<DbContext> _consumedInbox = [];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -31,15 +36,39 @@ public sealed class HrmSaveChangesInterceptor(TimeProvider time, ICurrentUser us
 
     public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        ClearEvents(eventData.Context);
+        Completed(eventData.Context);
         return result;
     }
 
     public override ValueTask<int> SavedChangesAsync(
         SaveChangesCompletedEventData eventData, int result, CancellationToken ct = default)
     {
-        ClearEvents(eventData.Context);
+        Completed(eventData.Context);
         return ValueTask.FromResult(result);
+    }
+
+    public override void SaveChangesFailed(DbContextErrorEventData eventData) => Rollback(eventData.Context);
+
+    public override Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken ct = default)
+    {
+        Rollback(eventData.Context);
+        return Task.CompletedTask;
+    }
+
+    private void Completed(DbContext? db)
+    {
+        if (db is null) return;
+        _added.Remove(db);
+        _consumedInbox.Remove(db);
+        ClearEvents(db);
+    }
+
+    private void Rollback(DbContext? db)
+    {
+        if (db is null) return;
+        if (_added.Remove(db, out var rows))
+            foreach (var row in rows) db.Entry(row).State = EntityState.Detached;
+        if (_consumedInbox.Remove(db)) idempotency.Consumed = false;
     }
 
     private static void ClearEvents(DbContext? db)
@@ -56,6 +85,7 @@ public sealed class HrmSaveChangesInterceptor(TimeProvider time, ICurrentUser us
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .ToList();
         var audit = new List<AuditEntry>();
+        var added = new List<object>();
 
         foreach (var entry in entries)
         {
@@ -72,9 +102,25 @@ public sealed class HrmSaveChangesInterceptor(TimeProvider time, ICurrentUser us
             audit.Add(ToAudit(db, entry, now));
 
             foreach (var evt in entry.Entity.IntegrationEvents)
-                db.OutboxMessages.Add(OutboxMessage.From(evt, now, correlation.Id));
+            {
+                var message = OutboxMessage.From(evt, now, correlation.Id);
+                db.OutboxMessages.Add(message);
+                added.Add(message);
+            }
         }
         db.AuditEntries.AddRange(audit);
+        added.AddRange(audit);
+
+        // Перший SaveChanges обробника події фіксує inbox у тій самій транзакції, що й наслідки.
+        if (idempotency is { Key: { } key, Consumed: false })
+        {
+            var inbox = new InboxMessage { MessageId = key.MessageId, Handler = key.Handler, ProcessedAt = now };
+            db.InboxMessages.Add(inbox);
+            added.Add(inbox);
+            idempotency.Consumed = true;
+            _consumedInbox.Add(db);
+        }
+        _added[db] = added;
     }
 
     private AuditEntry ToAudit(HrmDbContext db, EntityEntry entry, DateTimeOffset now)

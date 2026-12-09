@@ -6,9 +6,10 @@ namespace Hrm.Modules.Access.Domain;
 public sealed class AccessUser : Entity
 {
     public string KeycloakId { get; private set; } = "";
-    public string Name { get; private set; } = "";
-    public string? Email { get; private set; }
+    [Sensitive] public string Name { get; private set; } = "";
+    [Sensitive] public string? Email { get; private set; }
     public Guid? EmployeeId { get; private set; }
+    public bool IsActive { get; private set; } = true;
 
     private AccessUser() { }
 
@@ -24,6 +25,9 @@ public sealed class AccessUser : Entity
         Name = name;
         Email = email;
     }
+
+    public void Deactivate() => IsActive = false;
+    public void Activate() => IsActive = true;
 
     public void LinkEmployee(Guid employeeId) => EmployeeId = employeeId;
 }

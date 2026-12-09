@@ -1,4 +1,5 @@
 using Hrm.Modules.Org.Application;
+using Microsoft.AspNetCore.Mvc;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
@@ -40,6 +41,7 @@ internal static partial class OrgEndpoints
                 return await d.Send(new ImportOrgCommand(stream, source), ct);
             })
             .WithName("importOrg")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxImportBytes })
             .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
             .RequireFeature(OrgModule.ImportFeature.Key)

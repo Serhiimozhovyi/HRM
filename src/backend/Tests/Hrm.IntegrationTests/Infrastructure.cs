@@ -9,6 +9,7 @@ using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Modules.Settings.Domain;
 using Hrm.Modules.Settings.Infrastructure;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Hrm.Platform.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -47,9 +48,16 @@ public sealed class FakeEmailTransport : IEmailTransport
 {
     public List<(string To, string Subject, string Body)> Sent { get; } = [];
 
+    /// <summary>Адреси, на які відправлення завершується помилкою.</summary>
+    public HashSet<string> FailFor { get; } = [];
+
     public Task Send(string to, string subject, string body, CancellationToken ct)
     {
-        lock (Sent) Sent.Add((to, subject, body));
+        lock (Sent)
+        {
+            if (FailFor.Contains(to)) throw new InvalidOperationException("SMTP недоступний (тест).");
+            Sent.Add((to, subject, body));
+        }
         return Task.CompletedTask;
     }
 }
@@ -69,6 +77,7 @@ public sealed class HrmFixture : IAsyncLifetime
             b.UseSetting("ConnectionStrings:Hrm", _db.GetConnectionString());
             b.UseSetting("Auth:Authority", "http://keycloak.invalid/realms/test");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
+            b.UseSetting("Auth:CookieSecure", "false");
             b.ConfigureTestServices(services =>
             {
                 services.PostConfigure<AuthenticationOptions>(o =>
@@ -79,6 +88,9 @@ public sealed class HrmFixture : IAsyncLifetime
                 });
                 services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.TestScheme, _ => { });
                 services.AddSingleton<IEmailTransport>(Email);
+                services.AddIntegrationEvents(typeof(TestPing).Assembly);
+                services.AddScoped<IIntegrationEventHandler<TestPing>, TestPingFirstHandler>();
+                services.AddScoped<IIntegrationEventHandler<TestPing>, TestPingSecondHandler>();
             });
         });
         await MigrationRunner.Run(Factory.Services);
@@ -109,6 +121,15 @@ public sealed class HrmFixture : IAsyncLifetime
     {
         using var scope = Factory.Services.CreateScope();
         return use(scope.ServiceProvider);
+    }
+
+    public async Task Grant(TestUser user, string role, ScopeKind scope, Guid? rootDepartmentId)
+    {
+        await using var scope2 = Factory.Services.CreateAsyncScope();
+        var db = scope2.ServiceProvider.GetRequiredService<AccessDbContext>();
+        var roleRow = await db.Roles.AsNoTracking().FirstAsync(r => r.Code == role);
+        db.RoleAssignments.Add(new RoleAssignment(user.Id, roleRow.Id, scope, rootDepartmentId));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Створює користувача з роллю й областю напряму в БД (як це зробив би адміністратор).</summary>

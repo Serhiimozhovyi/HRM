@@ -26,6 +26,9 @@ internal sealed class OrgDirectory(OrgDbContext db) : IOrgDirectory
             row.Salary, row.Rate, row.HeadPersonId, managerName);
     }
 
+    public Task<bool> DepartmentExists(Guid departmentId, CancellationToken ct = default) =>
+        db.Departments.AsNoTracking().AnyAsync(d => d.Id == departmentId, ct);
+
     public async Task<IReadOnlyList<Guid>> GetSubtree(Guid departmentId, CancellationToken ct = default)
     {
         var path = await db.Departments.AsNoTracking().Where(d => d.Id == departmentId).Select(d => d.Path).FirstOrDefaultAsync(ct);

@@ -14,9 +14,9 @@ public sealed class Requisition : Entity
 
     public string PositionName { get; private set; } = "";
     public string DepartmentName { get; private set; } = "";
-    public decimal? Salary { get; private set; }
+    [Sensitive] public decimal? Salary { get; private set; }
     public Guid? ManagerPersonId { get; private set; }
-    public string? ManagerName { get; private set; }
+    [Sensitive] public string? ManagerName { get; private set; }
 
     public int Headcount { get; private set; }
     public string FieldsJson { get; private set; } = "{}";
@@ -53,6 +53,7 @@ public sealed class Requisition : Entity
     public Vacancy Approve(Guid? by, DateTimeOffset now, string? comment)
     {
         EnsureStatus(RequisitionStatus.Submitted, "Погодити можна лише подану заявку.");
+        EnsureNotAuthor(by);
         Decide(RequisitionStatus.Approved, by, now, comment);
         var vacancy = new Vacancy(this, now);
         Raise(new RequisitionApproved(Id, vacancy.Id, DepartmentId, PositionName));
@@ -62,6 +63,7 @@ public sealed class Requisition : Entity
     public void Reject(Guid? by, DateTimeOffset now, string comment)
     {
         EnsureStatus(RequisitionStatus.Submitted, "Відхилити можна лише подану заявку.");
+        EnsureNotAuthor(by);
         Decide(RequisitionStatus.Rejected, by, now, comment);
     }
 
@@ -71,6 +73,12 @@ public sealed class Requisition : Entity
         DecidedAt = now;
         DecidedBy = by;
         DecisionComment = comment;
+    }
+
+    private void EnsureNotAuthor(Guid? by)
+    {
+        if (by is not null && CreatedBy == by)
+            throw new AppException("self_approval", "Не можна погоджувати або відхиляти власну заявку.", 409);
     }
 
     private void EnsureStatus(RequisitionStatus expected, string message)
@@ -85,7 +93,7 @@ public sealed class Vacancy : Entity
     public Guid DepartmentId { get; private set; }
     public string Title { get; private set; } = "";
     public string DepartmentName { get; private set; } = "";
-    public decimal? Salary { get; private set; }
+    [Sensitive] public decimal? Salary { get; private set; }
     public int Openings { get; private set; }
     public string Status { get; private set; } = "open";
     public DateTimeOffset OpenedAt { get; private set; }

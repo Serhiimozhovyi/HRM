@@ -6,6 +6,7 @@ public static class OutboxStatus
 {
     public const string Pending = "pending";
     public const string Processed = "processed";
+    public const string Processing = "processing";
     public const string Dead = "dead";
 }
 
@@ -19,14 +20,13 @@ public sealed class OutboxMessage
     public string? LastError { get; set; }
     public string? CorrelationId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Для pending — час наступної спроби; для processing — кінець оренди (lease), після якого повідомлення береться знову.</summary>
     public DateTimeOffset NextAttemptAt { get; set; }
     public DateTimeOffset? ProcessedAt { get; set; }
 
-    public static string TypeName(Type type) => $"{type.FullName}, {type.Assembly.GetName().Name}";
-
     public static OutboxMessage From(IIntegrationEvent evt, DateTimeOffset now, string? correlationId) => new()
     {
-        Type = TypeName(evt.GetType()),
+        Type = IntegrationEventRegistry.NameOf(evt.GetType()),
         Payload = JsonSerializer.Serialize(evt, evt.GetType()),
         CreatedAt = now,
         NextAttemptAt = now,

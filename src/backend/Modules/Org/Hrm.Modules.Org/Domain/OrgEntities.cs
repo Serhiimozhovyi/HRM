@@ -84,7 +84,7 @@ public sealed class StaffingUnit : ExternalEntity
     public Guid DepartmentId { get; private set; }
     public Guid PositionId { get; private set; }
     public decimal Rate { get; private set; }
-    public decimal? Salary { get; private set; }
+    [Sensitive] public decimal? Salary { get; private set; }
 
     private StaffingUnit() { }
 
@@ -107,10 +107,10 @@ public sealed class StaffingUnit : ExternalEntity
 /// <summary>Фізособа. Трудові відносини — окремо (Employment), як у ЗУП.</summary>
 public sealed class Person : ExternalEntity
 {
-    public string LastName { get; private set; } = "";
-    public string FirstName { get; private set; } = "";
-    public string? MiddleName { get; private set; }
-    public string? Email { get; private set; }
+    [Sensitive] public string LastName { get; private set; } = "";
+    [Sensitive] public string FirstName { get; private set; } = "";
+    [Sensitive] public string? MiddleName { get; private set; }
+    [Sensitive] public string? Email { get; private set; }
 
     [Sensitive] public string? TaxId { get; private set; }
 
@@ -142,7 +142,7 @@ public sealed class Employment : ExternalEntity
     public decimal Fte { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly? EndDate { get; private set; }
-    public decimal? Salary { get; private set; }
+    [Sensitive] public decimal? Salary { get; private set; }
     public Guid? ManagerPersonId { get; private set; }
 
     private Employment() { }

@@ -46,10 +46,12 @@ public sealed class InboxItem : Entity
 public sealed class EmailOutboxItem : Entity
 {
     public Guid? UserId { get; private set; }
-    public string ToEmail { get; private set; } = "";
+    [Sensitive] public string ToEmail { get; private set; } = "";
     public string Subject { get; private set; } = "";
     public string Body { get; private set; } = "";
+    /// <summary>pending → sending (оренда) → sent | failed. Для pending це час наступної спроби, для sending — кінець оренди.</summary>
     public string Status { get; private set; } = "pending";
+    public DateTimeOffset? NextAttemptAt { get; private set; }
     public int Attempts { get; private set; }
     public string? LastError { get; private set; }
     public DateTimeOffset? SentAt { get; private set; }
@@ -66,17 +68,32 @@ public sealed class EmailOutboxItem : Entity
         DedupeKey = dedupeKey;
     }
 
+    public void Lease(DateTimeOffset until)
+    {
+        Status = "sending";
+        NextAttemptAt = until;
+    }
+
     public void MarkSent(DateTimeOffset now)
     {
         Status = "sent";
         SentAt = now;
+        NextAttemptAt = null;
         LastError = null;
     }
 
-    public void MarkFailed(string error, int maxAttempts)
+    /// <summary>Експоненційна затримка 30 с · 2^спроба (не більше години); після maxAttempts — failed.</summary>
+    public void MarkFailed(string error, int maxAttempts, DateTimeOffset now)
     {
         Attempts++;
         LastError = error.Length > 1000 ? error[..1000] : error;
-        if (Attempts >= maxAttempts) Status = "failed";
+        if (Attempts >= maxAttempts)
+        {
+            Status = "failed";
+            NextAttemptAt = null;
+            return;
+        }
+        Status = "pending";
+        NextAttemptAt = now + TimeSpan.FromSeconds(Math.Min(30 * Math.Pow(2, Attempts - 1), 3600));
     }
 }

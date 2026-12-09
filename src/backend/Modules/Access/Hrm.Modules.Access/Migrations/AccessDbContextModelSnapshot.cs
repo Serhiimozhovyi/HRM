@@ -47,6 +47,10 @@ namespace Hrm.Modules.Access.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employee_id");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
                     b.Property<string>("KeycloakId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -193,6 +197,12 @@ namespace Hrm.Modules.Access.Migrations
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_role_assignment_user_id");
+
+                    b.HasIndex("UserId", "RoleId", "Scope", "RootDepartmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_role_assignment_user_id_role_id_scope_root_department_id");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("UserId", "RoleId", "Scope", "RootDepartmentId"), false);
 
                     b.ToTable("role_assignment", "access");
                 });

@@ -19,18 +19,17 @@ dotnet run --project src/backend/Hosts/Hrm.Worker --environment Local   # Hangfi
 
 ## Користувачі realm `hrm-local`
 
-| Логін | Пароль | Ролі в HRM (Local-сід, область `all`) |
+| Логін | Пароль | Ролі в HRM (Local-сід) |
 |---|---|---|
-| `recruiter` | `recruiter-dev` | recruiter |
-| `manager` | `manager-dev` | hiring_manager |
-| `hradmin` | `hradmin-dev` | hr_admin, it_admin |
+| `recruiter` | `recruiter-dev` | recruiter, піддерево «Комерційний департамент» |
+| `manager` | `manager-dev` | hiring_manager, піддерево «Комерційний департамент» |
+| `hradmin` | `hradmin-dev` | hr_admin, it_admin, область `all` |
 
-Ролі видає `Hrm.Migrator` у середовищі `Local` (`LocalSeed:Enabled`), ідентифікатори користувачів фіксовані в
-`keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
+Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
 
 ## Сценарій перевірки
 
-1. Увійти як `hradmin`, відкрити «Імпорт оргструктури» й завантажити `samples/org-import.xlsx`.
+1. Оргструктуру вже імпортовано сідом; за потреби увійти як `hradmin` і повторно завантажити `samples/org-import.xlsx` в «Імпорт оргструктури».
 2. Увійти як `manager`, створити заявку зі штатної одиниці, подати.
 3. Дочекатися джоби `outbox-dispatch` (щохвилини): у `recruiter` з'явиться повідомлення, лист — у Mailpit.
 4. Увійти як `hradmin`, погодити заявку: відкриється вакансія.

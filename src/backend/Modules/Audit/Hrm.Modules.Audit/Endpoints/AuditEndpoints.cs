@@ -12,6 +12,6 @@ internal static class AuditEndpoints
                 d.Query(new ListAuditQuery(entity, id), ct))
             .WithTags("Audit")
             .WithName("listAudit")
-            .RequirePermission(AuditPermissions.Read);
+            .RequirePermission(AuditPermissions.ReadAll);
     }
 }

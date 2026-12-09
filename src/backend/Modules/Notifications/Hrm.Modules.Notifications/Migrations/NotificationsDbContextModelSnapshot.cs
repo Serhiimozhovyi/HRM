@@ -57,6 +57,10 @@ namespace Hrm.Modules.Notifications.Migrations
                         .HasColumnType("text")
                         .HasColumnName("last_error");
 
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sent_at");
@@ -100,8 +104,8 @@ namespace Hrm.Modules.Notifications.Migrations
                     b.HasKey("Id")
                         .HasName("pk_email_outbox");
 
-                    b.HasIndex("Status")
-                        .HasDatabaseName("ix_email_outbox_status");
+                    b.HasIndex("Status", "NextAttemptAt")
+                        .HasDatabaseName("ix_email_outbox_status_next_attempt_at");
 
                     b.HasIndex("ToEmail", "DedupeKey")
                         .IsUnique()

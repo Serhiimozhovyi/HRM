@@ -1,30 +1,61 @@
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Access.Domain;
 using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Persistence;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Access.Infrastructure;
 
-internal sealed class AccessResolver(AccessDbContext db) : IAccessResolver
+internal sealed class AccessResolver(AccessDbContext db, TimeProvider time, ICorrelation correlation) : IAccessResolver
 {
-    public async Task<UserAccess> Resolve(string subject, string name, string? email, CancellationToken ct)
+    public async Task<UserAccess> Provision(string subject, string name, string? email, CancellationToken ct)
     {
-        var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == subject, ct);
-        if (user is null)
-        {
-            user = new AccessUser(subject, name, email);
-            db.Users.Add(user);
-            await db.SaveChangesAsync(ct);
-        }
-        else if (user.Name != name || user.Email != email)
+        var user = await FindOrCreate(subject, name, email, ct);
+        if (user.Name != name || user.Email != email)
         {
             user.UpdateProfile(name, email);
             await db.SaveChangesAsync(ct);
         }
+        return await Load(user, subject, ct);
+    }
 
+    public async Task<bool> IsActive(string subject, CancellationToken ct) =>
+        await db.Users.AsNoTracking().AnyAsync(u => u.KeycloakId == subject && u.IsActive, ct);
+
+    public async Task<UserAccess> Resolve(string subject, string name, string? email, CancellationToken ct) =>
+        await Load(await FindOrCreate(subject, name, email, ct), subject, ct);
+
+    /// <summary>Читає користувача; якщо немає, вставляє з ON CONFLICT DO NOTHING (гонка першого входу) і читає знову.</summary>
+    private async Task<AccessUser> FindOrCreate(string subject, string name, string? email, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == subject, ct);
+        if (user is not null) return user;
+
+        var id = Guid.CreateVersion7();
+        var now = time.GetUtcNow();
+        var inserted = await db.Database.ExecuteSqlAsync($"""
+            insert into access."user" (id, keycloak_id, name, email, is_active, created_at)
+            values ({id}, {subject}, {name}, {email}, true, {now})
+            on conflict (keycloak_id) do nothing
+            """, ct);
+        if (inserted == 1)
+        {
+            db.AuditEntries.Add(new AuditEntry
+            {
+                Module = db.Schema, EntityType = nameof(AccessUser), EntityId = id, Action = "create",
+                Changes = """{"keycloakId":{"masked":true},"name":{"masked":true},"email":{"masked":true}}""",
+                UserId = "system", OccurredAt = now, CorrelationId = correlation.Id
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        return await db.Users.FirstAsync(u => u.KeycloakId == subject, ct);
+    }
+
+    private async Task<UserAccess> Load(AccessUser user, string subject, CancellationToken ct)
+    {
         var assignments = await db.RoleAssignments.AsNoTracking()
-            .Where(a => a.UserId == user.Id)
+            .Where(a => a.UserId == user.Id && user.IsActive)
             .Join(db.Roles, a => a.RoleId, r => r.Id, (a, r) => new { a.RoleId, r.Code, a.Scope, a.RootDepartmentId })
             .ToListAsync(ct);
         var roleIds = assignments.Select(a => a.RoleId).Distinct().ToList();

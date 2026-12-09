@@ -39,6 +39,7 @@ public sealed class RecruitingModule : ModuleBase
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddHrmDbContext<RecruitingDbContext>(configuration, Schema);
+        services.AddIntegrationEvents(typeof(Contracts.RequisitionSubmitted).Assembly);
         services.AddHandlersFrom(typeof(RecruitingModule).Assembly);
     }
 

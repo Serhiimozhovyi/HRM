@@ -1,3 +1,4 @@
+using Hangfire;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
 using Hrm.Platform.Features;
@@ -9,6 +10,7 @@ namespace Hrm.Worker.Jobs;
 
 public sealed class OutboxDispatchJob(IFeatureToggles toggles, OutboxDispatcher dispatcher, ILogger<OutboxDispatchJob> log)
 {
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
         if (!await toggles.IsEnabled(PlatformModule.OutboxDispatch.Key, ct)) return;
@@ -23,6 +25,7 @@ public sealed class OutboxDispatchJob(IFeatureToggles toggles, OutboxDispatcher 
 
 public sealed class EmailSendJob(IFeatureToggles toggles, IEmailQueueProcessor processor, ILogger<EmailSendJob> log)
 {
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
         if (!await toggles.IsEnabled(NotificationsModule.EmailFeature.Key, ct)) return;

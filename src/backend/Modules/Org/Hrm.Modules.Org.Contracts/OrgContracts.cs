@@ -10,6 +10,8 @@ public interface IOrgDirectory
 {
     Task<StaffingUnitInfo?> GetStaffingUnit(Guid staffingUnitId, CancellationToken ct = default);
 
+    Task<bool> DepartmentExists(Guid departmentId, CancellationToken ct = default);
+
     /// <summary>Підрозділ і всі дочірні (за матеріалізованим шляхом).</summary>
     Task<IReadOnlyList<Guid>> GetSubtree(Guid departmentId, CancellationToken ct = default);
 
@@ -20,4 +22,5 @@ public interface IOrgDirectory
     Task<IReadOnlyList<Guid>> GetEnterpriseDepartments(Guid departmentId, CancellationToken ct = default);
 }
 
+[IntegrationEvent("org.imported")]
 public sealed record OrgImported(Guid ImportId, string Source, int Processed, int Failed) : IIntegrationEvent;

@@ -8,7 +8,7 @@ namespace Hrm.Modules.Audit;
 
 public static class AuditPermissions
 {
-    public const string Read = "audit.read";
+    public const string ReadAll = "audit.read.all";
 }
 
 public sealed class AuditModule : ModuleBase
@@ -17,7 +17,7 @@ public sealed class AuditModule : ModuleBase
     public override string Schema => "audit";
     public override Type DbContextType => typeof(AuditDbContext);
 
-    public override IReadOnlyList<Permission> Permissions => [new(AuditPermissions.Read, "Перегляд журналу змін")];
+    public override IReadOnlyList<Permission> Permissions => [new(AuditPermissions.ReadAll, "Перегляд журналу змін усіх модулів")];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
     {

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Configuration.AddHrmFiles(builder.Environment.EnvironmentName);
+builder.Configuration.AddHrmKeyVault(builder.Environment);
 builder.AddHrmLogging();
 builder.Services.AddHrmModules(builder.Configuration);
 

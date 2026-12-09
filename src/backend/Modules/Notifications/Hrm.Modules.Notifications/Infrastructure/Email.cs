@@ -1,4 +1,5 @@
 using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Notifications.Domain;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
@@ -49,10 +50,11 @@ internal sealed class EmailQueueProcessor(
 {
     private const int MaxAttempts = 5;
     private const int BatchSize = 50;
+    public static readonly TimeSpan Lease = TimeSpan.FromMinutes(5);
 
     public async Task<int> SendPending(CancellationToken ct = default)
     {
-        var batch = await db.EmailOutbox.Where(e => e.Status == "pending").OrderBy(e => e.Id).Take(BatchSize).ToListAsync(ct);
+        var batch = await Claim(ct);
         var sent = 0;
         foreach (var item in batch)
         {
@@ -65,10 +67,30 @@ internal sealed class EmailQueueProcessor(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Не вдалося надіслати лист {EmailId}", item.Id);
-                item.MarkFailed(ex.Message, MaxAttempts);
+                item.MarkFailed(ex.Message, MaxAttempts, time.GetUtcNow());
             }
             await db.SaveChangesAsync(ct);
         }
         return sent;
+    }
+
+    /// <summary>FOR UPDATE SKIP LOCKED + оренда: паралельні виклики беруть різні листи; прострочена оренда повертає лист у чергу.</summary>
+    private async Task<List<EmailOutboxItem>> Claim(CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var now = time.GetUtcNow();
+        var ids = await db.Database.SqlQuery<Guid>($"""
+            select id as "Value" from notify.email_outbox
+            where (status = 'pending' and (next_attempt_at is null or next_attempt_at <= {now}))
+               or (status = 'sending' and next_attempt_at <= {now})
+            order by id
+            limit {BatchSize}
+            for update skip locked
+            """).ToListAsync(ct);
+        var batch = await db.EmailOutbox.Where(e => ids.Contains(e.Id)).OrderBy(e => e.Id).ToListAsync(ct);
+        foreach (var item in batch) item.Lease(now + Lease);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return batch;
     }
 }

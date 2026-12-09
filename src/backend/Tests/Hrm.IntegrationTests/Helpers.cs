@@ -52,3 +52,9 @@ public static class Helpers
 #pragma warning restore EF1002
     }
 }
+
+public static class ProblemExtensions
+{
+    public static async Task<string?> Code(this HttpResponseMessage response) =>
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())?["code"]?.GetValue<string>();
+}

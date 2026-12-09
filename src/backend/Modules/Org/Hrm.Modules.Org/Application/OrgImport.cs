@@ -42,6 +42,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
 
     public async Task<ImportReport> Handle(ImportOrgCommand command, CancellationToken ct)
     {
+        XlsxGuard.Check(command.File);
         XLWorkbook workbook;
         try { workbook = new XLWorkbook(command.File); }
         catch (Exception)
@@ -53,37 +54,46 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         // Структуру файлу перевіряємо до першої зміни в БД: немає аркуша чи колонки — нічого не імпортуємо.
         foreach (var (sheet, columns) in RequiredColumns) _ = Rows(workbook, sheet, columns).FirstOrDefault();
 
-        var source = command.Source;
-        var importId = Guid.CreateVersion7();
-
-        var enterprises = await db.Enterprises.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
-        var departments = await db.Departments.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
-        var positions = await db.Positions.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
-        var units = await db.StaffingUnits.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
-        var people = await db.People.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
-        var employments = await db.Employments.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
-
-        await ImportDepartments(workbook, source, enterprises, departments, ct);
-        await ImportPositions(workbook, source, positions, ct);
-        await ImportUnits(workbook, source, departments, positions, units, ct);
-        await ImportEmployees(workbook, source, units, people, employments, departments, ct);
-
-        var report = new ImportReport(importId, source, _sheets, _errors);
-        db.AuditEntries.Add(new AuditEntry
+        // Увесь імпорт, включно з аудитом і outbox, — одна транзакція: збій посеред файлу нічого не залишає в БД.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            Id = Guid.CreateVersion7(),
-            Module = db.Schema,
-            EntityType = "OrgImport",
-            EntityId = importId,
-            Action = "import",
-            Changes = JsonSerializer.Serialize(new { report.Source, report.Sheets, report.Errors }),
-            UserId = user.UserId?.ToString() ?? "system",
-            OccurredAt = time.GetUtcNow(),
-            CorrelationId = correlation.Id
+            _errors.Clear();
+            _sheets.Clear();
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var source = command.Source;
+            var importId = Guid.CreateVersion7();
+
+            var enterprises = await db.Enterprises.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
+            var departments = await db.Departments.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
+            var positions = await db.Positions.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
+            var units = await db.StaffingUnits.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
+            var people = await db.People.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
+            var employments = await db.Employments.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
+
+            await ImportDepartments(workbook, source, enterprises, departments, ct);
+            await ImportPositions(workbook, source, positions, ct);
+            await ImportUnits(workbook, source, departments, positions, units, ct);
+            await ImportEmployees(workbook, source, units, people, employments, departments, ct);
+
+            var report = new ImportReport(importId, source, _sheets, _errors);
+            db.AuditEntries.Add(new AuditEntry
+            {
+                Id = Guid.CreateVersion7(),
+                Module = db.Schema,
+                EntityType = "OrgImport",
+                EntityId = importId,
+                Action = "import",
+                Changes = JsonSerializer.Serialize(new { report.Source, report.Sheets, report.Errors }),
+                UserId = user.UserId?.ToString() ?? "system",
+                OccurredAt = time.GetUtcNow(),
+                CorrelationId = correlation.Id
+            });
+            db.Publish(new OrgImported(importId, source, report.Processed, report.Failed), time, correlation.Id);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return report;
         });
-        db.Publish(new OrgImported(importId, source, report.Processed, report.Failed), time, correlation.Id);
-        await db.SaveChangesAsync(ct);
-        return report;
     }
 
     private async Task ImportDepartments(XLWorkbook wb, string source, Dictionary<string, Enterprise> enterprises,
@@ -304,6 +314,9 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     {
         if (!wb.TryGetWorksheet(sheet, out var ws))
             throw new AppException("org_import_missing_sheet", $"У файлі немає аркуша «{sheet}».", 400);
+        if ((ws.LastRowUsed()?.RowNumber() ?? 0) > XlsxGuard.MaxRowsPerSheet + 1)
+            throw new AppException("org_import_too_many_rows",
+                $"Аркуш «{sheet}» містить понад {XlsxGuard.MaxRowsPerSheet:N0} рядків.".Replace(',', ' '), 400);
         var headerRow = ws.Row(1);
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var cell in headerRow.CellsUsed()) columns[cell.GetString().Trim()] = cell.Address.ColumnNumber;

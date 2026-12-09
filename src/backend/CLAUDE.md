@@ -28,10 +28,20 @@ Requirements and decisions live in `specs/` (see root `CLAUDE.md`). Design of th
 - Every `FeatureDefinition` has ticket, title and purpose. Toggles are checked on each job tick; endpoints use `.RequireFeature(key)`.
 - No `ExecuteUpdate`/`ExecuteDelete` (they bypass the audit interceptor). Raw SQL only parameterized.
 - Mark personal/secret fields `[Sensitive]` (value never goes to audit or logs). `audit.change_log` is insert-only.
-- Events: raise integration events from entities (`Raise(...)`); they are written to the outbox in the same transaction. Handlers must be idempotent (inbox dedupes per message and handler).
+- Events: raise integration events from entities (`Raise(...)`); they are written to the outbox in the same transaction. The event type lives in the source module's Contracts, gets a stable name (`[IntegrationEvent("module.name")]`, default `Type.Name`) and the module registers it with `services.AddIntegrationEvents(contractsAssembly)`; the outbox stores the name, never a CLR type name.
+- Handlers (`IIntegrationEventHandler<T>`) must be idempotent. The dispatcher claims a batch with a 5-minute lease (`status='processing'`, `next_attempt_at` = lease end), delivers each message and marks it in its own short transaction. For a handler that writes to its module DbContext the inbox row (`platform.inbox_message`) is added by `HrmSaveChangesInterceptor` to the handler's first `SaveChanges`, i.e. in the same transaction as its effects: call `SaveChanges` once, at the end. A handler without DB writes (pure external I/O) gets an inbox row only after success and must be idempotent on its own.
 - Time via `TimeProvider`, stored in UTC. Ids via `Guid.CreateVersion7()` (`Entity`). User-facing texts in Ukrainian.
 - Licenses: only MIT/Apache/BSD/PostgreSQL or LGPL used as a library. Forbidden: MediatR, AutoMapper, MassTransit, FluentAssertions, QuestPDF, PDFsharp, NetArchTest. Keep `SixLabors.Fonts` pinned to 1.x (Apache-2.0; 2.x+ has a split license) while ClosedXML depends on it.
 - Never commit secrets or personal data; only fake data in samples and tests.
+
+## Security and hosting
+
+- Permissions: `audit.read.all` (journal of all modules), `org.salary.read` (salaries in the staffing table; otherwise `null`). Role assignment: no self-assignment, only roles whose permissions are a subset of the caller's, only a scope not wider than the caller's own `access.assignment.write` scope.
+- BFF: Data Protection keys in `platform.data_protection_keys` (application name `Talent OS`); forwarded headers from config section `ForwardedHeaders` (`KnownProxies`, `KnownNetworks` as CIDR; defaults are cleared only when configured); cookie session is absolute 8 h, user re-checked every 15 min; HSTS outside Local/Development; XSRF/antiforgery cookies are `Secure` unless `Auth:CookieSecure=false` (Local).
+- Key Vault (ADR-0006): when `KeyVault:Uri` is set (never in Local), secrets `hrm--Section--Key` and `common--Section--Key` become `Section:Key`.
+- Npgsql `Include Error Detail` is on only in Local; logs carry only SqlState and constraint name of database errors.
+- Audit grants: the migration of `audit.change_log` grants `select, insert` and revokes `update, delete, truncate` for the single application role `hrm_app` (slice 0) if it exists in the environment. Production connects as `hrm_app`, not as the schema owner. To use another role name, change `hrm_app` in the Audit migration SQL before the first deploy.
+- `LocalSeeder` runs only when the environment is `Local` and `LocalSeed:Enabled=true`.
 
 ## Commands (run from `src/backend`)
 

@@ -12,6 +12,7 @@ public static class OrgPermissions
     public const string DepartmentRead = "org.department.read";
     public const string StaffingUnitRead = "org.staffing-unit.read";
     public const string Import = "org.import";
+    public const string SalaryRead = "org.salary.read";
 }
 
 public sealed class OrgModule : ModuleBase
@@ -29,6 +30,7 @@ public sealed class OrgModule : ModuleBase
     [
         new(OrgPermissions.DepartmentRead, "Перегляд оргструктури"),
         new(OrgPermissions.StaffingUnitRead, "Перегляд штатного розкладу"),
+        new(OrgPermissions.SalaryRead, "Перегляд окладів у штатному розкладі"),
         new(OrgPermissions.Import, "Імпорт оргструктури й штатного розкладу з Excel")
     ];
 
@@ -36,6 +38,7 @@ public sealed class OrgModule : ModuleBase
     {
         services.AddHrmDbContext<OrgDbContext>(configuration, Schema);
         services.AddScoped<IOrgDirectory, OrgDirectory>();
+        services.AddIntegrationEvents(typeof(OrgImported).Assembly);
         services.AddHandlersFrom(typeof(OrgModule).Assembly);
     }
 

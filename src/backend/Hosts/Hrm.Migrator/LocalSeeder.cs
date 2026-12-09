@@ -1,7 +1,10 @@
 using Hrm.Modules.Access.Domain;
 using Hrm.Modules.Access.Infrastructure;
+using Hrm.Modules.Org.Application;
+using Hrm.Modules.Org.Infrastructure;
 using Hrm.Modules.Settings.Domain;
 using Hrm.Modules.Settings.Infrastructure;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Security;
 using Hrm.Platform.Web;
@@ -9,21 +12,51 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Migrator;
 
-/// <summary>Лише Local: вмикає тогли зрізу й видає ролі тестовим користувачам realm hrm-local. Ідемпотентно.</summary>
+/// <summary>Лише Local: вмикає тогли зрізу, імпортує зразок оргструктури й видає ролі тестовим користувачам realm hrm-local. Ідемпотентно.</summary>
 internal static class LocalSeeder
 {
-    private static readonly (string Subject, string Name, string[] Roles)[] Users =
+    private const string SampleSource = "file:org";
+    private const string SalesDepartment = "D-SALES";
+
+    private sealed record SeedUser(string Subject, string Name, (string Role, ScopeKind Scope)[] Roles);
+
+    private static readonly SeedUser[] Users =
     [
-        ("11111111-1111-4111-8111-111111111111", "Рекрутер Тестовий", ["recruiter"]),
-        ("22222222-2222-4222-8222-222222222222", "Керівник Тестовий", ["hiring_manager"]),
-        ("33333333-3333-4333-8333-333333333333", "Кадровик Тестовий", ["hr_admin", "it_admin"])
+        new("11111111-1111-4111-8111-111111111111", "Рекрутер Тестовий", [("recruiter", ScopeKind.Subtree)]),
+        new("22222222-2222-4222-8222-222222222222", "Керівник Тестовий", [("hiring_manager", ScopeKind.Subtree)]),
+        new("33333333-3333-4333-8333-333333333333", "Кадровик Тестовий", [("hr_admin", ScopeKind.All), ("it_admin", ScopeKind.All)])
     ];
 
     public static async Task Run(IServiceProvider services, CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
-        await SeedToggles(scope.ServiceProvider.GetRequiredService<SettingsDbContext>(), ct);
-        await SeedUsers(scope.ServiceProvider.GetRequiredService<AccessDbContext>(), ct);
+        var sp = scope.ServiceProvider;
+        await SeedToggles(sp.GetRequiredService<SettingsDbContext>(), ct);
+        await ImportSample(sp, ct);
+        var sales = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking()
+            .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
+            .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
+        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, ct);
+    }
+
+    /// <summary>Підрозділи потрібні для областей ролей, тож зразок оргструктури імпортується до видачі ролей.</summary>
+    private static async Task ImportSample(IServiceProvider sp, CancellationToken ct)
+    {
+        if (await sp.GetRequiredService<OrgDbContext>().Departments.AnyAsync(d => d.Source == SampleSource, ct)) return;
+        var path = FindSample();
+        if (path is null) return;
+        await using var stream = File.OpenRead(path);
+        await sp.GetRequiredService<IDispatcher>().Send(new ImportOrgCommand(stream, SampleSource), ct);
+    }
+
+    private static string? FindSample()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "deploy", "local", "samples", "org-import.xlsx");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     private static async Task SeedToggles(SettingsDbContext db, CancellationToken ct)
@@ -37,24 +70,28 @@ internal static class LocalSeeder
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task SeedUsers(AccessDbContext db, CancellationToken ct)
+    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, CancellationToken ct)
     {
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
-        foreach (var (subject, name, roleCodes) in Users)
+        foreach (var seed in Users)
         {
-            var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == subject, ct);
+            var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == seed.Subject, ct);
             if (user is null)
             {
-                user = new AccessUser(subject, name, null);
+                user = new AccessUser(seed.Subject, seed.Name, null);
                 db.Users.Add(user);
                 await db.SaveChangesAsync(ct);
             }
-            foreach (var code in roleCodes)
-            {
-                var roleId = roles[code];
-                if (!await db.RoleAssignments.AnyAsync(a => a.UserId == user.Id && a.RoleId == roleId, ct))
-                    db.RoleAssignments.Add(new RoleAssignment(user.Id, roleId, ScopeKind.All, null));
-            }
+
+            // Без підрозділів зразка область піддерева неможлива: роль не видається (запустіть сід після імпорту).
+            var wanted = seed.Roles
+                .Where(r => r.Scope != ScopeKind.Subtree || salesRoot is not null)
+                .Select(r => (RoleId: roles[r.Role], r.Scope, Root: r.Scope == ScopeKind.Subtree ? salesRoot : null))
+                .ToList();
+            var existing = await db.RoleAssignments.Where(a => a.UserId == user.Id).ToListAsync(ct);
+            db.RoleAssignments.RemoveRange(existing.Where(a => !wanted.Any(w => w.RoleId == a.RoleId && w.Scope == a.Scope && w.Root == a.RootDepartmentId)));
+            foreach (var w in wanted.Where(w => !existing.Any(a => a.RoleId == w.RoleId && a.Scope == w.Scope && a.RootDepartmentId == w.Root)))
+                db.RoleAssignments.Add(new RoleAssignment(user.Id, w.RoleId, w.Scope, w.Root));
         }
         await db.SaveChangesAsync(ct);
     }

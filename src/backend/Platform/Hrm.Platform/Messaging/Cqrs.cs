@@ -56,6 +56,13 @@ public static class HandlerRegistration
         return services;
     }
 
+    /// <summary>Реєструє події Contracts модуля-джерела (потрібно для запису в outbox).</summary>
+    public static IServiceCollection AddIntegrationEvents(this IServiceCollection services, Assembly contracts)
+    {
+        IntegrationEventRegistry.Register(contracts);
+        return services;
+    }
+
     /// <summary>Реєструє всі обробники команд/запитів/подій і валідатори збірки модуля.</summary>
     public static IServiceCollection AddHandlersFrom(this IServiceCollection services, Assembly assembly)
     {
@@ -65,6 +72,8 @@ public static class HandlerRegistration
             foreach (var itf in type.GetInterfaces().Where(i => i.IsGenericType))
             {
                 var def = itf.GetGenericTypeDefinition();
+                if (def == typeof(IIntegrationEventHandler<>))
+                    IntegrationEventRegistry.Register(itf.GetGenericArguments()[0]);
                 if (def == typeof(ICommandHandler<,>) || def == typeof(IQueryHandler<,>)
                     || def == typeof(IIntegrationEventHandler<>) || def == typeof(IValidator<>))
                     services.AddScoped(itf, type);

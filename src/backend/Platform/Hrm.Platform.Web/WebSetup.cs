@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
@@ -15,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -43,6 +45,10 @@ public static class WebSetup
             o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         });
 
+        services.AddHrmForwardedHeaders(configuration);
+        services.AddDataProtection().SetApplicationName("Talent OS").PersistKeysToDbContext<PlatformDbContext>();
+        services.AddHsts(o => o.MaxAge = TimeSpan.FromDays(365));
+
         services.AddProblemDetails();
         services.AddExceptionHandler<HrmExceptionHandler>();
         services.AddOpenApi();
@@ -51,6 +57,8 @@ public static class WebSetup
             o.HeaderName = "X-XSRF-TOKEN";
             o.Cookie.Name = "hrm.antiforgery";
             o.Cookie.SameSite = SameSiteMode.Strict;
+            o.Cookie.SecurePolicy = configuration.GetSection("Auth").GetValue("CookieSecure", true)
+                ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         });
         services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
@@ -67,8 +75,14 @@ public static class WebSetup
                 o.Cookie.HttpOnly = true;
                 o.Cookie.SameSite = SameSiteMode.Strict;
                 o.Cookie.SecurePolicy = secureCookie ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-                o.ExpireTimeSpan = TimeSpan.FromHours(8);
-                o.SlidingExpiration = true;
+                o.ExpireTimeSpan = SessionPolicy.Lifetime;
+                o.SlidingExpiration = false;
+                o.Events.OnSigningIn = ctx =>
+                {
+                    SessionPolicy.OnSignIn(ctx.Properties, ctx.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
+                    return Task.CompletedTask;
+                };
+                o.Events.OnValidatePrincipal = ValidateSession;
                 o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
                 o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
             })
@@ -90,13 +104,51 @@ public static class WebSetup
                 o.TokenValidationParameters.NameClaimType = "name";
                 o.CallbackPath = "/signin-oidc";
                 o.SignedOutCallbackPath = "/signout-callback-oidc";
+                o.Events.OnTokenValidated = ProvisionUser;
             });
         services.AddAuthorization();
         return services;
     }
 
+    private static async Task ValidateSession(CookieValidatePrincipalContext ctx)
+    {
+        var sp = ctx.HttpContext.RequestServices;
+        var subject = SubjectOf(ctx.Principal);
+        var verdict = await SessionPolicy.Evaluate(ctx.Properties, sp.GetRequiredService<TimeProvider>().GetUtcNow(),
+            async () => subject is not null
+                && await sp.GetRequiredService<IAccessResolver>().IsActive(subject, ctx.HttpContext.RequestAborted));
+        switch (verdict)
+        {
+            case SessionVerdict.Reject:
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieScheme);
+                break;
+            case SessionVerdict.Renew:
+                ctx.ShouldRenew = true;
+                break;
+        }
+    }
+
+    /// <summary>Перший вхід створює користувача в Access тут, щоб middleware на запитах лише читав.</summary>
+    private static async Task ProvisionUser(TokenValidatedContext ctx)
+    {
+        var subject = SubjectOf(ctx.Principal);
+        if (subject is null) return;
+        var (name, email) = ProfileOf(ctx.Principal!, subject);
+        await ctx.HttpContext.RequestServices.GetRequiredService<IAccessResolver>()
+            .Provision(subject, name, email, ctx.HttpContext.RequestAborted);
+    }
+
+    internal static string? SubjectOf(System.Security.Claims.ClaimsPrincipal? user) =>
+        user?.FindFirst("sub")?.Value ?? user?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+    internal static (string Name, string? Email) ProfileOf(System.Security.Claims.ClaimsPrincipal user, string subject) =>
+        (user.FindFirst("name")?.Value ?? user.FindFirst("preferred_username")?.Value ?? subject, user.FindFirst("email")?.Value);
+
     public static WebApplication UseHrmWeb(this WebApplication app)
     {
+        app.UseForwardedHeaders();
+        if (!app.Environment.IsLocalOrDevelopment()) app.UseHsts();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
 
@@ -139,11 +191,10 @@ internal sealed class CurrentUserMiddleware(RequestDelegate next)
     {
         if (ctx.User.Identity?.IsAuthenticated == true)
         {
-            var subject = ctx.User.FindFirst("sub")?.Value ?? ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var subject = WebSetup.SubjectOf(ctx.User);
             if (subject is not null)
             {
-                var name = ctx.User.FindFirst("name")?.Value ?? ctx.User.FindFirst("preferred_username")?.Value ?? subject;
-                var email = ctx.User.FindFirst("email")?.Value;
+                var (name, email) = WebSetup.ProfileOf(ctx.User, subject);
                 current.Set(await resolver.Resolve(subject, name, email, ctx.RequestAborted));
             }
         }
@@ -176,7 +227,7 @@ internal sealed class AntiforgeryMiddleware(RequestDelegate next)
     }
 }
 
-internal sealed class HrmExceptionHandler(IProblemDetailsService problems, ILogger<HrmExceptionHandler> logger) : IExceptionHandler
+public sealed class HrmExceptionHandler(IProblemDetailsService problems, ILogger<HrmExceptionHandler> logger) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext ctx, Exception exception, CancellationToken ct)
     {
@@ -195,6 +246,13 @@ internal sealed class HrmExceptionHandler(IProblemDetailsService problems, ILogg
                 problem.Title = app.Message;
                 problem.Extensions["code"] = app.Code;
                 break;
+            case DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg }:
+                // Detail містить значення полів: у лог лише SqlState і ім'я обмеження.
+                logger.LogWarning("Порушення унікальності {SqlState}, обмеження {Constraint}", pg.SqlState, pg.ConstraintName);
+                problem.Status = 409;
+                problem.Title = "Такий запис уже існує.";
+                problem.Extensions["code"] = "conflict";
+                break;
             case DbUpdateConcurrencyException:
                 problem.Status = 409;
                 problem.Title = "Запис змінено іншим користувачем. Оновіть сторінку й повторіть.";
@@ -207,7 +265,12 @@ internal sealed class HrmExceptionHandler(IProblemDetailsService problems, ILogg
                 logger.LogDebug(bad, "Некоректний запит");
                 break;
             default:
-                logger.LogError(exception, "Необроблена помилка");
+                if (exception is PostgresException or DbUpdateException { InnerException: PostgresException })
+                {
+                    var pg = exception as PostgresException ?? (PostgresException)exception.InnerException!;
+                    logger.LogError("Помилка БД {SqlState}, обмеження {Constraint}, таблиця {Table}", pg.SqlState, pg.ConstraintName, pg.TableName);
+                }
+                else logger.LogError(exception, "Необроблена помилка");
                 problem.Status = 500;
                 problem.Title = "Внутрішня помилка сервера.";
                 problem.Extensions["code"] = "internal";
@@ -241,14 +304,14 @@ internal static class BffEndpoints
                 Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [WebSetup.CookieScheme, WebSetup.OidcScheme]))
             .WithName("bffLogout").AllowAnonymous().ExcludeFromDescription();
 
-        g.MapGet("/user", (ICurrentUser user, IAntiforgery antiforgery, HttpContext ctx) =>
+        g.MapGet("/user", (ICurrentUser user, IAntiforgery antiforgery, HttpContext ctx, IConfiguration config) =>
             {
                 var tokens = antiforgery.GetAndStoreTokens(ctx);
                 ctx.Response.Cookies.Append("XSRF-TOKEN", tokens.RequestToken!, new CookieOptions
                 {
                     HttpOnly = false,
                     SameSite = SameSiteMode.Strict,
-                    Secure = ctx.Request.IsHttps,
+                    Secure = config.GetSection("Auth").GetValue("CookieSecure", true),
                     Path = "/"
                 });
                 return new BffUser(

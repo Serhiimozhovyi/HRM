@@ -1,5 +1,6 @@
 using Hrm.Modules.Org.Infrastructure;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Org.Application;
@@ -11,12 +12,20 @@ public sealed record StaffingUnitDto(
 
 public sealed record ListDepartmentsQuery : IQuery<IReadOnlyList<DepartmentDto>>;
 
-internal sealed class ListDepartmentsHandler(OrgDbContext db) : IQueryHandler<ListDepartmentsQuery, IReadOnlyList<DepartmentDto>>
+internal sealed class ListDepartmentsHandler(OrgDbContext db, IDataScope scope)
+    : IQueryHandler<ListDepartmentsQuery, IReadOnlyList<DepartmentDto>>
 {
     public async Task<IReadOnlyList<DepartmentDto>> Handle(ListDepartmentsQuery query, CancellationToken ct)
     {
+        var allowed = await scope.DepartmentIds(OrgPermissions.DepartmentRead, ct);
+        var departments = db.Departments.AsNoTracking().AsQueryable();
+        if (!allowed.Unrestricted)
+        {
+            var ids = allowed.DepartmentIds.ToList();
+            departments = departments.Where(d => ids.Contains(d.Id));
+        }
         var rows = await (
-            from d in db.Departments.AsNoTracking()
+            from d in departments
             join p in db.People on d.HeadPersonId equals p.Id into heads
             from head in heads.DefaultIfEmpty()
             orderby d.Path
@@ -28,21 +37,32 @@ internal sealed class ListDepartmentsHandler(OrgDbContext db) : IQueryHandler<Li
 
 public sealed record ListStaffingUnitsQuery(Guid? DepartmentId) : IQuery<IReadOnlyList<StaffingUnitDto>>;
 
-internal sealed class ListStaffingUnitsHandler(OrgDbContext db)
+internal sealed class ListStaffingUnitsHandler(OrgDbContext db, IDataScope scope)
     : IQueryHandler<ListStaffingUnitsQuery, IReadOnlyList<StaffingUnitDto>>
 {
     public async Task<IReadOnlyList<StaffingUnitDto>> Handle(ListStaffingUnitsQuery query, CancellationToken ct)
     {
+        var allowed = await scope.DepartmentIds(OrgPermissions.StaffingUnitRead, ct);
+        var salaryScope = await scope.DepartmentIds(OrgPermissions.SalaryRead, ct);
         var units = db.StaffingUnits.AsNoTracking().AsQueryable();
+        if (!allowed.Unrestricted)
+        {
+            var ids = allowed.DepartmentIds.ToList();
+            units = units.Where(u => ids.Contains(u.DepartmentId));
+        }
         if (query.DepartmentId is { } id) units = units.Where(u => u.DepartmentId == id);
-        return await (
+        var rows = await (
             from u in units
             join d in db.Departments on u.DepartmentId equals d.Id
             join p in db.Positions on u.PositionId equals p.Id
             orderby d.Path, p.Name
-            select new StaffingUnitDto(
-                u.Id, d.Id, d.Name, p.Name, u.Rate, u.Salary,
-                db.Employments.Count(e => e.StaffingUnitId == u.Id && e.EndDate == null)))
+            select new
+            {
+                u.Id, DepartmentId = d.Id, DepartmentName = d.Name, PositionName = p.Name, u.Rate, u.Salary,
+                Occupied = db.Employments.Count(e => e.StaffingUnitId == u.Id && e.EndDate == null)
+            })
             .ToListAsync(ct);
+        return rows.Select(r => new StaffingUnitDto(r.Id, r.DepartmentId, r.DepartmentName, r.PositionName, r.Rate,
+            salaryScope.Allows(r.DepartmentId) ? r.Salary : null, r.Occupied)).ToList();
     }
 }

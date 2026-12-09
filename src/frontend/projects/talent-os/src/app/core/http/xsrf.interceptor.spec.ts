@@ -1,4 +1,4 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { xsrfInterceptor } from './xsrf.interceptor';
@@ -10,7 +10,7 @@ describe('xsrfInterceptor', () => {
   beforeEach(() => {
     document.cookie = 'XSRF-TOKEN=tok%3D123; path=/';
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([xsrfInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withNoXsrfProtection(), withInterceptors([xsrfInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpClient);
     ctrl = TestBed.inject(HttpTestingController);
@@ -34,6 +34,24 @@ describe('xsrfInterceptor', () => {
     const req = ctrl.expectOne('/api/v1/x');
     expect(req.request.headers.has('X-XSRF-TOKEN')).toBe(false);
     expect(req.request.withCredentials).toBe(true);
+    req.flush({});
+  });
+
+  it.each(['https://evil.example/api/v1/x', '//evil.example/api/v1/x', '/other/x', 'api/v1/x'])(
+    'не чіпає запит до %s',
+    (url) => {
+      http.post(url, {}).subscribe();
+      const req = ctrl.expectOne(url);
+      expect(req.request.headers.has('X-XSRF-TOKEN')).toBe(false);
+      expect(req.request.withCredentials).toBe(false);
+      req.flush({});
+    },
+  );
+
+  it('працює для /bff', () => {
+    http.post('/bff/x', {}).subscribe();
+    const req = ctrl.expectOne('/bff/x');
+    expect(req.request.headers.get('X-XSRF-TOKEN')).toBe('tok=123');
     req.flush({});
   });
 });

@@ -1,11 +1,19 @@
 using Microsoft.EntityFrameworkCore;
+using Hrm.Platform.Messaging;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
 
 namespace Hrm.Platform.Persistence;
 
 public static class DbRegistration
 {
     public const string ConnectionStringName = "Hrm";
+
+    /// <summary>Деталі помилок Postgres (значення полів) потрапляють у виняток лише в Local.</summary>
+    public static string WithErrorDetail(string connectionString, bool includeErrorDetail) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { IncludeErrorDetail = includeErrorDetail }.ConnectionString;
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString, string schema) =>
         options
@@ -21,7 +29,8 @@ public static class DbRegistration
         {
             var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(ConnectionStringName)
                 ?? throw new InvalidOperationException($"Не задано ConnectionStrings:{ConnectionStringName}.");
-            Configure(o, connectionString, schema);
+            var local = sp.GetService<IHostEnvironment>()?.IsEnvironment("Local") == true;
+            Configure(o, WithErrorDetail(connectionString, local), schema);
             o.AddInterceptors(sp.GetRequiredService<HrmSaveChangesInterceptor>());
         });
         return services;
@@ -29,6 +38,7 @@ public static class DbRegistration
 
     private static void TryAddHrmInterceptors(this IServiceCollection services)
     {
+        services.TryAddScoped<IdempotencyScope>();
         services.AddScoped<HrmSaveChangesInterceptor>();
     }
 }

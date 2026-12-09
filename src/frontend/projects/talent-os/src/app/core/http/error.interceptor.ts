@@ -1,5 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { UiToastService } from 'ui';
 import { catchError, throwError } from 'rxjs';
@@ -10,12 +11,13 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const toast = inject(UiToastService);
   const i18n = inject(TranslocoService);
   const auth = inject(AuthService);
+  const router = inject(Router);
 
   return next(req).pipe(
     catchError((err: unknown) => {
       if (err instanceof HttpErrorResponse && !req.url.startsWith('/bff/user')) {
         if (err.status === 401) {
-          auth.redirectToLogin(globalThis.location?.pathname ?? '/');
+          auth.redirectToLogin(router.url || '/');
         } else {
           const title = (err.error as { title?: string } | null)?.title;
           const fallback = err.status === 0 ? 'errors.network' : err.status === 403 ? 'errors.forbidden'
