@@ -41,7 +41,7 @@ s4 = portal("/psych/book", f'''
 <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><span class="btn sm">09:00</span><span class="btn sm p">11:00</span><span class="btn sm">13:00</span><span class="btn sm">16:00</span></div>
 <div class="card" style="margin-top:14px"><h4>Найближчі сеанси БСТ</h4><div class="list"><div>2026-12-15 · 15:00 · груповий · онлайн<span class="r chip ok">3 місця</span><span class="btn sm">Записатися</span></div><div>2026-12-18 · 10:00 · груповий · очно, Вінниця<span class="r chip">місць немає</span><span class="btn sm">Лист очікування</span></div></div></div>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><span class="sm mute">Підтвердження й нагадування за 1 день і за 2 години — email або Telegram.</span><span class="btn p">Підтвердити запис</span></div>
-''', title="Talent OS · кабінет працівника")
+''', title="кабінет працівника")
 s5 = browser("/psych/reports", "Звіти", f'''
 <div class="ph"><h3>Звіти психологічної служби</h3><span class="sp"></span><span class="btn">Період: 2026-Q4 {ic("down","i s")}</span><span class="btn">{ic("download","i s")}Експорт</span></div>
 <div class="tabs"><span class="on">Консультації</span><span>Психодіагностика кандидатів</span><span>Співбесіди кандидатів</span><span>Сеанси БСТ</span><span>Тренінги</span></div>

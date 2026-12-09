@@ -29,7 +29,12 @@ export interface UiNavGroup {
 })
 export class UiAppShell {
   readonly groups = input.required<UiNavGroup[]>();
-  readonly brand = input('Talent OS');
+  /** Назва продукту (жирна частина логотипа). */
+  readonly brand = input('HRM');
+  /** Назва компанії перед назвою продукту. */
+  readonly brandOrg = input('AgriChain');
+  /** Символ на плитці логотипа. */
+  readonly brandMark = input('Hr');
   readonly navLabel = input('Головне меню');
   readonly skipLabel = input('Перейти до вмісту');
 

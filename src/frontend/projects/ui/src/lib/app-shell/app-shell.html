@@ -1,7 +1,7 @@
 <a class="skip" href="#ui-main">{{ skipLabel() }}</a>
 <div class="app">
   <nav class="nav" [attr.aria-label]="navLabel()">
-    <div class="brand"><b aria-hidden="true">T</b>{{ brand() }}</div>
+    <div class="brand"><span class="mark" aria-hidden="true"><i>AC</i>{{ brandMark() }}</span><span class="wm">{{ brandOrg() }} <b>{{ brand() }}</b></span></div>
     @for (group of groups(); track group.label) {
       <div class="grp" role="presentation">{{ group.label }}</div>
       @for (item of group.items; track item.label) {

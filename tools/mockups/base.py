@@ -44,7 +44,7 @@ h1{font-size:36px;line-height:1.15;font-weight:700;letter-spacing:-.02em;margin:
 .app{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:560px;background:var(--bg-3)}
 .appnav{padding:14px 10px;display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--ink-2)}
 .appnav .brand{display:flex;align-items:center;gap:8px;font-weight:700;padding:4px 8px 14px;color:var(--ink)}
-.appnav .brand b{width:24px;height:24px;border-radius:7px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:12px}
+.brand-mark{position:relative;flex:none;width:28px;height:28px;border-radius:5px;background:var(--acc);color:#fff;font:700 13px/1 var(--sans);letter-spacing:-.02em;display:flex;align-items:flex-end;padding:0 0 4px 4px}.brand-mark i{position:absolute;top:3px;right:3px;font:600 6px/1 var(--sans);font-style:normal;letter-spacing:0}.brand-wm{font-weight:400;white-space:nowrap}.brand-wm b{font-weight:700}
 .appnav .grp{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mute-2);padding:12px 8px 4px}
 .appnav a{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;color:inherit;text-decoration:none}
 .appnav a.on{background:var(--bg);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -238,9 +238,11 @@ NAV_DEFAULT = [
  ("grp","Аналітика"),("chart","Звіти",""),("gear","Налаштування",""),
 ]
 
+BRAND = '<span class="brand-mark"><i>AC</i>Hr</span><span class="brand-wm">AgriChain <b>HRM</b></span>'
+
 def browser(url, active, body, nav=None, minh=None):
     nav = nav or NAV_DEFAULT
-    items = ['<div class="brand"><b>T</b>Talent OS</div>']
+    items = [f'<div class="brand">{BRAND}</div>']
     for it in nav:
         if it[0] == "grp":
             items.append(f'<div class="grp">{it[1]}</div>')
@@ -278,7 +280,7 @@ def page(title, kicker, h1, lede, approve, sections, questions, endnote):
               '<span><i style="background:#d97706"></i>потребує уваги / SLA</span></div>')
     return f"""<!DOCTYPE html>
 <html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title><meta name="claude:search" content="Прототип екранів HR-системи Talent OS: рамки браузера з інтерфейсом на темній дошці, під кожним екраном вимоги BRD, які він закриває. Mockup, wireframe, UI-прототип."><style>{CSS}</style></head>
+<title>{title}</title><meta name="claude:search" content="Прототип екранів HR-системи HRM AgriChain: рамки браузера з інтерфейсом на темній дошці, під кожним екраном вимоги BRD, які він закриває. Mockup, wireframe, UI-прототип."><style>{CSS}</style></head>
 <body>{sprite()}<div class="wrap">
 <header><div class="kicker">{kicker}</div><h1>{h1}</h1><p class="lede">{lede}</p>
 <div class="approve">{ap}</div>{legend}</header>
@@ -288,8 +290,8 @@ def page(title, kicker, h1, lede, approve, sections, questions, endnote):
 </div><script>{SHOT_JS}</script></body></html>
 """
 
-def portal(url, body, title="Talent OS · кабінет кандидата"):
+def portal(url, body, title="кабінет кандидата"):
     return (f'<div class="browser"><div class="bbar"><i></i><i></i><i></i><div class="url">jobs.agrichain.com.ua{url}</div></div>'
             f'<div style="background:var(--bg-3);padding:0 0 24px"><div style="display:flex;align-items:center;gap:10px;padding:14px 28px;background:var(--bg);border-bottom:1px solid var(--line);font-weight:700;font-size:14px">'
-            f'<span style="width:24px;height:24px;border-radius:7px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:12px">T</span>{title}</div>'
+            f'{BRAND}<span style="color:var(--mute);font-weight:500">·</span>{title}</div>'
             f'<div style="max-width:880px;margin:24px auto 0;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-2);padding:24px 28px">{body}</div></div></div>')

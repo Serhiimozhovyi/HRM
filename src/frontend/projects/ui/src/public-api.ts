@@ -1,5 +1,5 @@
 /*
- * Public API Surface of ui — дизайн-система Talent OS.
+ * Public API Surface of ui — дизайн-система AgriChain HRM.
  * Глобальні стилі й токени: `@use 'ui/styles'` не працює поза бібліотекою, тому застосунок підключає
  * projects/ui/src/styles/index.scss напряму (див. styles.scss застосунку).
  */
