@@ -114,7 +114,14 @@ public sealed class Person : ExternalEntity
 
     [Sensitive] public string? TaxId { get; private set; }
 
+    /// <summary>HMAC-SHA256 РНОКПП (blind index): зв'язок з 1С без відкритого значення. У осіб з 1С може бути порожнім.</summary>
+    [Sensitive] public string? TaxIdHash { get; private set; }
+
     private Person() { }
+
+    /// <summary>Особа, створена в HRM з анкети кандидата: відкритого РНОКПП немає, лише хеш.</summary>
+    public static Person FutureEmployee(string sourceRef, string lastName, string firstName, string? middleName, string? email, string? taxIdHash)
+        => new("hrm", sourceRef, lastName, firstName, middleName, email, null) { TaxIdHash = taxIdHash };
 
     public Person(string source, string extRef, string lastName, string firstName, string? middleName, string? email, string? taxId)
     {

@@ -136,7 +136,9 @@ public class PipelineTests(HrmFixture fx)
         last["toStage"]!.GetValue<string>().ShouldBe("withdrawn");
         last["comment"]!.GetValue<string>().ShouldBe("Вакансію закрито");
         last["letterSent"]!.GetValue<bool>().ShouldBeFalse();
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from platform.outbox_message where type = 'recruiting.application-stage-changed' and payload->>'ApplicationId' = '{apps[2]}'")).ShouldBe(1);
+        // Події: створення заявки й службове «знято» (без листа й сповіщення керівника) — для Candidate Portal.
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from platform.outbox_message where type = 'recruiting.application-stage-changed' and payload->>'ApplicationId' = '{apps[2]}'")).ShouldBe(2);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from platform.outbox_message where type = 'recruiting.application-stage-changed' and payload->>'ApplicationId' = '{apps[2]}' and payload->>'ToStage' = 'withdrawn' and payload->>'SendLetter' = 'false' and payload->>'NotifyManager' = 'false'")).ShouldBe(1);
 
         // Знятого кандидата перемістити не можна, найняти третього теж; нових кандидатів на закриту вакансію додати теж.
         var third = await s.Move(s.RecruiterEast, apps[2], "hired");

@@ -3,6 +3,7 @@ using Hrm.Modules.Notifications.Domain;
 using Hrm.Modules.Notifications.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Scriban;
+using Scriban.Runtime;
 using Template = Scriban.Template;
 
 namespace Hrm.Modules.Notifications.Application;
@@ -24,5 +25,17 @@ internal static class Scribe
         var parsed = Template.Parse(template);
         if (parsed.HasErrors) throw new InvalidOperationException($"Шаблон не розібрано: {string.Join("; ", parsed.Messages)}");
         return parsed.Render(model);
+    }
+
+    /// <summary>Модель-словник: ключі стають змінними шаблону ({{ code }}).</summary>
+    public static string Render(string template, IReadOnlyDictionary<string, string> model)
+    {
+        var parsed = Template.Parse(template);
+        if (parsed.HasErrors) throw new InvalidOperationException($"Шаблон не розібрано: {string.Join("; ", parsed.Messages)}");
+        var globals = new ScriptObject();
+        foreach (var (key, value) in model) globals[key] = value;
+        var context = new TemplateContext();
+        context.PushGlobal(globals);
+        return parsed.Render(context);
     }
 }

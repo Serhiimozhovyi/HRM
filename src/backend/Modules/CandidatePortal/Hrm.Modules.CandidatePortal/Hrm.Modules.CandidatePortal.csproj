@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <ProjectReference Include="../Hrm.Modules.CandidatePortal.Contracts/Hrm.Modules.CandidatePortal.Contracts.csproj" />
+    <ProjectReference Include="../../Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
+    <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+    <ProjectReference Include="../../Files/Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
+    <ProjectReference Include="../../Notifications/Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />
+    <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="SixLabors.Fonts" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

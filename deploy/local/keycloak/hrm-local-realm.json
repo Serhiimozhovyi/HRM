@@ -86,6 +86,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "username": "security",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Безпека",
+      "lastName": "Тестова",
+      "email": "security@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "security-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

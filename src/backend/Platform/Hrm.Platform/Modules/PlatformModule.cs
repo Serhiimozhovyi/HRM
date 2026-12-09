@@ -22,6 +22,7 @@ public sealed class PlatformModule : ModuleBase
         services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUser>());
         services.AddScoped<ICorrelation, Correlation>();
         services.AddDispatcher();
+        services.AddFieldProtection(configuration);
         services.AddHrmDbContext<PlatformDbContext>(configuration, Schema);
         services.AddScoped<OutboxDispatcher>();
     }

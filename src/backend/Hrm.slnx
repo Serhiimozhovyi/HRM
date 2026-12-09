@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/Platform/">
     <Project Path="Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <Project Path="Platform/Hrm.Platform.Hosting/Hrm.Platform.Hosting.csproj" />
     <Project Path="Platform/Hrm.Platform.Web/Hrm.Platform.Web.csproj" />
   </Folder>
   <Folder Name="/Modules/Access/">
@@ -31,7 +32,12 @@
     <Project Path="Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />
     <Project Path="Modules/Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/CandidatePortal/">
+    <Project Path="Modules/CandidatePortal/Hrm.Modules.CandidatePortal/Hrm.Modules.CandidatePortal.csproj" />
+    <Project Path="Modules/CandidatePortal/Hrm.Modules.CandidatePortal.Contracts/Hrm.Modules.CandidatePortal.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Hosts/">
+    <Project Path="Hosts/Hrm.Public/Hrm.Public.csproj" />
     <Project Path="Hosts/Hrm.Web/Hrm.Web.csproj" />
     <Project Path="Hosts/Hrm.Worker/Hrm.Worker.csproj" />
     <Project Path="Hosts/Hrm.Migrator/Hrm.Migrator.csproj" />

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hrm.Modules.Files.Contracts;
+using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 
 namespace Hrm.Modules.Recruiting.Application;
@@ -59,10 +60,16 @@ public sealed record ApplicationDto(
 
 public sealed record HiringCardCandidateDto(Guid Id, string FullName, string? Email, IReadOnlyList<string> Phones, string? City);
 
+/// <summary>Висновок СБ у карті найму: без коментаря (його бачить лише роль security).</summary>
+public sealed record SecurityConclusionDto(string Conclusion, DateTimeOffset At);
+
+public sealed record SecurityCheckDto(Guid Id, string Conclusion, string? Comment, Guid? ById, string? ByName, DateTimeOffset At);
+
 public sealed record HiringCardDto(
     ApplicationDto Application, HiringCardCandidateDto Candidate, VacancySummaryDto Vacancy, JsonElement Requirements,
     string? RecruiterName, IReadOnlyList<TransitionDto> Stages, IReadOnlyList<ScorecardDto> Scorecards,
-    IReadOnlyList<CommentDto> Comments, IReadOnlyList<DecisionDto> Decisions, DecisionDto? Decision);
+    IReadOnlyList<CommentDto> Comments, IReadOnlyList<DecisionDto> Decisions, DecisionDto? Decision,
+    SecurityConclusionDto? SecurityConclusion, QuestionnaireStatusInfo? Questionnaire);
 
 public sealed record LetterPreviewDto(string Stage, string StageName, bool HasTemplate, bool CandidateHasEmail, string? Subject, string? Body);
 

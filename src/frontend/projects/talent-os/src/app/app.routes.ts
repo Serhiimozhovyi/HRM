@@ -35,6 +35,16 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
       },
       {
+        path: 'portal/questionnaires',
+        canActivate: [permissionGuard(PERMISSIONS.questionnaireRead)],
+        loadChildren: () => import('./modules/portal/portal.routes').then((m) => m.PORTAL_ROUTES),
+      },
+      {
+        path: 'security/questionnaires',
+        canActivate: [permissionGuard(PERMISSIONS.questionnaireSecurity)],
+        loadChildren: () => import('./modules/portal/portal.routes').then((m) => m.SECURITY_ROUTES),
+      },
+      {
         path: 'org/import',
         canActivate: [permissionGuard(PERMISSIONS.orgImport)],
         loadComponent: () => import('./modules/org/org-import').then((m) => m.OrgImport),
