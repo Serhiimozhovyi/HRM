@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, permissionGuard } from './core/auth/guards';
+import { anyPermissionGuard, authGuard, permissionGuard } from './core/auth/guards';
 import { PERMISSIONS } from './core/permissions';
 import { Shell } from './layout/shell';
 
@@ -33,6 +33,16 @@ export const routes: Routes = [
         path: 'recruiting/applications/:id',
         canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
+      },
+      {
+        path: 'onboarding',
+        canActivate: [anyPermissionGuard(PERMISSIONS.onboardingCaseRead, PERMISSIONS.onboardingTaskExecute, PERMISSIONS.onboardingTemplateRead)],
+        loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.ONBOARDING_ROUTES),
+      },
+      {
+        path: 'my',
+        canActivate: [permissionGuard(PERMISSIONS.onboardingMyPlan)],
+        loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.MY_ONBOARDING_ROUTES),
       },
       {
         path: 'portal/questionnaires',

@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { addRolePermission } from '../fn/access/add-role-permission';
+import { AddRolePermission$Params } from '../fn/access/add-role-permission';
 import { AnonymousTypeOfGuid } from '../models/anonymous-type-of-guid';
 import { assignRole } from '../fn/access/assign-role';
 import { AssignRole$Params } from '../fn/access/assign-role';
@@ -77,6 +79,33 @@ export class AccessService extends BaseService {
     const resp = this.listRoles$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<RoleDto>>): Array<RoleDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `addRolePermission()` */
+  static readonly AddRolePermissionPath = '/api/v1/access/roles/{code}/permissions';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addRolePermission()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addRolePermission$Response(params: AddRolePermission$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = addRolePermission(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addRolePermission$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addRolePermission(params: AddRolePermission$Params, context?: HttpContext): Observable<void> {
+    const resp = this.addRolePermission$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
     );
   }
 

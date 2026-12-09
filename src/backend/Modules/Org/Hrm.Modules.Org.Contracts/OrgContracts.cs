@@ -4,13 +4,20 @@ namespace Hrm.Modules.Org.Contracts;
 
 public sealed record StaffingUnitInfo(
     Guid Id, Guid DepartmentId, string DepartmentName, string PositionName,
-    decimal? Salary, decimal Rate, Guid? ManagerPersonId, string? ManagerName);
+    decimal? Salary, decimal Rate, Guid? ManagerPersonId, string? ManagerName)
+{
+    /// <summary>Посада штатної одиниці (довідник Org); додано в зрізі 4 з <c>init</c>, щоб не ламати позиційних викликачів.</summary>
+    public Guid? PositionId { get; init; }
+}
 
 public interface IOrgDirectory
 {
     Task<StaffingUnitInfo?> GetStaffingUnit(Guid staffingUnitId, CancellationToken ct = default);
 
     Task<bool> DepartmentExists(Guid departmentId, CancellationToken ct = default);
+
+    /// <summary>Назва посади за id (довідник Org); null, якщо посади немає.</summary>
+    Task<string?> GetPositionName(Guid positionId, CancellationToken ct = default);
 
     /// <summary>Підрозділ і всі дочірні (за матеріалізованим шляхом).</summary>
     Task<IReadOnlyList<Guid>> GetSubtree(Guid departmentId, CancellationToken ct = default);

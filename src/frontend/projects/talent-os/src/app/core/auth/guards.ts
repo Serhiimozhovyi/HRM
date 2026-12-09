@@ -25,3 +25,16 @@ export function permissionGuard(permission: string): CanActivateFn {
     return auth.hasPermission(permission) ? true : router.parseUrl('/forbidden');
   };
 }
+
+/** Пускає, якщо є хоча б один із дозволів (розділ із кількома ролями користувачів). */
+export function anyPermissionGuard(...permissions: string[]): CanActivateFn {
+  return async (_route, state) => {
+    const auth = inject(AuthService);
+    const router = inject(Router);
+    if (!(await auth.ensureLoaded())) {
+      auth.redirectToLogin(state.url);
+      return false;
+    }
+    return permissions.some((p) => auth.hasPermission(p)) ? true : router.parseUrl('/forbidden');
+  };
+}

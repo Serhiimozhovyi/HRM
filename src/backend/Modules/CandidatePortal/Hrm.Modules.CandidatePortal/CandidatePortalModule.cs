@@ -68,6 +68,7 @@ public sealed class CandidatePortalModule : ModuleBase
         // Анонімні завантаження кандидата: лише PDF/JPG/PNG і обов'язкова антивірусна перевірка (поза Local і тестами).
         services.AddSingleton(new FileUploadRules(Application.PortalFileOwner.Module, new HashSet<string> { "pdf", "jpg", "png" }, RequireScan: true));
         services.AddScoped<IQuestionnaireStatusSource, QuestionnaireStatusSource>();
+        services.AddScoped<IFutureEmployeeLookup, FutureEmployeeLookup>();
         services.AddScoped<IPortalJobs, Application.PortalJobs>();
         services.AddHandlersFrom(typeof(CandidatePortalModule).Assembly);
     }

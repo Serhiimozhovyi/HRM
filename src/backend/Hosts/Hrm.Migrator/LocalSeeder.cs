@@ -3,6 +3,10 @@ using Hrm.Modules.AiTasks.Domain;
 using Hrm.Modules.AiTasks.Infrastructure;
 using Hrm.Modules.Files;
 using Hrm.Modules.Access.Infrastructure;
+using Hrm.Modules.Onboarding.Application;
+using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Onboarding.Domain;
+using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Modules.Org.Application;
 using Hrm.Modules.Org.Infrastructure;
 using Hrm.Modules.Access.Contracts;
@@ -32,13 +36,17 @@ internal static class LocalSeeder
         new("22222222-2222-4222-8222-222222222222", "Керівник Тестовий", [("hiring_manager", ScopeKind.Subtree)]),
         new("33333333-3333-4333-8333-333333333333", "Кадровик Тестовий", [("hr_admin", ScopeKind.All), ("it_admin", ScopeKind.All)]),
         new("44444444-4444-4444-8444-444444444444", "Безпека Тестова", [("security", ScopeKind.All)]),
+        new("55555555-5555-4555-8555-555555555555", "Наставник Тестовий", [("employee", ScopeKind.Own)]),
+        new("66666666-6666-4666-8666-666666666666", "ІТ Тестовий", [("it_admin", ScopeKind.Subtree)]),
+        new("77777777-7777-4777-8777-777777777777", "АГС Тестова", [("facilities", ScopeKind.Subtree)]),
+        new("88888888-8888-4888-8888-888888888888", "Новачок Вигаданий", [("employee", ScopeKind.Own)]),
         new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
-    private const string EmployeeSubject = "77777777-7777-4777-8777-777777777777";
-    private const string PsychologistSubject = "55555555-5555-4555-8555-555555555555";
-    private const string PsychLeadSubject = "66666666-6666-4666-8666-666666666666";
+    private const string EmployeeSubject = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
+    private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
     public static async Task Run(IServiceProvider services, CancellationToken ct = default)
     {
@@ -52,6 +60,7 @@ internal static class LocalSeeder
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, ct);
         await SeedPsychology(sp, ct);
+        if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
     }
 
     /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>
@@ -85,6 +94,76 @@ internal static class LocalSeeder
                 var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(hour, 0)), kyiv), TimeSpan.Zero);
                 db.Slots.Add(new Slot(psychologist.Id, start, start.AddMinutes(50), Formats.All));
             }
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    private const string AgronomistTemplate = "Агроном";
+
+    /// <summary>
+    /// Шаблон «Агроном» для підрозділу зразка й дві справи з вигаданими даними: одна у «до виходу», друга — на випробувальному терміні.
+    /// Робочий email другої справи збігається з користувачем newcomer@talent-os.local. Ідемпотентно (за назвою шаблону й ПІБ справи).
+    /// </summary>
+    private static async Task SeedOnboarding(
+        OnboardingDbContext db, AccessDbContext access, OrgDbContext org, Guid department, TimeProvider time, CancellationToken ct)
+    {
+        if (await db.Templates.AnyAsync(t => t.Name == AgronomistTemplate, ct)) return;
+        var departmentName = await org.Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstAsync(ct);
+        var manager = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "22222222-2222-4222-8222-222222222222").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var mentor = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "55555555-5555-4555-8555-555555555555").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var itUser = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "66666666-6666-4666-8666-666666666666").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var newcomerCreated = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "88888888-8888-4888-8888-888888888888")
+            .Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+        var template = new ChecklistTemplate(AgronomistTemplate, null, null, department, false);
+        db.Templates.Add(template);
+        (string Phase, string Category, string Title, string Kind, string? Role, int? Offset, bool Approval, int? Step)[] items =
+        [
+            (Phases.Preboarding, Categories.HrDocument, "Внести фізособу й наказ у 1С (вручну)", AssigneeKinds.Role, "hr_admin", -3, false, 4),
+            (Phases.Preboarding, Categories.Account, "Обліковий запис і пошта", AssigneeKinds.Role, "it_admin", -2, false, 6),
+            (Phases.Preboarding, Categories.Equipment, "Планшет для польових обстежень", AssigneeKinds.Role, "it_admin", -2, false, 6),
+            (Phases.Preboarding, Categories.Access, "Доступ до CRM і карт полів", AssigneeKinds.Role, "it_admin", -1, true, 6),
+            (Phases.Preboarding, Categories.Workplace, "Робоче місце, пропуск, спецодяг і взуття", AssigneeKinds.Role, "facilities", -1, false, 6),
+            (Phases.FirstDay, Categories.Meeting, "Знайомство з командою й виїзд на поле", AssigneeKinds.Mentor, null, 0, false, null),
+            (Phases.Probation, Categories.Other, "План задач на випробувальний термін: 3–5 цілей", AssigneeKinds.Manager, null, 3, false, null)
+        ];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var it = items[i];
+            db.Items.Add(new ChecklistItem(template.Id, it.Phase, it.Category, it.Title, null, it.Kind, it.Role, it.Offset, it.Approval, i + 1, it.Step));
+        }
+        await db.SaveChangesAsync(ct);
+
+        var definitions = await db.CheckpointDefinitions.AsNoTracking().OrderBy(d => d.Day).ToListAsync(ct);
+        foreach (var (fullName, start, workEmail, probation) in new[]
+                 {
+                     ("Іваненко Тест Вигаданий", today.AddDays(14), (string?)null, false),
+                     ("Новачок Вигаданий", today.AddDays(-10), "newcomer@talent-os.local", true)
+                 })
+        {
+            var c = OnboardingCase.Create(CaseSources.Manual, null, null, null, fullName, null, department, departmentName, null, null,
+                AgronomistTemplate, manager, template.Id, false);
+            c.SetMentor(mentor);
+            c.SetSchedule(start, new TimeOnly(9, 0), "м. Київ, вул. Тестова, 1 (вигадана адреса)", "Наставник Тестовий");
+            c.SetProbationEnd(Deadlines.ProbationEnd(start, 90));
+            if (workEmail is not null) c.SetWorkEmail(workEmail);
+            db.Cases.Add(c);
+            foreach (var (item, order) in items.Select((x, i) => (x, i + 1)))
+            {
+                var task = CaseTask.Create(c, null, item.Phase, item.Category, item.Title, null, item.Kind, item.Role, item.Offset, null, false, item.Approval, order, item.Step, today);
+                // Пошту видав ІТ (до першого входу новачка): автоприв'язка за email можлива лише після закритої задачі «обліковий запис».
+                // Сід заводить обліковий запис новачка заздалегідь, тож «видачу пошти» датуємо до його появи в HRM.
+                if (workEmail is not null && item.Category == Categories.Account)
+                    task.Complete(itUser ?? Guid.Empty, newcomerCreated?.AddMinutes(-1) ?? time.GetUtcNow(), null);
+                db.Tasks.Add(task);
+            }
+            foreach (var d in definitions)
+            {
+                var due = Deadlines.CheckpointDue(start, d.Day);
+                db.Checkpoints.Add(new Checkpoint(c.Id, d, d.Day, due, due <= today ? CheckpointStatuses.Due : CheckpointStatuses.Scheduled));
+            }
+            if (probation) c.StartProbation();
         }
         await db.SaveChangesAsync(ct);
     }

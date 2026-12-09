@@ -7,6 +7,9 @@ public static class AccessActions
     public const string Download = "download";
     public const string Export = "export";
 
+    /// <summary>Перегляд відповідей анкет адаптації й рішень по випробувальному терміну (оцінка працівника).</summary>
+    public const string FeedbackRead = "feedback_read";
+
     /// <summary>Читання ПД зовнішнім агентом у межах AI-задачі (виконавець agent:&lt;clientId&gt;, ai_task_id).</summary>
     public const string AiRead = "ai_read";
 }

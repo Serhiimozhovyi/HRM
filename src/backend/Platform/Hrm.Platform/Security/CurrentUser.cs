@@ -21,6 +21,9 @@ public interface ICurrentUser
     string Name { get; }
     IReadOnlySet<string> Permissions { get; }
     IReadOnlyList<RoleGrant> Grants { get; }
+
+    /// <summary>Email з токена, лише якщо ідентифікаційний сервіс (Keycloak) підтвердив його (<c>email_verified = true</c>); інакше null.</summary>
+    string? VerifiedEmail { get; }
     bool Has(string permission);
 }
 
@@ -60,9 +63,14 @@ public sealed class CurrentUser : ICurrentUser
     public string Name => _access?.Name ?? "system";
     public IReadOnlySet<string> Permissions => _access?.Permissions ?? new HashSet<string>();
     public IReadOnlyList<RoleGrant> Grants => _access?.Grants ?? [];
+    public string? VerifiedEmail { get; private set; }
     public bool Has(string permission) => Permissions.Contains(permission);
 
-    public void Set(UserAccess access) => _access = access;
+    public void Set(UserAccess access, string? verifiedEmail = null)
+    {
+        _access = access;
+        VerifiedEmail = string.IsNullOrWhiteSpace(verifiedEmail) ? null : verifiedEmail.Trim();
+    }
 }
 
 public interface ICorrelation

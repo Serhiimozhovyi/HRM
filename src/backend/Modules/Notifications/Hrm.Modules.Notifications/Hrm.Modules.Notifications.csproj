@@ -3,6 +3,7 @@
     <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
     <ProjectReference Include="../Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />
     <ProjectReference Include="../../Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
+    <ProjectReference Include="../../Onboarding/Hrm.Modules.Onboarding.Contracts/Hrm.Modules.Onboarding.Contracts.csproj" />
     <ProjectReference Include="../../AiTasks/Hrm.Modules.AiTasks.Contracts/Hrm.Modules.AiTasks.Contracts.csproj" />
     <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
   </ItemGroup>

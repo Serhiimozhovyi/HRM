@@ -81,8 +81,10 @@ public sealed class HrmSaveChangesInterceptor(
     {
         db.ChangeTracker.DetectChanges();
         var now = time.GetUtcNow();
+        // Подію може підняти й незмінена сутність (повторний запит на погодження новому керівнику): її теж не губимо.
         var entries = db.ChangeTracker.Entries<Entity>()
-            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                || (e.State == EntityState.Unchanged && e.Entity.IntegrationEvents.Count > 0))
             .ToList();
         var audit = new List<AuditEntry>();
         var added = new List<object>();
@@ -100,8 +102,11 @@ public sealed class HrmSaveChangesInterceptor(
                 entry.Entity.UpdatedBy = user.UserId;
             }
             // Службова зміна (лише UpdatedAt/UpdatedBy, напр. «торкання» рядка для перевірки xmin) змін для журналу не несе.
-            var record = ToAudit(db, entry, now);
-            if (entry.State != EntityState.Modified || record.Changes != "{}") audit.Add(record);
+            if (entry.State != EntityState.Unchanged)
+            {
+                var record = ToAudit(db, entry, now);
+                if (entry.State != EntityState.Modified || record.Changes != "{}") audit.Add(record);
+            }
 
             foreach (var evt in entry.Entity.IntegrationEvents)
             {

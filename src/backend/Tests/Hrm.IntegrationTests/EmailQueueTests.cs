@@ -23,10 +23,18 @@ public class EmailQueueTests(HrmFixture fx)
         return addresses;
     }
 
+    // Спільна тестова БД може містити листи інших тестів, тож відправляємо пачками, доки черга не спорожніє.
     private async Task<int> Send()
     {
-        await using var scope = fx.Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IEmailQueueProcessor>().SendPending();
+        var total = 0;
+        for (var i = 0; i < 50; i++)
+        {
+            await using var scope = fx.Factory.Services.CreateAsyncScope();
+            var sent = await scope.ServiceProvider.GetRequiredService<IEmailQueueProcessor>().SendPending();
+            if (sent == 0) break;
+            total += sent;
+        }
+        return total;
     }
 
     private static string Quote(IEnumerable<string> values) => string.Join(",", values.Select(v => $"'{v}'"));

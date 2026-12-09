@@ -17,7 +17,7 @@ public class ModuleGraphRules
         ["Settings"] = [],
         ["Org"] = [],
         ["Files"] = ["Audit"],
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks"],
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
@@ -25,7 +25,11 @@ public class ModuleGraphRules
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],
         // Psychology → Org (картка працівника, пошук), Access (видача ролей психологам), Notifications (сигнали без змісту).
         // Ні Audit, ні Files, ні AiTasks, ні Calendar: власні журнали й жодних документів/агентів (ADR-0014).
-        ["Psychology"] = ["Org", "Access", "Notifications"]
+        ["Psychology"] = ["Org", "Access", "Notifications"],
+        // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
+        // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
+        // Сповіщення — лише через події: Onboarding не посилається на Notifications.
+        ["Onboarding"] = ["Recruiting", "Org", "Access", "Files", "CandidatePortal", "Audit"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>
@@ -74,5 +78,22 @@ public class ModuleGraphRules
         // Психологія й анкети кандидата ніколи не потрапляють до агента (SDR-0001, ADR-0007).
         Actual()["CandidatePortal"].ShouldNotContain("AiTasks");
         Modules.All.Where(m => m.Name == "Psychology").ShouldAllBe(m => !Actual()[m.Name].Contains("AiTasks"));
+    }
+
+    [Fact]
+    public void Onboarding_is_a_leaf_for_other_domain_modules()
+    {
+        var actual = Actual();
+        actual["Recruiting"].ShouldNotContain("Onboarding");
+        actual["CandidatePortal"].ShouldNotContain("Onboarding");
+        actual["Org"].ShouldNotContain("Onboarding");
+    }
+
+    [Fact]
+    public void Onboarding_reaches_notifications_and_ai_only_through_events()
+    {
+        var onboarding = Actual()["Onboarding"];
+        onboarding.ShouldNotContain("Notifications");
+        onboarding.ShouldNotContain("AiTasks");
     }
 }

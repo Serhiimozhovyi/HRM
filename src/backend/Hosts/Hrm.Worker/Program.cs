@@ -31,6 +31,9 @@ builder.Services.AddScoped<PsychOutboxJob>();
 builder.Services.AddScoped<PsychRemindersJob>();
 builder.Services.AddScoped<PsychRetentionJob>();
 builder.Services.AddScoped<CareRetentionJob>();
+builder.Services.AddScoped<OnboardingDailyJob>();
+builder.Services.AddScoped<OnboardingRemindersJob>();
+builder.Services.AddScoped<OnboardingRetentionJob>();
 builder.Services.AddHostedService<RecurringJobsRegistrar>();
 
 await builder.Build().RunAsync();

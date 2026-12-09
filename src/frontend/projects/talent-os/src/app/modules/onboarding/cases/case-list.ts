@@ -1,0 +1,148 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { CaseListItemDto, DepartmentDto, OnboardingService, OrgService } from 'api';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
+import { AuthService } from '../../../core/auth/auth.service';
+import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
+import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { RealtimeService } from '../../../core/realtime/realtime.service';
+import { PERMISSIONS } from '../../../core/permissions';
+import { CASE_STATUS_TONE, ONBOARDING_STYLES, num } from '../common';
+import { OnboardingFeatures } from '../onboarding-features';
+
+const PAGE_SIZE = 25;
+export const CASE_STATUSES = ['preboarding', 'probation', 'extended', 'completed', 'terminated', 'cancelled'] as const;
+
+/** «Прийом і адаптація»: список справ новачків із фільтрами за статусом, підрозділом і датою виходу. */
+@Component({
+  selector: 'app-onboarding-case-list',
+  imports: [
+    UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiStatusBadge, UiEmptyState, RouterLink, TranslocoPipe,
+    HasPermissionDirective, KyivDatePipe,
+  ],
+  template: `
+    <ui-page-header [title]="'onboarding.list.title' | transloco" [subtitle]="'onboarding.list.subtitle' | transloco">
+      <a *hasPermission="perms.onboardingTemplateRead" uiButton routerLink="/onboarding/templates" data-test="to-templates">{{ 'onboarding.nav.templates' | transloco }}</a>
+      <a *hasPermission="perms.onboardingCaseManage" uiButton variant="primary" routerLink="new" data-test="case-new">{{ 'onboarding.list.create' | transloco }}</a>
+    </ui-page-header>
+
+    @if (!features.moduleOn()) {
+      <ui-empty-state icon="info" [title]="'onboarding.off.title' | transloco" [description]="'onboarding.off.text' | transloco" />
+    } @else {
+      <div class="filters">
+        <ui-form-field #st [label]="'onboarding.list.status' | transloco">
+          <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-status">
+            <option value="">{{ 'onboarding.list.any' | transloco }}</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ 'onboarding.status.' + s | transloco }}</option> }
+          </select>
+        </ui-form-field>
+        @if (departments().length) {
+          <ui-form-field #dp [label]="'onboarding.list.department' | transloco">
+            <select [id]="dp.controlId" (change)="setFilter('departmentId', $any($event.target).value)" data-test="filter-department">
+              <option value="">{{ 'onboarding.list.any' | transloco }}</option>
+              @for (d of departments(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+            </select>
+          </ui-form-field>
+        }
+        <ui-form-field #sf [label]="'onboarding.list.startFrom' | transloco">
+          <input [id]="sf.controlId" type="date" (change)="setFilter('startFrom', $any($event.target).value)" data-test="filter-from" />
+        </ui-form-field>
+        <ui-form-field #stt [label]="'onboarding.list.startTo' | transloco">
+          <input [id]="stt.controlId" type="date" (change)="setFilter('startTo', $any($event.target).value)" data-test="filter-to" />
+        </ui-form-field>
+        <label class="check"><input type="checkbox" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
+          {{ 'onboarding.list.overdueOnly' | transloco }}</label>
+      </div>
+
+      <ui-data-table
+        [caption]="'onboarding.list.title' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
+        [loading]="loading()" [clickable]="true" [emptyTitle]="'onboarding.list.empty' | transloco"
+        [emptyDescription]="'onboarding.list.emptyText' | transloco" [loadMoreLabel]="'onboarding.list.more' | transloco"
+        [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
+        <ng-template uiCell="newcomerName" let-row>
+          <strong>{{ $any(row).newcomerName }}</strong>
+          @if ($any(row).positionCheck) { <span class="chip warn" [title]="'onboarding.positionCheck' | transloco">{{ 'onboarding.list.checkPosition' | transloco }}</span> }
+          @if ($any(row).managerMissing) { <span class="chip warn" data-test="row-manager-missing">{{ 'onboarding.list.noManager' | transloco }}</span> }
+          @if ($any(row).source === 'manual') { <span class="chip">{{ 'onboarding.source.manual' | transloco }}</span> }
+        </ng-template>
+        <ng-template uiCell="startDate" let-row>{{ $any(row).startDate ? ($any(row).startDate | kyivDate) : '—' }}</ng-template>
+        <ng-template uiCell="status" let-row>
+          <ui-status-badge [tone]="tone($any(row).status)">{{ 'onboarding.status.' + $any(row).status | transloco }}</ui-status-badge>
+        </ng-template>
+        <ng-template uiCell="progress" let-row>
+          <span class="ui-mono">{{ $any(row).tasksDone }} / {{ $any(row).tasksTotal }}</span>
+          @if ($any(row).overdue) { <ui-status-badge tone="bad">{{ 'onboarding.overdue' | transloco }}</ui-status-badge> }
+        </ng-template>
+      </ui-data-table>
+    }
+  `,
+  styles: `${ONBOARDING_STYLES} .chip.warn { background: var(--ui-warn-2); color: var(--ui-warn); margin-left: 6px; }`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class CaseList implements OnInit {
+  private readonly api = inject(OnboardingService);
+  private readonly org = inject(OrgService);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly i18n = inject(TranslocoService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly realtime = inject(RealtimeService);
+  protected readonly features = inject(OnboardingFeatures);
+
+  protected readonly perms = PERMISSIONS;
+  protected readonly statuses = CASE_STATUSES;
+  protected readonly rows = signal<CaseListItemDto[]>([]);
+  protected readonly nextCursor = signal<string | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly departments = signal<DepartmentDto[]>([]);
+  private filters: { status?: string; departmentId?: string; startFrom?: string; startTo?: string; overdue?: string } = {};
+
+  protected readonly columns: UiColumn[] = (() => {
+    const t = (k: string) => this.i18n.translate(`onboarding.list.columns.${k}`);
+    return [
+      { key: 'newcomerName', header: t('newcomer') },
+      { key: 'positionName', header: t('position') },
+      { key: 'departmentName', header: t('department') },
+      { key: 'startDate', header: t('start'), mono: true },
+      { key: 'status', header: t('status') },
+      { key: 'progress', header: t('progress') },
+    ];
+  })();
+
+  ngOnInit(): void {
+    void this.features.load();
+    if (this.auth.hasPermission(PERMISSIONS.orgRead)) this.org.listDepartments().subscribe((d) => this.departments.set(d));
+    this.load(true);
+    this.realtime.inboxChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
+  }
+
+  protected tone = (s: string) => CASE_STATUS_TONE[s] ?? 'neutral';
+
+  protected setFilter(key: keyof typeof this.filters, value: string): void {
+    this.filters = { ...this.filters, [key]: value || undefined };
+    this.load(true);
+  }
+
+  /** Keyset-пагінація; `reset` — з першої сторінки (змінено фільтр або прийшла подія). */
+  protected load(reset: boolean): void {
+    if (this.loading() && !reset) return;
+    this.loading.set(true);
+    const f = this.filters;
+    this.api.listOnboardingCases({
+      status: f.status, departmentId: f.departmentId, startFrom: f.startFrom, startTo: f.startTo,
+      overdue: f.overdue === 'true' ? true : undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+    }).subscribe({
+      next: (page) => {
+        this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
+        this.nextCursor.set(page.nextCursor ?? null);
+        this.loading.set(false);
+      },
+      error: (e) => { this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
+    });
+  }
+
+  protected open(row: CaseListItemDto): void { void this.router.navigate(['/onboarding', row.id]); }
+  protected readonly n = num;
+}

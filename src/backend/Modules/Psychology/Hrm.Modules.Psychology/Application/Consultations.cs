@@ -27,9 +27,9 @@ public sealed record ConsultationListItemDto(
     Guid Id, Guid ClientId, string ClientName, Guid StaffId, string StaffName, DateOnly HeldOn, string Format, string VisitType,
     string? TopicCode, string Status, bool IsMine);
 
-public sealed record ClientHistoryDto(ClientView Client, IReadOnlyList<HistoryItemDto> Consultations);
+public sealed record ClientHistoryDto(ClientView Client, IReadOnlyList<ConsultationHistoryItemDto> Consultations);
 
-public sealed record HistoryItemDto(Guid Id, DateOnly HeldOn, string VisitType, string? VeteranStage, string? TopicCode, string Format, string Status);
+public sealed record ConsultationHistoryItemDto(Guid Id, DateOnly HeldOn, string VisitType, string? VeteranStage, string? TopicCode, string Format, string Status);
 
 public sealed record TopicDto(string Code, string Title);
 
@@ -213,7 +213,7 @@ public sealed class ConsultationService(
         var rows = await db.Consultations.AsNoTracking().Where(c => c.ClientId == clientId).OrderByDescending(c => c.HeldOn).ToListAsync(ct);
         await log.Write(me.Kind, AccessActions.View, "client", [clientId], ct);
         return new ClientHistoryDto(clients.Describe(client),
-            rows.Select(r => new HistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
+            rows.Select(r => new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
     }
 
     private async Task<ConsultationDto> ToDto(Consultation c, Staff me, CancellationToken ct)

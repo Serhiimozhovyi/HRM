@@ -13,6 +13,7 @@ import { MoveDialog } from '../move-dialog';
 import { SlaBadge } from '../sla';
 import { QuestionnaireCard } from '../../portal/questionnaire-card';
 import { InterviewQuestions } from '../ai/interview-questions';
+import { OnboardingCaseLink } from '../../onboarding/onboarding-case-link';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
 const SECTIONS = ['description', 'responsibilities', 'requirements', 'conditions'] as const;
@@ -35,7 +36,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, OnboardingCaseLink,
   ],
   template: `
     @if (card(); as c) {
@@ -117,6 +118,10 @@ export function requirementSections(fields: unknown): RequirementSection[] {
             </div>
           </form>
         </section>
+
+        @if (c.application.status === 'hired') {
+          <app-onboarding-case-link [applicationId]="c.application.id" />
+        }
 
         <app-questionnaire-card *hasPermission="perms.questionnaireStatus" [applicationId]="c.application.id"
                                 [info]="c.questionnaire" [security]="c.securityConclusion"

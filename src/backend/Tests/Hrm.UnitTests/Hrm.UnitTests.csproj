@@ -18,5 +18,6 @@
     <ProjectReference Include="../../Modules/Psychology/Hrm.Modules.Psychology/Hrm.Modules.Psychology.csproj" />
     <ProjectReference Include="../../Modules/Files/Hrm.Modules.Files/Hrm.Modules.Files.csproj" />
     <ProjectReference Include="../../Modules/CandidatePortal/Hrm.Modules.CandidatePortal/Hrm.Modules.CandidatePortal.csproj" />
+    <ProjectReference Include="../../Modules/Onboarding/Hrm.Modules.Onboarding/Hrm.Modules.Onboarding.csproj" />
   </ItemGroup>
 </Project>
