@@ -14,6 +14,8 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | Прототип | https://claude.ai/artifact/C57bRzq8ZFn4WcKYwbxzLh (загальний); по ініціативах — `initiatives/*/assets/mockup/index.html`, генератор `tools/mockups/` |
 | План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (станом на 2026-12-09 застарів: порядок робіт — розділ 11 RFC архітектури) |
 
+Відкриті питання: [open-questions.md](open-questions.md)
+
 ## Ініціативи
 
 Кожна відповідає ТЗ відділу. Усі BRD — чернетки, зібрані з ТЗ; спонсорів і відкриті питання треба підтвердити з
