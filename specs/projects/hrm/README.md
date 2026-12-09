@@ -10,9 +10,9 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | Бізнес-процеси | AI BPMS (`Serhiimozhovyi/AI_BPMS`) |
 | AI-агенти | AgriChain Агенти (`Serhiimozhovyi/agrichain-agents-platform`) |
 | Jira | ще немає |
-| Власники технічних рішень (RFC, ADR, SDR, TDD) | Serhii Mozhovyi |
+| Власники технічних рішень (RFC, ADR, SDR, TDD) | Serhii Mozhovyi; з 2026-12-09 технічне рев'ю й злиття PR доручено Claude (merge = затвердження) |
 | Прототип | https://claude.ai/artifact/C57bRzq8ZFn4WcKYwbxzLh |
-| План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (потребує оновлення під ADR-0002…0013 і зрізи з RFC архітектури) |
+| План розробки | https://claude.ai/artifact/1hwH9SdTeREyaQqLi7HsDf (станом на 2026-12-09 застарів: порядок робіт — розділ 11 RFC архітектури) |
 
 ## Ініціативи
 
