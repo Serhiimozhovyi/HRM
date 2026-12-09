@@ -20,7 +20,7 @@ frontend() {
 }
 
 up() {
-  docker compose -f "$ROOT/deploy/local/docker-compose.yml" up -d --wait postgres mailpit keycloak
+  docker compose -f "$ROOT/deploy/local/docker-compose.yml" up -d --wait postgres mailpit keycloak minio
   (cd "$BACKEND" && ASPNETCORE_ENVIRONMENT=Local DOTNET_ENVIRONMENT=Local dotnet run --project Hosts/Hrm.Migrator)
 }
 

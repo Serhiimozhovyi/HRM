@@ -1,5 +1,6 @@
 using Hrm.Modules.Access;
 using Hrm.Modules.Audit;
+using Hrm.Modules.Files;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Org;
 using Hrm.Modules.Recruiting;
@@ -20,6 +21,7 @@ public static class ModuleCatalog
         new SettingsModule(),
         new AccessModule(),
         new OrgModule(),
+        new FilesModule(),
         new NotificationsModule(),
         new RecruitingModule()
     ];

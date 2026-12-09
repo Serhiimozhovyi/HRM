@@ -12,6 +12,7 @@
     <ProjectReference Include="../Hrm.Platform/Hrm.Platform.csproj" />
     <ProjectReference Include="../../Modules/Access/Hrm.Modules.Access/Hrm.Modules.Access.csproj" />
     <ProjectReference Include="../../Modules/Audit/Hrm.Modules.Audit/Hrm.Modules.Audit.csproj" />
+    <ProjectReference Include="../../Modules/Files/Hrm.Modules.Files/Hrm.Modules.Files.csproj" />
     <ProjectReference Include="../../Modules/Notifications/Hrm.Modules.Notifications/Hrm.Modules.Notifications.csproj" />
     <ProjectReference Include="../../Modules/Org/Hrm.Modules.Org/Hrm.Modules.Org.csproj" />
     <ProjectReference Include="../../Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />

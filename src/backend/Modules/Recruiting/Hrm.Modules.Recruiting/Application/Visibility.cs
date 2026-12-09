@@ -1,0 +1,51 @@
+using Hrm.Modules.Recruiting.Domain;
+using Hrm.Modules.Recruiting.Infrastructure;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Recruiting.Application;
+
+/// <summary>
+/// Область видимості кандидатів, заявок і вакансій (TDD зрізу 1): кандидат видимий через підрозділ вакансії своїх заявок;
+/// кандидата без заявок бачить лише область «все» і автор. Чужий запис не відрізняється від неіснуючого: 404.
+/// </summary>
+internal sealed class Visibility(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+{
+    public async Task<IQueryable<Candidate>> Candidates(string permission, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(permission, ct);
+        IQueryable<Candidate> query = db.Candidates;
+        if (allowed.Unrestricted) return query;
+
+        var ids = allowed.DepartmentIds.ToList();
+        var me = user.UserId;
+        var own = allowed.Own;
+        return query.Where(c =>
+            db.Applications.Any(a => a.CandidateId == c.Id && ids.Contains(a.DepartmentId))
+            || (me != null && c.CreatedBy == me && (own || !db.Applications.Any(a => a.CandidateId == c.Id))));
+    }
+
+    public async Task<Candidate> Candidate(Guid id, string permission, CancellationToken ct) =>
+        await (await Candidates(permission, ct)).FirstOrDefaultAsync(c => c.Id == id, ct)
+        ?? throw new NotFoundException("candidate_not_found", "Кандидата не знайдено.");
+
+    public async Task<JobApplication> Application(Guid id, string permission, CancellationToken ct)
+    {
+        var application = await db.Applications.FirstOrDefaultAsync(a => a.Id == id, ct);
+        var allowed = await scope.DepartmentIds(permission, ct);
+        var visible = application is not null && (allowed.Allows(application.DepartmentId)
+            || (allowed.Own && user.UserId is { } me && application.CreatedBy == me));
+        if (!visible) throw new NotFoundException("application_not_found", "Заявку кандидата не знайдено.");
+        return application!;
+    }
+
+    public async Task<Vacancy> Vacancy(Guid id, string permission, CancellationToken ct)
+    {
+        var vacancy = await db.Vacancies.FirstOrDefaultAsync(v => v.Id == id, ct);
+        var allowed = await scope.DepartmentIds(permission, ct);
+        if (vacancy is null || !allowed.Allows(vacancy.DepartmentId))
+            throw new NotFoundException("vacancy_not_found", "Вакансію не знайдено.");
+        return vacancy;
+    }
+}

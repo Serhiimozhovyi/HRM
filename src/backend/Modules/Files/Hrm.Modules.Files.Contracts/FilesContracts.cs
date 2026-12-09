@@ -1,0 +1,48 @@
+namespace Hrm.Modules.Files.Contracts;
+
+/// <summary>Власник файлу: модуль, тип сутності й її ідентифікатор. Права на файл визначає модуль-власник.</summary>
+public sealed record FileOwner(string Module, string Type, Guid Id);
+
+public static class FileScanStatus
+{
+    public const string Pending = "pending";
+    public const string Clean = "clean";
+    public const string Infected = "infected";
+
+    /// <summary>Антивірус вимкнено тоглом files.antivirus: файл не перевірявся.</summary>
+    public const string Skipped = "skipped";
+}
+
+public sealed record StoredFile(Guid Id, string Name, string ContentType, long Size, string Sha256, string ScanStatus);
+
+/// <summary>Вміст файлу для віддачі; потік закриває споживач.</summary>
+public sealed record FileContent(Stream Content, string Name, string ContentType, long Size);
+
+public interface IFileStore
+{
+    /// <summary>
+    /// Перевіряє ліміти (Settings: files.max-bytes, files.allowed-extensions), сканує антивірусом (тогл files.antivirus),
+    /// кладе вміст у сховище й записує метадані. Виняток AppException: 413 завеликий, 415 тип не дозволено.
+    /// </summary>
+    Task<StoredFile> Save(FileOwner owner, Stream content, string name, string contentType, CancellationToken ct = default);
+
+    /// <summary>Віддає вміст; файл зі статусом infected не віддається (409). Права перевіряє викликач (IFileAccessPolicy).</summary>
+    Task<FileContent> Open(Guid fileId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<StoredFile>> Describe(IReadOnlyCollection<Guid> fileIds, CancellationToken ct = default);
+
+    Task Delete(Guid fileId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Права читання файлу визначає модуль-власник: він реєструє по одній політиці на свій тип власника.
+/// Файл без політики власника недоступний (404).
+/// </summary>
+public interface IFileAccessPolicy
+{
+    string OwnerModule { get; }
+    string OwnerType { get; }
+
+    /// <summary>true, якщо поточний користувач бачить власника файлу (з урахуванням дозволів і області видимості).</summary>
+    Task<bool> CanRead(Guid ownerId, CancellationToken ct = default);
+}

@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Hrm.Modules.Recruiting.Application;
+using Hrm.Modules.Recruiting.Domain;
+using Hrm.Platform.Domain;
+using Microsoft.AspNetCore.Mvc;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 
@@ -7,6 +10,17 @@ namespace Hrm.Modules.Recruiting.Endpoints;
 
 public sealed record CreateRequisitionRequest(Guid StaffingUnitId, int Headcount, JsonElement? Fields);
 public sealed record DecisionRequest(string? Comment);
+
+public sealed record CreateCandidateRequest(
+    string FullName, string? Email, IReadOnlyList<string>? Phones, string? City, string SourceCode, DateOnly ConsentGivenOn);
+public sealed record MatchCandidatesRequest(string? FullName, string? Email, IReadOnlyList<string>? Phones);
+public sealed record MergeCandidateRequest(Guid SourceId);
+public sealed record ApplyRequest(Guid CandidateId, bool? SendLetter);
+public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter, string? RejectReason);
+public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Scores, string Recommendation, string? Comment);
+public sealed record CommentRequest(string Text);
+public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
+public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 
 internal static class RecruitingEndpoints
 {
@@ -58,5 +72,100 @@ internal static class RecruitingEndpoints
             .WithName("listVacancies")
             .RequireFeature(feature)
             .RequirePermission(RecruitingPermissions.VacancyRead);
+
+        MapCandidates(g);
+    }
+
+    private static void MapCandidates(RouteGroupBuilder g)
+    {
+        var feature = RecruitingModule.CandidatesFeature.Key;
+        const long maxUpload = 64L * 1024 * 1024;
+
+        g.MapGet("/stages", (IDispatcher d, CancellationToken ct) => d.Query(new ListStagesQuery(), ct))
+            .WithName("listStages").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/sources", (IDispatcher d, CancellationToken ct) => d.Query(new ListSourcesQuery(), ct))
+            .WithName("listSources").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/candidates", (string? search, string? cursor, int? limit, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListCandidatesQuery(search, cursor, limit ?? 25), ct))
+            .WithName("listCandidates").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/candidates", async (CreateCandidateRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new CreateCandidateCommand(body.FullName, body.Email, body.Phones, body.City, body.SourceCode, body.ConsentGivenOn), ct);
+                return TypedResults.Created($"/api/v1/recruiting/candidates/{result.Id}", result);
+            })
+            .WithName("createCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapGet("/candidates/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetCandidateQuery(id), ct))
+            .WithName("getCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/candidates/match", (MatchCandidatesRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Query(new MatchCandidatesQuery(body.FullName, body.Email, body.Phones), ct))
+            .WithName("matchCandidates").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapPost("/candidates/{id:guid}/merge", (Guid id, MergeCandidateRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new MergeCandidatesCommand(id, body.SourceId), ct))
+            .WithName("mergeCandidates").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateMerge);
+
+        g.MapPost("/candidates/{id:guid}/files", async (Guid id, IFormFile? file, string? kind, IDispatcher d, CancellationToken ct) =>
+            {
+                if (file is null || file.Length == 0)
+                    throw new AppException("file_missing", "Додайте файл у полі «file».", 400);
+                await using var stream = file.OpenReadStream();
+                var result = await d.Send(new UploadCandidateFileCommand(id, stream, file.FileName, file.ContentType, kind ?? CandidateFileKind.Resume), ct);
+                return TypedResults.Created($"/api/v1/files/{result.FileId}", result);
+            })
+            .WithName("uploadCandidateFile")
+            .WithMetadata(new RequestSizeLimitAttribute(maxUpload), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = maxUpload })
+            .DisableAntiforgery()
+            .Accepts<IFormFile>("multipart/form-data")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapGet("/vacancies/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetVacancyQuery(id), ct))
+            .WithName("getVacancy").RequireFeature(feature).RequirePermission(RecruitingPermissions.VacancyRead);
+
+        g.MapGet("/vacancies/{id:guid}/board", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetBoardQuery(id), ct))
+            .WithName("getVacancyBoard").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/vacancies/{id:guid}/applications", async (Guid id, ApplyRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new ApplyCandidateCommand(id, body.CandidateId, body.SendLetter ?? true), ct);
+                return TypedResults.Created($"/api/v1/recruiting/applications/{result.Id}", result);
+            })
+            .WithName("applyCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapPost("/vacancies/{id:guid}/publications", async (Guid id, PublicationRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Created($"/api/v1/recruiting/vacancies/{id}", await d.Send(new AddPublicationCommand(id, body.Site, body.Url, body.PublishedOn), ct)))
+            .WithName("addPublication").RequireFeature(feature).RequirePermission(RecruitingPermissions.PublicationWrite);
+
+        g.MapGet("/vacancies/{id:guid}/publication-text", (Guid id, IDispatcher d, CancellationToken ct) =>
+                d.Query(new PublicationTextQuery(id), ct))
+            .WithName("getPublicationText").RequireFeature(feature).RequirePermission(RecruitingPermissions.VacancyRead);
+
+        g.MapGet("/applications/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetHiringCardQuery(id), ct))
+            .WithName("getApplication").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/applications/{id:guid}/move", (Guid id, MoveRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new MoveApplicationCommand(id, body.Stage, body.Comment, body.SendLetter ?? true, body.RejectReason), ct))
+            .WithName("moveApplication").RequireFeature(feature).RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapGet("/applications/{id:guid}/letter-preview", (Guid id, string stage, IDispatcher d, CancellationToken ct) =>
+                d.Query(new LetterPreviewQuery(id, stage), ct))
+            .WithName("previewLetter").RequireFeature(RecruitingModule.LettersFeature.Key).RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/applications/{id:guid}/scorecards", async (Guid id, ScorecardRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Created($"/api/v1/recruiting/applications/{id}",
+                    await d.Send(new AddScorecardCommand(id, body.Stage, body.Scores, body.Recommendation, body.Comment), ct)))
+            .WithName("addScorecard").RequireFeature(feature).RequirePermission(RecruitingPermissions.ScorecardWrite);
+
+        g.MapPost("/applications/{id:guid}/comments", async (Guid id, CommentRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Created($"/api/v1/recruiting/applications/{id}", await d.Send(new AddCommentCommand(id, body.Text), ct)))
+            .WithName("addApplicationComment").RequireFeature(feature).RequirePermission(RecruitingPermissions.ScorecardWrite);
+
+        g.MapPost("/applications/{id:guid}/decision", async (Guid id, ApplicationDecisionRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Created($"/api/v1/recruiting/applications/{id}", await d.Send(new DecideCommand(id, body.Decision, body.Comment), ct)))
+            .WithName("decideApplication").RequireFeature(feature).RequirePermission(RecruitingPermissions.DecisionWrite);
     }
 }

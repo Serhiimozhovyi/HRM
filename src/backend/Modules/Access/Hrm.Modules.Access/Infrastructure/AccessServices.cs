@@ -82,6 +82,12 @@ internal sealed class DataScope(ICurrentUser user, IOrgDirectory org) : IDataSco
 
 internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : IAccessDirectory
 {
+    public async Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) =>
+        userIds.Count == 0
+            ? []
+            : await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+                .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
+
     public async Task<IReadOnlyList<UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default)
     {
         var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();

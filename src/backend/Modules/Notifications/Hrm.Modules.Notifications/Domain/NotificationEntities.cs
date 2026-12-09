@@ -2,6 +2,13 @@ using Hrm.Platform.Domain;
 
 namespace Hrm.Modules.Notifications.Domain;
 
+/// <summary>Вид одержувача листа: користувач системи або зовнішня адреса (кандидат).</summary>
+public static class RecipientKinds
+{
+    public const string User = "user";
+    public const string ExternalEmail = "external_email";
+}
+
 public static class Channels
 {
     public const string InApp = "inapp";
@@ -57,10 +64,14 @@ public sealed class EmailOutboxItem : Entity
     public DateTimeOffset? SentAt { get; private set; }
     public string DedupeKey { get; private set; } = "";
 
+    /// <summary><see cref="RecipientKinds.User"/> або <see cref="RecipientKinds.ExternalEmail"/> (кандидат без облікового запису).</summary>
+    public string RecipientKind { get; private set; } = RecipientKinds.User;
+
     private EmailOutboxItem() { }
 
-    public EmailOutboxItem(Guid? userId, string toEmail, string subject, string body, string dedupeKey)
+    public EmailOutboxItem(Guid? userId, string toEmail, string subject, string body, string dedupeKey, string recipientKind = RecipientKinds.User)
     {
+        RecipientKind = recipientKind;
         UserId = userId;
         ToEmail = toEmail;
         Subject = subject;

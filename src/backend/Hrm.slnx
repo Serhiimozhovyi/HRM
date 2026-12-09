@@ -19,6 +19,10 @@
     <Project Path="Modules/Org/Hrm.Modules.Org/Hrm.Modules.Org.csproj" />
     <Project Path="Modules/Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/Files/">
+    <Project Path="Modules/Files/Hrm.Modules.Files/Hrm.Modules.Files.csproj" />
+    <Project Path="Modules/Files/Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Modules/Notifications/">
     <Project Path="Modules/Notifications/Hrm.Modules.Notifications/Hrm.Modules.Notifications.csproj" />
     <Project Path="Modules/Notifications/Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />

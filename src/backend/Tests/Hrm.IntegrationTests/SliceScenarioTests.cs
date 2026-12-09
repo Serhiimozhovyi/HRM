@@ -50,8 +50,7 @@ public class SliceScenarioTests(HrmFixture fx)
         (await recruiterWest.Read<JsonNode>(await recruiterWest.Get("/api/v1/notifications")))["items"]!.AsArray().ShouldBeEmpty();
 
         // Email: один лист у черзі, надсилається один раз.
-        await using (var scope = fx.Factory.Services.CreateAsyncScope())
-            (await scope.ServiceProvider.GetRequiredService<IEmailQueueProcessor>().SendPending()).ShouldBeGreaterThanOrEqualTo(1);
+        (await fx.SendAllEmails()).ShouldBeGreaterThanOrEqualTo(1);
         fx.Email.Sent.Count(m => m.To == recruiterUser.Email).ShouldBe(1);
         fx.Email.Sent.Single(m => m.To == recruiterUser.Email).Subject.ShouldContain("Менеджер з продажу");
 

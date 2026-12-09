@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hrm.Modules.Access.Domain;
+using Hrm.Modules.Files.Infrastructure;
 using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Modules.Settings.Domain;
@@ -62,8 +63,22 @@ public sealed class FakeEmailTransport : IEmailTransport
     }
 }
 
+/// <summary>Підміна ClamAV: «заражений» — вміст із рядком EICAR-TEST; недоступний — із рядком SCANNER-DOWN.</summary>
+public sealed class FakeVirusScanner : IVirusScanner
+{
+    public async Task<ScanResult> Scan(Stream content, CancellationToken ct)
+    {
+        using var reader = new StreamReader(content, System.Text.Encoding.Latin1, leaveOpen: true);
+        var text = await reader.ReadToEndAsync(ct);
+        content.Position = 0;
+        if (text.Contains("SCANNER-DOWN")) throw new InvalidOperationException("ClamAV недоступний (тест).");
+        return new ScanResult(text.Contains("EICAR-TEST"), text.Contains("EICAR-TEST") ? "Eicar-Test-Signature" : null);
+    }
+}
+
 public sealed class HrmFixture : IAsyncLifetime
 {
+    private readonly string _filesRoot = Path.Combine(Path.GetTempPath(), $"hrm-test-files-{Guid.NewGuid():N}");
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public FakeEmailTransport Email { get; } = new();
@@ -78,6 +93,8 @@ public sealed class HrmFixture : IAsyncLifetime
             b.UseSetting("Auth:Authority", "http://keycloak.invalid/realms/test");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
             b.UseSetting("Auth:CookieSecure", "false");
+            b.UseSetting("Files:Storage", "Disk");
+            b.UseSetting("Files:Disk:Root", _filesRoot);
             b.ConfigureTestServices(services =>
             {
                 services.PostConfigure<AuthenticationOptions>(o =>
@@ -88,6 +105,7 @@ public sealed class HrmFixture : IAsyncLifetime
                 });
                 services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.TestScheme, _ => { });
                 services.AddSingleton<IEmailTransport>(Email);
+                services.AddScoped<IVirusScanner, FakeVirusScanner>();
                 services.AddIntegrationEvents(typeof(TestPing).Assembly);
                 services.AddScoped<IIntegrationEventHandler<TestPing>, TestPingFirstHandler>();
                 services.AddScoped<IIntegrationEventHandler<TestPing>, TestPingSecondHandler>();
@@ -101,6 +119,7 @@ public sealed class HrmFixture : IAsyncLifetime
     {
         await Factory.DisposeAsync();
         await _db.DisposeAsync();
+        if (Directory.Exists(_filesRoot)) Directory.Delete(_filesRoot, true);
     }
 
     public async Task EnableAllToggles()
@@ -209,6 +228,17 @@ public sealed class ApiClient(HttpClient http)
         using var content = new MultipartFormDataContent();
         var part = new ByteArrayContent(file);
         part.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        content.Add(part, "file", fileName);
+        return await http.PostAsync(url, content);
+    }
+
+    /// <summary>Завантаження файлу в довільне поле multipart; тип вмісту задає клієнт, як у браузері.</summary>
+    public async Task<HttpResponseMessage> PostUpload(string url, byte[] file, string fileName, string contentType = "application/octet-stream")
+    {
+        await EnsureAntiforgery();
+        using var content = new MultipartFormDataContent();
+        var part = new ByteArrayContent(file);
+        part.Headers.ContentType = new MediaTypeHeaderValue(contentType);
         content.Add(part, "file", fileName);
         return await http.PostAsync(url, content);
     }

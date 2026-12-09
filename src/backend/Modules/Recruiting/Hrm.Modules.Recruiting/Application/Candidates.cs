@@ -1,0 +1,315 @@
+using FluentValidation;
+using Hrm.Modules.Files.Contracts;
+using Hrm.Modules.Recruiting.Domain;
+using Hrm.Modules.Recruiting.Infrastructure;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Recruiting.Application;
+
+public static class RecruitingSettings
+{
+    public const string DuplicateSimilarity = "recruiting.duplicate-similarity";
+    public const double DefaultDuplicateSimilarity = 0.6;
+    public const string VacancyAgeDays = "recruiting.vacancy-age-days";
+    public const string DefaultVacancyAgeDays = "60,90";
+}
+
+/// <summary>Збирає картку кандидата: файли (метадані з Files) і заявки в області видимості користувача.</summary>
+internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, IDataScope scope, ICurrentUser user, TimeProvider time)
+{
+    public async Task<CandidateDto> Build(Candidate c, CancellationToken ct)
+    {
+        var source = await db.Sources.AsNoTracking().FirstAsync(s => s.Id == c.SourceId, ct);
+        var candidateFiles = await db.CandidateFiles.AsNoTracking().Where(f => f.CandidateId == c.Id).OrderBy(f => f.Id).ToListAsync(ct);
+        var described = (await files.Describe(candidateFiles.Select(f => f.FileId).ToList(), ct)).ToDictionary(f => f.Id);
+        var fileDtos = candidateFiles.Where(f => described.ContainsKey(f.FileId)).Select(f => f.ToDto(described[f.FileId])).ToList();
+
+        var allowed = await scope.DepartmentIds(RecruitingPermissions.CandidateRead, ct);
+        var applications = db.Applications.AsNoTracking().Where(a => a.CandidateId == c.Id);
+        if (!allowed.Unrestricted)
+        {
+            var ids = allowed.DepartmentIds.ToList();
+            var me = allowed.Own ? user.UserId : null;
+            applications = applications.Where(a => ids.Contains(a.DepartmentId) || (me != null && a.CreatedBy == me));
+        }
+        var rows = await (from a in applications
+                          join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+                          orderby a.Id descending
+                          select new { Application = a, v.Title, v.DepartmentName }).ToListAsync(ct);
+        var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Name, ct);
+        var now = time.GetUtcNow();
+        var applicationDtos = rows.Select(r => new CandidateApplicationDto(
+            r.Application.Id, r.Application.VacancyId, r.Title, r.DepartmentName, r.Application.StageCode,
+            stages.GetValueOrDefault(r.Application.StageCode, r.Application.StageCode), r.Application.Status.ToString().ToLowerInvariant(),
+            r.Application.StageEnteredAt, r.Application.SlaDueAt,
+            r.Application.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(r.Application.SlaDueAt, now))).ToList();
+
+        return new CandidateDto(c.Id, c.FullName, c.Email, c.Phones, c.City, source.Code, source.Name, c.ConsentGivenOn,
+            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos);
+    }
+}
+
+// ---- Створення ----
+
+public sealed record CreateCandidateCommand(
+    string FullName, string? Email, IReadOnlyList<string>? Phones, string? City, string SourceCode, DateOnly ConsentGivenOn)
+    : ICommand<CandidateDto>;
+
+internal sealed class CreateCandidateValidator : AbstractValidator<CreateCandidateCommand>
+{
+    public CreateCandidateValidator()
+    {
+        RuleFor(x => x.FullName).NotEmpty().WithMessage("Вкажіть ПІБ кандидата.")
+            .MaximumLength(300).WithMessage("ПІБ не може бути довшим за 300 символів.");
+        RuleFor(x => x.Email).Must(e => string.IsNullOrWhiteSpace(e) || CandidateNormalizer.Email(e) is not null)
+            .WithMessage("Некоректна адреса електронної пошти.");
+        RuleFor(x => x.Phones).Must(p => p is null || p.Count <= 5).WithMessage("Не більше п'яти телефонів.");
+        RuleForEach(x => x.Phones).Must(p => CandidateNormalizer.Phone(p) is not null)
+            .WithMessage("Некоректний номер телефону.");
+        RuleFor(x => x.City).MaximumLength(100).WithMessage("Місто не може бути довшим за 100 символів.");
+        RuleFor(x => x.SourceCode).NotEmpty().WithMessage("Вкажіть джерело кандидата.");
+        RuleFor(x => x.ConsentGivenOn).Must(d => d != default).WithMessage("Вкажіть дату згоди кандидата на обробку персональних даних.");
+        RuleFor(x => x).Must(x => !string.IsNullOrWhiteSpace(x.Email) || x.Phones is { Count: > 0 })
+            .OverridePropertyName("contacts").WithMessage("Вкажіть email або телефон кандидата.");
+    }
+}
+
+internal sealed class CreateCandidateHandler(RecruitingDbContext db, CandidateViews views, TimeProvider time)
+    : ICommandHandler<CreateCandidateCommand, CandidateDto>
+{
+    public async Task<CandidateDto> Handle(CreateCandidateCommand command, CancellationToken ct)
+    {
+        if (command.ConsentGivenOn > DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).AddDays(1))
+            throw new ValidationException([new FluentValidation.Results.ValidationFailure(nameof(command.ConsentGivenOn), "Дата згоди не може бути в майбутньому.")]);
+        var source = await db.Sources.AsNoTracking().FirstOrDefaultAsync(s => s.Code == command.SourceCode && s.IsActive, ct)
+            ?? throw new ValidationException([new FluentValidation.Results.ValidationFailure(nameof(command.SourceCode), "Невідоме джерело кандидата.")]);
+
+        var email = CandidateNormalizer.Email(command.Email);
+        var phones = (command.Phones ?? []).Select(CandidateNormalizer.Phone).Where(p => p is not null).Select(p => p!).Distinct().ToList();
+        var candidate = Candidate.Create(command.FullName, email, phones, command.City, source.Id, command.ConsentGivenOn);
+        var identities = CandidateIdentity.For(candidate.Id, candidate.FullName, email, phones).ToList();
+
+        // Email і телефон унікальні серед усіх кандидатів: збіг означає, що кандидат уже є (можливо, в іншому підрозділі).
+        var exact = identities.Where(i => i.Kind != IdentityKind.Name).Select(i => i.Value).ToList();
+        if (exact.Count > 0 && await db.CandidateIdentities.AnyAsync(i => i.Kind != IdentityKind.Name && exact.Contains(i.Value), ct))
+            throw new AppException("candidate_identity_taken",
+                "Кандидат з таким email або телефоном уже є в базі. Знайдіть його через пошук збігів.", 409);
+
+        db.Candidates.Add(candidate);
+        db.CandidateIdentities.AddRange(identities);
+        await db.SaveChangesAsync(ct);
+        return await views.Build(candidate, ct);
+    }
+}
+
+// ---- Збіги ----
+
+public sealed record MatchCandidatesQuery(string? FullName, string? Email, IReadOnlyList<string>? Phones)
+    : IQuery<IReadOnlyList<CandidateMatchDto>>;
+
+internal sealed class MatchCandidatesValidator : AbstractValidator<MatchCandidatesQuery>
+{
+    public MatchCandidatesValidator() =>
+        RuleFor(x => x).Must(x => !string.IsNullOrWhiteSpace(x.FullName) || !string.IsNullOrWhiteSpace(x.Email) || x.Phones is { Count: > 0 })
+            .OverridePropertyName("criteria").WithMessage("Вкажіть ПІБ, email або телефон для пошуку збігів.");
+}
+
+internal sealed class MatchCandidatesHandler(RecruitingDbContext db, Visibility visibility, ISettings settings)
+    : IQueryHandler<MatchCandidatesQuery, IReadOnlyList<CandidateMatchDto>>
+{
+    public async Task<IReadOnlyList<CandidateMatchDto>> Handle(MatchCandidatesQuery query, CancellationToken ct)
+    {
+        var reasons = new Dictionary<Guid, HashSet<string>>();
+        var similarity = new Dictionary<Guid, double>();
+        void Add(Guid id, string reason)
+        {
+            if (!reasons.TryGetValue(id, out var set)) reasons[id] = set = [];
+            set.Add(reason);
+        }
+
+        if (CandidateNormalizer.Email(query.Email) is { } email)
+            foreach (var id in await db.CandidateIdentities.Where(i => i.Kind == IdentityKind.Email && i.Value == email).Select(i => i.CandidateId).ToListAsync(ct))
+                Add(id, "email");
+
+        var phones = (query.Phones ?? []).Select(CandidateNormalizer.Phone).Where(p => p is not null).Select(p => p!).Distinct().ToList();
+        if (phones.Count > 0)
+            foreach (var id in await db.CandidateIdentities.Where(i => i.Kind == IdentityKind.Phone && phones.Contains(i.Value)).Select(i => i.CandidateId).ToListAsync(ct))
+                Add(id, "phone");
+
+        var threshold = await settings.Get(RecruitingSettings.DuplicateSimilarity, RecruitingSettings.DefaultDuplicateSimilarity, ct);
+        foreach (var key in CandidateNormalizer.NameKeys(query.FullName))
+        {
+            // Префільтр оператором % (використовує GIN-індекс) діє з порогом pg_trgm за замовчуванням 0.3.
+            var names = db.CandidateIdentities.Where(i => i.Kind == IdentityKind.Name);
+            if (threshold >= 0.3) names = names.Where(i => EF.Functions.TrigramsAreSimilar(i.Value, key));
+            var hits = await names
+                .Select(i => new { i.CandidateId, Similarity = EF.Functions.TrigramsSimilarity(i.Value, key) })
+                .Where(x => x.Similarity >= threshold)
+                .ToListAsync(ct);
+            foreach (var hit in hits)
+            {
+                Add(hit.CandidateId, "name");
+                similarity[hit.CandidateId] = Math.Max(similarity.GetValueOrDefault(hit.CandidateId), hit.Similarity);
+            }
+        }
+        if (reasons.Count == 0) return [];
+
+        var ids = reasons.Keys.ToList();
+        var visible = await (await visibility.Candidates(RecruitingPermissions.CandidateWrite, ct))
+            .AsNoTracking().Where(c => ids.Contains(c.Id) && c.MergedIntoId == null).ToListAsync(ct);
+        return visible
+            .Select(c => new CandidateMatchDto(c.Id, c.FullName, c.Email, c.Phones, reasons[c.Id].Order().ToList(),
+                Math.Round(similarity.GetValueOrDefault(c.Id), 3)))
+            .OrderByDescending(m => m.Reasons.Count(r => r != "name")).ThenByDescending(m => m.NameSimilarity)
+            .ToList();
+    }
+}
+
+// ---- Читання ----
+
+public sealed record GetCandidateQuery(Guid Id) : IQuery<CandidateDto>;
+
+internal sealed class GetCandidateHandler(Visibility visibility, CandidateViews views) : IQueryHandler<GetCandidateQuery, CandidateDto>
+{
+    public async Task<CandidateDto> Handle(GetCandidateQuery query, CancellationToken ct) =>
+        await views.Build(await visibility.Candidate(query.Id, RecruitingPermissions.CandidateRead, ct), ct);
+}
+
+public sealed record ListCandidatesQuery(string? Search, string? Cursor, int Limit) : IQuery<Page<CandidateListItemDto>>;
+
+internal sealed class ListCandidatesHandler(RecruitingDbContext db, Visibility visibility)
+    : IQueryHandler<ListCandidatesQuery, Page<CandidateListItemDto>>
+{
+    public async Task<Page<CandidateListItemDto>> Handle(ListCandidatesQuery query, CancellationToken ct)
+    {
+        var limit = Math.Clamp(query.Limit, 1, 100);
+        var q = (await visibility.Candidates(RecruitingPermissions.CandidateRead, ct)).AsNoTracking().Where(c => c.MergedIntoId == null);
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim();
+            var name = CandidateNormalizer.Name(term);
+            var email = CandidateNormalizer.Email(term);
+            var phone = term.Any(char.IsLetter) ? null : CandidateNormalizer.Phone(term);
+            var matched = db.CandidateIdentities.Where(i =>
+                (name != "" && i.Kind == IdentityKind.Name && i.Value.Contains(name))
+                || (email != null && i.Kind == IdentityKind.Email && i.Value == email)
+                || (phone != null && i.Kind == IdentityKind.Phone && i.Value == phone)).Select(i => i.CandidateId);
+            q = q.Where(c => matched.Contains(c.Id) || EF.Functions.ILike(c.FullName, "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%"));
+        }
+        if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(c => c.Id.CompareTo(after) < 0);
+
+        var rows = await q.OrderByDescending(c => c.Id).Take(limit + 1).ToListAsync(ct);
+        var sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Code, ct);
+        var items = rows.Take(limit)
+            .Select(c => new CandidateListItemDto(c.Id, c.FullName, c.Email, c.Phones, c.City, sources.GetValueOrDefault(c.SourceId, ""), c.CreatedAt))
+            .ToList();
+        return new Page<CandidateListItemDto>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
+    }
+}
+
+// ---- Злиття ----
+
+public sealed record MergeCandidatesCommand(Guid TargetId, Guid SourceId) : ICommand<CandidateDto>;
+
+internal sealed class MergeCandidatesHandler(RecruitingDbContext db, Visibility visibility, CandidateViews views)
+    : ICommandHandler<MergeCandidatesCommand, CandidateDto>
+{
+    public async Task<CandidateDto> Handle(MergeCandidatesCommand command, CancellationToken ct)
+    {
+        if (command.TargetId == command.SourceId)
+            throw new AppException("merge_same_candidate", "Не можна об'єднати кандидата із самим собою.", 400);
+        var target = await visibility.Candidate(command.TargetId, RecruitingPermissions.CandidateMerge, ct);
+        var source = await visibility.Candidate(command.SourceId, RecruitingPermissions.CandidateMerge, ct);
+        if (target.MergedIntoId is not null)
+            throw new AppException("candidate_already_merged", "Кандидата вже об'єднано з іншим записом.", 409);
+
+        var sourceApplications = await db.Applications.Where(a => a.CandidateId == source.Id).ToListAsync(ct);
+        var targetVacancies = await db.Applications.Where(a => a.CandidateId == target.Id).Select(a => a.VacancyId).ToListAsync(ct);
+        if (sourceApplications.Any(a => targetVacancies.Contains(a.VacancyId)))
+            throw new AppException("merge_same_vacancy", "Обидва кандидати мають заявку на одну вакансію: об'єднання неможливе.", 409);
+
+        target.AbsorbDuplicate(source);
+        foreach (var application in sourceApplications) application.ReassignTo(target.Id);
+
+        foreach (var file in await db.CandidateFiles.Where(f => f.CandidateId == source.Id).ToListAsync(ct)) file.ReassignTo(target.Id);
+
+        var targetNames = (await db.CandidateIdentities.Where(i => i.CandidateId == target.Id && i.Kind == IdentityKind.Name)
+            .Select(i => i.Value).ToListAsync(ct)).ToHashSet();
+        foreach (var identity in await db.CandidateIdentities.Where(i => i.CandidateId == source.Id).ToListAsync(ct))
+        {
+            if (identity.Kind == IdentityKind.Name && targetNames.Contains(identity.Value)) db.CandidateIdentities.Remove(identity);
+            else identity.ReassignTo(target.Id);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await views.Build(target, ct);
+    }
+}
+
+// ---- Файли ----
+
+public sealed record UploadCandidateFileCommand(Guid CandidateId, Stream Content, string Name, string ContentType, string Kind)
+    : ICommand<CandidateFileDto>;
+
+internal sealed class UploadCandidateFileValidator : AbstractValidator<UploadCandidateFileCommand>
+{
+    public UploadCandidateFileValidator() =>
+        RuleFor(x => x.Kind).Must(k => k is CandidateFileKind.Resume or CandidateFileKind.Other)
+            .WithMessage("Тип файлу має бути resume або other.");
+}
+
+internal sealed class UploadCandidateFileHandler(RecruitingDbContext db, Visibility visibility, IFileStore files)
+    : ICommandHandler<UploadCandidateFileCommand, CandidateFileDto>
+{
+    public async Task<CandidateFileDto> Handle(UploadCandidateFileCommand command, CancellationToken ct)
+    {
+        var candidate = await visibility.Candidate(command.CandidateId, RecruitingPermissions.CandidateWrite, ct);
+        if (candidate.MergedIntoId is not null)
+            throw new AppException("candidate_already_merged", "Кандидата об'єднано з іншим записом: додайте файл до нього.", 409);
+
+        var stored = await files.Save(new FileOwner(RecruitingFileOwner.Module, RecruitingFileOwner.Candidate, candidate.Id),
+            command.Content, command.Name, command.ContentType, ct);
+        var link = new CandidateFile(candidate.Id, stored.Id, command.Kind);
+        try
+        {
+            db.CandidateFiles.Add(link);
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            await files.Delete(stored.Id, CancellationToken.None);
+            throw;
+        }
+        return link.ToDto(stored);
+    }
+}
+
+public static class RecruitingFileOwner
+{
+    public const string Module = "Recruiting";
+    public const string Candidate = "candidate";
+}
+
+// ---- Довідники ----
+
+public sealed record ListStagesQuery : IQuery<IReadOnlyList<StageDto>>;
+
+internal sealed class ListStagesHandler(RecruitingDbContext db) : IQueryHandler<ListStagesQuery, IReadOnlyList<StageDto>>
+{
+    public async Task<IReadOnlyList<StageDto>> Handle(ListStagesQuery query, CancellationToken ct) =>
+        (await db.Stages.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.SortOrder).ToListAsync(ct)).Select(s => s.ToDto()).ToList();
+}
+
+public sealed record ListSourcesQuery : IQuery<IReadOnlyList<SourceDto>>;
+
+internal sealed class ListSourcesHandler(RecruitingDbContext db) : IQueryHandler<ListSourcesQuery, IReadOnlyList<SourceDto>>
+{
+    public async Task<IReadOnlyList<SourceDto>> Handle(ListSourcesQuery query, CancellationToken ct) =>
+        (await db.Sources.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.SortOrder).ToListAsync(ct))
+        .Select(s => new SourceDto(s.Code, s.Name)).ToList();
+}
