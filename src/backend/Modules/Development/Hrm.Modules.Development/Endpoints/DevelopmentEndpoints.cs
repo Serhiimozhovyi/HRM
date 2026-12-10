@@ -78,7 +78,7 @@ internal static class DevelopmentEndpoints
                 var file = await a.Export(new LearningAssignmentFilter(courseId, departmentId, status, kind, source, overdue), ct);
                 return Results.File(file.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.Name);
             })
-            .WithName("exportLearningAssignments").RequirePermission(DevelopmentPermissionCodes.AssignmentManage);
+            .WithName("exportLearningAssignments").Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream").RequirePermission(DevelopmentPermissionCodes.AssignmentManage);
 
         g.MapPost("/assignments", async (LearningAssignBody body, LearningAssignments a, CancellationToken ct) =>
             {
@@ -156,7 +156,7 @@ internal static class DevelopmentEndpoints
                 var file = await admin.PendingExport(kind, ct);
                 return Results.File(file.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.Name);
             })
-            .WithName("exportLmsPendingEnrolments").RequirePermission(DevelopmentPermissionCodes.LmsImport);
+            .WithName("exportLmsPendingEnrolments").Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream").RequirePermission(DevelopmentPermissionCodes.LmsImport);
 
         lms.MapPost("/enrolments/mark-done", async (LearningMarkDoneBody body, LmsAdmin admin, CancellationToken ct) => new { marked = await admin.MarkDone(body, ct) })
             .WithName("markLmsEnrolmentsDone").RequirePermission(DevelopmentPermissionCodes.LmsImport);
