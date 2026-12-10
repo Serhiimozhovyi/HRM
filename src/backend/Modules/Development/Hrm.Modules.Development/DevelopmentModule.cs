@@ -68,6 +68,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<LearningViews>();
         services.AddScoped<LearningRequests>();
         services.AddScoped<LmsBatchApplier>();
+        services.AddScoped<LmsPuller>();
         services.AddScoped<LmsAdmin>();
         services.AddScoped<DevelopmentWorker>();
         services.AddScoped<ILearningOverview, LearningOverview>();

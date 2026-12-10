@@ -669,6 +669,10 @@ namespace Hrm.Modules.Development.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("archived");
 
+                    b.PrimitiveCollection<Guid[]>("AssignmentIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("assignment_ids");
+
                     b.Property<Guid?>("ByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("by_user_id");
@@ -721,6 +725,14 @@ namespace Hrm.Modules.Development.Migrations
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("done")
+                        .HasColumnName("status");
 
                     b.Property<int>("Updated")
                         .HasColumnType("integer")

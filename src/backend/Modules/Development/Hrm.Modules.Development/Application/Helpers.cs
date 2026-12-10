@@ -21,11 +21,12 @@ internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory ac
         return result;
     }
 
+    /// <summary>Обліковий запис за особою: один запит на сторінку (а не на кожну особу).</summary>
     public async Task<Dictionary<Guid, Guid>> Users(IEnumerable<Guid> personIds, CancellationToken ct)
     {
         var result = new Dictionary<Guid, Guid>();
-        foreach (var id in personIds.Distinct())
-            if (await access.FindUserByEmployee(id, ct) is { } user) result[id] = user;
+        foreach (var chunk in personIds.Distinct().Chunk(1000))
+            foreach (var (person, user) in await access.FindUsersByEmployees(chunk, ct)) result[person] = user;
         return result;
     }
 

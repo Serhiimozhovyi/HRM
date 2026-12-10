@@ -8,6 +8,9 @@ public static class LmsErrorCodes
 {
     public const string CourseNotFound = "course_not_found";
     public const string LearnerNotMatched = "learner_not_matched";
+
+    /// <summary>Ключ учня відповідає кільком особам Org, і серед них не одна з активними трудовими відносинами.</summary>
+    public const string LearnerAmbiguous = "learner_ambiguous";
     public const string BadDate = "bad_date";
     public const string BadScore = "bad_score";
     public const string Duplicate = "duplicate";
@@ -27,8 +30,12 @@ public sealed record LmsCourseRow(int Row, string ExtRef, string Title, string D
 
 public sealed record LmsCompletionRow(int Row, string CourseExtRef, string Learner, DateOnly CompletedOn, decimal? Score, decimal? Hours);
 
-/// <summary>Розібраний файл: аркуш <c>courses</c> — повний знімок, <c>completions</c> — додаються. Null — аркуша немає.</summary>
-public sealed record LmsBatch(IReadOnlyList<LmsCourseRow>? Courses, IReadOnlyList<LmsCompletionRow>? Completions, IReadOnlyList<LmsRowError> Errors);
+/// <summary>
+/// Розібраний файл: аркуш <c>courses</c> — повний знімок, <c>completions</c> — додаються. Null — аркуша немає. <paramref name="RejectedCourseRefs"/> — коди
+/// курсів із рядків із помилкою: курс у знімку є, тому не архівується й не змінюється.
+/// </summary>
+public sealed record LmsBatch(
+    IReadOnlyList<LmsCourseRow>? Courses, IReadOnlyList<LmsCompletionRow>? Completions, IReadOnlyList<LmsRowError> Errors, IReadOnlySet<string>? RejectedCourseRefs = null);
 
 /// <summary>Чиста перевірка рядків файлу LMS (юніт-тести): повертає код помилки без значень.</summary>
 public static class LmsRowValidator

@@ -91,6 +91,10 @@ internal static class DevelopmentEndpoints
             .Produces<LearningAssignmentDto>(StatusCodes.Status200OK)
             .RequirePermission(DevelopmentPermissionCodes.AssignmentManage);
 
+        // Довідник посад для масового призначення за посадами: адміністратору навчання не потрібен дозвіл штатного розкладу Org.
+        g.MapGet("/positions", ([FromQuery(Name = "departmentId")] Guid[]? departmentIds, LearningAssignments a, CancellationToken ct) => a.Positions(departmentIds, ct))
+            .WithName("listLearningPositions").RequirePermission(DevelopmentPermissionCodes.AssignmentManage);
+
         g.MapPost("/assignments/bulk/preview", (LearningBulkBody body, LearningAssignments a, CancellationToken ct) => a.BulkPreview(body, ct))
             .WithName("previewLearningBulk").RequirePermission(DevelopmentPermissionCodes.AssignmentManage);
 
@@ -151,9 +155,14 @@ internal static class DevelopmentEndpoints
             .Produces<LearningImportReportDto>(StatusCodes.Status409Conflict)
             .RequirePermission(DevelopmentPermissionCodes.LmsImport);
 
-        lms.MapGet("/pending-enrolments.xlsx", async (string? kind, LmsAdmin admin, CancellationToken ct) =>
+        lms.MapGet("/pending-enrolments", (string? kind, string? cursor, int? limit, LmsAdmin admin, CancellationToken ct) => admin.Pending(kind, cursor, limit, ct))
+            .WithName("listLmsPendingEnrolments").RequirePermission(DevelopmentPermissionCodes.LmsImport);
+
+        lms.MapGet("/pending-enrolments.xlsx", async (string? kind, LmsAdmin admin, HttpContext http, CancellationToken ct) =>
             {
                 var file = await admin.PendingExport(kind, ct);
+                // Id обміну вивантаження: «Внесено в LMS» з exchangeId позначає лише рядки цього файлу.
+                http.Response.Headers["X-Lms-Exchange-Id"] = file.ExchangeId.ToString();
                 return Results.File(file.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.Name);
             })
             .WithName("exportLmsPendingEnrolments").Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream").RequirePermission(DevelopmentPermissionCodes.LmsImport);

@@ -108,6 +108,8 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.Property(x => x.Source).HasMaxLength(64);
             b.Property(x => x.Kind).HasMaxLength(24);
             b.Property(x => x.ErrorsJson).HasColumnName("errors").HasColumnType("jsonb");
+            b.Property(x => x.Status).HasMaxLength(16).HasDefaultValue(ExchangeStatuses.Done);
+            b.Property(x => x.AssignmentIds).HasColumnType("uuid[]");
             b.HasIndex(x => x.StartedAt);
         });
     }

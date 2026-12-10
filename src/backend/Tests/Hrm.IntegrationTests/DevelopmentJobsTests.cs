@@ -3,7 +3,9 @@ using System.Text.Json.Nodes;
 using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Platform.Security;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Hrm.IntegrationTests;
 
@@ -45,6 +47,7 @@ public class DevelopmentJobsTests(HrmFixture fixture) : DevelopmentHarness(fixtu
         await Daily(KyivAt(due, 23, 59));
         (await Count(Steps("overdue"))).ShouldBe(0);
         await Daily(KyivAt(due.AddDays(1), 0, 1));
+        (await Count(Steps("overdue"))).ShouldBe(1, "о 00:01 за Києвом настав наступний день після дедлайну");
         await Daily(KyivAt(due.AddDays(2), 9, 0));
         (await Count(Steps("overdue"))).ShouldBe(1);
 
@@ -150,6 +153,147 @@ public class DevelopmentJobsTests(HrmFixture fixture) : DevelopmentHarness(fixtu
     }
 
     [Fact]
+    public async Task Mark_done_by_export_touches_only_the_rows_of_that_file_and_the_manual_adapter_never_pushes()
+    {
+        await using var w = await NewWorld();
+        var first = await NewEmployee(w);
+        var second = await NewEmployee(w);
+        var late = await NewEmployee(w);
+        var source = $"it{Guid.NewGuid():N}"[..10];
+        await using var factory = WithLms(w, source, adapter: "manual");
+        var admin = ClientOn(factory, w.AdminUser);
+        var ext = $"X{Guid.NewGuid():N}"[..8];
+        await admin.Read<JsonNode>(await admin.PostFile($"{Api}/lms/import", LmsWorkbook.Build([new LmsWorkbook.CourseRow($"{ext}-1", "Вигаданий курс вивантаження")], null), "c.xlsx"));
+        var courseId = await fx.Sql<Guid>($"select id from develop.course where source = 'lms:{source}'");
+        var a1 = (await Assign(admin, courseId, first.Person.Id))["id"]!.GetValue<Guid>();
+        var a2 = (await Assign(admin, courseId, second.Person.Id))["id"]!.GetValue<Guid>();
+
+        // Список для вибору рядків: id, курс, особа; без ключа учня; перегляд — у журналі доступу.
+        var pending = await admin.GetJson($"{Api}/lms/pending-enrolments?limit=200");
+        var listed = pending["items"]!.AsArray().Select(i => i!["assignmentId"]!.GetValue<Guid>()).ToList();
+        listed.ShouldContain(a1);
+        listed.ShouldContain(a2);
+        pending.ToJsonString().ShouldNotContain(first.Person.ExtRef);
+        (await Count("audit.access_log where entity_type = 'learning_pending_view' and action = 'view'")).ShouldBeGreaterThanOrEqualTo(1);
+
+        var exported = await admin.Get($"{Api}/lms/pending-enrolments.xlsx");
+        exported.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var exchangeId = Guid.Parse(exported.Headers.GetValues("X-Lms-Exchange-Id").Single());
+        (await Count($"develop.lms_exchange where id = '{exchangeId}' and kind = 'export_pending' and '{a1}' = any(assignment_ids)")).ShouldBe(1);
+
+        // Новий запис після вивантаження в «Внесено в LMS» за цим файлом не потрапляє.
+        var a3 = (await Assign(admin, courseId, late.Person.Id))["id"]!.GetValue<Guid>();
+        (await admin.Post($"{Api}/lms/enrolments/mark-done", new { })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var marked = await admin.Read<JsonNode>(await admin.Post($"{Api}/lms/enrolments/mark-done", new { exchangeId }));
+        marked["marked"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(2);
+        (await fx.Sql<string>($"select lms_enrol_status from develop.assignment where id = '{a1}'")).ShouldBe(EnrolStatuses.Enrolled);
+        (await fx.Sql<string>($"select lms_enrol_status from develop.assignment where id = '{a2}'")).ShouldBe(EnrolStatuses.Enrolled);
+        (await fx.Sql<string>($"select lms_enrol_status from develop.assignment where id = '{a3}'")).ShouldBe(EnrolStatuses.Pending);
+
+        // Ручний адаптер записувати не вміє: development-sync стан не чіпає (навіть з увімкненим тоглом синхронізації).
+        using (var scope = factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunSync();
+        (await fx.Sql<string>($"select lms_enrol_status from develop.assignment where id = '{a3}'")).ShouldBe(EnrolStatuses.Pending);
+        (await fx.Sql<int>($"select lms_attempts from develop.assignment where id = '{a3}'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_reminder_for_an_assignment_cancelled_before_delivery_is_not_sent()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        await Account(e);
+        var course = await NewCourse(w.Admin);
+        var id = (await Assign(w.Admin, course, e.Person.Id))["id"]!.GetValue<Guid>();
+        (await w.Admin.Post($"{Api}/assignments/{id}/cancel", new { })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await Deliver();
+        (await Count($"notify.email_outbox where dedupe_key = 'development:{id}:assigned'")).ShouldBe(0);
+        (await Count($"notify.inbox_item where dedupe_key = 'development:{id}:assigned'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_unique_conflict_in_the_middle_of_a_bulk_assignment_is_retried_and_the_batch_counts_are_kept()
+    {
+        await using var w = await NewWorld();
+        var dept = await w.Org.Dept("Підрозділ Конфлікт");
+        var people = new List<Employee>();
+        for (var i = 0; i < 3; i++) people.Add(await NewEmployee(w, dept));
+        var course = await NewCourse(w.Admin);
+        var other = await NewCourse(w.Admin);
+        var seed = (await Assign(w.Admin, other, people[0].Person.Id))["id"]!.GetValue<Guid>();
+
+        // Між читанням наявних і записом сторінки хтось призначає той самий курс першій особі (копія рядка seed з іншим курсом).
+        var fired = 0;
+        await using var racing = fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            Decorate<Hrm.Modules.Access.Contracts.IAccessDirectory>(services, inner => new RacingDirectory(inner, async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 1) return;
+                await fx.Exec($$"""
+                    do $$ declare cols text; sel text; begin
+                      select string_agg(quote_ident(column_name), ',' order by ordinal_position),
+                             string_agg(case column_name when 'id' then 'gen_random_uuid()' when 'course_id' then quote_literal('{{course}}') || '::uuid' else quote_ident(column_name) end, ',' order by ordinal_position)
+                        into cols, sel from information_schema.columns where table_schema = 'develop' and table_name = 'assignment';
+                      execute format('insert into develop.assignment (%s) select %s from develop.assignment where id = %L', cols, sel, '{{seed}}');
+                    end $$;
+                    """);
+            }))));
+        var admin = ClientOn(racing, w.AdminUser);
+        var response = await admin.Post($"{Api}/assignments/bulk", new { courseId = course, departmentIds = new[] { dept.Id }, kind = "mandatory", dueDays = 10 });
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var result = await admin.Read<JsonNode>(response);
+        fired.ShouldBe(1);
+        result["created"]!.GetValue<int>().ShouldBe(2);
+        result["skippedExisting"]!.GetValue<int>().ShouldBe(1);
+        var batch = result["batchId"]!.GetValue<Guid>();
+        (await fx.Sql<int>($"select created from develop.assignment_batch where id = '{batch}'")).ShouldBe(2);
+        (await fx.Sql<int>($"select skipped_existing from develop.assignment_batch where id = '{batch}'")).ShouldBe(1);
+        (await Count($"develop.assignment where course_id = '{course}' and status = 'assigned'")).ShouldBe(3);
+    }
+
+    private static void Decorate<T>(IServiceCollection services, Func<T, T> wrap) where T : class
+    {
+        var original = services.Last(d => d.ServiceType == typeof(T));
+        services.RemoveAll<T>();
+        services.Add(new ServiceDescriptor(typeof(T), sp => wrap((T)(original.ImplementationFactory?.Invoke(sp)
+            ?? original.ImplementationInstance ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!))), original.Lifetime));
+    }
+
+    /// <summary>Каталог користувачів, що перед пакетним пошуком облікових записів виконує «гонку» (тест конфлікту масового призначення).</summary>
+    private sealed class RacingDirectory(Hrm.Modules.Access.Contracts.IAccessDirectory inner, Func<Task> race) : Hrm.Modules.Access.Contracts.IAccessDirectory
+    {
+        public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default) => inner.FindUsersByRole(roleCode, departmentId, ct);
+        public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default) => inner.FindUsersByPermission(permission, departmentId, ct);
+        public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default) => inner.FindUsersByPermissionInAllScope(permission, ct);
+        public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) => inner.GetUsers(userIds, ct);
+        public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> SearchUsers(string query, int take, CancellationToken ct = default) => inner.SearchUsers(query, take, ct);
+        public Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) => inner.GetCreatedAt(userId, ct);
+        public Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default) => inner.FindUserByEmployee(employeeId, ct);
+
+        public async Task<IReadOnlyDictionary<Guid, Guid>> FindUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+        {
+            await race();
+            return await inner.FindUsersByEmployees(employeeIds, ct);
+        }
+    }
+
+    [Fact]
+    public async Task The_lms_pull_runs_in_a_host_without_the_web_stack_like_the_migrator_seed()
+    {
+        await using var w = await NewWorld();
+        var source = $"it{Guid.NewGuid():N}"[..10];
+        var sp = fx.BuildMigrator(new Dictionary<string, string?>
+        {
+            ["Development:Lms:Adapter"] = "stub", ["Development:Lms:AllowStub"] = "true", ["Development:Lms:Source"] = source, ["Development:Lms:PersonSource"] = w.Org.Source
+        });
+        await using (var scope = sp.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunLmsPull()).ShouldBeGreaterThanOrEqualTo(12);
+        (await Count($"develop.course where source = 'lms:{source}'")).ShouldBe(12);
+        fx.Log.Text().ShouldNotContain("Знімок LMS не отримано");
+        if (sp is IAsyncDisposable d) await d.DisposeAsync();
+    }
+
+    [Fact]
     public async Task Weekly_digest_email_carries_counts_and_never_names_or_course_titles()
     {
         await using var w = await NewWorld();
@@ -181,10 +325,11 @@ public class DevelopmentJobsTests(HrmFixture fixture) : DevelopmentHarness(fixtu
         await Account(e);
         var course = await NewCourse(w.Admin);
         var id = (await Assign(w.Admin, course, e.Person.Id))["id"]!.GetValue<Guid>();
-        await w.Admin.Post($"{Api}/assignments/{id}/complete", new { completedOn = Today(), score = 90m, note = "Вигадана примітка" });
-        await fx.Exec($"update org.employment set end_date = '{Today().AddYears(-5):yyyy-MM-dd}' where id = '{e.Employment.Id}'");
+        // Лист «призначено» доставляється, поки призначення активне (для пройденого чи скасованого нагадування не надсилаються).
         await Deliver();
         (await Count($"notify.inbox_item where dedupe_key like 'development:{id}:%'")).ShouldBeGreaterThan(0);
+        await w.Admin.Post($"{Api}/assignments/{id}/complete", new { completedOn = Today(), score = 90m, note = "Вигадана примітка" });
+        await fx.Exec($"update org.employment set end_date = '{Today().AddYears(-5):yyyy-MM-dd}' where id = '{e.Employment.Id}'");
 
         using (var scope = fx.Factory.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunRetention();

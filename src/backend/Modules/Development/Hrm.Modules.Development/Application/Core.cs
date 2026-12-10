@@ -175,13 +175,23 @@ public sealed record LearningLmsStatusDto(
     string Adapter, bool PullCourses, bool PullCompletions, bool Enrol, bool SyncOn, int Pending, int Failed, int NoLearner, int UnenrolPending,
     IReadOnlyList<LearningExchangeDto> Recent);
 
+/// <summary>Рядок журналу обмінів; <c>Status</c>: <c>done</c>, <c>dry_run</c> (пробний запуск, нічого не змінено), <c>refused</c> (чекає підтвердження архівування).</summary>
 public sealed record LearningExchangeDto(
     Guid Id, string Adapter, string Source, string Kind, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, bool DryRun, int Created, int Updated, int Archived,
-    int Restored, int Rejected);
+    int Restored, int Rejected, string Status);
 
 public sealed record LearningExchangePageDto(IReadOnlyList<LearningExchangeDto> Items, string? NextCursor);
 
 public sealed record LearningRowErrorDto(string Sheet, int Row, string Code);
+
+/// <summary>Рядок «очікує запису в LMS» для вибору на екрані (без ключа учня).</summary>
+public sealed record LearningPendingEnrolmentDto(
+    Guid AssignmentId, Guid CourseId, string CourseTitle, string? CourseExtRef, Guid PersonId, string PersonName, string? DepartmentName, DateOnly? DueOn);
+
+public sealed record LearningPendingEnrolmentPageDto(IReadOnlyList<LearningPendingEnrolmentDto> Items, string? NextCursor, int Total);
+
+/// <summary>Посада в підрозділах області (для масового призначення за посадами): id, назва, кількість працівників.</summary>
+public sealed record LearningPositionDto(Guid Id, string Name, int People);
 
 public sealed record LearningImportReportDto(
     Guid ExchangeId, string Source, string Adapter, bool DryRun, int Created, int Updated, int Archived, int Restored, int Rejected, int Unchanged,
@@ -210,4 +220,5 @@ public sealed record LearningDueBody(DateOnly? DueOn, uint? Version);
 
 public sealed record LearningRequestAssignBody(Guid? CourseId, LearningCourseBody? NewCourse, DateOnly? DueOn);
 
-public sealed record LearningMarkDoneBody(IReadOnlyList<Guid>? Ids, string? Kind);
+/// <summary>«Внесено в LMS»: <c>ExchangeId</c> вивантаження (лише рядки файлу; <c>Ids</c> тоді звужує вибір) або явні <c>Ids</c> з <c>Kind</c> (<c>enrol</c>/<c>unenrol</c>).</summary>
+public sealed record LearningMarkDoneBody(IReadOnlyList<Guid>? Ids, string? Kind, Guid? ExchangeId = null);

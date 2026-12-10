@@ -45,7 +45,7 @@ internal sealed class LearningAssignedHandler(NotificationsDbContext db, Develop
 {
     public async Task Handle(LearningAssigned evt, CancellationToken ct)
     {
-        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user } n)
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user, IsActive: true } n)
             await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.Assigned,
                 new Dictionary<string, string> { ["course"] = n.CourseTitle, ["date"] = DevelopmentNotifier.Date(n.DueOn), ["link"] = "/me/learning" },
                 $"development:{n.AssignmentId}:assigned", ct);
@@ -57,7 +57,7 @@ internal sealed class LearningDueSoonHandler(NotificationsDbContext db, Developm
 {
     public async Task Handle(LearningDueSoon evt, CancellationToken ct)
     {
-        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user } n)
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user, IsActive: true } n)
         {
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
             var days = n.DueOn is { } due ? Math.Max(0, due.DayNumber - today.DayNumber) : 0;
@@ -73,7 +73,7 @@ internal sealed class LearningOverdueHandler(NotificationsDbContext db, Developm
 {
     public async Task Handle(LearningOverdue evt, CancellationToken ct)
     {
-        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user } n)
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user, IsActive: true } n)
             await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.Overdue,
                 new Dictionary<string, string> { ["course"] = n.CourseTitle, ["date"] = DevelopmentNotifier.Date(n.DueOn), ["link"] = "/me/learning" },
                 $"development:{n.AssignmentId}:overdue", ct);

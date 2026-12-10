@@ -69,7 +69,7 @@ internal sealed class DevelopmentActionSource(
                 items.Add(new PendingAction($"{DevelopmentActionKinds.LmsAttention}:hr", Module, DevelopmentActionKinds.LmsAttention,
                     "Запит HR не позначено виконаним", "LMS", null, null, false, "/development/lms"));
             var lastPull = await db.Exchanges.AsNoTracking().Where(e => e.Kind == ExchangeKinds.PullCourses && !e.DryRun).OrderByDescending(e => e.StartedAt).FirstOrDefaultAsync(ct);
-            if (lastPull is { Rejected: > 0 } && lastPull.ErrorsJson.Contains("confirmation_required"))
+            if (lastPull is { Status: ExchangeStatuses.Refused })
                 items.Add(new PendingAction($"{DevelopmentActionKinds.LmsAttention}:pull", Module, DevelopmentActionKinds.LmsAttention,
                     "LMS: знімок каталогу чекає підтвердження архівування", "LMS", null, null, false, "/development/lms"));
             if (items.Count > 0) parts.Add((items.Take(max).ToList(), items.Count, 0));
@@ -94,9 +94,9 @@ internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmployme
         var today = Kyiv.Today(time);
         var overdue = await db.Assignments.AsNoTracking().Where(a => a.Kind == AssignmentKinds.Mandatory && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)
                                                                      && a.DueOn < today).Select(a => new { a.DepartmentId, a.UserId }).ToListAsync(ct);
-        var mine = new List<Guid>();
-        foreach (var d in overdue.Select(o => o.DepartmentId).Distinct())
-            if ((await access.FindUsersByPermission(DevelopmentPermissionCodes.TeamRead, d, ct)).Any(u => u.UserId == userId)) mine.Add(d);
+        // Один запит призначень ролей на всі підрозділи з простроченими (а не по запиту на підрозділ).
+        var holders = await access.FindUsersByPermission(DevelopmentPermissionCodes.TeamRead, overdue.Select(o => o.DepartmentId).Distinct().ToList(), ct);
+        var mine = holders.Where(kv => kv.Value.Any(u => u.UserId == userId)).Select(kv => kv.Key).ToList();
         if (mine.Count == 0) return null;
         var rows = overdue.Where(o => mine.Contains(o.DepartmentId)).ToList();
         var names = await facts.GetDepartmentNames(mine, ct);

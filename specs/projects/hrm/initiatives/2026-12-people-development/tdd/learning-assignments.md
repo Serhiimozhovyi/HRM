@@ -218,27 +218,33 @@ RFC уже називає модуль `Development` зі схемою `develop`
 
 **Застосування** — один `LmsBatchApplier`, одна транзакція, один `lms_exchange`. Обидва адаптери ведуть через нього.
 
-- Пробний запуск (`dryRun`) рахує звіт і відкочує зміни.
+- Пробний запуск (`dryRun`) рахує звіт і відкочує зміни. Запис `lms_exchange` зі статусом `dry_run` лишається: його
+  пишемо поза відкоченою транзакцією.
 - Курс LMS, якого немає в знімку, отримує `archived_from_source_at`. Призначення на нього не скасовуються, але нові
   створити не можна.
 - Якщо таких курсів більше за поріг (`development.lms.archive-max-rows` 20 або `development.lms.archive-max-percent` 10 %
   від 10 курсів), потрібен `confirmArchive`. Без нього відповідь 409 `confirmation_required` зі звітом.
 - Курс, що повернувся у знімок, оживає (`restored`).
 - Помилки рядків ідуть у звіт з номером рядка й кодом, **без значень**: `course_not_found`, `learner_not_matched`,
-  `bad_date`, `bad_score`, `duplicate`, `bad_direction`.
+  `learner_ambiguous`, `bad_date`, `bad_score`, `duplicate`, `bad_direction`.
+- Рядок курсу з помилкою, але з кодом курсу, рахується присутнім у знімку: курс не архівується й не змінюється. Аркуш
+  `courses` без жодного правильного рядка не застосовується: 400 `lms_import_no_valid_courses` до змін БД.
 
 **Зіставлення учня** (`learner_link`):
 
 - `idnumber` — `IEmployeeDirectory.FindPersonsByExtRef(source, keys)`;
 - `email` — новий `IEmployeeDirectory.FindPersonsByEmail(emails)`, лише точний збіг без урахування регістру.
+- Ключ, що відповідає кільком особам (той самий email у двох картках Org), бере єдину особу з активними трудовими
+  відносинами. Якщо таких немає або їх кілька, рядок отримує `learner_ambiguous` і не зберігається (Q-106).
 
 Незіставлений рядок проходження потрапляє у звіт і не зберігається. Він з'явиться, коли зіставлення стане можливим і
 файл завантажать знову.
 
 **Проходження → призначення.**
 
-- Проходження курсу особою закриває її активне призначення на цей курс: `completed`, `completed_on`, `completion_source
-  = lms`.
+- Проходження курсу особою закриває її активне призначення на цей курс: `completed`, `completed_on`, `completion_source`.
+  Джерело проходження: `import` для файлу ручного адаптера, `lms` для заглушки й справжньої LMS, `manual` для ручного
+  введення.
 - Проходження без призначення теж зберігається (`assignment_id = null`): воно потрібне для «Пройдено» й звіту.
 - Наступне призначення того самого курсу (наприклад, щорічне з охорони праці) старе проходження не закриває. Закривають
   лише проходження з датою не раніше призначення (Q-100).
@@ -250,7 +256,11 @@ RFC уже називає модуль `Development` зі схемою `develop`
 - Курс HRM запису не потребує (`not_needed`).
 - `manual`: адміністратор вивантажує `pending` (`GET /lms/pending-enrolments.xlsx`: курс, ключ учня, ПІБ, підрозділ,
   дедлайн; запис в `access_log`), вносить їх в LMS і натискає «Внесено в LMS» для вибраних або для всього
-  вивантаження (`POST /lms/enrolments/mark-done {ids}`) — стан стає `enrolled`.
+  вивантаження (`POST /lms/enrolments/mark-done {exchangeId}` або `{ids}`) — стан стає `enrolled`. Вивантаження
+  запам'ятовує id призначень у `lms_exchange.assignment_ids`. «Внесено в LMS» за `exchangeId` позначає лише рядки
+  файлу, а не записи, що з'явилися після вивантаження. Без `exchangeId` і `ids` відповідь 422
+  `mark_done_selection_required`. Для вибору рядків є `GET /lms/pending-enrolments`: id, курс, особа, підрозділ і
+  дедлайн, без ключа учня, із записом в `access_log`.
 - `stub`/`moodle`: джоба `development-sync` кличе `Enrol` з `EnrolmentKey = assignment.id`. Невдала спроба повторюється
   з наростаючою паузою (5 хв → 1 год). Після `development.lms.push-alert-after` (5) спроб стан стає `failed` і з'являється
   вхідна дія `development.lms-attention`.
@@ -267,7 +277,7 @@ RFC уже називає модуль `Development` зі схемою `develop`
 | `reminder_step` | `assignment_id`, `step` (`assigned`, `due_soon`, `overdue`), `status` (`sent`, `skipped_no_user`, `skipped_toggle`), `at`. Унікальний `(assignment_id, step)` |
 | `learner_link` | `person_id`, `source` (`lms:<код>`), `learner_key` (`[Sensitive]`: email або `ext_ref`), `matched_by` (`email`/`idnumber`), `matched_at`. Унікальний `(source, person_id)` |
 | `learning_request` | Погоджений запит HR на навчання: `id`, `hr_request_id` (унікальний), `hr_request_number`, `person_id`, `employment_id?`, `department_id`, `initiator_user_id`, `program_title`, `provider?`, `format`, `date_from?`, `date_to?`, `status` (`new`, `assigned`, `returned`), `assignment_id?`, `handled_by_user_id?`, `handled_at?`, `hr_done_at?` (HR Admin підтвердив «Виконано»), `hr_attempts`, `created_at`, `xmin` |
-| `lms_exchange` | Журнал обмінів (ADR-0011): `id`, `adapter`, `source`, `kind` (`import`, `pull_courses`, `pull_completions`, `push`, `export_pending`, `mark_enrolled`), `started_at`, `finished_at?`, `by_user_id?`, `dry_run`, `created`, `updated`, `archived`, `restored`, `rejected`, `errors jsonb` (рядок, код), `watermark?` (для `pull_completions`) |
+| `lms_exchange` | Журнал обмінів (ADR-0011): `id`, `adapter`, `source`, `kind` (`import`, `pull_courses`, `pull_completions`, `push`, `export_pending`, `export_unenrol`, `mark_enrolled`), `status` (`done`, `dry_run`, `refused`; міграція `LmsExchangeStatus`), `started_at`, `finished_at?`, `by_user_id?`, `dry_run`, `created`, `updated`, `archived`, `restored`, `rejected`, `errors jsonb` (рядок, код), `watermark?` (для `pull_completions`), `assignment_ids uuid[]?` (рядки вивантаження й «Внесено в LMS») |
 
 - Імена й посади в `develop` не зберігаємо: екрани беруть їх з Org за `person_id` (`GetCards`).
 - Назва програми з запиту HR не є персональними даними. Мета й вартість у Development не потрапляють.
@@ -287,6 +297,9 @@ RFC уже називає модуль `Development` зі схемою `develop`
     take)`, сторінками по 500;
   - перегляд показує кількості «отримають / уже мають / неактивні» і перші 20 ПІБ;
   - понад `development.bulk-max` (2000) — 422: діліть за підрозділами;
+  - конфлікт унікального індексу посеред пакета (хтось призначив той самий курс тій самій особі) не зупиняє пакет:
+    сторінка перечитує наявні активні призначення й повторюється до 3 разів. Лічильники `assignment_batch`
+    фіксуються завжди, навіть після збою;
   - призначення створюються одним `assignment_batch`. Сторінки йдуть окремими транзакціями, а повтор не дублює завдяки
     частковому унікальному індексу.
 - **Команда** (`POST /team/recommendations`): керівник або HRBP рекомендує курс (`kind = recommended`, `source = team`)
@@ -338,8 +351,18 @@ RFC уже називає модуль `Development` зі схемою `develop`
    - Якщо подія не дійшла, `hr-requests-sync` через порт `ITrainingIntakeLookup.WithIntake(requestIds)` бачить
      погоджений запит без `learning_request` і надсилає подію знову: не частіше ніж раз на 30 хв, до 10 разів. Це
      дзеркало п. 2 «Змін після рев'ю» запитів HR.
-   - Якщо `development.hr-requests` вимкнули, коли запит уже передано, але ще не призначено, `hr-requests-sync`
-     повертає кадровику дію `hr-requests.fulfil` для таких запитів.
+   - Якщо `development.hr-requests` вимкнули, коли запит уже передано, `hr-requests-sync` повертає кадровику дію
+     `hr-requests.fulfil` лише для запитів, які Development ще не обробив: запису немає, він `new` або `returned`
+     (порт `ITrainingIntakeLookup.Intakes`). Запит з уже призначеним курсом лишається за Development. Його закриває
+     `development-sync`, коли модуль увімкнено (Q-107).
+   - `development-sync` звіряє записи `new` з HR Admin (`HrTrainingRequestInfo.HandedToDevelopment`). Запит, який
+     повернули кадровику, закрили чи скасували, стає `returned` без виклику HR Admin. Призначити за ним уже не можна:
+     409 `request_withdrawn`.
+   - `Complete` закриває лише запит, який зараз передано в розвиток (`handover = development`). Повернутий кадровику
+     запит не закривається поверх ручної роботи HR.
+   - Якщо після 10 повторів події запису в Development так і немає (подія губилася або обробник пропускав запит без
+     форми), `hr-requests-sync` повертає запит кадровику з подією історії `handover_failed`.
+   - Запит, переданий у розвиток, не отримує подію `overdue` у `hr-requests-daily`: строк веде Development.
 
 Запити `reserve` і `mentor` не змінюються: `fulfilment = manual` до зрізу 3.
 
@@ -375,7 +398,9 @@ RFC уже називає модуль `Development` зі схемою `develop`
 | `GET /requests?status=` · `GET /requests/{id}` · `POST /requests/{id}/assign` `{courseId \| newCourse, dueOn}` · `POST /requests/{id}/return` | `development.request.handle` (+ `.RequireFeature("development.hr-requests")`) | Запити HR на навчання |
 | `POST /lms/import?dataset=&dryRun=&confirmArchive=` (multipart `.xlsx`/`.csv`, ≤ 10 МБ) | `development.lms.import` | Ручний адаптер; звіт без значень |
 | `GET /lms/pending-enrolments.xlsx?kind=enrol\|unenrol` · `POST /lms/enrolments/mark-done` | `development.lms.import` | Ручний запис на курс; `access_log` на вивантаження |
-| `GET /lms/status` · `GET /lms/exchanges?cursor=` | `development.lms.import` | Адаптер, останні обміни, `failed`/`no_learner` |
+| `GET /lms/pending-enrolments?kind=&cursor=&limit=` | `development.lms.import` | Список «очікує запису» для вибору рядків: id призначення, курс, особа, підрозділ, дедлайн; без ключа учня; `access_log` (`learning_pending_view`) |
+| `GET /lms/status` · `GET /lms/exchanges?cursor=` | `development.lms.import` | Адаптер, останні обміни (зі `status`), `failed`/`no_learner` |
+| `GET /positions?departmentId=` (кілька значень) | `development.assignment.manage` | Посади в підрозділах області з піддеревом: id, назва, кількість працівників. Для масового призначення за посадами без дозволу штатного розкладу Org |
 
 Відповіді з ПІБ і оцінками мають `Cache-Control: no-store`. OpenAPI (`openapi/hrm.json`) комітимо разом з API.
 
@@ -568,6 +593,8 @@ Settings (значення за замовчуванням дублюються 
 Local і CI. Міграції лише додають:
 
 - **Development** `Initial` (новий модуль, після `Onboarding` у `ModuleCatalog`): схема `develop`, таблиці вище.
+- **Development** `LmsExchangeStatus`: `lms_exchange.status` (за замовчуванням `done`) і `assignment_ids` (див. «Зміни
+  після рев'ю»).
 - **HrAdmin** `TrainingFulfilment`: `request_type.training.fulfilment = 'development'`. Константа `RequestFulfilment.Development`.
 - **Access**: роль `learning_admin`, дозволи з таблиці.
 - **Settings**: тогли (вимкнено) і налаштування.
@@ -666,6 +693,54 @@ Local і CI. Міграції лише додають:
 | 10 | Адаптер `stub` не відповідає | `development-sync` 5 разів | `lms_enrol_status = failed`, вхідна дія `development.lms-attention` |
 | 11 | Середовище `Production`, адаптер `stub` | старт хоста | хост не стартує |
 
+## Зміни після рев'ю
+
+Рев'ю бекенду 2026-12-10 (`d883229`). Нових ADR немає: зміни лишаються в межах порту
+[ADR-0018](../../../adr/0018-lms-port-in-development.md). Міграція Development `LmsExchangeStatus` додає
+`lms_exchange.status` і `lms_exchange.assignment_ids uuid[]`.
+
+Контракти змінено так:
+
+- `ITrainingIntakeLookup.WithIntake` замінено на `Intakes`: запит → стан запису;
+- `HrTrainingRequestInfo` отримав `HandedToDevelopment`, а `LearningNotice` — `IsActive`;
+- у `IAccessDirectory` з'явилися пакетні методи `FindUsersByEmployees` і `FindUsersByPermission(permission,
+  departmentIds)` з реалізацією за замовчуванням.
+
+Фронтенд у цьому рев'ю не змінювався. Його команда має знати про зміни API з таблиці.
+
+| # | Що знайшли | Що змінили |
+|---|---|---|
+| 1 | З вимкненим тоглом `hr-requests-sync` повертав кадровику всі передані запити, навіть ті, за якими курс уже призначено. Запис Development лишався `new`, а пізніший `Complete` чи повтор позначав «Виконано» поверх ручної роботи HR | `CompleteByDevelopment` закриває лише запит з `handover = development`, інакше нічого не змінює. З вимкненим тоглом кадровику повертаються лише запити без запису або із записом `new` чи `returned`. `development-sync` звіряє записи `new` через `IHrTrainingRequests.Get` і позначає `returned` ті, яких уже немає в розвитку. «Призначити» за таким записом дає 409 `request_withdrawn`. Тест «тогл вимкнули після передачі» |
+| 2 | Рядки курсів із помилкою випадали зі знімка, і курси архівувалися як «зниклі» | Код курсу з рядка з помилкою рахується присутнім: курс не змінюється й не архівується. Аркуш без жодного правильного рядка дає 400 `lms_import_no_valid_courses` (у файлі й в `LmsBatchApplier`) |
+| 3 | Зіставлення за email: коли кілька осіб мали той самий ключ, вигравала остання | Береться єдина особа з активними трудовими відносинами. Інакше рядок отримує `learner_ambiguous` і не зберігається |
+| 4 | Після 10 повторів передачі або коли обробник Development пропускав запит, запит HR лишався прихованим від кадровика | Після вичерпаних повторів і паузи `ReturnHandover()`, подія історії `handover_failed`, і запит знову у вхідних кадровика (`hr-requests.fulfil`) |
+| 5 | «Внесено в LMS» без `ids` позначав усі очікувані записи, разом з новішими за файл | Вивантаження записує id рядків в `lms_exchange.assignment_ids` і віддає id обміну в заголовку `X-Lms-Exchange-Id`. `mark-done` приймає `exchangeId` (з `ids` для звуження) або явні `ids`, без них — 422 `mark_done_selection_required`. Новий `GET /lms/pending-enrolments` (`listLmsPendingEnrolments`): область «все», `access_log` |
+| 6 | `development-sync` штовхав записи в адаптер, що не вміє записувати | Push і цикл запису пропускаються, якщо `Capabilities.Enrol = false`. Стан запису не змінюється |
+| 7 | Конфлікт 23505 посеред масового призначення обривав пакет, і лічильники `assignment_batch` не фіксувалися | Сторінка ловить конфлікт, перечитує наявні й повторюється (до 3 разів). Лічильники пакета зберігаються у `finally`. Тест із «гонкою» |
+| 8 | Нагадування надсилалося й для призначення, скасованого чи пройденого до доставки події | Обробники `development.assigned`, `due-soon` і `overdue` надсилають лист лише для `assigned`/`in_progress` (`LearningNotice.IsActive`) |
+| 9 | `hr-requests-daily` позначав прострочення запитам, переданим у розвиток | Запити з `handover` у вибірку прострочених не потрапляють |
+| 10 | Картка навчання працівника показувала керівнику всі призначення особи, зокрема з чужого підрозділу. Параметр `withScore` не використовувався | Призначення фільтруються за `assignment.department_id` в області того, хто дивиться (команда чи адміністратор). Сам працівник бачить усі свої. `withScore` прибрано: оцінку бачать усі, кому відкрито картку (припущення Q-102) |
+| 11 | Пробний запуск і відмова без підтвердження не лишали запису в журналі обмінів | `lms_exchange` пишеться поза відкоченою транзакцією зі `status = dry_run` чи `refused` (з кодом `confirmation_required` і кількістю курсів до архівування). Вхідна дія «знімок чекає підтвердження» дивиться на `status = refused`, окремий рядок журналу більше не пишеться |
+| 12 | Запити в циклі: користувачі з дозволом по кожному підрозділу (дайджест), обліковий запис по кожній особі, місце роботи по кожній особі в ретенції | Пакетні `IAccessDirectory.FindUsersByPermission(permission, departmentIds)` і `FindUsersByEmployees`. Ретенція бере місця роботи сторінки одним викликом Org і обробляє лише осіб, чий строк минув |
+| 13 | Тест збою `Complete` насправді не провокував збою. Тест щоденної джоби не перевіряв прострочення одразу після 00:01 за Києвом | У тесті підміняється `IHrTrainingRequests`, у якого `Complete` кидає. Тест джоби перевіряє `overdue = 1` одразу після запуску о 00:01 |
+| a | Сід Migrator писав «Знімок LMS не отримано (InvalidOperationException)», і курсів заглушки після міграції не було | Причина: `RunLmsPull` брав `LmsAdmin`, а той залежить від `CursorProtector` і `IDataProtectionProvider`, яких немає в Migrator і Worker. Тож і щогодинний pull у Worker падав так само. Pull винесено в `LmsPuller` без залежностей веб-хоста. Тест запускає pull у хості Migrator |
+| b | Файл ставив `completion_source = import`, а TDD казав `lms` | Рішення: файл ручного адаптера дає `import`, заглушка й справжня LMS — `lms`, ручне введення — `manual`. Код уже так працював; TDD виправлено |
+| c | Адміністратор навчання не мав звідки взяти посади для масового призначення за посадами | `GET /development/positions?departmentId=` (`listLearningPositions`, `development.assignment.manage`, область і піддерево): посади з кількістю працівників через `IOrgOverview.GetStaffing`. Дозвіл `org.staffing-unit.read` не видаємо: роль не бачить штатного розкладу |
+
+**Зміни API для фронтенду.**
+
+| Що | Зміна |
+|---|---|
+| `POST /lms/enrolments/mark-done` (`markLmsEnrolmentsDone`) | Тіло `LearningMarkDoneBody` отримало `exchangeId`. Порожнє тіло тепер 422 `mark_done_selection_required` |
+| `GET /lms/pending-enrolments.xlsx` | Заголовок відповіді `X-Lms-Exchange-Id` |
+| `GET /lms/pending-enrolments` | Новий (`listLmsPendingEnrolments`): `LearningPendingEnrolmentPageDto { items[], nextCursor, total }` |
+| `GET /positions` | Новий (`listLearningPositions`): `LearningPositionDto[] { id, name, people }` |
+| `LearningExchangeDto` | Нове поле `status` (`done`, `dry_run`, `refused`); у журналі з'являються `dry_run` і `export_unenrol` |
+| `POST /requests/{id}/assign` | Нова відповідь 409 `request_withdrawn` |
+| `POST /lms/import` | Нові коди: 400 `lms_import_no_valid_courses`, у звіті рядків `learner_ambiguous` |
+| `GET /people/{personId}` | Керівник і HRBP бачать лише призначення підрозділів своєї області |
+| Історія запиту HR | Нова подія `handover_failed` |
+
 ## Ризики й відкриті питання
 
 Для власника продукту й відділів (див. [open-questions.md](../../../open-questions.md)):
@@ -686,7 +761,10 @@ Local і CI. Міграції лише додають:
    для охорони праці, чи потрібні сертифікати й вартість зовнішнього навчання в HRM.
 7. **Q-105.** Хто обробляє погоджені запити на навчання: відділ розвитку (так у зрізі) чи кадровик, і чи вважати запит
    HR виконаним у момент призначення курсу чи після проходження.
-8. Пов'язані: Q-13, Q-14, Q-15, Q-33, Q-79.
+8. **Q-106.** Хто виправляє дублікати робочого email у картках Org і як зіставляти таких учнів LMS.
+9. **Q-107.** Що робити із запитом HR, за яким курс уже призначено, якщо модуль розвитку вимкнули: закривати
+   автоматично чи чекати ввімкнення.
+10. Пов'язані: Q-13, Q-14, Q-15, Q-33, Q-79.
 
 **Технічні ризики.**
 

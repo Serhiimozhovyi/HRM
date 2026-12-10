@@ -59,7 +59,8 @@ internal sealed class HrTrainingRequests(HrAdminDbContext db, RequestCrypto cryp
         var form = System.Text.Json.JsonSerializer.Deserialize<TrainingForm>(crypto.Unprotect(r.Id, "payload", r.Payload), System.Text.Json.JsonSerializerOptions.Web);
         if (form is null) return null;
         return new HrTrainingRequestInfo(r.Id, HrRequestNumber.Format(r.Number), r.SubjectPersonId, r.SubjectEmploymentId, r.DepartmentId, r.InitiatorUserId,
-            (form.Program ?? "").Trim(), string.IsNullOrWhiteSpace(form.Provider) ? null : form.Provider.Trim(), form.Format ?? "external", form.DateFrom, form.DateTo, r.Status);
+            (form.Program ?? "").Trim(), string.IsNullOrWhiteSpace(form.Provider) ? null : form.Provider.Trim(), form.Format ?? "external", form.DateFrom, form.DateTo, r.Status,
+            r.Status == HrRequestStatuses.Approved && r.Handover == RequestFulfilment.Development);
     }
 
     public async Task Complete(Guid requestId, Guid assignmentId, Guid byUserId, CancellationToken ct = default)

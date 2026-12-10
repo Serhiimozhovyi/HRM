@@ -31,11 +31,12 @@ public static class LmsFiles
         if (!hasCourses && !hasCompletions) throw Bad("lms_import_missing_sheet", $"У файлі немає аркушів «{CoursesSheet}» чи «{CompletionsSheet}».");
 
         var errors = new List<LmsRowError>();
+        var rejected = new HashSet<string>(StringComparer.Ordinal);
         List<LmsCourseRow>? courseRows = null;
         List<LmsCompletionRow>? completionRows = null;
-        if (hasCourses) courseRows = ReadCourses(Table(courses!, CoursesSheet, CourseRequired), errors);
+        if (hasCourses) courseRows = ReadCourses(Table(courses!, CoursesSheet, CourseRequired), errors, rejected);
         if (hasCompletions) completionRows = ReadCompletions(Table(completions!, CompletionsSheet, CompletionRequired), errors, today);
-        return Complete(courseRows, completionRows, errors);
+        return Complete(courseRows, completionRows, errors, rejected);
     }
 
     public static LmsBatch ReadCsv(Stream stream, string dataset, DateOnly today)
@@ -59,19 +60,27 @@ public static class LmsFiles
         if (missing.Count > 0) throw Bad("lms_import_missing_column", $"У файлі немає колонок: {string.Join(", ", missing)}.");
         var rows = lines.Skip(1).Select((cells, i) => (Row: i + 2, Get: (Func<string, string>)(name => columns.TryGetValue(name, out var idx) && idx < cells.Count ? cells[idx].Trim() : ""))).ToList();
         var errors = new List<LmsRowError>();
+        var rejected = new HashSet<string>(StringComparer.Ordinal);
         return dataset == CoursesSheet
-            ? Complete(ReadCourses(rows, errors), null, errors)
-            : Complete(null, ReadCompletions(rows, errors, today), errors);
+            ? Complete(ReadCourses(rows, errors, rejected), null, errors, rejected)
+            : Complete(null, ReadCompletions(rows, errors, today), errors, rejected);
     }
 
-    private static List<LmsCourseRow> ReadCourses(List<(int Row, Func<string, string> Get)> rows, List<LmsRowError> errors)
+    private static List<LmsCourseRow> ReadCourses(List<(int Row, Func<string, string> Get)> rows, List<LmsRowError> errors, HashSet<string> rejected)
     {
         var result = new List<LmsCourseRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (row, get) in rows)
         {
             var (parsed, error) = LmsRowValidator.ParseCourse(row, get("ext_ref"), get("title"), get("direction"), get("format"), get("hours"), get("url"), get("active"));
-            if (parsed is null) { errors.Add(new LmsRowError(CoursesSheet, row, error!)); continue; }
+            if (parsed is null)
+            {
+                // Курс із помилкою в рядку в знімку є: його код рахується присутнім, щоб курс не заархівувався як «зниклий».
+                var extRef = get("ext_ref").Trim();
+                if (extRef.Length is > 0 and <= 200) rejected.Add(extRef);
+                errors.Add(new LmsRowError(CoursesSheet, row, error!));
+                continue;
+            }
             if (!seen.Add(parsed.ExtRef)) { errors.Add(new LmsRowError(CoursesSheet, row, LmsErrorCodes.Duplicate)); continue; }
             result.Add(parsed);
         }
@@ -92,12 +101,14 @@ public static class LmsFiles
         return result;
     }
 
-    private static LmsBatch Complete(List<LmsCourseRow>? courses, List<LmsCompletionRow>? completions, List<LmsRowError> errors)
+    private static LmsBatch Complete(List<LmsCourseRow>? courses, List<LmsCompletionRow>? completions, List<LmsRowError> errors, HashSet<string> rejected)
     {
-        // Порожній знімок курсів — майже напевно помилка файлу: повний знімок без жодного рядка заархівував би весь каталог.
         if ((courses?.Count ?? 0) == 0 && (completions?.Count ?? 0) == 0 && errors.Count == 0)
             throw Bad("lms_import_empty", "Файл без жодного запису: його не застосовано (інакше було б заархівовано весь каталог).");
-        return new LmsBatch(courses, completions, errors);
+        // Аркуш курсів — повний знімок: без жодного правильного рядка він заархівував би весь каталог. Такий файл не застосовуємо (400 до змін БД).
+        if (courses is { Count: 0 })
+            throw Bad("lms_import_no_valid_courses", $"На аркуші «{CoursesSheet}» немає жодного правильного рядка: файл не застосовано (інакше було б заархівовано весь каталог).");
+        return new LmsBatch(courses, completions, errors, rejected);
     }
 
     private static List<(int Row, Func<string, string> Get)> Table(IXLWorksheet ws, string name, string[] required)

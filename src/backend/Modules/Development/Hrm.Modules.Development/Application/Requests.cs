@@ -24,7 +24,8 @@ internal sealed class TrainingApprovedHandler(DevelopmentDbContext db, IHrTraini
         if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.HrRequests, ct)) return;
         if (await db.Requests.AnyAsync(r => r.HrRequestId == evt.RequestId, ct)) return;
         var info = await hr.Get(evt.RequestId, ct);
-        if (info is null || info.Status != HrRequestStatuses.Approved) return;
+        // Запит закрито, повернуто кадровику чи без форми: запису не створюємо; hr-requests-sync після повторів поверне його кадровику (handover_failed).
+        if (info is null || info.Status != HrRequestStatuses.Approved || !info.HandedToDevelopment) return;
         var request = new LearningRequest(info.RequestId, info.Number, info.PersonId, info.EmploymentId, info.DepartmentId, info.InitiatorUserId,
             string.IsNullOrWhiteSpace(info.Program) ? "Навчання" : info.Program, info.Provider, info.Format, info.DateFrom, info.DateTo);
         db.Requests.Add(request);
@@ -33,11 +34,13 @@ internal sealed class TrainingApprovedHandler(DevelopmentDbContext db, IHrTraini
     }
 }
 
-/// <summary>Порт для HR Admin (<c>hr-requests-sync</c>): які запити вже мають запис у Development.</summary>
+/// <summary>Порт для HR Admin (<c>hr-requests-sync</c>): стан запису Development за запитами HR (<c>new</c>, <c>assigned</c>, <c>returned</c>).</summary>
 internal sealed class TrainingIntakeLookup(DevelopmentDbContext db) : ITrainingIntakeLookup
 {
-    public async Task<IReadOnlyCollection<Guid>> WithIntake(IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default) =>
-        await db.Requests.AsNoTracking().Where(r => requestIds.Contains(r.HrRequestId)).Select(r => r.HrRequestId).ToListAsync(ct);
+    public async Task<IReadOnlyDictionary<Guid, string>> Intakes(IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default) =>
+        requestIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Requests.AsNoTracking().Where(r => requestIds.Contains(r.HrRequestId)).ToDictionaryAsync(r => r.HrRequestId, r => r.Status, ct);
 }
 
 /// <summary>Екран «Запити на навчання»: картка, призначення курсу з запиту, повернення кадровику.</summary>
@@ -92,6 +95,7 @@ internal sealed class LearningRequests(
     {
         var r = await Load(id, ct);
         if (r.Status != LearningRequestStatuses.New) throw new AppException("request_already_handled", "Запит уже оброблено.", 409);
+        await EnsureStillHandedOver(r, ct);
         if (r.PersonId is not { } personId) throw new AppException("request_without_person", "У запиті немає працівника: призначити курс неможливо.");
         if ((body.CourseId is null) == (body.NewCourse is null)) throw new AppException("course_required", "Оберіть курс з каталогу або створіть новий.");
         var pl = (await people.Placements([personId], ct)).GetValueOrDefault(personId);
@@ -134,6 +138,19 @@ internal sealed class LearningRequests(
 
         await Notify(r, ct, () => hr.Complete(r.HrRequestId, assignmentId, access.Me, ct));
         return (await Dtos([r], ct))[0];
+    }
+
+    /// <summary>
+    /// Запит HR уже не в розвитку (тогл вимикали, і hr-requests-sync повернув його кадровику; кадровик закрив чи скасував): запис стає <c>returned</c> без
+    /// виклику HR Admin, а дія — 409 <c>request_withdrawn</c>. Так призначення курсу не закриває запит поверх ручної роботи HR.
+    /// </summary>
+    private async Task EnsureStillHandedOver(LearningRequest r, CancellationToken ct)
+    {
+        var info = await hr.Get(r.HrRequestId, ct);
+        if (info is { HandedToDevelopment: true }) return;
+        r.Withdraw(time.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        throw new AppException("request_withdrawn", "Запит HR уже не в розвитку (повернуто кадровику чи закрито): призначати за ним не можна.", 409);
     }
 
     public async Task<LearningRequestDto> Return(Guid id, CancellationToken ct)

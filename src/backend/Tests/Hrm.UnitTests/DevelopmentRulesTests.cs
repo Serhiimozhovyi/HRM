@@ -167,6 +167,20 @@ public class DevelopmentRulesTests
     }
 
     [Fact]
+    public void Rejected_course_rows_keep_their_codes_and_a_sheet_without_valid_rows_is_refused()
+    {
+        const string courses = "ext_ref,title,format\nC1,Курс,online\nC2,Курс,telepathy\n,Без коду,online\n";
+        var batch = LmsFiles.ReadCsv(new MemoryStream(Encoding.UTF8.GetBytes(courses)), "courses", new DateOnly(2026, 12, 10));
+        batch.Courses!.Select(c => c.ExtRef).ShouldBe(["C1"]);
+        batch.RejectedCourseRefs!.ShouldBe(["C2"], ignoreOrder: true);
+        batch.Errors.Select(e => e.Code).ShouldBe([LmsErrorCodes.BadFormat, LmsErrorCodes.MissingExtRef]);
+
+        var none = Should.Throw<Hrm.Platform.Domain.AppException>(() =>
+            LmsFiles.ReadCsv(new MemoryStream(Encoding.UTF8.GetBytes("ext_ref,title,format\nC1,Курс,telepathy\n")), "courses", new DateOnly(2026, 12, 10)));
+        none.Code.ShouldBe("lms_import_no_valid_courses");
+    }
+
+    [Fact]
     public void Csv_without_required_columns_or_records_is_rejected()
     {
         Should.Throw<Exception>(() => LmsFiles.ReadCsv(new MemoryStream(Encoding.UTF8.GetBytes("a,b\n1,2\n")), "courses", new DateOnly(2026, 12, 10)));

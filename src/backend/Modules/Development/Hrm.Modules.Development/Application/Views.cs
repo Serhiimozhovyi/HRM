@@ -60,10 +60,14 @@ internal sealed class LearningViews(
         var card = await directory.GetCard(me, ct);
         return new LearningMineDto(true, card?.FullName, card?.PositionName,
             dtos.Where(d => d.Kind == AssignmentKinds.Mandatory).ToList(), dtos.Where(d => d.Kind == AssignmentKinds.Recommended).ToList(),
-            await Completions(me, false, ct), dtos.Count(d => d.DisplayStatus == AssignmentDeadlines.Overdue));
+            await Completions(me, ct), dtos.Count(d => d.DisplayStatus == AssignmentDeadlines.Overdue));
     }
 
-    private async Task<List<LearningCompletionDto>> Completions(Guid personId, bool withScore, CancellationToken ct) =>
+    /// <summary>
+    /// Проходження особи з оцінкою: оцінку бачать сам працівник, керівник і HRBP області та адміністратор навчання («припущення — підтвердити», Q-102),
+    /// тому окремого прапорця «з оцінкою» немає. Проходження не мають підрозділу: доступ до них дає доступ до картки.
+    /// </summary>
+    private async Task<List<LearningCompletionDto>> Completions(Guid personId, CancellationToken ct) =>
         (await db.Completions.AsNoTracking().Where(c => c.PersonId == personId).Join(db.Courses, c => c.CourseId, k => k.Id, (c, k) => new { c, k.Title })
             .OrderByDescending(x => x.c.CompletedOn).ThenBy(x => x.c.Id).ToListAsync(ct))
         .Select(x => new LearningCompletionDto(x.c.Id, x.c.CourseId, x.Title, x.c.CompletedOn, x.c.Hours, x.c.Score, x.c.Source, x.c.LmsConfirmedAt != null)).ToList();
@@ -142,9 +146,17 @@ internal sealed class LearningViews(
         if (!self && (pl?.DepartmentId is not { } dept || !(team.Allows(dept) || manage.Allows(dept)))) throw LearningAccess.PersonNotFound();
         var card = await directory.GetCard(personId, ct) ?? throw LearningAccess.PersonNotFound();
         var today = Kyiv.Today(time);
-        var rows = await db.Assignments.AsNoTracking().Where(a => a.PersonId == personId).Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c, Version = EF.Property<uint>(a, "xmin") })
+        // Призначення фільтруються за їхнім підрозділом в області того, хто дивиться (TDD, «Видимість»): після переведення старий керівник не бачить
+        // призначень нового підрозділу, а новий — старих. Сам працівник бачить усі свої.
+        var visible = db.Assignments.AsNoTracking().Where(a => a.PersonId == personId);
+        if (!self && !team.Unrestricted && !manage.Unrestricted)
+        {
+            var allowed = team.DepartmentIds.Union(manage.DepartmentIds).ToList();
+            visible = visible.Where(a => allowed.Contains(a.DepartmentId));
+        }
+        var rows = await visible.Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c, Version = EF.Property<uint>(a, "xmin") })
             .OrderByDescending(x => x.a.AssignedAt).ToListAsync(ct);
-        var completions = await Completions(personId, true, ct);
+        var completions = await Completions(personId, ct);
         if (!self) await accessLog.RecordMany("learning_person", [personId], AccessActions.View, $"assignments={rows.Count};completions={completions.Count}", ct);
         var deptName = pl?.DepartmentId is { } d ? (await facts.GetDepartmentNames([d], ct)).GetValueOrDefault(d) : null;
         return new LearningPersonDto(personId, card.FullName, deptName ?? card.DepartmentName, card.PositionName,

@@ -205,6 +205,8 @@ public class DevelopmentTests(HrmFixture fixture) : DevelopmentHarness(fixture)
         dry["dryRun"]!.GetValue<bool>().ShouldBeTrue();
         dry["created"]!.GetValue<int>().ShouldBe(3, "2 курси й 1 проходження");
         (await Count($"develop.course where source = 'lms:{source}'")).ShouldBe(0);
+        // Пробний запуск лишає запис у журналі обмінів (поза відкоченою транзакцією).
+        (await Count($"develop.lms_exchange where id = '{dry["exchangeId"]!.GetValue<Guid>()}' and status = 'dry_run' and dry_run")).ShouldBe(1);
 
         var first = await admin.Read<JsonNode>(await admin.PostFile($"{Api}/lms/import", file, "lms.xlsx"));
         first["created"]!.GetValue<int>().ShouldBe(3);
@@ -271,9 +273,106 @@ public class DevelopmentTests(HrmFixture fixture) : DevelopmentHarness(fixture)
         var blocked = await admin.PostFile($"{Api}/lms/import", small, "small.xlsx");
         blocked.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await Count($"develop.course where source = 'lms:{source}' and status = 'archived'")).ShouldBe(0);
+        var refused = JsonNode.Parse(await blocked.Content.ReadAsStringAsync())!["exchangeId"]!.GetValue<Guid>();
+        (await Count($"develop.lms_exchange where id = '{refused}' and status = 'refused' and archived = 28")).ShouldBe(1);
+        (await admin.GetJson($"{Api}/lms/exchanges"))["items"]!.AsArray().Single(x => x!["id"]!.GetValue<Guid>() == refused)!["status"]!.GetValue<string>().ShouldBe("refused");
 
         var confirmed = await admin.PostFile($"{Api}/lms/import?confirmArchive=true", small, "small.xlsx");
         (await admin.Read<JsonNode>(confirmed))["archived"]!.GetValue<int>().ShouldBe(28);
+    }
+
+    [Fact]
+    public async Task A_course_row_with_an_error_is_not_archived_and_a_sheet_without_valid_rows_is_refused()
+    {
+        await using var w = await NewWorld();
+        var source = $"it{Guid.NewGuid():N}"[..10];
+        var admin = ClientOn(WithLms(w, source, adapter: "manual"), w.AdminUser);
+        var ext = $"X{Guid.NewGuid():N}"[..6];
+        var all = Enumerable.Range(1, 3).Select(i => new LmsWorkbook.CourseRow($"{ext}-{i}", $"Вигаданий курс {i}")).ToList();
+        (await admin.PostFile($"{Api}/lms/import", LmsWorkbook.Build(all, null), "all.xlsx")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Рядок курсу 2 з помилкою формату: курс у знімку є — не архівується й не змінюється.
+        var broken = new[] { all[0], all[1] with { Title = "Нова назва з помилкою", Format = "telepathy" }, all[2] };
+        var report = await admin.Read<JsonNode>(await admin.PostFile($"{Api}/lms/import", LmsWorkbook.Build(broken, null), "broken.xlsx"));
+        report["archived"]!.GetValue<int>().ShouldBe(0);
+        report["errors"]!.AsArray().Select(e => e!["code"]!.GetValue<string>()).ShouldBe(["bad_format"]);
+        (await fx.Sql<string>($"select status from develop.course where source = 'lms:{source}' and ext_ref = '{ext}-2'")).ShouldBe("active");
+        (await fx.Sql<string>($"select title from develop.course where source = 'lms:{source}' and ext_ref = '{ext}-2'")).ShouldBe("Вигаданий курс 2");
+
+        // Аркуш без жодного правильного рядка — 400 до змін БД (інакше повний знімок заархівував би каталог).
+        var invalid = all.Select(c => c with { Format = "telepathy" }).ToList();
+        var refused = await admin.PostFile($"{Api}/lms/import?confirmArchive=true", LmsWorkbook.Build(invalid, null), "invalid.xlsx");
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("lms_import_no_valid_courses");
+        (await Count($"develop.course where source = 'lms:{source}' and status = 'archived'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task An_email_shared_by_two_people_matches_only_the_one_with_an_active_employment_otherwise_it_is_ambiguous()
+    {
+        await using var w = await NewWorld();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var shared = $"shared.{tag}@example.invalid";
+        var active = await NewEmployee(w, email: shared);
+        var former = await NewEmployee(w, email: shared.ToUpperInvariant());
+        await fx.Exec($"update org.employment set end_date = '{Today().AddDays(-30):yyyy-MM-dd}' where id = '{former.Employment.Id}'");
+        var twin = $"twin.{tag}@example.invalid";
+        var t1 = await NewEmployee(w, email: twin);
+        var t2 = await NewEmployee(w, email: twin);
+
+        var source = $"it{Guid.NewGuid():N}"[..10];
+        await using var lms = fx.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Development:Lms:Source", source);
+            b.UseSetting("Development:Lms:UserMatch", "email");
+        });
+        var admin = ClientOn(lms, w.AdminUser);
+        var ext = $"X{Guid.NewGuid():N}"[..8];
+        var day = Today().ToString("yyyy-MM-dd");
+        var file = LmsWorkbook.Build([new LmsWorkbook.CourseRow($"{ext}-1", "Вигаданий курс email")],
+            [new LmsWorkbook.CompletionRow($"{ext}-1", shared, day), new LmsWorkbook.CompletionRow($"{ext}-1", twin, day)]);
+        var report = await admin.Read<JsonNode>(await admin.PostFile($"{Api}/lms/import", file, "lms.xlsx"));
+
+        report["errors"]!.AsArray().Select(e => (e!["row"]!.GetValue<int>(), e["code"]!.GetValue<string>())).ShouldBe([(3, "learner_ambiguous")]);
+        report.ToJsonString().ShouldNotContain(twin);
+        (await Count($"develop.completion where person_id = '{active.Person.Id}'")).ShouldBe(1);
+        (await Count($"develop.completion where person_id = '{former.Person.Id}'")).ShouldBe(0);
+        (await Count($"develop.completion where person_id in ('{t1.Person.Id}', '{t2.Person.Id}')")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_person_card_shows_only_assignments_of_departments_in_the_viewer_scope_and_the_employee_sees_all()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var (_, self) = await Account(e);
+        var oldCourse = await NewCourse(w.Admin);
+        var newCourse = await NewCourse(w.Admin);
+        var before = (await Assign(w.Admin, oldCourse, e.Person.Id))["id"]!.GetValue<Guid>();
+
+        // Переведення в чужий підрозділ: старе призначення лишається за старим підрозділом (до щоденної звірки), нове — вже за новим.
+        var unit = await w.Org.Unit(w.Other, w.Pos, 1m);
+        await fx.Exec($"update org.employment set staffing_unit_id = '{unit.Id}' where id = '{e.Employment.Id}'");
+        var after = (await Assign(w.Admin, newCourse, e.Person.Id))["id"]!.GetValue<Guid>();
+
+        static List<Guid> Ids(JsonNode card) => card["assignments"]!.AsArray().Select(a => a!["id"]!.GetValue<Guid>()).ToList();
+        Ids(await w.ForeignManager.GetJson($"{Api}/people/{e.Person.Id}")).ShouldBe([after]);
+        Ids(await w.Admin.GetJson($"{Api}/people/{e.Person.Id}")).Order().ShouldBe(new[] { before, after }.Order());
+        Ids(await self.GetJson($"{Api}/people/{e.Person.Id}")).Order().ShouldBe(new[] { before, after }.Order());
+    }
+
+    [Fact]
+    public async Task Positions_of_the_scope_are_listed_for_bulk_assignment_without_org_permissions()
+    {
+        await using var w = await NewWorld();
+        await NewEmployee(w);
+        var positions = (await w.Admin.GetJson($"{Api}/positions?departmentId={w.Dept.Id}")).AsArray();
+        var pos = positions.Single(p => p!["id"]!.GetValue<Guid>() == w.Pos.Id)!;
+        pos["name"]!.GetValue<string>().ShouldBe(w.Pos.Name);
+        pos["people"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(1);
+        (await w.Admin.Get($"{Api}/positions")).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await w.Manager.Get($"{Api}/positions?departmentId={w.Dept.Id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await w.Admin.Get("/api/v1/org/staffing-units")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]

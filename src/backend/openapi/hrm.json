@@ -8379,6 +8379,42 @@
         }
       }
     },
+    "/api/v1/development/positions": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "operationId": "listLearningPositions",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningPositionDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/assignments/bulk/preview": {
       "post": {
         "tags": [
@@ -8830,6 +8866,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningImportReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/lms/pending-enrolments": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "operationId": "listLmsPendingEnrolments",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningPendingEnrolmentPageDto"
                 }
               }
             }
@@ -17083,7 +17167,8 @@
           "updated",
           "archived",
           "restored",
-          "rejected"
+          "rejected",
+          "status"
         ],
         "type": "object",
         "properties": {
@@ -17153,6 +17238,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -17358,6 +17446,13 @@
               "null",
               "string"
             ]
+          },
+          "exchangeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -17416,6 +17511,88 @@
           }
         }
       },
+      "LearningPendingEnrolmentDto": {
+        "required": [
+          "assignmentId",
+          "courseId",
+          "courseTitle",
+          "courseExtRef",
+          "personId",
+          "personName",
+          "departmentName",
+          "dueOn"
+        ],
+        "type": "object",
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "courseExtRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "LearningPendingEnrolmentPageDto": {
+        "required": [
+          "items",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningPendingEnrolmentDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LearningPersonDto": {
         "required": [
           "personId",
@@ -17457,6 +17634,31 @@
             "items": {
               "$ref": "#/components/schemas/LearningCompletionDto"
             }
+          }
+        }
+      },
+      "LearningPositionDto": {
+        "required": [
+          "id",
+          "name",
+          "people"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

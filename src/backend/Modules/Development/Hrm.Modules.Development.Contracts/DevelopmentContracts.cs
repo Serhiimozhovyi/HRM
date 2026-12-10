@@ -55,7 +55,11 @@ public sealed record LearningPurged(IReadOnlyList<Guid> AssignmentIds) : IIntegr
 // ---- Порти для Notifications, кабінету й Worker ----
 
 /// <summary>Дані листа працівнику: назва курсу, дедлайн, підрозділ і користувач-адресат. Без ПІБ.</summary>
-public sealed record LearningNotice(Guid AssignmentId, Guid? UserId, string CourseTitle, DateOnly? DueOn, string Kind, string Status, string DepartmentName);
+public sealed record LearningNotice(Guid AssignmentId, Guid? UserId, string CourseTitle, DateOnly? DueOn, string Kind, string Status, string DepartmentName)
+{
+    /// <summary>Призначення ще активне (<c>assigned</c>, <c>in_progress</c>): лише тоді нагадування має сенс. Скасоване чи пройдене до доставки події — без листа.</summary>
+    public bool IsActive => Status is "assigned" or "in_progress";
+}
 
 /// <summary>Кількості для листа керівнику: лише числа, без ПІБ.</summary>
 public sealed record LearningTeamDigestInfo(int Overdue, int WithoutAccount, string DepartmentName);

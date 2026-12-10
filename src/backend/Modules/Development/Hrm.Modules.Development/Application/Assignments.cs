@@ -19,7 +19,7 @@ public sealed record LearningAssignResult(LearningAssignmentDto? Assignment, Gui
 /// <summary>Призначення: одиничне, масове, рекомендації керівника, скасування, ручне проходження, строк, «Почати», список і вивантаження.</summary>
 internal sealed class LearningAssignments(
     DevelopmentDbContext db, LearningAccess access, LearningPeople people, AssignmentFactory factory, LearningCrypto crypto, CursorProtector cursors, IOrgDirectory org,
-    IEmploymentFacts facts, IAccessLog accessLog, ISettings settings, TimeProvider time)
+    IOrgOverview overview, IEmploymentFacts facts, IAccessLog accessLog, ISettings settings, TimeProvider time)
 {
     private sealed record Cursor(DateOnly? Due, Guid Id);
 
@@ -77,29 +77,74 @@ internal sealed class LearningAssignments(
         db.ChangeTracker.Clear();
 
         int created = 0, skipped = 0;
-        foreach (var page in all.Chunk(500))
+        try
         {
-            var existing = await ExistingActive(course.Id, page.Select(x => x.PersonId), ct);
+            foreach (var page in all.Chunk(500))
+            {
+                var (c, sk) = await BulkPage(course.Id, page, kind, batch.Id, b, ct);
+                created += c;
+                skipped += sk;
+            }
+        }
+        finally
+        {
+            // Лічильники пакета фіксуються завжди, навіть якщо сторінка впала: видно, скільки створено до збою (повтор допише решту без дублів).
+            db.ChangeTracker.Clear();
+            var row = await db.Batches.FirstAsync(x => x.Id == batch.Id, CancellationToken.None);
+            row.Count(created, skipped, 0);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        return new LearningBulkResultDto(batch.Id, created, skipped, 0);
+    }
+
+    /// <summary>
+    /// Сторінка масового призначення — окрема транзакція. Конфлікт частково унікального індексу (23505: хтось призначив той самий курс тій самій особі
+    /// між читанням і записом) не зупиняє пакет: сторінка перечитує наявні активні призначення й повторюється (до 3 спроб).
+    /// </summary>
+    private async Task<(int Created, int Skipped)> BulkPage(Guid courseId, ActiveEmployment[] page, string kind, Guid batchId, LearningBulkBody b, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var existing = await ExistingActive(courseId, page.Select(x => x.PersonId), ct);
             var fresh = page.Where(x => !existing.ContainsKey(x.PersonId)).ToList();
             var users = await people.Users(fresh.Select(x => x.PersonId), ct);
             var keys = await people.LearnerKeys(fresh.Select(x => x.PersonId), ct);
             var cx = await factory.Begin(ct);
-            var courseRow = await db.Courses.FirstAsync(c => c.Id == course.Id, ct);
+            var courseRow = await db.Courses.FirstAsync(c => c.Id == courseId, ct);
             foreach (var x in fresh)
             {
                 var pl = new PersonPlacement(x.PersonId, true, x.EmploymentId, x.DepartmentId, null, null, null, null);
                 factory.Add(cx, courseRow, x.PersonId, pl, users.TryGetValue(x.PersonId, out var u) ? u : null, keys.ContainsKey(x.PersonId), kind, AssignmentSources.Bulk,
-                    batch.Id.ToString(), access.Me, b.DueOn, b.DueDays, null);
+                    batchId.ToString(), access.Me, b.DueOn, b.DueDays, null);
             }
-            await db.SaveChangesAsync(ct);
-            db.ChangeTracker.Clear();
-            created += fresh.Count;
-            skipped += page.Length - fresh.Count;
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                db.ChangeTracker.Clear();
+                return (fresh.Count, page.Length - fresh.Count);
+            }
+            catch (DbUpdateException ex) when (IsUnique(ex) && attempt < 3)
+            {
+                db.ChangeTracker.Clear();
+            }
         }
-        var row = await db.Batches.FirstAsync(x => x.Id == batch.Id, ct);
-        row.Count(created, skipped, 0);
-        await db.SaveChangesAsync(ct);
-        return new LearningBulkResultDto(batch.Id, created, skipped, 0);
+    }
+
+    /// <summary>Посади в підрозділах області (з піддеревом) для масового призначення за посадами: id, назва, кількість працівників. Без підрозділів — 400; чужий — 404.</summary>
+    public async Task<IReadOnlyList<LearningPositionDto>> Positions(IReadOnlyList<Guid>? departmentIds, CancellationToken ct)
+    {
+        var scope = await access.Manage(ct);
+        if (departmentIds is not { Count: > 0 }) throw new AppException("departments_required", "Оберіть підрозділи.");
+        var departments = new HashSet<Guid>();
+        foreach (var d in departmentIds.Distinct())
+        {
+            if (!scope.Allows(d)) throw new NotFoundException("department_not_found", "Підрозділ не знайдено.");
+            foreach (var id in await org.GetSubtree(d, ct)) departments.Add(id);
+        }
+        var rows = await overview.GetStaffing(departments.ToList(), Kyiv.Today(time), ct);
+        return rows.GroupBy(r => r.PositionId)
+            .Select(g => new LearningPositionDto(g.Key, g.First().PositionName, g.Sum(r => r.People)))
+            .OrderBy(p => p.Name, StringComparer.CurrentCulture).ThenBy(p => p.Id).ToList();
     }
 
     private async Task<(Course Course, List<Guid> Departments)> BulkInput(LearningBulkBody b, CancellationToken ct)

@@ -124,6 +124,9 @@ public static class ExchangeKinds
     public const string PullCompletions = "pull_completions";
     public const string Push = "push";
     public const string ExportPending = "export_pending";
+
+    /// <summary>Вивантаження «зняти з курсу» (manual): як <see cref="ExportPending"/>, лише для <c>unenrol_pending</c>.</summary>
+    public const string ExportUnenrol = "export_unenrol";
     public const string MarkEnrolled = "mark_enrolled";
 }
 
@@ -604,11 +607,32 @@ public sealed class LearningRequest : Entity
 
     public void HrDone(DateTimeOffset now) => HrDoneAt = now;
 
+    /// <summary>
+    /// Звірка з HR Admin: запит уже не в розвитку (повернуто кадровику тоглом чи збоєм передачі, закрито або скасовано). Запис стає <c>returned</c>, HR Admin
+    /// не повідомляємо (нічого повертати). Лише з <c>new</c>; false — нічого не змінено.
+    /// </summary>
+    public bool Withdraw(DateTimeOffset now)
+    {
+        if (Status != LearningRequestStatuses.New) return false;
+        Status = LearningRequestStatuses.Returned;
+        HandledAt = now;
+        HrDoneAt = now;
+        return true;
+    }
+
     public void HrAttempt(DateTimeOffset next)
     {
         HrAttempts++;
         HrNextAttemptAt = next;
     }
+}
+
+/// <summary>Підсумок обміну: застосовано, пробний запуск (усе відкочено) чи відмова без підтвердження архівування (нічого не змінено).</summary>
+public static class ExchangeStatuses
+{
+    public const string Done = "done";
+    public const string DryRun = "dry_run";
+    public const string Refused = "refused";
 }
 
 public sealed class LmsExchange : Entity
@@ -630,6 +654,12 @@ public sealed class LmsExchange : Entity
     public string ErrorsJson { get; private set; } = "[]";
 
     public DateTimeOffset? Watermark { get; private set; }
+
+    /// <summary>Підсумок (<see cref="ExchangeStatuses"/>): запис пишеться й для пробного запуску та відмови, поза транзакцією, яку відкочено.</summary>
+    public string Status { get; private set; } = ExchangeStatuses.Done;
+
+    /// <summary>Вивантаження «очікує запису»: id призначень у файлі. «Внесено в LMS» за цим обміном позначає саме їх, а не новіші.</summary>
+    public Guid[]? AssignmentIds { get; private set; }
 
     private LmsExchange() { }
 
@@ -654,4 +684,8 @@ public sealed class LmsExchange : Entity
         ErrorsJson = JsonSerializer.Serialize(errors.Take(200), JsonSerializerOptions.Web);
         Watermark = watermark;
     }
+
+    public void SetStatus(string status) => Status = status;
+
+    public void SetAssignments(IEnumerable<Guid> ids) => AssignmentIds = ids.ToArray();
 }

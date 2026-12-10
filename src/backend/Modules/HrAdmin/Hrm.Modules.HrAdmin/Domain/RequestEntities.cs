@@ -76,6 +76,9 @@ public static class RequestEventKinds
 
     /// <summary>Адміністратор навчання повернув запит кадровику (або передачу скасовано вимкненим тоглом).</summary>
     public const string HandoverReturned = "handover_returned";
+
+    /// <summary>Передача в розвиток не вдалася (подія не дійшла після всіх повторів або Development не прийняв запит): запит знову в кадровика.</summary>
+    public const string HandoverFailed = "handover_failed";
 }
 
 /// <summary>Довідник видів запитів (сідиться міграцією, ADR-0006). Маршрут, видимість, SLA й тогл — тут; поля форм — у коді (<see cref="RequestForms"/>).</summary>
@@ -305,10 +308,13 @@ public sealed class HrRequest : Entity
         return true;
     }
 
-    /// <summary>Виконано через призначення курсу: ініціатор отримує звичайне <c>hr-requests.done</c>.</summary>
+    /// <summary>
+    /// Виконано через призначення курсу: ініціатор отримує звичайне <c>hr-requests.done</c>. Лише для запиту, який зараз передано в розвиток: запит, повернутий
+    /// кадровику (тогл, збій передачі, «Повернути кадровику»), Development не закриває поверх ручної роботи HR (false, без змін).
+    /// </summary>
     public bool CompleteByDevelopment(DateTimeOffset now, Guid by)
     {
-        if (Status != HrRequestStatuses.Approved) return false;
+        if (Status != HrRequestStatuses.Approved || Handover != RequestFulfilment.Development) return false;
         Transition(HrRequestStatuses.Done);
         DoneAt = now;
         DoneBy = by;

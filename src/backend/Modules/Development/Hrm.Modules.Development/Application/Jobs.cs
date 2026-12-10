@@ -16,7 +16,8 @@ namespace Hrm.Modules.Development.Application;
 /// вимкнено — нічого не робимо (0).
 /// </summary>
 internal sealed class DevelopmentJobs(
-    DevelopmentDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, IAccessDirectory access, TimeProvider time, ILogger<DevelopmentJobs> logger)
+    DevelopmentDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, IAccessDirectory access, LearningPeople people, ILmsGateway gateway,
+    TimeProvider time, ILogger<DevelopmentJobs> logger)
     : IDevelopmentJobs
 {
     private const int Batch = 200;
@@ -64,6 +65,18 @@ internal sealed class DevelopmentJobs(
         var now = time.GetUtcNow();
         var done = 0;
 
+        // 0. Звірка необроблених запитів із HR Admin: запит, який hr-requests-sync повернув кадровику (тогл вимикали, передача не вдалася) чи який закрито,
+        //    стає «returned» — його не можна призначити поверх ручної роботи HR, і він не висить у вхідних адміністратора навчання.
+        var afterNew = Guid.Empty;
+        while (true)
+        {
+            var ids = await db.Requests.AsNoTracking().Where(r => r.Id.CompareTo(afterNew) > 0 && r.Status == LearningRequestStatuses.New)
+                .OrderBy(r => r.Id).Select(r => r.Id).Take(Batch).ToListAsync(ct);
+            foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.ReconcileRequest(id, c), ct);
+            if (ids.Count < Batch) break;
+            afterNew = ids[^1];
+        }
+
         // 1. Збій «Виконано»/«Повернути» у HR Admin: повтор не частіше ніж раз на 15 хв, до 20 разів.
         var after = Guid.Empty;
         while (true)
@@ -76,8 +89,8 @@ internal sealed class DevelopmentJobs(
             after = ids[^1];
         }
 
-        // 2. Запис на курси через адаптер (лише з тоглом синхронізації).
-        if (await toggles.IsEnabled(DevelopmentFeatureKeys.LmsSync, ct))
+        // 2. Запис на курси через адаптер (лише з тоглом синхронізації й адаптером, що вміє записувати: manual і moodle-заготовка — ні).
+        if (gateway.Capabilities.Enrol && await toggles.IsEnabled(DevelopmentFeatureKeys.LmsSync, ct))
         {
             after = Guid.Empty;
             while (true)
@@ -100,7 +113,7 @@ internal sealed class DevelopmentJobs(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var report = await scope.ServiceProvider.GetRequiredService<LmsAdmin>().Pull(false, null, ct);
+            var report = await scope.ServiceProvider.GetRequiredService<LmsPuller>().Pull(false, null, ct);
             return report is null ? 0 : report.Created + report.Updated + report.Archived + report.Restored;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -117,8 +130,9 @@ internal sealed class DevelopmentJobs(
         var departments = await db.Assignments.AsNoTracking().Where(a => a.Kind == AssignmentKinds.Mandatory && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)
                                                                          && a.DueOn < today).Select(a => a.DepartmentId).Distinct().ToListAsync(ct);
         var users = new HashSet<Guid>();
-        foreach (var d in departments)
-            foreach (var u in await access.FindUsersByPermission(DevelopmentPermissionCodes.TeamRead, d, ct)) users.Add(u.UserId);
+        foreach (var chunk in departments.Chunk(500))
+            foreach (var list in (await access.FindUsersByPermission(DevelopmentPermissionCodes.TeamRead, chunk, ct)).Values)
+                foreach (var u in list) users.Add(u.UserId);
         var week = Kyiv.Week(today);
         foreach (var user in users) db.Publish(new LearningTeamDigest(user, week), time);
         if (users.Count > 0) await db.SaveChangesAsync(ct);
@@ -139,7 +153,11 @@ internal sealed class DevelopmentJobs(
         {
             var persons = await db.Assignments.AsNoTracking().Where(a => a.PersonId.CompareTo(after) > 0).Select(a => a.PersonId)
                 .Union(db.Completions.AsNoTracking().Where(c => c.PersonId.CompareTo(after) > 0).Select(c => c.PersonId)).Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
-            foreach (var person in persons) done += await Each(person.ToString(), (w, c) => w.PurgePerson(person, today.AddYears(-years), c), ct);
+            // Місце роботи всієї сторінки — одним викликом Org; до обробки йдуть лише ті, чий строк минув.
+            var before = today.AddYears(-years);
+            var placements = await people.Placements(persons, ct);
+            foreach (var person in persons.Where(p => placements.GetValueOrDefault(p) is { Active: false, LastEnd: { } end } && end < before))
+                done += await Each(person.ToString(), (w, c) => w.PurgePerson(person, before, c), ct);
             if (persons.Count < Batch) break;
             after = persons[^1];
         }
@@ -277,8 +295,22 @@ internal sealed class DevelopmentWorker(
         return true;
     }
 
+    /// <summary>Необроблений запит, який HR Admin уже не передає в розвиток (повернуто кадровику, закрито, скасовано): запис стає «returned».</summary>
+    public async Task<bool> ReconcileRequest(Guid id, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id && x.Status == LearningRequestStatuses.New, ct);
+        if (r is null) return false;
+        var info = await hr.Get(r.HrRequestId, ct);
+        if (info is { HandedToDevelopment: true }) return false;
+        if (!r.Withdraw(time.GetUtcNow())) return false;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     public async Task<bool> Push(Guid id, CancellationToken ct)
     {
+        // Адаптер не вміє записувати (manual, moodle-заготовка): стан не чіпаємо, запис іде вивантаженням.
+        if (!gateway.Capabilities.Enrol) return false;
         var a = await db.Assignments.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (a is null || a.LmsEnrolStatus is not (EnrolStatuses.Pending or EnrolStatuses.UnenrolPending or EnrolStatuses.Failed)) return false;
         var course = await db.Courses.AsNoTracking().FirstAsync(c => c.Id == a.CourseId, ct);

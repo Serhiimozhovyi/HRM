@@ -104,16 +104,39 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyList<UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<Guid, Guid>> FindUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<Guid, Guid>();
+        foreach (var chunk in employeeIds.Distinct().Chunk(1000))
+        {
+            var rows = await db.Users.AsNoTracking().Where(u => u.EmployeeId != null && chunk.Contains(u.EmployeeId.Value))
+                .Select(u => new { EmployeeId = u.EmployeeId!.Value, u.Id, u.CreatedAt }).ToListAsync(ct);
+            foreach (var g in rows.GroupBy(r => r.EmployeeId)) result[g.Key] = g.OrderBy(r => r.CreatedAt).First().Id;
+        }
+        return result;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<UserRef>>> FindUsersByPermission(string permission, IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<UserRef>>();
+        if (departmentIds.Count == 0) return result;
+        var rows = await PermissionHolders(permission, ct);
+        foreach (var d in departmentIds.Distinct()) result[d] = await InScope(rows, d, ct);
+        return result;
+    }
+
+    private sealed record Holder(ScopeKind Scope, Guid? RootDepartmentId, Guid Id, string Name, string? Email);
+
+    private Task<List<Holder>> PermissionHolders(string permission, CancellationToken ct) =>
+        db.RoleAssignments.AsNoTracking()
+            .Join(db.RolePermissions.Where(p => p.PermissionCode == permission), a => a.RoleId, p => p.RoleId, (a, _) => a)
+            .Join(db.Users.Where(u => u.IsActive), a => a.UserId, u => u.Id, (a, u) => new Holder(a.Scope, a.RootDepartmentId, u.Id, u.Name, u.Email))
+            .ToListAsync(ct);
+
+    private async Task<IReadOnlyList<UserRef>> InScope(List<Holder> rows, Guid departmentId, CancellationToken ct)
     {
         var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();
         var enterprise = (await org.GetEnterpriseDepartments(departmentId, ct)).ToHashSet();
-
-        var rows = await db.RoleAssignments.AsNoTracking()
-            .Join(db.RolePermissions.Where(p => p.PermissionCode == permission), a => a.RoleId, p => p.RoleId, (a, _) => a)
-            .Join(db.Users.Where(u => u.IsActive), a => a.UserId, u => u.Id, (a, u) => new { a.Scope, a.RootDepartmentId, u.Id, u.Name, u.Email })
-            .ToListAsync(ct);
-
         return rows
             .Where(r => r.Scope switch
             {
@@ -126,6 +149,9 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             .DistinctBy(u => u.UserId)
             .ToList();
     }
+
+    public async Task<IReadOnlyList<UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default) =>
+        await InScope(await PermissionHolders(permission, ct), departmentId, ct);
 
     public async Task<IReadOnlyList<UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default) =>
         (await db.RoleAssignments.AsNoTracking()
