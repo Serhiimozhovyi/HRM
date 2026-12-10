@@ -245,7 +245,7 @@ public sealed class HrRequest : Entity
     {
         if (Status != HrRequestStatuses.Done || Outcome != HrRequestOutcomes.Approved || PurgedAt is not null) return;
         Raise(new HrDismissalApproved(Id, SubjectEmploymentId ?? Guid.Empty, DepartmentId,
-            EffectiveDate ?? DateOnly.FromDateTime((DecidedAt ?? DoneAt ?? CreatedAt).UtcDateTime), InitiatorUserId));
+            EffectiveDate ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DecidedAt ?? DoneAt ?? CreatedAt, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime), InitiatorUserId));
     }
 
     public void Claim(Guid user)
@@ -278,7 +278,7 @@ public sealed class HrRequest : Entity
             Transition(HrRequestStatuses.Done);
             DoneAt = decidedAt;
             DoneNote = cipherAutoNote;
-            Raise(new HrDismissalApproved(Id, SubjectEmploymentId ?? Guid.Empty, DepartmentId, EffectiveDate ?? DateOnly.FromDateTime(decidedAt.UtcDateTime), InitiatorUserId));
+            Raise(new HrDismissalApproved(Id, SubjectEmploymentId ?? Guid.Empty, DepartmentId, EffectiveDate ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(decidedAt, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime), InitiatorUserId));
         }
         else if (approved && toDevelopment)
         {

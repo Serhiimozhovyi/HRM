@@ -40,7 +40,7 @@ internal static class PublicRules
         protector.BlindIndex(BlindIndexPurposes.Otp, $"{otpId:N}:{code}");
 
     public static QuestionnaireChecker Checker(TimeProvider time) =>
-        new(QuestionnaireTemplate.V1, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime));
+        new(QuestionnaireTemplate.V1, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime));
 }
 
 // ---- Код підтвердження ----

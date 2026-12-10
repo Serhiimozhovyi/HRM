@@ -87,7 +87,7 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
     {
         var ids = personIds.Distinct().ToList();
         if (ids.Count == 0) return [];
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
         var people = await db.People.AsNoTracking().Where(p => ids.Contains(p.Id))
             .Select(p => new { p.Id, p.LastName, p.FirstName, p.MiddleName }).ToListAsync(ct);
         var placements = (await (
@@ -120,7 +120,7 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
     /// <summary>Чинне (без дати завершення або майбутньої) призначення з найпізнішим початком.</summary>
     private async Task<Placement?> Current(Guid personId, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
         return await (
             from e in db.Employments.AsNoTracking()
             join s in db.StaffingUnits on e.StaffingUnitId equals s.Id

@@ -108,7 +108,7 @@ public class PsychBookingTests(HrmFixture fx)
     public async Task Schedule_pattern_slots_and_staff_actions()
     {
         var p = await _psych.NewPsychologist();
-        var from = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(20));
+        var from = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime).AddDays(20);
         var pattern = await p.Client.Read<JsonNode>(await p.Client.Post($"{PsychHarness.Base}/slots/pattern",
             new { weekdays = new[] { 1, 2, 3, 4, 5, 6, 7 }, from, to = from.AddDays(1), times = new[] { "10:00", "11:00-12:50" }, durationMin = 50 }));
         pattern["created"]!.GetValue<int>().ShouldBe(6);

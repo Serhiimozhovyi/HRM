@@ -510,6 +510,8 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
     public async Task Military_runs_get_their_own_rows_and_the_hr_summary_shows_only_hr_runs()
     {
         await using var s = await Build();
+        // Інші тести запускають завдання з FixedTime у майбутньому: «останній запуск» у зведенні сортується за started_at, тож їхні рядки заступили б наш.
+        await fx.Exec("delete from hradmin.check_run where started_at > now()");
         await Imported(s, Reserved("MS1", s.P1, 50));
         await Jobs(fx.Factory, j => j.RunDeadlines());
         await Jobs(fx.Factory, j => j.RunDataCheck());
