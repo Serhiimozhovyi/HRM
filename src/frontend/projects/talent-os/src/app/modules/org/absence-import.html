@@ -1,0 +1,81 @@
+<ui-page-header [title]="'absenceImport.title' | transloco" [subtitle]="'absenceImport.subtitle' | transloco" />
+
+<nav class="tabs" [attr.aria-label]="'orgImport.tabs.label' | transloco">
+  <a routerLink="/org/import" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-test="tab-structure">{{ 'orgImport.tabs.structure' | transloco }}</a>
+  <a routerLink="/org/import/absences" routerLinkActive="on" data-test="tab-absences">{{ 'orgImport.tabs.absences' | transloco }}</a>
+</nav>
+
+<form class="form" (submit)="$event.preventDefault(); check()">
+  <ui-form-field #f [label]="'orgImport.file' | transloco" [error]="fileError()">
+    <input [id]="f.controlId" type="file" data-test="absence-file"
+           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="pick($event)" />
+  </ui-form-field>
+  <p class="ui-mute">{{ 'absenceImport.hint' | transloco }} <a href="samples/absence-import.xlsx" download data-test="absence-sample">{{ 'absenceImport.sample' | transloco }}</a></p>
+  <div class="actions">
+    <button uiButton variant="secondary" type="submit" [disabled]="busy()" data-test="absence-check">
+      {{ (busy() ? 'orgImport.uploading' : 'absenceImport.check') | transloco }}
+    </button>
+    <button uiButton variant="primary" type="button" [disabled]="busy() || !checked() || (needsConfirm() && !confirmed())" (click)="apply()" data-test="absence-apply">
+      {{ 'absenceImport.apply' | transloco }}
+    </button>
+  </div>
+</form>
+
+@if (needsConfirm()) {
+  <section class="report" role="alert" data-test="absence-confirm">
+    <h2>{{ 'absenceImport.confirmTitle' | transloco }}</h2>
+    @if (checked(); as c) {
+      <p data-test="absence-confirm-text">{{ 'absenceImport.confirmText' | transloco: { absences: c.deleted, balances: c.balancesDeleted ?? 0 } }}</p>
+    } @else {
+      <p data-test="absence-confirm-text">{{ 'absenceImport.confirmTextServer' | transloco }}</p>
+    }
+    <label class="check"><input type="checkbox" [checked]="confirmed()" (change)="toggleConfirm($event)" data-test="absence-confirm-check" />
+      {{ 'absenceImport.confirmCheck' | transloco }}</label>
+  </section>
+}
+
+@if (checked(); as r) {
+  <p class="ui-mute" data-test="absence-dry-note">{{ 'absenceImport.dryNote' | transloco }}</p>
+  <ng-container *ngTemplateOutlet="reportTpl; context: { $implicit: r, test: 'absence-check-report' }" />
+}
+@if (report(); as r) {
+  <ng-container *ngTemplateOutlet="reportTpl; context: { $implicit: r, test: 'absence-report' }" />
+}
+
+<ng-template #reportTpl let-r let-test="test">
+  <section class="report" aria-live="polite" [attr.data-test]="test">
+    <h2>{{ 'absenceImport.report' | transloco }}</h2>
+    <p class="ui-mute">
+      {{ 'absenceImport.period' | transloco: { from: (r.from | kyivDate), to: (r.to | kyivDate) } }}
+      @if (r.balancesAsOf) { · {{ 'absenceImport.balancesAsOf' | transloco: { date: (r.balancesAsOf | kyivDate) } }} }
+    </p>
+    <div class="counts">
+      <ui-status-badge tone="ok">{{ 'absenceImport.created' | transloco }}: <span data-test="cnt-created">{{ r.created }}</span></ui-status-badge>
+      <ui-status-badge tone="accent">{{ 'absenceImport.updated' | transloco }}: <span data-test="cnt-updated">{{ r.updated }}</span></ui-status-badge>
+      <ui-status-badge tone="neutral">{{ 'absenceImport.deleted' | transloco }}: <span data-test="cnt-deleted">{{ r.deleted }}</span></ui-status-badge>
+      <ui-status-badge tone="neutral">{{ 'absenceImport.unchanged' | transloco }}: <span data-test="cnt-unchanged">{{ r.unchanged }}</span></ui-status-badge>
+      <ui-status-badge tone="neutral">{{ 'absenceImport.balancesDeleted' | transloco }}: <span data-test="cnt-balances-deleted">{{ r.balancesDeleted ?? 0 }}</span></ui-status-badge>
+      <ui-status-badge tone="neutral">{{ 'absenceImport.balances' | transloco }}: <span data-test="cnt-balances">{{ r.balancesLoaded }}</span></ui-status-badge>
+      <ui-status-badge [tone]="r.errors.length ? 'bad' : 'neutral'">{{ 'absenceImport.errorsTitle' | transloco }}: <span data-test="cnt-errors">{{ r.errors.length }}</span></ui-status-badge>
+    </div>
+    @if (r.errors.length) {
+      <table data-test="absence-errors">
+        <caption class="ui-sr-only">{{ 'absenceImport.errorsTitle' | transloco }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'orgImport.sheet' | transloco }}</th>
+            <th scope="col">{{ 'orgImport.row' | transloco }}</th>
+            <th scope="col">{{ 'orgImport.message' | transloco }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (e of r.errors; track $index) {
+            <tr data-test="absence-error"><td class="ui-mono">{{ e.sheet }}</td><td class="ui-mono">{{ e.row }}</td><td>{{ e.message }}</td></tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="ui-mute">{{ 'absenceImport.noErrors' | transloco }}</p>
+    }
+  </section>
+</ng-template>

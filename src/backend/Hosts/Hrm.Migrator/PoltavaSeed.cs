@@ -67,13 +67,17 @@ internal static class PoltavaSeed
             await db.SaveChangesAsync(ct);
             return u;
         }
-        async Task Employ(string last, string first, StaffingUnit unit, int startedDaysAgo, int? endedDaysAgo = null, decimal fte = 1m)
+        async Task Employ(string last, string first, StaffingUnit unit, int startedDaysAgo, int? endedDaysAgo = null, decimal fte = 1m,
+            int? contractEndInDays = null, int? probationEndInDays = null)
         {
             var person = new Person(Source, $"H{++seq}", last, first, null, null, null);
             db.People.Add(person);
             await db.SaveChangesAsync(ct);
-            db.Employments.Add(new Employment(Source, $"M{seq}", person.Id, unit.Id, fte, today.AddDays(-startedDaysAgo),
-                endedDaysAgo is { } e ? today.AddDays(-e) : null, null));
+            var employment = new Employment(Source, $"M{seq}", person.Id, unit.Id, fte, today.AddDays(-startedDaysAgo),
+                endedDaysAgo is { } e ? today.AddDays(-e) : null, null);
+            // Строки для блоку «Найближчі строки» (вигадані, відносні до сьогодні).
+            employment.SetDeadlines(probationEndInDays is { } p ? today.AddDays(p) : null, contractEndInDays is { } c ? today.AddDays(c) : null);
+            db.Employments.Add(employment);
             await db.SaveChangesAsync(ct);
         }
 
@@ -89,9 +93,9 @@ internal static class PoltavaSeed
         await Employ("Ткач", "Василь", store, 900);
         await Employ("Шевчук", "Марко", drivers, 1700);
         await Employ("Лисенко", "Петро", drivers, 800);
-        await Employ("Савчук", "Надія", sales, 450);
-        await Employ("Гриценко", "Тарас", fieldAgro, 600);
-        await Employ("Остапенко", "Юлія", fieldAgro, 250);
+        await Employ("Савчук", "Надія", sales, 450, contractEndInDays: 40);
+        await Employ("Гриценко", "Тарас", fieldAgro, 600, contractEndInDays: 12);
+        await Employ("Остапенко", "Юлія", fieldAgro, 250, probationEndInDays: 20);
         // Вибулі: один у когорті раннього відтоку, двоє давніших (для плитки плинності).
         await Employ("Кравець", "Денис", drivers, 320, 200);
         await Employ("Руденко", "Світлана", sales, 1200, 90);

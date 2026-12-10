@@ -3,7 +3,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ManagerCabinetService, ManagerTeamMemberDto, TeamDepartmentDto, VacantSlotDto } from 'api';
 import { UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
-import { MANAGER_STYLES, ManagerScope, rate, years } from './manager-common';
+import { ABSENCE_STYLES, MANAGER_STYLES, ManagerScope, absenceKind, rate, years } from './manager-common';
 
 interface TreeRow { d: TeamDepartmentDto; depth: number }
 
@@ -41,6 +41,7 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
           [loadMoreLabel]="'manager.team.more' | transloco" [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)">
           <ng-template uiCell="fullName" let-row>
             <strong data-test="person-name">{{ $any(row).fullName }}</strong>
+            @if ($any(row).absence; as a) { <span class="chip abs" [class]="'chip abs k-' + absenceKind(a.kind)" data-test="absent-until">{{ 'manager.team.absentUntil' | transloco: { kind: ('manager.absenceKind.' + absenceKind(a.kind) | transloco), date: (a.until | kyivDate) } }}</span> }
             @if ($any(row).onAdaptation) { <span class="chip warn" data-test="on-adaptation">{{ 'manager.team.onAdaptation' | transloco }}</span> }
           </ng-template>
           <ng-template uiCell="startDate" let-row>{{ $any(row).startDate | kyivDate }}</ng-template>
@@ -70,7 +71,8 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
       </div>
     </div>
   `,
-  styles: `${MANAGER_STYLES}
+  styles: `${MANAGER_STYLES}${ABSENCE_STYLES}
+    .chip.abs { background: color-mix(in srgb, var(--abs) 14%, white); color: var(--abs); margin-left: 6px; }
     .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
     .tree { gap: 2px; }
     .tree h2 { margin-bottom: 6px; }
@@ -84,6 +86,7 @@ export class ManagerTeam {
   private readonly api = inject(ManagerCabinetService);
   private readonly i18n = inject(TranslocoService);
   private readonly scope = inject(ManagerScope);
+  protected readonly absenceKind = absenceKind;
   protected readonly years = years;
   protected readonly rate = rate;
 

@@ -14,10 +14,25 @@ public sealed class ImportRun : Entity
     public int Processed { get; private set; }
     public int Failed { get; private set; }
 
+    /// <summary>Набір даних: <see cref="Datasets.Structure"/> (оргструктура) чи <see cref="Datasets.Absences"/>; давність показуємо окремо.</summary>
+    public string Dataset { get; private set; } = Datasets.Structure;
+
     private ImportRun() { }
 
-    public ImportRun(Guid id, string source, DateTimeOffset startedAt, DateTimeOffset finishedAt, int processed, int failed)
+    public static class Datasets
     {
+        public const string Structure = "structure";
+        public const string Absences = "absences";
+    }
+
+    /// <summary>Невдалий запуск адаптера: без часу завершення, тож давність даних не оновлює; <c>failed</c> = 1.</summary>
+    public static ImportRun AdapterFailed(Guid id, string source, string dataset, DateTimeOffset startedAt) =>
+        new(id, source, startedAt, startedAt, 0, 1, dataset) { FinishedAt = null };
+
+    public ImportRun(Guid id, string source, DateTimeOffset startedAt, DateTimeOffset finishedAt, int processed, int failed,
+        string dataset = Datasets.Structure)
+    {
+        Dataset = dataset;
         Id = id;
         Source = source;
         StartedAt = startedAt;

@@ -31,8 +31,9 @@ public class ModuleGraphRules
         // Сповіщення — лише через події: Onboarding не посилається на Notifications.
         ["Onboarding"] = ["Recruiting", "Org", "Access", "Files", "CandidatePortal", "Audit"],
         // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
-        // користувачів). Вхідні дії — платформний порт IPendingActionSource, ребер не додає. Лист графа: на нього ніхто не посилається.
-        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access"]
+        // користувачів), Audit (журнал доступу до календаря відсутностей, зріз 2). Вхідні дії — платформний порт IPendingActionSource, ребер
+        // не додає. Лист графа: на нього ніхто не посилається.
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>
@@ -101,9 +102,25 @@ public class ModuleGraphRules
     }
 
     [Fact]
-    public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access()
+    public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access_audit()
     {
-        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Onboarding", "Org", "Recruiting"]);
+        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Onboarding", "Org", "Recruiting"]);
+    }
+
+    [Fact]
+    public void Absence_source_port_is_internal_to_org_and_cabinet_sees_neither_the_stub_nor_org_infrastructure()
+    {
+        // Порт IAbsenceSource і заглушка — внутрішні для Org: у Contracts їх немає, Cabinet не посилається на збірку Org.
+        var org = Modules.All.Single(m => m.Name == "Org");
+        org.Contracts.GetExportedTypes().Select(t => t.Name).ShouldNotContain("IAbsenceSource");
+        org.Contracts.GetTypes().Select(t => t.Name).ShouldNotContain("StubAbsenceSource");
+        var port = org.Implementation.GetTypes().Single(t => t.Name == "IAbsenceSource");
+        port.IsPublic.ShouldBeFalse();
+        org.Implementation.GetTypes().Single(t => t.Name == "StubAbsenceSource").IsPublic.ShouldBeFalse();
+
+        var cabinet = Modules.All.Single(m => m.Name == "ManagerCabinet").Implementation;
+        cabinet.GetReferencedAssemblies().Select(a => a.Name).ShouldNotContain("Hrm.Modules.Org");
+        cabinet.GetTypes().Select(t => t.Name).ShouldNotContain("StubAbsenceSource");
     }
 
     [Fact]

@@ -9,17 +9,19 @@ public static class ManagerCabinetPermissions
 {
     public const string CabinetRead = "manager.cabinet.read";
     public const string TeamRead = "manager.team.read";
+    public const string AbsenceRead = "manager.absence.read";
 }
 
 /// <summary>
 /// Кабінет керівника (TDD «зріз 1»): модуль без власних таблиць, схеми й DbContext. Лише збирає дані модулів-власників через їхні
 /// Contracts (<c>IOrgOverview</c>, <c>IRecruitingOverview</c>, <c>IOnboardingOverview</c>) і вхідні дії через платформний порт
-/// <c>IPendingActionSource</c>. Посилається на Org, Recruiting, Onboarding, Access (Contracts); на нього не посилається ніхто.
+/// <c>IPendingActionSource</c>. Посилається на Org, Recruiting, Onboarding, Access, Audit (Contracts; Audit — журнал доступу до календаря відсутностей); на нього не посилається ніхто.
 /// </summary>
 public sealed class ManagerCabinetModule : ModuleBase
 {
     public const string CabinetRead = ManagerCabinetPermissions.CabinetRead;
     public const string TeamRead = ManagerCabinetPermissions.TeamRead;
+    public const string AbsenceRead = ManagerCabinetPermissions.AbsenceRead;
 
     public static readonly FeatureDefinition Main = new(
         "manager-cabinet", "—", "Кабінет керівника",
@@ -29,18 +31,23 @@ public sealed class ManagerCabinetModule : ModuleBase
         "manager-cabinet.turnover", "—", "Кабінет керівника: плинність",
         "Показує плинність за 12 місяців і ранню плинність на головній кабінету. Вимкнено до відповіді на Q-53 (чи містить вивантаження звільнених за 12–18 місяців): без цього цифра буде нулем або неправдою.");
 
+    public static readonly FeatureDefinition AbsencesFeature = new(
+        "manager-cabinet.absences", "—", "Кабінет керівника: відсутності команди",
+        "Вмикає секції зрізу 2: «Стан працівників» на головній, календар відсутностей і графік відпусток (/manager/absences), «Найближчі строки» і позначку «відсутній до» в «Команді». Дані — з копії 1С в Org (файл кадровика чи заглушка Local/CI). Вимкнено — секції зникають, ендпоінти повертають 404.");
+
     public override string Name => "ManagerCabinet";
 
     // Власних таблиць немає, але схема «mgr» зарезервована за модулем: Migrator створює порожню схему, а гранти hrm_app пропускають
     // схему, якої немає (AppRoleGrants ітерує pg_namespace).
     public override string Schema => "mgr";
 
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature, AbsencesFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
         new(CabinetRead, "Кабінет керівника: числа за підрозділами своєї області (укомплектованість, вакансії, новачки, стаж)"),
-        new(TeamRead, "Кабінет керівника: поіменний склад підрозділів області (ПІБ, посада, дата прийому, стаж)")
+        new(TeamRead, "Кабінет керівника: поіменний склад підрозділів області (ПІБ, посада, дата прийому, стаж)"),
+        new(AbsenceRead, "Кабінет керівника: відсутності працівників області (вид і дати, графік відпусток, залишки відпусток); вид «лікарняний» стосується здоров'я")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)

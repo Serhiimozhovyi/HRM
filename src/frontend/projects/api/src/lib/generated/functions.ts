@@ -23,6 +23,8 @@ export type { ListStaffingUnits$Params as ListStaffingUnits$Params } from './fn/
 export { listStaffingUnits as listStaffingUnits } from './fn/org/list-staffing-units';
 export type { ImportOrg$Params as ImportOrg$Params } from './fn/org/import-org';
 export { importOrg as importOrg } from './fn/org/import-org';
+export type { ImportAbsences$Params as ImportAbsences$Params } from './fn/org/import-absences';
+export { importAbsences as importAbsences } from './fn/org/import-absences';
 export type { GetFile$Params as GetFile$Params } from './fn/files/get-file';
 export { getFile as getFile } from './fn/files/get-file';
 export type { ListNotifications$Params as ListNotifications$Params } from './fn/notifications/list-notifications';
@@ -313,6 +315,10 @@ export type { GetManagerVacancies$Params as GetManagerVacancies$Params } from '.
 export { getManagerVacancies as getManagerVacancies } from './fn/manager-cabinet/get-manager-vacancies';
 export type { GetManagerNewcomers$Params as GetManagerNewcomers$Params } from './fn/manager-cabinet/get-manager-newcomers';
 export { getManagerNewcomers as getManagerNewcomers } from './fn/manager-cabinet/get-manager-newcomers';
+export type { GetManagerAbsences$Params as GetManagerAbsences$Params } from './fn/manager-cabinet/get-manager-absences';
+export { getManagerAbsences as getManagerAbsences } from './fn/manager-cabinet/get-manager-absences';
+export type { GetManagerDeadlines$Params as GetManagerDeadlines$Params } from './fn/manager-cabinet/get-manager-deadlines';
+export { getManagerDeadlines as getManagerDeadlines } from './fn/manager-cabinet/get-manager-deadlines';
 export type { GetManagerInbox$Params as GetManagerInbox$Params } from './fn/manager-cabinet/get-manager-inbox';
 export { getManagerInbox as getManagerInbox } from './fn/manager-cabinet/get-manager-inbox';
 export type { AgentListTasks$Params as AgentListTasks$Params } from './fn/agent/agent-list-tasks';

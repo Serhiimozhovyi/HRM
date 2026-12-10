@@ -104,12 +104,12 @@ public class ManagerCabinetReviewTests(HrmFixture fx)
         await Run(fresh, "1 hour");
         await Run(stale, "3 days", "9 days");     // останній імпорт — 3 дні тому (давніший 9 днів не береться)
 
-        static DateTimeOffset At(JsonNode scope) => scope["dataFreshness"]!["importedAt"]!.GetValue<DateTimeOffset>();
+        static DateTimeOffset At(JsonNode scope) => (scope["dataFreshness"]!["structure"] ?? scope["dataFreshness"])!["importedAt"]!.GetValue<DateTimeOffset>();
         static void Near(DateTimeOffset actual, TimeSpan ago) => (DateTimeOffset.UtcNow - ago - actual).Duration().ShouldBeLessThan(TimeSpan.FromMinutes(5));
 
         var onlyFresh = await fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, a.Id)).GetJson($"{Api}/scope");
         Near(At(onlyFresh), TimeSpan.FromHours(1));
-        onlyFresh["dataFreshness"]!.AsObject().ContainsKey("source").ShouldBeFalse();
+        onlyFresh["dataFreshness"]!["structure"]!.AsObject().ContainsKey("source").ShouldBeFalse();
 
         var both = await fx.CreateUser("hrbp", ScopeKind.Subtree, a.Id);
         await fx.Grant(both, "hrbp", ScopeKind.Subtree, b.Id);
@@ -119,7 +119,7 @@ public class ManagerCabinetReviewTests(HrmFixture fx)
         Near(At(await bothClient.GetJson($"{Api}/summary?departmentId={a.Id}")), TimeSpan.FromHours(1));   // у вибраному підрозділі — лише його джерело
 
         await fx.Grant(both, "hrbp", ScopeKind.Subtree, c.Id);
-        (await bothClient.GetJson($"{Api}/scope"))["dataFreshness"]!["importedAt"].ShouldBeNull();   // джерело без імпорту: дати немає, а не вигадана
+        (await bothClient.GetJson($"{Api}/scope"))["dataFreshness"]!["structure"]!["importedAt"].ShouldBeNull();   // джерело без імпорту: дати немає, а не вигадана
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Hrm.Modules.Org.Application;
+using Hrm.Modules.Org.Application.Absences;
 using Microsoft.AspNetCore.Mvc;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
@@ -45,6 +46,26 @@ internal static partial class OrgEndpoints
             .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
             .RequireFeature(OrgModule.ImportFeature.Key)
+            .RequirePermission(OrgPermissions.Import);
+
+        // Ручний адаптер порту відсутностей (є на всіх середовищах): source — джерело трудових відносин Org, до яких належать записи.
+        g.MapPost("/absences/import", async (IFormFile? file, string? source, bool? dryRun, bool? confirmDeletes, IDispatcher d, CancellationToken ct) =>
+            {
+                if (file is null || file.Length == 0)
+                    throw new AppException("org_import_no_file", "Додайте файл у полі «file».", 400);
+                if (file.Length > MaxImportBytes)
+                    throw new AppException("org_import_too_large", "Файл більший за 20 МБ.", 400);
+                source ??= "file:org";
+                if (!SourcePattern().IsMatch(source))
+                    throw new AppException("org_import_bad_source", "Джерело має вигляд file:<код> (латиниця, цифри, дефіс).", 400);
+                await using var stream = file.OpenReadStream();
+                return await d.Send(new ImportAbsencesCommand(stream, source, dryRun == true, confirmDeletes == true), ct);
+            })
+            .WithName("importAbsences")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxImportBytes })
+            .DisableAntiforgery()
+            .Accepts<IFormFile>("multipart/form-data")
+            .RequireFeature(OrgModule.AbsenceImportFeature.Key)
             .RequirePermission(OrgPermissions.Import);
     }
 }

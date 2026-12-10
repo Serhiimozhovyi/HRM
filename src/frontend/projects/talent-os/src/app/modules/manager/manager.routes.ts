@@ -2,7 +2,7 @@ import { Routes } from '@angular/router';
 import { permissionGuard } from '../../core/auth/guards';
 import { PERMISSIONS } from '../../core/permissions';
 
-/** «Кабінет керівника» (`/manager`): головна, команда, вакансії, новачки. «Вхідні» (`/manager/inbox`) реєструються окремо — вони не потребують дозволу кабінету. */
+/** «Кабінет керівника» (`/manager`): головна, команда, відсутності, строки, вакансії, новачки. «Вхідні» (`/manager/inbox`) реєструються окремо — вони не потребують дозволу кабінету. */
 export const MANAGER_ROUTES: Routes = [
   {
     path: '',
@@ -16,6 +16,14 @@ export const MANAGER_ROUTES: Routes = [
       {
         path: 'vacancies', canActivate: [permissionGuard(PERMISSIONS.vacancyRead)],
         loadComponent: () => import('./manager-vacancies').then((m) => m.ManagerVacancies),
+      },
+      {
+        path: 'absences', canActivate: [permissionGuard(PERMISSIONS.managerAbsenceRead)],
+        loadComponent: () => import('./manager-absences').then((m) => m.ManagerAbsences),
+      },
+      {
+        path: 'deadlines', canActivate: [permissionGuard(PERMISSIONS.managerTeamRead)],
+        loadComponent: () => import('./manager-deadlines').then((m) => m.ManagerDeadlines),
       },
       {
         path: 'newcomers', canActivate: [permissionGuard(PERMISSIONS.onboardingCaseRead)],

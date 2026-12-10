@@ -16,7 +16,7 @@ namespace Hrm.ArchitectureTests;
 public class CabinetDataRules
 {
     private static readonly string[] Forbidden =
-        ["salary", "payroll", "fop", "taxid", "tax_id", "email", "military", "psych", "phone", "passport", "birth", "mail"];
+        ["salary", "payroll", "fop", "taxid", "tax_id", "email", "military", "psych", "phone", "passport", "birth", "mail", "diagnosis", "reason"];
 
     private static bool IsForbidden(string name)
     {
@@ -30,7 +30,9 @@ public class CabinetDataRules
     private static IEnumerable<Type> OverviewContractTypes() =>
     [
         typeof(StaffingRow), typeof(DepartmentNode), typeof(EmployeeRow), typeof(EmployeePage), typeof(TenureStats), typeof(TurnoverStats),
-        typeof(DataFreshness), typeof(VacancyStageCount), typeof(VacancyOverview), typeof(VacancyStats), typeof(NewcomerOverview), typeof(PendingAction)
+        typeof(DataFreshness), typeof(VacancyStageCount), typeof(VacancyOverview), typeof(VacancyStats), typeof(NewcomerOverview), typeof(PendingAction),
+        typeof(PresenceStats), typeof(AbsenceCalendar), typeof(TeamAbsenceRow), typeof(AbsenceInterval), typeof(OverlapPeriod), typeof(CurrentAbsence),
+        typeof(AbsenceReturn), typeof(BalanceCount), typeof(EmploymentDeadline), typeof(AbsenceOverlapRule), typeof(AbsenceSyncResult)
     ];
 
     private static IEnumerable<Type> CabinetDtos() =>
@@ -73,7 +75,7 @@ public class CabinetDataRules
     [Fact]
     public void The_field_check_itself_catches_forbidden_names()
     {
-        foreach (var name in new[] { "Salary", "MonthlyPay", "FopPlan", "TaxId", "WorkEmail", "MilitaryStatus", "PsychNote" })
+        foreach (var name in new[] { "Salary", "MonthlyPay", "FopPlan", "TaxId", "WorkEmail", "MilitaryStatus", "PsychNote", "Diagnosis", "AbsenceReason", "BirthDate" })
             IsForbidden(name).ShouldBeTrue(name);
         foreach (var name in new[] { "Display", "FullName", "PositionName", "FilledFte", "Title" })
             IsForbidden(name).ShouldBeFalse(name);
@@ -111,7 +113,7 @@ public class CabinetDataRules
         }
 
         var paths = root["paths"]!.AsObject().Where(p => p.Key.StartsWith("/api/v1/manager/", StringComparison.Ordinal)).ToList();
-        paths.Count.ShouldBe(7);
+        paths.Count.ShouldBe(9);
         foreach (var (_, item) in paths) Walk(item);
         properties.ShouldNotBeEmpty();
         properties.Where(IsForbidden).Distinct().ShouldBeEmpty();

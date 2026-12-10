@@ -14,6 +14,23 @@ public static class ManagerCabinetSettings
     public const string InboxMaxPerSource = "manager-cabinet.inbox-max-per-source";
     public const int DefaultInboxMaxPerSource = 100;
 
+    public const string AbsenceMaxRangeDays = "manager-cabinet.absence-max-range-days";
+    public const int DefaultAbsenceMaxRangeDays = 93;
+    public const string OverlapPct = "manager-cabinet.overlap-pct";
+    public const int DefaultOverlapPct = 30;
+    public const string OverlapMinGroup = "manager-cabinet.overlap-min-group";
+    public const int DefaultOverlapMinGroup = 3;
+    public const string DeadlineDays = "manager-cabinet.deadline-days";
+    public const int DefaultDeadlineDays = 30;
+    public const string LongAbsenceDays = "manager-cabinet.long-absence-days";
+    public const int DefaultLongAbsenceDays = 30;
+    public const string VacationBalanceWarnDays = "manager-cabinet.vacation-balance-warn-days";
+    public const int DefaultVacationBalanceWarnDays = 28;
+    public const string AbsenceStaleHours = "manager-cabinet.absence-stale-hours";
+    public const int DefaultAbsenceStaleHours = 48;
+
+    public const string NoAbsencesMessage = "Відсутності ще не завантажено. Їх завантажує кадровик в «Оргструктура → Імпорт»";
+
     public const string EmptyScopeMessage = "Область не налаштована, зверніться до адміністратора HRM";
 }
 

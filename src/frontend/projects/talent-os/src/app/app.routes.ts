@@ -82,6 +82,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/org/org-import').then((m) => m.OrgImport),
       },
       {
+        path: 'org/import/absences',
+        canActivate: [permissionGuard(PERMISSIONS.orgImport)],
+        loadComponent: () => import('./modules/org/absence-import').then((m) => m.AbsenceImport),
+      },
+      {
         path: 'admin/toggles',
         canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
         loadComponent: () => import('./modules/admin/toggles').then((m) => m.Toggles),

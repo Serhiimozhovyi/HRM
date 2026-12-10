@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { ManagerCabinetService } from 'api';
 import { of, throwError } from 'rxjs';
 import {
-  inboxFx, inboxItem, newcomerRow, scopeFx, staffingFx, summaryFx, teamFx, vacanciesFx, vacancyRow,
+  deadlinesFx, inboxFx, inboxItem, newcomerRow, scopeFx, staffingFx, summaryFx, teamFx, vacanciesFx, vacancyRow,
 } from '../../../testing/manager-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { Dashboard } from '../dashboard/dashboard';
@@ -52,7 +52,7 @@ describe('groupInbox', () => {
 describe('ManagerLayout', () => {
   it('шапка: дата імпорту, без перемикача для одного кореня; розділи за прапорцями /scope', async () => {
     const { el } = await mount(ManagerLayout, { getManagerScope: () => of(scopeFx({ sections: { vacancies: false, newcomers: true, team: true, turnover: false } })), getManagerInbox: () => of(inboxFx([])) });
-    expect(text(q(el, '[data-test="freshness"]'))).toContain('Дані станом на імпорт 09.12.2026');
+    expect(text(q(el, '[data-test="freshness"]'))).toContain('Оргструктура з імпорту від 09.12.2026');
     expect(q(el, '[data-test="department-select"]')).toBeNull();
     expect(q(el, '[data-test="tab-team"]')).not.toBeNull();
     expect(q(el, '[data-test="tab-newcomers"]')).not.toBeNull();
@@ -95,6 +95,7 @@ describe('ManagerHome', () => {
     getManagerInbox: () => of(inboxFx([inboxItem()])),
     getManagerVacancies: () => of(vacanciesFx([vacancyRow()])),
     getManagerNewcomers: () => of({ items: [newcomerRow()] }),
+    getManagerDeadlines: () => of(deadlinesFx()),
     ...extra,
   });
 

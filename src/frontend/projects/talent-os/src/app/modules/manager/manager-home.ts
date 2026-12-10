@@ -2,9 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, u
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import {
-  DepartmentStaffingDto, InboxDto, ManagerCabinetService, NewcomersDto, StaffingDto, SummaryDto, VacanciesDto,
+  DeadlinesDto, DepartmentStaffingDto, InboxDto, ManagerCabinetService, NewcomersDto, PresenceTileDto, StaffingDto, SummaryDto, VacanciesDto,
 } from 'api';
 import { UiEmptyState } from 'ui';
+import { KyivDatePipe } from '../../core/format/format.pipes';
+import { AbsenceFreshness } from './manager-absence-parts';
+import { DeadlineTable } from './manager-deadlines';
 import { InboxItems, NewcomerTable, VacancyTable } from './manager-tables';
 import { MANAGER_STYLES, ManagerScope, has, int, num, pct, quiet, rate, signed, years } from './manager-common';
 
@@ -16,7 +19,7 @@ interface StaffingRow { d: DepartmentStaffingDto; depth: number }
 /** Головна кабінету: плитки (null — прихована, без вигаданих чисел), «Потребує дій», вакансії, новачки, укомплектованість. */
 @Component({
   selector: 'app-manager-home',
-  imports: [RouterLink, TranslocoPipe, UiEmptyState, InboxItems, VacancyTable, NewcomerTable],
+  imports: [RouterLink, TranslocoPipe, UiEmptyState, KyivDatePipe, InboxItems, VacancyTable, NewcomerTable, DeadlineTable, AbsenceFreshness],
   template: `
     @if (summary(); as s) {
       <div class="tiles" data-test="tiles">
@@ -58,6 +61,33 @@ interface StaffingRow { d: DepartmentStaffingDto; depth: number }
             <em>{{ 'manager.tiles.tenure.position' | transloco: { n: years(t.positionYears) } }}</em>
           </div>
         }
+        @if (s.presence; as t) {
+          <div class="tile" data-test="tile-presence">
+            <small [attr.title]="'manager.tiles.presence.hint' | transloco">{{ 'manager.tiles.presence.label' | transloco }}</small>
+            <b data-test="presence-value">{{ 'manager.tiles.presence.workingOf' | transloco: { n: int(t.working), m: int(t.headcount) } }}</b>
+            <em>{{ 'manager.tiles.presence.working' | transloco }}</em>
+            <em [class.warn]="num(t.absent) > 0" data-test="presence-absent">{{ 'manager.tiles.presence.absent' | transloco: { n: int(t.absent) } }}</em>
+            <div class="kinds" data-test="presence-kinds">
+              @for (k of presenceKinds(t); track k.kind) {
+                @if (k.n > 0) { <span class="chip" [attr.data-kind]="k.kind">{{ 'manager.absenceKindShort.' + k.kind | transloco }}: {{ k.n }}</span> }
+              }
+            </div>
+            <app-absence-freshness [freshness]="t.freshness" />
+          </div>
+          @if (t.balanceWarn; as b) {
+            <div class="tile" data-test="tile-balance">
+              <small [attr.title]="'manager.tiles.balance.hint' | transloco: { days: int(b.warnDays) }">{{ 'manager.tiles.balance.label' | transloco }}</small>
+              <b data-test="balance-value">{{ has(b.people) ? int(b.people) : '—' }}</b>
+              <em>{{ 'manager.tiles.balance.people' | transloco: { days: int(b.warnDays), n: has(b.people) ? int(b.people) : '—' } }}</em>
+              @if (b.asOf) { <em data-test="balance-asof">{{ 'manager.tiles.balance.asOf' | transloco: { date: (b.asOf | kyivDate) } }}</em> }
+            </div>
+          }
+        } @else if (presenceEmpty()) {
+          <div class="tile" data-test="tile-presence-empty">
+            <small>{{ 'manager.tiles.presence.label' | transloco }}</small>
+            <em>{{ 'manager.tiles.presence.empty' | transloco }}</em>
+          </div>
+        }
         @if (s.turnover; as t) {
           <div class="tile" data-test="tile-turnover">
             <small [attr.title]="'manager.tiles.turnover.hint' | transloco">{{ 'manager.tiles.turnover.label' | transloco: { m: int(t.months) } }}</small>
@@ -84,6 +114,14 @@ interface StaffingRow { d: DepartmentStaffingDto; depth: number }
           @else { <app-inbox-items [items]="i.items.slice(0, homeInbox)" /> }
         }
       </section>
+
+      @if (deadlines(); as dl) {
+        <section class="card" data-test="home-deadlines">
+          <h2>{{ 'manager.deadlines.title' | transloco }}<span class="sp"></span><a routerLink="/manager/deadlines" data-test="deadlines-all">{{ 'manager.home.all' | transloco }}</a></h2>
+          @if (dl.items.length === 0) { <p class="mute" data-test="deadlines-empty">{{ 'manager.deadlines.empty' | transloco }}</p> }
+          @else { <app-deadline-table [rows]="dl.items.slice(0, homeRows)" [compact]="true" /> }
+        </section>
+      }
 
       @if (scope.sections().vacancies && vacancies(); as v) {
         <section class="card" data-test="home-vacancies">
@@ -151,7 +189,10 @@ interface StaffingRow { d: DepartmentStaffingDto; depth: number }
       }
     </div>
   `,
-  styles: MANAGER_STYLES,
+  styles: `${MANAGER_STYLES}
+    .kinds { display: flex; gap: 4px; flex-wrap: wrap; }
+    :host ::ng-deep .tile .fresh { margin-top: 4px; }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ManagerHome {
@@ -173,6 +214,9 @@ export class ManagerHome {
   protected readonly vacancies = signal<VacanciesDto | null>(null);
   protected readonly newcomers = signal<NewcomersDto | null>(null);
   protected readonly staffing = signal<StaffingDto | null>(null);
+  protected readonly deadlines = signal<DeadlinesDto | null>(null);
+  /** Секція відсутностей доступна, але імпортів ще не було: порожній стан замість нулів. */
+  protected readonly presenceEmpty = computed(() => this.scope.sections().absences && this.scope.absenceFreshness()?.hasAnyImport === false);
   private readonly open = signal<ReadonlySet<string>>(new Set());
 
   /** Підрозділи в порядку дерева (глибина за `parentId`), підпорядковані — за назвою. */
@@ -202,6 +246,13 @@ export class ManagerHome {
     });
   }
 
+  protected presenceKinds(t: PresenceTileDto): { kind: string; n: number }[] {
+    return [
+      { kind: 'annual_leave', n: num(t.byKind.annual) }, { kind: 'unpaid_leave', n: num(t.byKind.unpaid) }, { kind: 'sick_leave', n: num(t.byKind.sick) },
+      { kind: 'maternity_leave', n: num(t.byKind.maternity) }, { kind: 'other', n: num(t.byKind.other) },
+    ];
+  }
+
   protected isOpen(id: string): boolean { return this.open().has(id); }
 
   protected toggle(id: string): void {
@@ -218,6 +269,8 @@ export class ManagerHome {
     this.api.getManagerStaffing({ departmentId }, quiet()).subscribe({ next: (s) => this.staffing.set(s), error: () => this.staffing.set(null) });
     this.api.getManagerInbox({}, quiet()).subscribe({ next: (i) => this.inbox.set(i), error: () => this.inbox.set(null) });
     const sec = this.scope.sections();
+    if (sec.team) this.api.getManagerDeadlines({ departmentId }, quiet()).subscribe({ next: (d) => this.deadlines.set(d), error: () => this.deadlines.set(null) });
+    else this.deadlines.set(null);
     if (sec.vacancies) this.api.getManagerVacancies({ departmentId }, quiet()).subscribe({ next: (v) => this.vacancies.set(v), error: () => this.vacancies.set(null) });
     if (sec.newcomers) this.api.getManagerNewcomers({ departmentId }, quiet()).subscribe({ next: (n) => this.newcomers.set(n), error: () => this.newcomers.set(null) });
   }
