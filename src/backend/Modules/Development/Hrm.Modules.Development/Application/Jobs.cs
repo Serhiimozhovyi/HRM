@@ -1,0 +1,368 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Development.Contracts;
+using Hrm.Modules.Development.Domain;
+using Hrm.Modules.Development.Infrastructure;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Platform.Features;
+using Hrm.Platform.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Hrm.Modules.Development.Application;
+
+/// <summary>
+/// Джоби Development. Кожен елемент — у власному DI-scope (збій одного не зупиняє решту), вибірки — keyset-сторінками до кінця. Тогол <c>development</c>
+/// вимкнено — нічого не робимо (0).
+/// </summary>
+internal sealed class DevelopmentJobs(
+    DevelopmentDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, IAccessDirectory access, TimeProvider time, ILogger<DevelopmentJobs> logger)
+    : IDevelopmentJobs
+{
+    private const int Batch = 200;
+    internal const int MaxHrAttempts = 20;
+    internal static readonly TimeSpan HrPause = TimeSpan.FromMinutes(15);
+
+    public async Task<int> RunDaily(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return 0;
+        var today = Kyiv.Today(time);
+        var soon = Math.Clamp(await settings.Get(DevelopmentSettings.DueSoonDays, DevelopmentSettings.DefaultDueSoonDays, ct), 1, 60);
+        var edge = today.AddDays(soon);
+        var done = 0;
+
+        // 1. Звірка з Org (по особах).
+        var afterPerson = Guid.Empty;
+        while (true)
+        {
+            var persons = await db.Assignments.AsNoTracking().Where(a => (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress) && a.PersonId.CompareTo(afterPerson) > 0)
+                .Select(a => a.PersonId).Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
+            foreach (var person in persons) done += await Each(person.ToString(), (w, c) => w.Reconcile(person, c), ct);
+            if (persons.Count < Batch) break;
+            afterPerson = persons[^1];
+        }
+
+        // 2. Кроки нагадувань (наздоганяння: пропущений простоєм крок виконується, повтор у той самий день — ні).
+        var after = Guid.Empty;
+        while (true)
+        {
+            var ids = await db.Assignments.AsNoTracking().Where(a => a.Id.CompareTo(after) > 0 && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)
+                    && (!db.ReminderSteps.Any(s => s.AssignmentId == a.Id && s.Step == ReminderSteps.Assigned)
+                        || (a.Kind == AssignmentKinds.Mandatory && a.DueOn != null && a.DueOn <= edge
+                            && db.ReminderSteps.Count(s => s.AssignmentId == a.Id && s.Step != ReminderSteps.Assigned) < 2)))
+                .OrderBy(a => a.Id).Select(a => a.Id).Take(Batch).ToListAsync(ct);
+            foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.Remind(id, today, soon, c), ct);
+            if (ids.Count < Batch) break;
+            after = ids[^1];
+        }
+        return done;
+    }
+
+    public async Task<int> RunSync(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return 0;
+        var now = time.GetUtcNow();
+        var done = 0;
+
+        // 1. Збій «Виконано»/«Повернути» у HR Admin: повтор не частіше ніж раз на 15 хв, до 20 разів.
+        var after = Guid.Empty;
+        while (true)
+        {
+            var ids = await db.Requests.AsNoTracking().Where(r => r.Id.CompareTo(after) > 0 && r.Status != LearningRequestStatuses.New && r.HrDoneAt == null && r.HrAttempts < MaxHrAttempts
+                                                                  && (r.HrNextAttemptAt == null || r.HrNextAttemptAt <= now))
+                .OrderBy(r => r.Id).Select(r => r.Id).Take(Batch).ToListAsync(ct);
+            foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.RetryHr(id, c), ct);
+            if (ids.Count < Batch) break;
+            after = ids[^1];
+        }
+
+        // 2. Запис на курси через адаптер (лише з тоглом синхронізації).
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.LmsSync, ct))
+        {
+            after = Guid.Empty;
+            while (true)
+            {
+                var ids = await db.Assignments.AsNoTracking().Where(a => a.Id.CompareTo(after) > 0
+                                                                         && (a.LmsEnrolStatus == EnrolStatuses.Pending || a.LmsEnrolStatus == EnrolStatuses.UnenrolPending || a.LmsEnrolStatus == EnrolStatuses.Failed)
+                                                                         && (a.LmsNextAttemptAt == null || a.LmsNextAttemptAt <= now))
+                    .OrderBy(a => a.Id).Select(a => a.Id).Take(Batch).ToListAsync(ct);
+                foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.Push(id, c), ct);
+                if (ids.Count < Batch) break;
+                after = ids[^1];
+            }
+        }
+        return done;
+    }
+
+    public async Task<int> RunLmsPull(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.LmsSync, ct)) return 0;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var report = await scope.ServiceProvider.GetRequiredService<LmsAdmin>().Pull(false, null, ct);
+            return report is null ? 0 : report.Created + report.Updated + report.Archived + report.Restored;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Знімок LMS не отримано ({ErrorType}); наступний запуск спробує знову", ex.GetType().Name);
+            return 0;
+        }
+    }
+
+    public async Task<int> RunWeekly(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct)) return 0;
+        var today = Kyiv.Today(time);
+        var departments = await db.Assignments.AsNoTracking().Where(a => a.Kind == AssignmentKinds.Mandatory && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)
+                                                                         && a.DueOn < today).Select(a => a.DepartmentId).Distinct().ToListAsync(ct);
+        var users = new HashSet<Guid>();
+        foreach (var d in departments)
+            foreach (var u in await access.FindUsersByPermission(DevelopmentPermissionCodes.TeamRead, d, ct)) users.Add(u.UserId);
+        var week = Kyiv.Week(today);
+        foreach (var user in users) db.Publish(new LearningTeamDigest(user, week), time);
+        if (users.Count > 0) await db.SaveChangesAsync(ct);
+        return users.Count;
+    }
+
+    public async Task<int> RunRetention(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return 0;
+        var today = Kyiv.Today(time);
+        var now = time.GetUtcNow();
+        var done = 0;
+
+        // 1. Після звільнення (3 роки): призначення, проходження, нагадування, зв'язки учня.
+        var years = Math.Clamp(await settings.Get(DevelopmentSettings.RetentionYearsAfterExit, DevelopmentSettings.DefaultRetentionYears, ct), 1, 50);
+        var after = Guid.Empty;
+        while (true)
+        {
+            var persons = await db.Assignments.AsNoTracking().Where(a => a.PersonId.CompareTo(after) > 0).Select(a => a.PersonId)
+                .Union(db.Completions.AsNoTracking().Where(c => c.PersonId.CompareTo(after) > 0).Select(c => c.PersonId)).Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
+            foreach (var person in persons) done += await Each(person.ToString(), (w, c) => w.PurgePerson(person, today.AddYears(-years), c), ct);
+            if (persons.Count < Batch) break;
+            after = persons[^1];
+        }
+
+        // 2. Скасовані без проходження, обміни, запити HR, архівні курси без призначень.
+        var cancelled = now.AddDays(-await settings.Get(DevelopmentSettings.CancelledRetentionDays, DevelopmentSettings.DefaultCancelledRetentionDays, ct));
+        while (true)
+        {
+            var ids = await db.Assignments.AsNoTracking().Where(a => a.Status == AssignmentStatuses.Cancelled && a.CancelledAt < cancelled && a.CompletionId == null)
+                .OrderBy(a => a.Id).Select(a => a.Id).Take(Batch).ToListAsync(ct);
+            if (ids.Count == 0) break;
+            var removed = await Each("cancelled", (w, c) => w.PurgeAssignments(ids, c), ct);
+            done += removed;
+            if (removed == 0) break;
+        }
+        done += await Each("misc", (w, c) => w.PurgeMisc(now, c), ct);
+        return done;
+    }
+
+    private async Task<int> Each(string key, Func<DevelopmentWorker, CancellationToken, Task<bool>> action, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await action(scope.ServiceProvider.GetRequiredService<DevelopmentWorker>(), ct) ? 1 : 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Елемент {Key} не оброблено джобою ({ErrorType}); наступний запуск спробує знову", key, ex.GetType().Name);
+            return 0;
+        }
+    }
+}
+
+/// <summary>Обробка одного елемента джобою (власний scope = власний <see cref="DevelopmentDbContext"/>).</summary>
+internal sealed class DevelopmentWorker(
+    DevelopmentDbContext db, LearningPeople people, IAccessDirectory access, IFeatureToggles toggles, ISettings settings, IHrTrainingRequests hr, ILmsGateway gateway,
+    TimeProvider time)
+{
+    public async Task<bool> Reconcile(Guid personId, CancellationToken ct)
+    {
+        var rows = await db.Assignments.Where(a => a.PersonId == personId && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)).ToListAsync(ct);
+        if (rows.Count == 0) return false;
+        var pl = (await people.Placements([personId], ct)).GetValueOrDefault(personId);
+        if (pl is null) return false;
+        var user = await access.FindUserByEmployee(personId, ct);
+        var now = time.GetUtcNow();
+        var changed = false;
+        foreach (var a in rows)
+        {
+            if (!pl.Active)
+            {
+                a.Cancel(now, CancelReasons.EmploymentEnded);
+                changed = true;
+            }
+            else
+            {
+                if (pl.DepartmentId is { } d && (a.DepartmentId != d || a.EmploymentId != pl.EmploymentId))
+                {
+                    a.SetPlacement(pl.EmploymentId, d);
+                    changed = true;
+                }
+                if (a.UserId != user)
+                {
+                    a.SetUser(user);
+                    changed = true;
+                }
+            }
+            if (changed) db.Touch(a);
+        }
+        if (changed) await db.SaveChangesAsync(ct);
+        return changed;
+    }
+
+    public async Task<bool> Remind(Guid assignmentId, DateOnly today, int soonDays, CancellationToken ct)
+    {
+        var a = await db.Assignments.FirstOrDefaultAsync(x => x.Id == assignmentId && (x.Status == AssignmentStatuses.Assigned || x.Status == AssignmentStatuses.InProgress), ct);
+        if (a is null) return false;
+        var steps = await db.ReminderSteps.AsNoTracking().Where(s => s.AssignmentId == assignmentId).Select(s => s.Step).ToListAsync(ct);
+        var done = steps.ToHashSet();
+        var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
+        var now = time.GetUtcNow();
+        var status = a.UserId is null ? ReminderStatuses.SkippedNoUser : !remindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
+        var any = false;
+
+        if (!done.Contains(ReminderSteps.Assigned))
+        {
+            db.ReminderSteps.Add(new ReminderStep(a.Id, ReminderSteps.Assigned, status, now));
+            if (status == ReminderStatuses.Sent) a.RaiseAssigned();
+            any = true;
+        }
+        foreach (var step in ReminderRules.Due(a.Kind, a.Status, a.DueOn, today, soonDays, done))
+        {
+            // Дедлайн уже минув, а «за 7 днів» не було: лише «прострочено», пропущений крок фіксуємо.
+            if (step == ReminderSteps.Overdue && !done.Contains(ReminderSteps.DueSoon))
+                db.ReminderSteps.Add(new ReminderStep(a.Id, ReminderSteps.DueSoon, ReminderStatuses.SkippedLate, now));
+            db.ReminderSteps.Add(new ReminderStep(a.Id, step, status, now));
+            if (status == ReminderStatuses.Sent)
+            {
+                if (step == ReminderSteps.DueSoon) a.RaiseDueSoon();
+                else a.RaiseOverdue();
+            }
+            any = true;
+        }
+        if (!any) return false;
+        db.Touch(a);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+        return true;
+    }
+
+    public async Task<bool> RetryHr(Guid id, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id && x.HrDoneAt == null && x.Status != LearningRequestStatuses.New, ct);
+        if (r is null) return false;
+        var now = time.GetUtcNow();
+        try
+        {
+            if (r.Status == LearningRequestStatuses.Assigned && r.AssignmentId is { } assignment) await hr.Complete(r.HrRequestId, assignment, r.HandledByUserId ?? Guid.Empty, ct);
+            else await hr.Release(r.HrRequestId, r.HandledByUserId ?? Guid.Empty, ct);
+            r.HrDone(now);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            r.HrAttempt(now + DevelopmentJobs.HrPause);
+        }
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> Push(Guid id, CancellationToken ct)
+    {
+        var a = await db.Assignments.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (a is null || a.LmsEnrolStatus is not (EnrolStatuses.Pending or EnrolStatuses.UnenrolPending or EnrolStatuses.Failed)) return false;
+        var course = await db.Courses.AsNoTracking().FirstAsync(c => c.Id == a.CourseId, ct);
+        var now = time.GetUtcNow();
+        if (course.ExtRef is null)
+        {
+            a.ResetEnrol(EnrolStatuses.NotNeeded);
+            await db.SaveChangesAsync(ct);
+            return false;
+        }
+        var key = (await people.LearnerKeys([a.PersonId], ct)).GetValueOrDefault(a.PersonId);
+        if (key is null)
+        {
+            a.ResetEnrol(EnrolStatuses.NoLearner);
+            db.Touch(a);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        var alertAfter = Math.Clamp(await settings.Get(DevelopmentSettings.PushAlertAfter, DevelopmentSettings.DefaultPushAlertAfter, ct), 1, 100);
+        var unenrol = a.LmsEnrolStatus == EnrolStatuses.UnenrolPending || (a.LmsEnrolStatus == EnrolStatuses.Failed && !a.IsActive);
+        LmsEnrolResult result;
+        try
+        {
+            var enrolment = new LmsEnrolment(a.Id, course.ExtRef, key, null);
+            result = unenrol ? await gateway.Unenrol(enrolment, ct) : await gateway.Enrol(enrolment, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            result = new LmsEnrolResult(false, "adapter_error");
+        }
+        if (result.Ok)
+        {
+            if (unenrol) a.Unenrolled();
+            else a.Enrolled();
+        }
+        else a.EnrolFailed(now, result.ErrorCode ?? "error", alertAfter);
+        db.Touch(a);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>Ретенція особи: через <paramref name="before"/> після кінця останніх трудових відносин стираємо все, окрім запису про курс.</summary>
+    public async Task<bool> PurgePerson(Guid personId, DateOnly before, CancellationToken ct)
+    {
+        var pl = (await people.Placements([personId], ct)).GetValueOrDefault(personId);
+        if (pl is null || pl.Active || pl.LastEnd is not { } end || end >= before) return false;
+        var ids = await db.Assignments.AsNoTracking().Where(a => a.PersonId == personId).Select(a => a.Id).ToListAsync(ct);
+        db.Completions.RemoveRange(await db.Completions.Where(c => c.PersonId == personId).ToListAsync(ct));
+        db.LearnerLinks.RemoveRange(await db.LearnerLinks.Where(l => l.PersonId == personId).ToListAsync(ct));
+        await RemoveAssignments(ids, ct);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> PurgeAssignments(List<Guid> ids, CancellationToken ct)
+    {
+        await RemoveAssignments(ids, ct);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private async Task RemoveAssignments(List<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return;
+        foreach (var chunk in ids.Chunk(500))
+        {
+            var c = chunk.ToList();
+            db.ReminderSteps.RemoveRange(await db.ReminderSteps.Where(s => c.Contains(s.AssignmentId)).ToListAsync(ct));
+            db.Assignments.RemoveRange(await db.Assignments.Where(a => c.Contains(a.Id)).ToListAsync(ct));
+            db.Publish(new LearningPurged(c), time);
+        }
+    }
+
+    public async Task<bool> PurgeMisc(DateTimeOffset now, CancellationToken ct)
+    {
+        var exchanges = now.AddDays(-await settings.Get(DevelopmentSettings.ExchangeRetentionDays, DevelopmentSettings.DefaultExchangeRetentionDays, ct));
+        db.Exchanges.RemoveRange(await db.Exchanges.Where(e => e.StartedAt < exchanges).Take(1000).ToListAsync(ct));
+        var requests = now.AddDays(-await settings.Get(DevelopmentSettings.RequestRetentionDays, DevelopmentSettings.DefaultRequestRetentionDays, ct));
+        db.Requests.RemoveRange(await db.Requests.Where(r => r.Status != LearningRequestStatuses.New && r.HandledAt < requests && r.HrDoneAt != null).Take(1000).ToListAsync(ct));
+        var courses = now.AddDays(-await settings.Get(DevelopmentSettings.ArchivedCourseRetentionDays, DevelopmentSettings.DefaultArchivedCourseRetentionDays, ct));
+        db.Courses.RemoveRange(await db.Courses.Where(c => c.Status == CourseStatuses.Archived && (c.UpdatedAt ?? c.CreatedAt) < courses
+                                                           && !db.Assignments.Any(a => a.CourseId == c.Id) && !db.Completions.Any(x => x.CourseId == c.Id)
+                                                           && !db.Batches.Any(b => b.CourseId == c.Id)).Take(1000).ToListAsync(ct));
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+}

@@ -19,6 +19,9 @@ public static class RequestFulfilment
 
     /// <summary>Погодження дає справу звільнення в Onboarding: запит одразу стає виконаним.</summary>
     public const string Offboarding = "offboarding";
+
+    /// <summary>Погодження дає запис у Development (навчання): адміністратор навчання призначає курс, і запит стає виконаним.</summary>
+    public const string Development = "development";
 }
 
 public static class RequestAwaiting
@@ -67,6 +70,12 @@ public static class RequestEventKinds
 
     /// <summary>Справи ще немає: подію <c>dismissal-approved</c> надіслано повторно.</summary>
     public const string HandoverRetry = "handover_retry";
+
+    /// <summary>Погоджений запит на навчання передано в Development.</summary>
+    public const string HandedToDevelopment = "handed_to_development";
+
+    /// <summary>Адміністратор навчання повернув запит кадровику (або передачу скасовано вимкненим тоглом).</summary>
+    public const string HandoverReturned = "handover_returned";
 }
 
 /// <summary>Довідник видів запитів (сідиться міграцією, ADR-0006). Маршрут, видимість, SLA й тогл — тут; поля форм — у коді (<see cref="RequestForms"/>).</summary>
@@ -142,6 +151,13 @@ public sealed class HrRequest : Entity
 
     public Guid? CopiedFromId { get; private set; }
     public DateTimeOffset? PurgedAt { get; private set; }
+
+    /// <summary>Хто виконує погоджений запит: <c>development</c> — адміністратор навчання (запит не показується кадровику); null — кадровик.</summary>
+    public string? Handover { get; private set; }
+
+    public DateTimeOffset? HandoverAt { get; private set; }
+
+    public int HandoverAttempts { get; private set; }
 
     private HrRequest() { }
 
@@ -241,7 +257,7 @@ public sealed class HrRequest : Entity
     /// Результат процесу (рішення ручного рушія чи подія BPMS). Ідемпотентно: повертає false, якщо результат уже застосовано.
     /// Для виду з <c>fulfilment = offboarding</c> погоджений запит одразу стає виконаним (передано у справу звільнення).
     /// </summary>
-    public bool ApplyOutcome(string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string cipherComment, bool dismissal, string cipherAutoNote, Guid? runId)
+    public bool ApplyOutcome(string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string cipherComment, bool dismissal, string cipherAutoNote, Guid? runId, bool toDevelopment = false)
     {
         if (Status is not (HrRequestStatuses.Submitted or HrRequestStatuses.InApproval)) return false;
         var approved = outcome == HrRequestOutcomes.Approved;
@@ -261,6 +277,44 @@ public sealed class HrRequest : Entity
             DoneNote = cipherAutoNote;
             Raise(new HrDismissalApproved(Id, SubjectEmploymentId ?? Guid.Empty, DepartmentId, EffectiveDate ?? DateOnly.FromDateTime(decidedAt.UtcDateTime), InitiatorUserId));
         }
+        else if (approved && toDevelopment)
+        {
+            Handover = RequestFulfilment.Development;
+            HandoverAt = decidedAt;
+            Raise(new HrTrainingApproved(Id, DepartmentId));
+        }
+        return true;
+    }
+
+    /// <summary>Подія передачі не дійшла: повтор (HR Admin лічить спроби й паузу).</summary>
+    public void RetryTrainingHandover(DateTimeOffset now)
+    {
+        if (Status != HrRequestStatuses.Approved || Handover is null) return;
+        HandoverAttempts++;
+        HandoverAt = now;
+        Raise(new HrTrainingApproved(Id, DepartmentId));
+    }
+
+    /// <summary>Повертає запит кадровику. Повертає false, якщо запит уже закрито чи не передано.</summary>
+    public bool ReturnHandover()
+    {
+        if (Status != HrRequestStatuses.Approved || Handover is null) return false;
+        Handover = null;
+        HandoverAt = null;
+        HandoverAttempts = 0;
+        return true;
+    }
+
+    /// <summary>Виконано через призначення курсу: ініціатор отримує звичайне <c>hr-requests.done</c>.</summary>
+    public bool CompleteByDevelopment(DateTimeOffset now, Guid by)
+    {
+        if (Status != HrRequestStatuses.Approved) return false;
+        Transition(HrRequestStatuses.Done);
+        DoneAt = now;
+        DoneBy = by;
+        DoneNote = "";
+        Awaiting = RequestAwaiting.None;
+        Raise(new HrRequestDone(Id));
         return true;
     }
 

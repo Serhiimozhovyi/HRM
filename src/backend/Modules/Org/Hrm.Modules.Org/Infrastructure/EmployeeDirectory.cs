@@ -59,6 +59,23 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
             .Select(p => new PersonRef(p.ExtRef, p.Id)).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<PersonEmailRef>> FindPersonsByEmail(IReadOnlyCollection<string> emails, CancellationToken ct = default)
+    {
+        var keys = emails.Select(e => e.Trim().ToLowerInvariant()).Where(e => e.Length > 0).Distinct().ToList();
+        if (keys.Count == 0) return [];
+        var rows = await db.People.AsNoTracking().Where(p => p.Email != null && keys.Contains(p.Email.ToLower()))
+            .Select(p => new { p.Email, p.Id }).ToListAsync(ct);
+        return rows.Select(r => new PersonEmailRef(r.Email!.Trim().ToLowerInvariant(), r.Id)).ToList();
+    }
+
+    public async Task<IReadOnlyList<PersonContact>> GetContacts(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default)
+    {
+        var ids = personIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var rows = await db.People.AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => new { p.Id, p.Source, p.ExtRef, p.Email }).ToListAsync(ct);
+        return rows.Select(r => new PersonContact(r.Id, r.Source, r.ExtRef, r.Email)).ToList();
+    }
+
     public async Task<IReadOnlyList<PersonRefWithId>> ListPersonRefs(string source, Guid? afterPersonId, int take, CancellationToken ct = default)
     {
         var query = db.People.AsNoTracking().Where(p => p.Source == source);

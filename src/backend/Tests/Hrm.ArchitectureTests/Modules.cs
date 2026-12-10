@@ -6,6 +6,7 @@ using Hrm.Modules.Audit;
 using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
+using Hrm.Modules.Development;
 using Hrm.Modules.Files;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.HrAdmin;
@@ -45,6 +46,7 @@ internal static class Modules
         new("Onboarding", typeof(OnboardingModule).Assembly, typeof(Hrm.Modules.Onboarding.Contracts.AssemblyMarker).Assembly),
         new("ManagerCabinet", typeof(ManagerCabinetModule).Assembly, typeof(Hrm.Modules.ManagerCabinet.Contracts.AssemblyMarker).Assembly),
         new("Processes", typeof(ProcessesModule).Assembly, typeof(Hrm.Modules.Processes.Contracts.AssemblyMarker).Assembly),
+        new("Development", typeof(DevelopmentModule).Assembly, typeof(Hrm.Modules.Development.Contracts.AssemblyMarker).Assembly),
         new("HrAdmin", typeof(HrAdminModule).Assembly, typeof(Hrm.Modules.HrAdmin.Contracts.AssemblyMarker).Assembly)
     ];
 

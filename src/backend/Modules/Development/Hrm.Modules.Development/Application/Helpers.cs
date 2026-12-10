@@ -1,0 +1,97 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Development.Contracts;
+using Hrm.Modules.Development.Domain;
+using Hrm.Modules.Development.Infrastructure;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Development.Application;
+
+/// <summary>Довідкові дані Org й Access для призначень: місце роботи, обліковий запис, ключ учня LMS, імена. Прав не перевіряє.</summary>
+internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory access, IEmployeeDirectory directory, IConfiguration configuration, TimeProvider time)
+{
+    public async Task<Dictionary<Guid, PersonPlacement>> Placements(IEnumerable<Guid> personIds, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, PersonPlacement>();
+        var today = Kyiv.Today(time);
+        foreach (var chunk in personIds.Distinct().Chunk(500))
+            foreach (var p in await facts.GetPlacements(chunk, today, ct)) result[p.PersonId] = p;
+        return result;
+    }
+
+    public async Task<Dictionary<Guid, Guid>> Users(IEnumerable<Guid> personIds, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, Guid>();
+        foreach (var id in personIds.Distinct())
+            if (await access.FindUserByEmployee(id, ct) is { } user) result[id] = user;
+        return result;
+    }
+
+    /// <summary>Ключ учня для LMS: <c>idnumber</c> (ext_ref особи з джерела LMS-зіставлення) або робочий email; відсутній — немає запису.</summary>
+    public async Task<Dictionary<Guid, string>> LearnerKeys(IEnumerable<Guid> personIds, CancellationToken ct)
+    {
+        var byEmail = LmsAdapters.UserMatch(configuration) == "email";
+        var source = LmsAdapters.PersonSource(configuration);
+        var result = new Dictionary<Guid, string>();
+        foreach (var chunk in personIds.Distinct().Chunk(500))
+            foreach (var c in await directory.GetContacts(chunk, ct))
+            {
+                var key = byEmail ? c.Email?.Trim().ToLowerInvariant() : c.Source == source ? c.ExtRef : null;
+                if (!string.IsNullOrWhiteSpace(key)) result[c.PersonId] = key;
+            }
+        return result;
+    }
+
+    public async Task<Dictionary<Guid, EmployeeCard>> Cards(IEnumerable<Guid> personIds, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, EmployeeCard>();
+        foreach (var chunk in personIds.Distinct().Chunk(500))
+            foreach (var c in await directory.GetCards(chunk, ct)) result[c.PersonId] = c;
+        return result;
+    }
+}
+
+/// <summary>Створення призначень (одиничне, масове, команда, запит HR): одне місце для дедлайну, запису в LMS і кроку нагадування «призначено».</summary>
+internal sealed class AssignmentFactory(DevelopmentDbContext db, LearningCrypto crypto, IFeatureToggles toggles, ISettings settings, TimeProvider time)
+{
+    public sealed record Context(bool RemindersOn, int DefaultDueDays, DateOnly Today, DateTimeOffset Now);
+
+    public async Task<Context> Begin(CancellationToken ct) =>
+        new(await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct), await settings.Get(DevelopmentSettings.DefaultDueDays, DevelopmentSettings.DefaultDefaultDueDays, ct),
+            Kyiv.Today(time), time.GetUtcNow());
+
+    /// <summary>Додає призначення й крок «призначено» (без збереження). Подія <c>development.assigned</c> — лише з увімкненими нагадуваннями й обліковим записом.</summary>
+    public Assignment Add(Context cx, Course course, Guid personId, PersonPlacement placement, Guid? userId, bool hasLearnerKey, string kind, string source, string? sourceRef,
+        Guid? by, DateOnly? dueOn, int? dueDays, string? note)
+    {
+        var id = Guid.CreateVersion7();
+        var due = AssignmentDeadlines.ResolveDue(kind, dueOn, dueDays, course.DefaultDueDays, cx.DefaultDueDays, cx.Today);
+        var enrol = course.IsLms && kind == AssignmentKinds.Mandatory ? (hasLearnerKey ? EnrolStatuses.Pending : EnrolStatuses.NoLearner) : EnrolStatuses.NotNeeded;
+        var a = Assignment.Create(id, course.Id, personId, placement.EmploymentId, placement.DepartmentId!.Value, userId, kind, source, sourceRef, by, cx.Now, due, enrol,
+            crypto.ProtectAssignmentNote(id, note));
+        db.Assignments.Add(a);
+        var status = userId is null ? ReminderStatuses.SkippedNoUser : !cx.RemindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
+        db.ReminderSteps.Add(new ReminderStep(id, ReminderSteps.Assigned, status, cx.Now));
+        if (status == ReminderStatuses.Sent) a.RaiseAssigned();
+        return a;
+    }
+}
+
+internal static class CourseRules
+{
+    public static string? Validate(LearningCourseBody b, bool requireFormat = true)
+    {
+        var title = b.Title?.Trim() ?? "";
+        if (title.Length == 0 || title.Length > 300) return "course_title_invalid";
+        if (b.Provider is { Length: > 200 }) return "course_provider_invalid";
+        if (b.Direction is not null && !CourseDirections.All.Contains(b.Direction)) return "course_direction_invalid";
+        if ((b.Format is null && requireFormat) || (b.Format is not null && !CourseFormats.All.Contains(b.Format))) return "course_format_invalid";
+        if (b.Hours is { } h && (h <= 0 || h > 1000)) return "course_hours_invalid";
+        if (b.Url is { Length: > 0 } url && (url.Length > 500 || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return "course_url_invalid";
+        if (b.Description is { Length: > 2000 }) return "course_description_invalid";
+        if (b.DefaultDueDays is { } d && (d < 1 || d > 365)) return "course_due_days_invalid";
+        return null;
+    }
+}

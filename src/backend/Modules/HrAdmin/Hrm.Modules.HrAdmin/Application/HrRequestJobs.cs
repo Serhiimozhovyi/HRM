@@ -19,7 +19,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class HrRequestJobs(
     HrAdminDbContext db, IProcessEngine engine, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, RequestAvailability availability,
-    IEnumerable<IDismissalCaseLookup> dismissalCases, TimeProvider time, ILogger<HrRequestJobs> logger) : IHrRequestJobs
+    IEnumerable<IDismissalCaseLookup> dismissalCases, IEnumerable<ITrainingIntakeLookup> trainingIntakes, TimeProvider time, ILogger<HrRequestJobs> logger) : IHrRequestJobs
 {
     private const int Batch = 100;
 
@@ -78,6 +78,28 @@ internal sealed class HrRequestJobs(
 
         // 4. Погоджене звільнення → справа в Onboarding. Без процесу звільнення чекаємо (подію не губимо), без реалізації порту — нічого.
         done += await Handover(now, ct);
+
+        // 5. Погоджене навчання → запис у Development: повтор втраченої події; вимкнений тогл повертає запит кадровику.
+        done += await TrainingHandover(now, ct);
+        return done;
+    }
+
+    private async Task<int> TrainingHandover(DateTimeOffset now, CancellationToken ct)
+    {
+        var done = 0;
+        var on = await availability.DevelopmentOn(ct);
+        var lookup = trainingIntakes.FirstOrDefault();
+        await foreach (var page in Pages((after, c) => db.Requests.AsNoTracking()
+                           .Where(r => r.Number > after && r.Status == HrRequestStatuses.Approved && r.Handover != null && r.PurgedAt == null)
+                           .OrderBy(r => r.Number).Select(r => new Row(r.Id, r.Number)).Take(Batch).ToListAsync(c), ct))
+        {
+            var withIntake = !on || lookup is null ? new HashSet<Guid>() : (await lookup.WithIntake(page.Select(r => r.Id).ToList(), ct)).ToHashSet();
+            foreach (var row in page)
+            {
+                if (!on) done += await Each(row.Id, (w, c) => w.ReturnTrainingHandover(row.Id, c), ct);
+                else if (!withIntake.Contains(row.Id)) done += await Each(row.Id, (w, c) => w.RetryTrainingHandover(row.Id, now, c), ct);
+            }
+        }
         return done;
     }
 
@@ -261,6 +283,30 @@ internal sealed class RequestJobWorker(
         if (now - last < HandoverPause) return false;
         r.RaiseDismissalHandover();
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandoverRetry, r.Status, r.Status, null, now, new { attempt = retries.Count + 1 }));
+        db.Touch(r);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>Пауза між повторами передачі навчання й їхня межа (як у звільнення).</summary>
+    public async Task<bool> RetryTrainingHandover(Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id && x.Status == HrRequestStatuses.Approved && x.Handover != null, ct);
+        if (r is null || r.HandoverAttempts >= MaxHandoverRetries) return false;
+        if (now - (r.HandoverAt ?? r.DecidedAt ?? r.CreatedAt) < HandoverPause) return false;
+        r.RetryTrainingHandover(now);
+        db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandoverRetry, r.Status, r.Status, null, now, new { attempt = r.HandoverAttempts, to = "development" }));
+        db.Touch(r);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>Тогли розвитку вимкнено: запит, який ще не оброблено, знову видно кадровику.</summary>
+    public async Task<bool> ReturnTrainingHandover(Guid id, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (r is null || !r.ReturnHandover()) return false;
+        db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandoverReturned, r.Status, r.Status, null, time.GetUtcNow(), new { reason = "toggle_off" }));
         db.Touch(r);
         await db.SaveChangesAsync(ct);
         return true;

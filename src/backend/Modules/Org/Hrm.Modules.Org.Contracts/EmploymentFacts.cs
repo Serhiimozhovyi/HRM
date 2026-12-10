@@ -41,6 +41,9 @@ public sealed record EmploymentFactPage(IReadOnlyList<EmploymentFact> Items, Gui
 public sealed record PersonPlacement(
     Guid PersonId, bool Active, Guid? EmploymentId, Guid? DepartmentId, Guid? ManagerPersonId, Guid? DepartmentHeadPersonId, DateOnly? LastEnd, DateOnly? ActiveSince);
 
+/// <summary>Активні трудові відносини для масових призначень: без ПІБ і окладу.</summary>
+public sealed record ActiveEmployment(Guid EmploymentId, Guid PersonId, Guid DepartmentId, Guid PositionId);
+
 /// <summary>Новоприйнятий: трудові відносини, що почались у вікні, коли в особи не було інших активних.</summary>
 public sealed record NewHire(Guid EmploymentId, Guid PersonId, Guid DepartmentId, DateOnly StartDate);
 
@@ -69,6 +72,12 @@ public interface IEmploymentFacts
 
     /// <summary>Трудові відносини всіх осіб сторінками за id особи (keyset): до <paramref name="take"/> осіб на сторінку.</summary>
     Task<EmploymentFactPage> ListEmploymentFacts(Guid? afterPersonId, int take, CancellationToken ct = default);
+
+    /// <summary>
+    /// Активні сьогодні (за Києвом) трудові відносини у <paramref name="departmentIds"/> (вже з піддеревом), за потреби з фільтром посад;
+    /// keyset за id трудових відносин. Одна особа з кількома активними відносинами потрапляє лише з основним (найпізніший початок).
+    /// </summary>
+    Task<IReadOnlyList<ActiveEmployment>> ListActiveEmployments(IReadOnlyCollection<Guid> departmentIds, IReadOnlyCollection<Guid>? positionIds, Guid? afterEmploymentId, int take, CancellationToken ct = default);
 
     Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default);
 

@@ -262,6 +262,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "username": "learning",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Навчання",
+      "lastName": "Тестовий",
+      "email": "learning@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "learning-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

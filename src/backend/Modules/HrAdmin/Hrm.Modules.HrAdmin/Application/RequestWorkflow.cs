@@ -31,6 +31,9 @@ internal sealed class RequestAvailability(IFeatureToggles toggles)
     }
 
     /// <summary>Процес звільнення в Onboarding увімкнено (тогли <c>onboarding</c> і <c>offboarding</c>; HR Admin знає лише ключі).</summary>
+    /// <summary>Передача навчання в Development увімкнена (тогли <c>development</c> і <c>development.hr-requests</c>; HR Admin знає лише ключі).</summary>
+    public async Task<bool> DevelopmentOn(CancellationToken ct) => await toggles.IsEnabled("development", ct) && await toggles.IsEnabled("development.hr-requests", ct);
+
     public async Task<bool> OffboardingOn(CancellationToken ct) => await toggles.IsEnabled("onboarding", ct) && await toggles.IsEnabled("offboarding", ct);
 
     public async Task Ensure(RequestType type, CancellationToken ct)
@@ -195,18 +198,23 @@ internal sealed class RequestWorkflow(
     /// Застосовує результат процесу до запиту (рішення ручного рушія чи подія BPMS). Ідемпотентно: false, якщо вже застосовано або запит скасовано.
     /// Не зберігає: викликач робить єдиний <c>SaveChanges</c>.
     /// </summary>
-    public bool Apply(HrRequest r, RequestType type, string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string? comment, Guid? runId)
+    public async Task<bool> HandoverOn(RequestType type, CancellationToken ct) =>
+        type.Fulfilment == RequestFulfilment.Development && await availability.DevelopmentOn(ct);
+
+    public bool Apply(HrRequest r, RequestType type, string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string? comment, Guid? runId, bool toDevelopment = false)
     {
         if (outcome is not (HrRequestOutcomes.Approved or HrRequestOutcomes.Rejected)) return false;
         var dismissal = type.Fulfilment == RequestFulfilment.Offboarding;
         var from = r.Status;
         var applied = r.ApplyOutcome(outcome, decidedBy, decidedAt, crypto.Protect(r.Id, "decision_comment", comment), dismissal,
-            crypto.Protect(r.Id, "done_note", "Передано у справу звільнення."), runId);
+            crypto.Protect(r.Id, "done_note", "Передано у справу звільнення."), runId, toDevelopment);
         if (!applied) return false;
         var kind = outcome == HrRequestOutcomes.Approved ? RequestEventKinds.Approved : RequestEventKinds.Rejected;
         db.Events.Add(new HrRequestEvent(r.Id, kind, from, r.Status == HrRequestStatuses.Done ? HrRequestStatuses.Approved : r.Status, decidedBy, decidedAt));
         if (r.Status == HrRequestStatuses.Done)
             db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Done, HrRequestStatuses.Approved, HrRequestStatuses.Done, null, decidedAt, new { handedOver = "offboarding" }));
+        if (r.Handover is not null)
+            db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandedToDevelopment, HrRequestStatuses.Approved, HrRequestStatuses.Approved, null, decidedAt));
         return true;
     }
 
@@ -217,7 +225,7 @@ internal sealed class RequestWorkflow(
     {
         if (info.Status != ProcessRunStatuses.Completed || info.Outcome is null) return false;
         if (await ApprovalBlocked(type, info.Outcome, ct)) return false;
-        if (!Apply(r, type, info.Outcome, info.DecidedByUserId, info.DecidedAt ?? info.CompletedAt ?? time.GetUtcNow(), info.DecisionComment, info.RunId)) return false;
+        if (!Apply(r, type, info.Outcome, info.DecidedByUserId, info.DecidedAt ?? info.CompletedAt ?? time.GetUtcNow(), info.DecisionComment, info.RunId, await HandoverOn(type, ct))) return false;
         await db.SaveChangesAsync(ct);
         return true;
     }
