@@ -1,0 +1,56 @@
+<a class="skip" href="#main">Перейти до вмісту</a>
+<div class="shell" id="shell">
+  <nav class="nav" aria-label="Головна навігація" id="nav"></nav>
+  <div class="frame">
+    <header class="top">
+      <button class="btn ghost icon" type="button" id="collapse" aria-label="Згорнути меню" aria-pressed="false"><svg class="i"><use href="#i-panel"/></svg></button>
+      <nav class="crumbs" aria-label="Хлібні крихти" id="crumbs"></nav>
+      <span class="sp"></span>
+      <div class="bellwrap"><button class="btn ghost icon" type="button" aria-label="Сповіщення, 3 нових" data-demo="Сповіщення"><svg class="i"><use href="#i-bell"/></svg></button><span class="dot" aria-hidden="true"></span></div>
+      <div class="user"><span class="av" id="uAv">ОК</span><span id="uName">Оксана Кадрова</span></div>
+    </header>
+    <main id="main" tabindex="-1"><div id="view"></div></main>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" hidden>
+  <div class="dh">
+    <button class="btn ghost icon sm" type="button" id="dPrev" aria-label="Попередній запис (K)"><svg class="i"><use href="#i-up"/></svg></button>
+    <button class="btn ghost icon sm" type="button" id="dNext" aria-label="Наступний запис (J)"><svg class="i"><use href="#i-down"/></svg></button>
+    <span class="pos" id="dPos" aria-live="polite"></span>
+    <span class="sp"></span>
+    <a class="btn ghost sm" href="#" id="dFull"><svg class="i"><use href="#i-expand"/></svg>Відкрити повністю</a>
+    <button class="btn ghost icon sm" type="button" id="dClose" aria-label="Закрити панель (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="db" id="dBody"></div>
+  <div class="df" id="dFoot"></div>
+</aside>
+
+<div id="layers"></div>
+
+<div class="scrim modal-scrim" id="kScrim" hidden></div>
+<div class="cmdk" id="cmdk" role="dialog" aria-modal="true" aria-label="Пошук і команди" hidden>
+  <div class="q"><svg class="i lg mute"><use href="#i-search"/></svg><input id="kq" role="combobox" aria-expanded="true" placeholder="Знайти людину, вакансію або дію…" aria-controls="klist" aria-autocomplete="list" aria-activedescendant=""><kbd>Esc</kbd></div>
+  <ul id="klist" role="listbox" aria-label="Результати"></ul>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><svg class="i"><use href="#i-check"/></svg><span id="toastText"></span><span class="sp"></span><button class="btn sm" type="button" id="toastAct" hidden></button><button class="btn ghost icon sm" type="button" id="toastX" aria-label="Закрити сповіщення" style="color:#fff"><svg class="i"><use href="#i-x"/></svg></button></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<div class="sr" id="live" aria-live="polite"></div>
+<div class="sr" id="alert" aria-live="assertive"></div>
+
+<div class="demo" role="region" aria-label="Демо-панель (не частина продукту)">
+  <b>Демо · роль:</b>
+  <select id="role" aria-label="Роль у демо">
+    <option value="hr">Кадровик / рекрутер</option><option value="manager">Керівник</option><option value="employee">Працівник</option>
+    <option value="psych">Психолог</option><option value="military">Військовий облік</option><option value="vet">Супровід ветеранів</option>
+  </select>
+  <span class="states" id="demoStates"><span class="sep"></span><b>список:</b>
+    <select id="listState" aria-label="Стан списку кандидатів">
+      <option value="data">Дані</option><option value="loading">Завантаження</option><option value="empty">Порожньо</option><option value="error">Помилка</option><option value="partial">1С недоступна</option>
+    </select></span>
+  <span class="sep"></span>
+  <label class="tg"><input type="checkbox" id="failServer">Збій сервера</label>
+  <label class="tg"><input type="checkbox" id="failAudit">Збій журналу доступу</label>
+</div>

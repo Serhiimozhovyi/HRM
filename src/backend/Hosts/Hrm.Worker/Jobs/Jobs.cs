@@ -3,6 +3,8 @@ using Hrm.Modules.AiTasks;
 using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
+using Hrm.Modules.Development;
+using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.HrAdmin;
 using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Modules.Processes.Contracts;
@@ -370,5 +372,65 @@ public sealed class HrControlRetentionJob(IHrControlJobs jobs, ILogger<HrControl
     {
         var count = await jobs.RunRetention(ct);
         if (count > 0) log.LogInformation("Ретенція контролю: видалено {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 07:30 за Києвом: звірка призначень з Org, кроки нагадувань «за 7 днів» і «прострочено». Повтор у той самий день нічого не дублює.</summary>
+public sealed class DevelopmentDailyJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentDailyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 900)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunDaily(ct);
+        if (count > 0) log.LogInformation("Навчання: оброблено призначень {Count}", count);
+    }
+}
+
+/// <summary>Кожні 15 хвилин: запис на курси через адаптер LMS і довершення передачі запитів HR на навчання.</summary>
+public sealed class DevelopmentSyncJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentSyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunSync(ct);
+        if (count > 0) log.LogInformation("Навчання: довершено дій {Count}", count);
+    }
+}
+
+/// <summary>Щогодини о :20: знімок каталогу й проходження через адаптер LMS (лише з тоглом development.lms-sync).</summary>
+public sealed class DevelopmentLmsPullJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentLmsPullJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.LmsSync, ct)) return;
+        var count = await jobs.RunLmsPull(ct);
+        if (count > 0) log.LogInformation("LMS: змін у каталозі й проходженнях {Count}", count);
+    }
+}
+
+/// <summary>Щопонеділка о 08:00 за Києвом: дайджест керівникам «у команді N прострочених обов'язкових курсів» (без ПІБ).</summary>
+public sealed class DevelopmentWeeklyJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentWeeklyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunWeekly(ct);
+        if (count > 0) log.LogInformation("Навчання: дайджестів керівникам {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 04:30 за Києвом: видалення даних навчання за строками ретенції.</summary>
+public sealed class DevelopmentRetentionJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunRetention(ct);
+        if (count > 0) log.LogInformation("Навчання: ретенція {Count}", count);
     }
 }

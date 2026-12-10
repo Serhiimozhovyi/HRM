@@ -172,7 +172,7 @@ public class PlatformTests(HrmFixture fx)
     [Fact]
     public async Task Base_reference_data_is_seeded_by_migrations()
     {
-        (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role where is_system")).ShouldBe(13); // 9 базових + facilities + psych_lead + military_clerk + military_lead
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role where is_system")).ShouldBe(14); // 9 базових + facilities + psych_lead + military_clerk + military_lead + learning_admin
         (await fx.Sql<int>("select count(*)::int as \"Value\" from notify.template where code = 'requisition.submitted'")).ShouldBe(2);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from settings.feature_toggle")).ShouldBeGreaterThanOrEqualTo(4);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role_permission rp join access.role r on r.id = rp.role_id where r.code = 'hr_admin' and rp.permission_code = 'recruiting.requisition.approve'")).ShouldBe(1);

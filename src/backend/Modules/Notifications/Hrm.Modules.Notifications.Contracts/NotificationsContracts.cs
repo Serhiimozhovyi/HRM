@@ -82,6 +82,26 @@ public static class MilitaryTemplateCodes
     }
 }
 
+/// <summary>Шаблони розвитку персоналу (<c>development.*</c>): лише назва курсу, дата, кількості й посилання, без ПІБ (SDR-0001).</summary>
+public static class DevelopmentTemplateCodes
+{
+    public const string Prefix = "development.";
+    public const string Assigned = "development.assigned";
+    public const string DueSoon = "development.due-soon";
+    public const string Overdue = "development.overdue";
+    public const string TeamDigest = "development.team-digest";
+    public const string Request = "development.request";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "days", "count", "department", "link", "no_account"];
+
+    /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон розвитку отримав змінну поза білим списком.</summary>
+    public static void EnsureModel(string templateCode, IEnumerable<string> keys)
+    {
+        if (templateCode.StartsWith(Prefix, StringComparison.Ordinal) && keys.Any(k => !AllowedModelKeys.Contains(k)))
+            throw new ArgumentException($"Шаблон {templateCode} приймає лише змінні {string.Join(", ", AllowedModelKeys)}.", nameof(keys));
+    }
+}
+
 /// <summary>
 /// Сповіщення користувачів за кодом шаблону (в застосунку й email): «сигнал без змісту» для модулів, які не можуть передавати
 /// зміст (Psychology). Модель — прості рядки; для шаблонів <c>care.*</c> дозволені лише <see cref="CareTemplateCodes.AllowedModelKeys"/>

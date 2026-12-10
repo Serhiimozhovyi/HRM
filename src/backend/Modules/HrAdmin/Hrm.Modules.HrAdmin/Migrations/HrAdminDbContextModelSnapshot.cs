@@ -572,6 +572,19 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("handler_user_id");
 
+                    b.Property<string>("Handover")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("handover");
+
+                    b.Property<DateTimeOffset?>("HandoverAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("handover_at");
+
+                    b.Property<int>("HandoverAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("handover_attempts");
+
                     b.Property<Guid>("InitiatorUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("initiator_user_id");

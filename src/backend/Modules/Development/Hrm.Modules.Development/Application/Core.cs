@@ -1,0 +1,224 @@
+using System.Text.Json;
+using Hrm.Modules.Development.Contracts;
+using Hrm.Modules.Development.Domain;
+using Hrm.Modules.Development.Infrastructure;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Development.Application;
+
+/// <summary>Налаштування Development (Settings, ADR-0006): значення за замовчуванням у коді дублюються міграцією Settings.</summary>
+public static class DevelopmentSettings
+{
+    public const string DefaultDueDays = "development.default-due-days";
+    public const int DefaultDefaultDueDays = 30;
+    public const string DueSoonDays = "development.due-soon-days";
+    public const int DefaultDueSoonDays = 7;
+    public const string BulkMax = "development.bulk-max";
+    public const int DefaultBulkMax = 2000;
+    public const string TeamRecommendMax = "development.team-recommend-max";
+    public const int DefaultTeamRecommendMax = 50;
+    public const string RequestDays = "development.request-days";
+    public const int DefaultRequestDays = 5;
+    public const string ArchiveMaxRows = "development.lms.archive-max-rows";
+    public const int DefaultArchiveMaxRows = 20;
+    public const string ArchiveMaxPercent = "development.lms.archive-max-percent";
+    public const int DefaultArchiveMaxPercent = 10;
+    public const string PushAlertAfter = "development.lms.push-alert-after";
+    public const int DefaultPushAlertAfter = 5;
+    public const string RetentionYearsAfterExit = "development.retention-years-after-exit";
+    public const int DefaultRetentionYears = 3;
+    public const string CancelledRetentionDays = "development.cancelled-retention-days";
+    public const int DefaultCancelledRetentionDays = 365;
+    public const string ExchangeRetentionDays = "development.exchange-retention-days";
+    public const int DefaultExchangeRetentionDays = 365;
+    public const string RequestRetentionDays = "development.request-retention-days";
+    public const int DefaultRequestRetentionDays = 1095;
+    public const string ArchivedCourseRetentionDays = "development.archived-course-retention-days";
+    public const int DefaultArchivedCourseRetentionDays = 1095;
+}
+
+/// <summary>Календарні дні за Києвом.</summary>
+public static class Kyiv
+{
+    public static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+
+    public static DateOnly Today(TimeProvider time) => DateOf(time.GetUtcNow());
+
+    public static DateOnly DateOf(DateTimeOffset moment) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, Zone).DateTime);
+
+    public static DateTimeOffset StartOf(DateOnly day)
+    {
+        var local = day.ToDateTime(TimeOnly.MinValue);
+        return new DateTimeOffset(local, Zone.GetUtcOffset(local)).ToUniversalTime();
+    }
+
+    /// <summary>ISO-тиждень за Києвом: <c>yyyy-Www</c> (ключ дедуплікації дайджесту).</summary>
+    public static string Week(DateOnly day) =>
+        $"{System.Globalization.ISOWeek.GetYear(day.ToDateTime(TimeOnly.MinValue))}-{System.Globalization.ISOWeek.GetWeekOfYear(day.ToDateTime(TimeOnly.MinValue)):00}";
+}
+
+/// <summary>Шифрування приміток (SDR-0001): контекст <c>develop.{таблиця}:{id}:note</c>. Шифр, перенесений в інший запис, не розшифровується.</summary>
+internal sealed class LearningCrypto(IFieldProtector protector)
+{
+    public static string AssignmentContext(Guid id) => $"develop.assignment:{id}:note";
+    public static string CompletionContext(Guid id) => $"develop.completion:{id}:note";
+
+    public string ProtectAssignmentNote(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), AssignmentContext(id));
+    public string ProtectCompletionNote(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), CompletionContext(id));
+    public string AssignmentNote(Assignment a) => string.IsNullOrEmpty(a.Note) ? "" : protector.Unprotect(a.Note, AssignmentContext(a.Id));
+    public string CompletionNote(Completion c) => string.IsNullOrEmpty(c.Note) ? "" : protector.Unprotect(c.Note, CompletionContext(c.Id));
+}
+
+/// <summary>Області користувача й типові 404.</summary>
+internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
+{
+    public static NotFoundException AssignmentNotFound() => new("assignment_not_found", "Призначення не знайдено.");
+    public static NotFoundException PersonNotFound() => new("person_not_found", "Працівника не знайдено.");
+    public static NotFoundException CourseNotFound() => new("course_not_found", "Курс не знайдено.");
+    public static NotFoundException RequestNotFound() => new("request_not_found", "Запит не знайдено.");
+
+    public Guid Me => user.UserId ?? throw new ForbiddenException();
+    public Guid? Employee => user.EmployeeId;
+    public bool Has(string permission) => user.Has(permission);
+
+    public Task<DepartmentScope> Manage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.AssignmentManage, ct);
+    public Task<DepartmentScope> Team(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.TeamRead, ct);
+    public Task<DepartmentScope> AssignTeam(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.AssignTeam, ct);
+    public Task<DepartmentScope> Requests(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RequestHandle, ct);
+    public Task<DepartmentScope> Completions(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.CompletionRecord, ct);
+
+    /// <summary>Імпорт LMS і вивантаження — лише область «все» (повний знімок каталогу): інакше 403.</summary>
+    public Task<DepartmentScope> LmsScope(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.LmsImport, ct);
+
+    public async Task EnsureLmsAll(CancellationToken ct)
+    {
+        if (!(await LmsScope(ct)).Unrestricted) throw new ForbiddenException();
+    }
+}
+
+internal static class ScopeFilter
+{
+    public static IQueryable<Assignment> InScope(this IQueryable<Assignment> q, DepartmentScope s)
+    {
+        if (s.Unrestricted) return q;
+        var ids = s.DepartmentIds.ToList();
+        return q.Where(a => ids.Contains(a.DepartmentId));
+    }
+}
+
+/// <summary>Захищені курсори (як у кабінеті керівника): строк дії, непідробні.</summary>
+internal sealed class CursorProtector(IDataProtectionProvider provider, ICurrentUser user)
+{
+    private ITimeLimitedDataProtector? _p;
+
+    private ITimeLimitedDataProtector P => _p ??= provider.CreateProtector("develop.cursor", (user.UserId ?? Guid.Empty).ToString("N")).ToTimeLimitedDataProtector();
+
+    public string Protect<T>(T value) => P.Protect(JsonSerializer.Serialize(value, JsonSerializerOptions.Web), TimeSpan.FromHours(2));
+
+    public T? Unprotect<T>(string? cursor) where T : class
+    {
+        if (string.IsNullOrEmpty(cursor)) return null;
+        try { return JsonSerializer.Deserialize<T>(P.Unprotect(cursor), JsonSerializerOptions.Web); }
+        catch (Exception) { throw new AppException("invalid_cursor", "Курсор недійсний або застарів.", 400); }
+    }
+}
+
+// ---- DTO (усі з префіксом Learning: імена OpenAPI унікальні) ----
+
+public sealed record LearningCourseDto(
+    Guid Id, string Source, bool FromLms, string? ExtRef, string Title, string? Provider, string Direction, string Format, decimal? Hours, string? Url, string? Description,
+    int? DefaultDueDays, string Status, DateTimeOffset? ArchivedFromSourceAt, uint Version);
+
+public sealed record LearningCoursePageDto(IReadOnlyList<LearningCourseDto> Items, string? NextCursor);
+
+public sealed record LearningAssignmentDto(
+    Guid Id, Guid CourseId, string CourseTitle, string Source, bool FromLms, string? CourseUrl, string Direction, string Format, decimal? Hours, string Kind,
+    string AssignmentSource, string Status, string DisplayStatus, DateOnly AssignedOn, DateOnly? DueOn, DateOnly? CompletedOn, string? CompletionSource, string LmsEnrolStatus,
+    bool HasAccount, uint Version);
+
+public sealed record LearningCompletionDto(
+    Guid Id, Guid CourseId, string CourseTitle, DateOnly CompletedOn, decimal? Hours, decimal? Score, string Source, bool LmsConfirmed);
+
+public sealed record LearningMineDto(
+    bool Linked, string? Name, string? Position, IReadOnlyList<LearningAssignmentDto> Mandatory, IReadOnlyList<LearningAssignmentDto> Recommended,
+    IReadOnlyList<LearningCompletionDto> Completed, int OverdueCount);
+
+public sealed record LearningAdminRowDto(
+    Guid Id, Guid PersonId, string PersonName, string? DepartmentName, Guid CourseId, string CourseTitle, string Kind, string Status, string DisplayStatus, DateOnly? DueOn,
+    string LmsEnrolStatus, bool HasAccount, uint Version);
+
+public sealed record LearningAdminPageDto(IReadOnlyList<LearningAdminRowDto> Items, string? NextCursor, int WithoutAccount);
+
+public sealed record LearningTeamRowDto(Guid PersonId, string FullName, string? PositionName, int Assigned, int InProgress, int CompletedYear, int Overdue);
+
+public sealed record LearningTeamPageDto(IReadOnlyList<LearningTeamRowDto> Items, string? NextCursor);
+
+public sealed record LearningTeamSummaryDto(int Employees, int Assigned, int InProgress, int Completed, int Overdue, int InLearningPercent, int MandatoryCompletionPercent);
+
+public sealed record LearningPersonDto(
+    Guid PersonId, string FullName, string? DepartmentName, string? PositionName, IReadOnlyList<LearningAssignmentDto> Assignments, IReadOnlyList<LearningCompletionDto> Completions);
+
+public sealed record LearningBulkPreviewDto(int WillReceive, int AlreadyHave, int Inactive, IReadOnlyList<string> Names);
+
+public sealed record LearningBulkResultDto(Guid BatchId, int Created, int SkippedExisting, int SkippedInactive);
+
+public sealed record LearningRequestDto(
+    Guid Id, string HrRequestNumber, Guid HrRequestId, Guid DepartmentId, string DepartmentName, string ProgramTitle, string? Provider, string Format, DateOnly? DateFrom,
+    DateOnly? DateTo, string Status, Guid? AssignmentId, DateOnly CreatedOn, DateOnly DueOn, bool Overdue, string? PersonName);
+
+public sealed record LearningRequestPageDto(IReadOnlyList<LearningRequestDto> Items);
+
+public sealed record LearningLmsStatusDto(
+    string Adapter, bool PullCourses, bool PullCompletions, bool Enrol, bool SyncOn, int Pending, int Failed, int NoLearner, int UnenrolPending,
+    IReadOnlyList<LearningExchangeDto> Recent);
+
+/// <summary>Рядок журналу обмінів; <c>Status</c>: <c>done</c>, <c>dry_run</c> (пробний запуск, нічого не змінено), <c>refused</c> (чекає підтвердження архівування).</summary>
+public sealed record LearningExchangeDto(
+    Guid Id, string Adapter, string Source, string Kind, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, bool DryRun, int Created, int Updated, int Archived,
+    int Restored, int Rejected, string Status);
+
+public sealed record LearningExchangePageDto(IReadOnlyList<LearningExchangeDto> Items, string? NextCursor);
+
+public sealed record LearningRowErrorDto(string Sheet, int Row, string Code);
+
+/// <summary>Рядок «очікує запису в LMS» для вибору на екрані (без ключа учня).</summary>
+public sealed record LearningPendingEnrolmentDto(
+    Guid AssignmentId, Guid CourseId, string CourseTitle, string? CourseExtRef, Guid PersonId, string PersonName, string? DepartmentName, DateOnly? DueOn);
+
+public sealed record LearningPendingEnrolmentPageDto(IReadOnlyList<LearningPendingEnrolmentDto> Items, string? NextCursor, int Total);
+
+/// <summary>Посада в підрозділах області (для масового призначення за посадами): id, назва, кількість працівників.</summary>
+public sealed record LearningPositionDto(Guid Id, string Name, int People);
+
+public sealed record LearningImportReportDto(
+    Guid ExchangeId, string Source, string Adapter, bool DryRun, int Created, int Updated, int Archived, int Restored, int Rejected, int Unchanged,
+    bool ConfirmationRequired, IReadOnlyList<LearningRowErrorDto> Errors);
+
+public sealed record LearningRecommendResultDto(int Created, int Skipped, IReadOnlyList<Guid> AssignmentIds);
+
+// ---- Тіла запитів ----
+
+public sealed record LearningCourseBody(
+    string? Title, string? Provider, string? Direction, string? Format, decimal? Hours, string? Url, string? Description, int? DefaultDueDays, uint? Version);
+
+public sealed record LearningAssignBody(Guid CourseId, Guid PersonId, string? Kind, DateOnly? DueOn, int? DueDays, string? Note);
+
+public sealed record LearningBulkBody(Guid CourseId, IReadOnlyList<Guid>? DepartmentIds, IReadOnlyList<Guid>? PositionIds, string? Kind, DateOnly? DueOn, int? DueDays);
+
+public sealed record LearningRecommendBody(Guid CourseId, IReadOnlyList<Guid>? PersonIds, DateOnly? DueOn);
+
+public sealed record LearningCancelBody(uint? Version, string? Note);
+
+public sealed record LearningCompleteBody(DateOnly CompletedOn, decimal? Hours, decimal? Score, string? Note, uint? Version);
+
+public sealed record LearningCompletionBody(Guid CourseId, Guid PersonId, DateOnly CompletedOn, decimal? Hours, decimal? Score, string? Note);
+
+public sealed record LearningDueBody(DateOnly? DueOn, uint? Version);
+
+public sealed record LearningRequestAssignBody(Guid? CourseId, LearningCourseBody? NewCourse, DateOnly? DueOn);
+
+/// <summary>«Внесено в LMS»: <c>ExchangeId</c> вивантаження (лише рядки файлу; <c>Ids</c> тоді звужує вибір) або явні <c>Ids</c> з <c>Kind</c> (<c>enrol</c>/<c>unenrol</c>).</summary>
+public sealed record LearningMarkDoneBody(IReadOnlyList<Guid>? Ids, string? Kind, Guid? ExchangeId = null);

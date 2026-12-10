@@ -18,7 +18,7 @@ public class ModuleGraphRules
         ["Org"] = [],
         ["Files"] = ["Audit"],
         // Notifications → HrAdmin: підписка на події запитів керівника до HR й IHrRequestNoticeDirectory.
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin"],
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
@@ -35,7 +35,10 @@ public class ModuleGraphRules
         // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
         // користувачів), Audit (журнал доступу до календаря відсутностей, зріз 2). Вхідні дії — платформний порт IPendingActionSource, ребер
         // не додає. Лист графа: на нього ніхто не посилається.
-        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit"],
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development"],
+        // Development (ADR-0018) → Org (місця роботи, працівники, контакти), Access (користувачі, власники черги), Audit (журнал доступу),
+        // HrAdmin (подія training-approved і IHrTrainingRequests). Сповіщення — лише через події: на Notifications не посилається.
+        ["Development"] = ["Org", "Access", "Audit", "HrAdmin"],
         // Processes — порт процесів (ADR-0016): не знає доменних модулів, лише Platform. Власники процесів посилаються на його Contracts.
         ["Processes"] = [],
         // HR Admin → Org (працівник, підрозділ, посада), Access (користувачі, кандидати на рішення), Files (вкладення), Processes (IProcessEngine),
@@ -111,7 +114,7 @@ public class ModuleGraphRules
     [Fact]
     public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access_audit()
     {
-        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Onboarding", "Org", "Recruiting"]);
+        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting"]);
     }
 
     [Fact]
@@ -184,7 +187,7 @@ public class ModuleGraphRules
         psychology.GetTypes().Where(t => typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t)).ShouldBeEmpty();
         var implementors = Modules.All.Select(m => (m.Name, Types: m.Implementation.GetTypes().Where(t => !t.IsAbstract && typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t))))
             .Where(x => x.Types.Any()).Select(x => x.Name).Order().ToList();
-        implementors.ShouldBe(["HrAdmin", "Onboarding", "Processes", "Recruiting"]);
+        implementors.ShouldBe(["Development", "HrAdmin", "Onboarding", "Processes", "Recruiting"]);
     }
 
     [Fact]
@@ -192,10 +195,10 @@ public class ModuleGraphRules
     {
         var actual = Actual();
         actual["Processes"].ShouldBeEmpty("Processes — порт: доменних модулів не знає (ADR-0016)");
-        foreach (var module in Modules.All.Where(m => m.Name != "HrAdmin" && m.Name is not ("Onboarding" or "Notifications")))
+        foreach (var module in Modules.All.Where(m => m.Name != "HrAdmin" && m.Name is not ("Onboarding" or "Notifications" or "Development")))
             actual[module.Name].ShouldNotContain("HrAdmin", $"{module.Name} не має залежати від HR Admin");
         var hrAdmin = actual["HrAdmin"];
-        foreach (var forbidden in new[] { "Onboarding", "ManagerCabinet", "Notifications", "Psychology", "AiTasks", "CandidatePortal", "Recruiting" })
+        foreach (var forbidden in new[] { "Onboarding", "ManagerCabinet", "Notifications", "Psychology", "AiTasks", "CandidatePortal", "Recruiting", "Development" })
             hrAdmin.ShouldNotContain(forbidden, $"HrAdmin посилається на {forbidden}");
         hrAdmin.Order().ToList().ShouldBe(["Access", "Audit", "Files", "Org", "Processes"]);
     }
@@ -233,7 +236,7 @@ public class ModuleGraphRules
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList();
         names.ShouldBe(["hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
-            "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted"]);
+            "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted", "hr-requests.training-approved"]);
         Modules.All.Single(m => m.Name == "Processes").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).ShouldBe(["processes.completed"]);
@@ -297,5 +300,42 @@ public class ModuleGraphRules
         Modules.All.Single(m => m.Name == "Onboarding").Implementation.GetTypes()
             .Where(t => t.Name.Contains("SmallCell", StringComparison.Ordinal) && t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true)
             .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Development_knows_no_psychology_notifications_or_other_domain_modules()
+    {
+        var edges = Actual()["Development"];
+        edges.Order().ToList().ShouldBe(["Access", "Audit", "HrAdmin", "Org"], "ADR-0018: Development посилається лише на Org, Access, Audit, HrAdmin");
+        foreach (var forbidden in new[] { "Psychology", "AiTasks", "Onboarding", "Recruiting", "Processes", "ManagerCabinet", "Files", "CandidatePortal", "Notifications" })
+            edges.ShouldNotContain(forbidden, $"Development посилається на {forbidden}");
+        var assembly = Modules.All.Single(m => m.Name == "Development").Implementation;
+        assembly.GetTypes().Select(t => t.FullName!).Where(n => n.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+        UserStrings(assembly).Where(x => x.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty("рядки з psych у збірці Development");
+    }
+
+    [Fact]
+    public void Development_event_names_are_stable_and_carry_only_ids_and_codes()
+    {
+        var events = Modules.All.Single(m => m.Name == "Development").Contracts.GetExportedTypes()
+            .Where(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Length > 0).ToList();
+        events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
+            .Select(a => a.Name).Order().ToList()
+            .ShouldBe(["development.assigned", "development.due-soon", "development.overdue", "development.purged", "development.request-received", "development.team-digest"]);
+        var allowed = new HashSet<string> { "Kind", "Week" };
+        foreach (var e in events)
+            e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Development_personal_fields_are_sensitive_and_lms_adapters_are_internal()
+    {
+        var sensitive = typeof(Hrm.Platform.Domain.SensitiveAttribute);
+        var assembly = Modules.All.Single(m => m.Name == "Development").Implementation;
+        var domain = assembly.GetTypes().Where(t => t.Namespace == "Hrm.Modules.Development.Domain" && t.IsClass).ToList();
+        foreach (var (type, property) in new[] { ("Completion", "Score"), ("Completion", "Note"), ("LearnerLink", "LearnerKey") })
+            domain.Single(t => t.Name == type).GetProperty(property)!.GetCustomAttributes(sensitive, false).ShouldNotBeEmpty($"{type}.{property} має бути [Sensitive]");
+        assembly.GetTypes().Where(t => t.Name.EndsWith("LmsGateway", StringComparison.Ordinal) && t.IsPublic).ShouldBeEmpty("адаптери LMS — internal");
+        domain.SelectMany(t => t.GetProperties()).Select(p => p.PropertyType.Namespace ?? "").Where(n => n.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)).ShouldBeEmpty();
     }
 }

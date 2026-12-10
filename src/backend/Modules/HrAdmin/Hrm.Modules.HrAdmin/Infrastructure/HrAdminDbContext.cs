@@ -68,6 +68,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.Property(x => x.Engine).HasMaxLength(16);
             b.Property(x => x.Awaiting).HasMaxLength(16);
             b.Property(x => x.Outcome).HasMaxLength(16);
+            b.Property(x => x.Handover).HasMaxLength(16);
             // Шифротекст (SDR-0001): довжина залежить від тексту, тож колонки без обмеження (text).
             b.HasOne<RequestType>().WithMany().HasForeignKey(x => x.TypeCode).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.Number).IsUnique();

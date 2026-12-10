@@ -32,6 +32,23 @@ public interface IAccessDirectory
 
     /// <summary>Користувач, прив'язаний до особи Org (<c>access.user.employee_id</c>); null, якщо облікового запису немає. Звільнення знаходить так обліковий запис працівника.</summary>
     Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default);
+
+    /// <summary>Пакетний <see cref="FindUserByEmployee"/>: особа → користувач (найстаріший обліковий запис); осіб без облікового запису в результаті немає.</summary>
+    async Task<IReadOnlyDictionary<Guid, Guid>> FindUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<Guid, Guid>();
+        foreach (var id in employeeIds.Distinct())
+            if (await FindUserByEmployee(id, ct) is { } user) result[id] = user;
+        return result;
+    }
+
+    /// <summary>Пакетний <see cref="FindUsersByPermission(string, Guid, CancellationToken)"/>: підрозділ → користувачі (один запит призначень ролей на всі підрозділи).</summary>
+    async Task<IReadOnlyDictionary<Guid, IReadOnlyList<UserRef>>> FindUsersByPermission(string permission, IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<UserRef>>();
+        foreach (var d in departmentIds.Distinct()) result[d] = await FindUsersByPermission(permission, d, ct);
+        return result;
+    }
 }
 
 /// <summary>

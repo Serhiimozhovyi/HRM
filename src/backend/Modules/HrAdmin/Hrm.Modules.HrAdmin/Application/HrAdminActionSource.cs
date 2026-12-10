@@ -72,7 +72,7 @@ internal sealed class HrAdminActionSource(
 
         var fulfilDays = await settings.Get(HrAdminSettings.FulfilDays, HrAdminSettings.DefaultFulfilDays, ct);
         var overdueBefore = Kyiv.StartOf(today.AddDays(-fulfilDays));
-        var fulfil = queue.Where(r => r.Status == HrRequestStatuses.Approved
+        var fulfil = queue.Where(r => r.Status == HrRequestStatuses.Approved && r.Handover == null
             && (r.HandlerUserId == me || (r.HandlerUserId == null && (handleAll || handleIds.Contains(r.DepartmentId)))));
         parts.Add(await Part(fulfil, HrAdminActionKinds.Fulfil, "Виконати запит", s, today, max, ct, fulfilDays, overdueBefore));
 

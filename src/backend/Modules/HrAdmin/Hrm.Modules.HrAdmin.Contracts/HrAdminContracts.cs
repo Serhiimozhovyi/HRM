@@ -121,6 +121,54 @@ public interface IDismissalCaseLookup
     Task<IReadOnlyCollection<Guid>> WithCase(IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default);
 }
 
+/// <summary>Погоджений запит на навчання передано в Development (лише id: зміст форми читається через <see cref="IHrTrainingRequests"/>).</summary>
+[IntegrationEvent("hr-requests.training-approved")]
+public sealed record HrTrainingApproved(Guid RequestId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>
+/// Запит на навчання для Development: номер, особа, підрозділ, ініціатор і назва, провайдер, формат та дати програми; без мети й вартості.
+/// <c>HandedToDevelopment</c> — запит погоджено й зараз передано в розвиток (не повернуто кадровику): лише такий Development обробляє.
+/// </summary>
+public sealed record HrTrainingRequestInfo(
+    Guid RequestId, string Number, Guid? PersonId, Guid? EmploymentId, Guid DepartmentId, Guid InitiatorUserId,
+    string Program, string? Provider, string Format, DateOnly? DateFrom, DateOnly? DateTo, string Status, bool HandedToDevelopment = false);
+
+/// <summary>
+/// Порт для Development (реалізує HR Admin). <c>Complete</c>: погоджений запит стає виконаним з позначкою «передано в розвиток»;
+/// <c>Release</c>: повертає запит кадровику. Обидва ідемпотентні й не змінюють закритий запит.
+/// </summary>
+public interface IHrTrainingRequests
+{
+    Task<HrTrainingRequestInfo?> Get(Guid requestId, CancellationToken ct = default);
+
+    Task Complete(Guid requestId, Guid assignmentId, Guid byUserId, CancellationToken ct = default);
+
+    Task Release(Guid requestId, Guid byUserId, CancellationToken ct = default);
+}
+
+/// <summary>Стан запису Development за запитом HR на навчання (<see cref="ITrainingIntakeLookup"/>).</summary>
+public static class TrainingIntakeStatuses
+{
+    /// <summary>Запис є, адміністратор навчання ще не обробив: запит можна безпечно повернути кадровику.</summary>
+    public const string New = "new";
+
+    /// <summary>Курс призначено: запит закриває Development (<c>Complete</c>), кадровику не повертаємо.</summary>
+    public const string Assigned = "assigned";
+
+    /// <summary>Повернуто кадровику (адміністратор чи звірка).</summary>
+    public const string Returned = "returned";
+}
+
+/// <summary>
+/// Порт, який реалізує Development: стан запису за запитом HR на навчання. <c>hr-requests-sync</c> повторює втрачену подію (запису немає) і з вимкненим тоглом
+/// повертає кадровику лише ті запити, які Development ще не обробив (запису немає, він <c>new</c> чи <c>returned</c>).
+/// </summary>
+public interface ITrainingIntakeLookup
+{
+    /// <summary>Запит HR → стан запису Development; запитів без запису в результаті немає.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> Intakes(IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default);
+}
+
 /// <summary>Службові операції HR Admin для Worker.</summary>
 public interface IHrRequestJobs
 {

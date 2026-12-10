@@ -26,6 +26,10 @@ using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Security;
 using Hrm.Platform.Web;
+using Hrm.Modules.Development.Contracts;
+using Hrm.Modules.Development.Domain;
+using Hrm.Modules.Development.Infrastructure;
+using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Migrator;
@@ -53,7 +57,9 @@ internal static class LocalSeeder
         new(HrbpSubject, "HRBP Тестовий", [("hrbp", ScopeKind.Subtree)]),
         // Військовий облік (ADR-0017): вигадані користувачі без жодних даних; hr_admin цих даних не бачить.
         new(MilitaryClerkSubject, "Військовий облік Тестовий", [("military_clerk", ScopeKind.All)]),
-        new(MilitaryLeadSubject, "Відповідальний ВО Тестовий", [("military_lead", ScopeKind.Subtree)])
+        new(MilitaryLeadSubject, "Відповідальний ВО Тестовий", [("military_lead", ScopeKind.Subtree)]),
+        // Розвиток персоналу (ADR-0018): вигаданий адміністратор навчання з областю «все».
+        new(LearningAdminSubject, "Навчання Тестовий", [("learning_admin", ScopeKind.All)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
@@ -64,6 +70,7 @@ internal static class LocalSeeder
     private const string HrbpSubject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     private const string MilitaryClerkSubject = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     private const string MilitaryLeadSubject = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    private const string LearningAdminSubject = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -87,6 +94,7 @@ internal static class LocalSeeder
         await SeedPoltavaWork(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
+        if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
         await SeedControl(sp, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
     }
@@ -187,6 +195,92 @@ internal static class LocalSeeder
             if (stage == "done") r.MarkDone(hr, now, "");
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    /// <summary>
+    /// Навчання (Local): заглушка LMS застосовується один раз (12 вигаданих курсів і проходження осіб зразка), далі вигаданий курс HRM «Охорона праці
+    /// (вигадане)» призначається людям зразка з дедлайнами +3, +10 і −2 дні (видно всі кроки нагадувань), і створюється один погоджений запит
+    /// «навчання» (передано адміністратору навчання). Ідемпотентно: сід лише на порожньому каталозі й без запитів «навчання».
+    /// </summary>
+    private static async Task SeedLearning(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<DevelopmentDbContext>();
+        var time = sp.GetRequiredService<TimeProvider>();
+        var jobs = sp.GetRequiredService<IDevelopmentJobs>();
+        if (!await db.Courses.AnyAsync(ct)) await jobs.RunLmsPull(ct);
+        var access = sp.GetRequiredService<AccessDbContext>();
+        Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var admin = await Id(LearningAdminSubject);
+        const string title = "Охорона праці (вигадане)";
+        if (admin is not null && !await db.Courses.AnyAsync(c => c.Title == title, ct))
+        {
+            var facts = sp.GetRequiredService<IEmploymentFacts>();
+            var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+            var employments = await facts.ListActiveEmployments(subtree, null, null, 100, ct);
+            var users = sp.GetRequiredService<IAccessDirectory>();
+            var course = Course.NewHrm(title, "Вигаданий навчальний центр", CourseDirections.Safety, CourseFormats.Classroom, 4m, null, "Вигаданий обов'язковий курс для демонстрації нагадувань.", 30);
+            db.Courses.Add(course);
+            var now = time.GetUtcNow();
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+            int[] offsets = [3, 10, -2];
+            var batch = new AssignmentBatch(Guid.CreateVersion7(), course.Id, AssignmentKinds.Mandatory, null, null, [department], null, admin.Value, now);
+            var i = 0;
+            foreach (var e in employments)
+            {
+                var user = await users.FindUserByEmployee(e.PersonId, ct);
+                var due = today.AddDays(i < offsets.Length ? offsets[i] : 30);
+                db.Assignments.Add(Assignment.Create(Guid.CreateVersion7(), course.Id, e.PersonId, e.EmploymentId, e.DepartmentId, user, AssignmentKinds.Mandatory,
+                    AssignmentSources.Bulk, batch.Id.ToString(), admin, now, due, EnrolStatuses.NotNeeded));
+                i++;
+            }
+            batch.Count(i, 0, 0);
+            db.Batches.Add(batch);
+            await db.SaveChangesAsync(ct);
+            await jobs.RunDaily(ct);
+        }
+        await SeedTrainingRequest(sp, department, ct);
+    }
+
+    /// <summary>Один погоджений запит «навчання» (вигаданий): HR Admin передає його адміністратору навчання подією. Ідемпотентно.</summary>
+    private static async Task SeedTrainingRequest(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<HrAdminDbContext>();
+        if (await db.Requests.AnyAsync(r => r.TypeCode == HrRequestTypes.Training, ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
+        var type = await db.Types.AsNoTracking().FirstOrDefaultAsync(t => t.Code == HrRequestTypes.Training, ct);
+        var departmentName = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstOrDefaultAsync(ct);
+        var employments = await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct), null, null, 1, ct);
+        if (type is null || departmentName is null || employments.Count == 0) return;
+        var subject = employments[0];
+        var protector = sp.GetRequiredService<IFieldProtector>();
+        var engine = sp.GetRequiredService<IProcessEngine>();
+        var processes = sp.GetRequiredService<ProcessesDbContext>();
+        var time = sp.GetRequiredService<TimeProvider>();
+        var now = time.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+        var r = HrRequest.NewDraft(type, manager, department, departmentName);
+        var json = RequestForms.Canonical(new TrainingForm("Курс «Ефективні переговори» (вигаданий)", "Вигаданий тренінговий центр", "external", today.AddDays(14), today.AddDays(16), null, null));
+        r.SetContent(protector.Protect(json, $"hradmin.hr_request:{r.Id}:payload"), department, departmentName, subject.PersonId, subject.EmploymentId, "", "", null);
+        db.Requests.Add(r);
+        await db.SaveChangesAsync(ct);
+        r.Submit(now, today.AddDays(type.SlaDays), null);
+        await db.SaveChangesAsync(ct);
+        var started = await engine.Start(new ProcessStart(
+            HrAdminProcess.KeyOf(type.Code), HrAdminProcess.SourceModule, r.Id, department, type.DecidePermission, manager, $"Погодити запит: {type.Name}",
+            $"{HrRequestNumber.Format(r.Number)}: {departmentName}", $"/hr-requests/{r.Id}", r.DueOn,
+            new Dictionary<string, string> { ["request_id"] = r.Id.ToString(), ["type"] = type.Code }), ct);
+        r.ProcessStarted(started.RunId, started.Engine, type.Code, type.DecidePermission);
+        await db.SaveChangesAsync(ct);
+        var run = await processes.Runs.FirstAsync(x => x.Id == started.RunId, ct);
+        run.Complete(ProcessOutcomes.Approved, hr, null, now);
+        await processes.SaveChangesAsync(ct);
+        var toggles = sp.GetRequiredService<IFeatureToggles>();
+        var handover = type.Fulfilment == RequestFulfilment.Development && await toggles.IsEnabled("development", ct) && await toggles.IsEnabled("development.hr-requests", ct);
+        r.ApplyOutcome(HrRequestOutcomes.Approved, hr, now, "", false, "", started.RunId, handover);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

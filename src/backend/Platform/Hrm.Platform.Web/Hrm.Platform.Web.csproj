@@ -18,6 +18,7 @@
     <ProjectReference Include="../../Modules/ManagerCabinet/Hrm.Modules.ManagerCabinet/Hrm.Modules.ManagerCabinet.csproj" />
     <ProjectReference Include="../../Modules/Notifications/Hrm.Modules.Notifications/Hrm.Modules.Notifications.csproj" />
     <ProjectReference Include="../../Modules/Onboarding/Hrm.Modules.Onboarding/Hrm.Modules.Onboarding.csproj" />
+    <ProjectReference Include="../../Modules/Development/Hrm.Modules.Development/Hrm.Modules.Development.csproj" />
     <ProjectReference Include="../../Modules/Org/Hrm.Modules.Org/Hrm.Modules.Org.csproj" />
     <ProjectReference Include="../../Modules/Psychology/Hrm.Modules.Psychology/Hrm.Modules.Psychology.csproj" />
     <ProjectReference Include="../../Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />

@@ -19,7 +19,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class HrRequestJobs(
     HrAdminDbContext db, IProcessEngine engine, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, RequestAvailability availability,
-    IEnumerable<IDismissalCaseLookup> dismissalCases, TimeProvider time, ILogger<HrRequestJobs> logger) : IHrRequestJobs
+    IEnumerable<IDismissalCaseLookup> dismissalCases, IEnumerable<ITrainingIntakeLookup> trainingIntakes, TimeProvider time, ILogger<HrRequestJobs> logger) : IHrRequestJobs
 {
     private const int Batch = 100;
 
@@ -78,6 +78,38 @@ internal sealed class HrRequestJobs(
 
         // 4. Погоджене звільнення → справа в Onboarding. Без процесу звільнення чекаємо (подію не губимо), без реалізації порту — нічого.
         done += await Handover(now, ct);
+
+        // 5. Погоджене навчання → запис у Development: повтор втраченої події; вимкнений тогл повертає запит кадровику.
+        done += await TrainingHandover(now, ct);
+        return done;
+    }
+
+    /// <summary>
+    /// Передача погодженого навчання. Тогли ввімкнено: запису в Development немає — повтор події (до <see cref="RequestJobWorker.MaxHandoverRetries"/>),
+    /// далі запит повертається кадровику (<c>handover_failed</c>). Тогли вимкнено: кадровику повертаються лише запити, які Development ще не обробив (запису немає,
+    /// він <c>new</c> чи <c>returned</c>); запит із призначеним курсом лишається за Development — його закриє <c>development-sync</c>.
+    /// </summary>
+    private async Task<int> TrainingHandover(DateTimeOffset now, CancellationToken ct)
+    {
+        var done = 0;
+        var on = await availability.DevelopmentOn(ct);
+        var lookup = trainingIntakes.FirstOrDefault();
+        await foreach (var page in Pages((after, c) => db.Requests.AsNoTracking()
+                           .Where(r => r.Number > after && r.Status == HrRequestStatuses.Approved && r.Handover != null && r.PurgedAt == null)
+                           .OrderBy(r => r.Number).Select(r => new Row(r.Id, r.Number)).Take(Batch).ToListAsync(c), ct))
+        {
+            var intakes = lookup is null ? new Dictionary<Guid, string>() : await lookup.Intakes(page.Select(r => r.Id).ToList(), ct);
+            foreach (var row in page)
+            {
+                var intake = intakes.GetValueOrDefault(row.Id);
+                if (!on)
+                {
+                    if (intake is null or TrainingIntakeStatuses.New or TrainingIntakeStatuses.Returned)
+                        done += await Each(row.Id, (w, c) => w.ReturnTrainingHandover(row.Id, "toggle_off", c), ct);
+                }
+                else if (intake is null) done += await Each(row.Id, (w, c) => w.RetryTrainingHandover(row.Id, now, c), ct);
+            }
+        }
         return done;
     }
 
@@ -110,6 +142,7 @@ internal sealed class HrRequestJobs(
         await foreach (var page in Pages((after, c) => db.Requests.AsNoTracking()
                            .Where(r => r.Number > after
                                        && (r.Status == HrRequestStatuses.Submitted || r.Status == HrRequestStatuses.InApproval || r.Status == HrRequestStatuses.Approved)
+                                       && r.Handover == null
                                        && r.DueOn < today && !db.Events.Any(e => e.RequestId == r.Id && e.Kind == RequestEventKinds.Overdue))
                            .OrderBy(r => r.Number).Select(r => new Row(r.Id, r.Number)).Take(Batch).ToListAsync(c), ct))
             foreach (var row in page) done += await Each(row.Id, (w, c) => w.OverdueOne(row.Id, c), ct);
@@ -261,6 +294,41 @@ internal sealed class RequestJobWorker(
         if (now - last < HandoverPause) return false;
         r.RaiseDismissalHandover();
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandoverRetry, r.Status, r.Status, null, now, new { attempt = retries.Count + 1 }));
+        db.Touch(r);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Запису в Development немає: повтор події (пауза й межа — як у звільнення). Після <see cref="MaxHandoverRetries"/> повторів і ще однієї паузи запит
+    /// повертається кадровику з подією <c>handover_failed</c>: подія не дійшла або Development не прийняв запит (напр., у запиті немає даних форми).
+    /// </summary>
+    public async Task<bool> RetryTrainingHandover(Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id && x.Status == HrRequestStatuses.Approved && x.Handover != null, ct);
+        if (r is null) return false;
+        if (now - (r.HandoverAt ?? r.DecidedAt ?? r.CreatedAt) < HandoverPause) return false;
+        if (r.HandoverAttempts >= MaxHandoverRetries) return await ReturnTrainingHandover(id, "handover_failed", ct);
+        r.RetryTrainingHandover(now);
+        db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandoverRetry, r.Status, r.Status, null, now, new { attempt = r.HandoverAttempts, to = "development" }));
+        db.Touch(r);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Запит знову видно кадровику (вхідна дія <c>hr-requests.fulfil</c>): тогли розвитку вимкнено (<c>handover_returned</c>, причина <c>toggle_off</c>) або
+    /// передача не вдалася (<c>handover_failed</c>).
+    /// </summary>
+    public async Task<bool> ReturnTrainingHandover(Guid id, string reason, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (r is null) return false;
+        var attempts = r.HandoverAttempts;
+        if (!r.ReturnHandover()) return false;
+        var failed = reason == "handover_failed";
+        db.Events.Add(new HrRequestEvent(r.Id, failed ? RequestEventKinds.HandoverFailed : RequestEventKinds.HandoverReturned, r.Status, r.Status, null, time.GetUtcNow(),
+            failed ? (object)new { reason, attempts } : new { reason }));
         db.Touch(r);
         await db.SaveChangesAsync(ct);
         return true;
