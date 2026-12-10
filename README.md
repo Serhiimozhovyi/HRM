@@ -8,6 +8,7 @@ HR-платформа: рекрутинг і ATS, онбординг і офбо
 | [`specs/`](specs/README.md) | вимоги й рішення (BRD, RFC, ADR, SDR, TDD) за процесом `agrichain.specs`; згодом `specs/projects/hrm/` переїде в `agrichainkyiv/agrichain.specs` |
 | [`src/backend/`](src/backend/CLAUDE.md) | .NET 10: модульний моноліт (ADR-0010), хости Web, Worker, Migrator |
 | [`src/frontend/`](src/frontend/CLAUDE.md) | Angular 22: застосунок `talent-os`, дизайн-система `ui`, згенерований клієнт `api` |
+| [`deploy/demo/`](deploy/demo/README.md) | демо всього застосунку в Docker однією командою (для показу, без .NET і Node) |
 | [`deploy/local/`](deploy/local/README.md) | локальний стенд: PostgreSQL, Keycloak (realm `hrm-local`), Mailpit |
 
 Архітектура — [RFC](specs/projects/hrm/initiatives/2026-12-platform-architecture/rfc.md), рішення —

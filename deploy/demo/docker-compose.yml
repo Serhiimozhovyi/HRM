@@ -1,0 +1,129 @@
+# Демо HRM AgriChain однією командою (потрібен лише Docker Desktop):
+#   docker compose -f deploy/demo/docker-compose.yml up -d --build
+# Потім http://localhost:5080 (вхід: hradmin / hradmin-dev, інші користувачі — deploy/local/README.md).
+# Усі паролі й ключі — лише dev-значення стенду Local. Не для PredProd/Prod.
+name: hrm-demo
+
+x-app: &app
+  image: hrm-demo-app
+  environment: &app-env
+    ASPNETCORE_ENVIRONMENT: Local
+    DOTNET_ENVIRONMENT: Local
+    ConnectionStrings__Hrm: Host=postgres;Port=5432;Database=hrm;Username=hrm_app;Password=hrm-app-local-dev
+    ConnectionStrings__HrmPsych: Host=postgres;Port=5432;Database=hrm;Username=hrm_psych;Password=hrm-psych-local-dev
+    ConnectionStrings__HrmMigrator: Host=postgres;Port=5432;Database=hrm;Username=hrm;Password=hrm-local-dev
+    ConnectionStrings__HrmPublic: Host=postgres;Port=5432;Database=hrm;Username=hrm_public;Password=hrm-public-local-dev
+    # Бекенд ходить у Keycloak за іменем сервісу, браузер — на localhost:8080 (KC_HOSTNAME_BACKCHANNEL_DYNAMIC).
+    Auth__Authority: http://keycloak:8080/realms/hrm-local
+    Smtp__Host: mailpit
+    Files__Storage: Disk
+    Files__Disk__Root: /data/files
+    Public__Files__Storage: Disk
+    Public__Files__Disk__Root: /data/files
+    # БД у контейнері (не localhost) застосунок вважає ознакою продакшну: замок AI для персональних даних кандидатів
+    # тримаємо закритим, тож AI-задачі з даними кандидатів у демо не стартують.
+    AiTasks__CandidatePersonalData__Enforce: "true"
+  volumes:
+    - files-data:/data/files
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: hrm
+      POSTGRES_USER: hrm
+      POSTGRES_PASSWORD: hrm-local-dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hrm -d hrm"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.4}
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-local-dev
+      KC_HTTP_PORT: "8080"
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../local/keycloak/hrm-local-realm.json:/opt/keycloak/data/import/hrm-local-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+
+  # Схеми, довідники й демо-сід (LocalSeed), потім вхід для ролей БД застосунку (як ./build.sh up).
+  migrator:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: deploy/demo/Dockerfile
+    restart: "no"
+    working_dir: /app/Migrator
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        dotnet Hrm.Migrator.dll &&
+        PGPASSWORD=hrm-local-dev psql -h postgres -U hrm -d hrm -v ON_ERROR_STOP=1
+        -c "alter role hrm_app login password 'hrm-app-local-dev'"
+        -c "alter role hrm_psych login password 'hrm-psych-local-dev'"
+        -c "alter role hrm_public login password 'hrm-public-local-dev'"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *app
+    working_dir: /app/Web
+    command: ["dotnet", "Hrm.Web.dll"]
+    environment:
+      <<: *app-env
+      Urls: http://+:5080
+      ASPNETCORE_WEBROOT: /app/www/talent-os
+    ports:
+      - "5080:5080"
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
+  public:
+    <<: *app
+    working_dir: /app/Public
+    command: ["dotnet", "Hrm.Public.dll"]
+    environment:
+      <<: *app-env
+      Public__Urls: http://+:5090
+      ASPNETCORE_WEBROOT: /app/www/candidate-portal
+    ports:
+      - "5090:5090"
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    working_dir: /app/Worker
+    command: ["dotnet", "Hrm.Worker.dll"]
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+
+volumes:
+  postgres-data:
+  files-data:
