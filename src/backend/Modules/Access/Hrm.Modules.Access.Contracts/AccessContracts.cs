@@ -7,6 +7,12 @@ public interface IAccessDirectory
     /// <summary>Користувачі з роллю, чия область видимості охоплює підрозділ.</summary>
     Task<IReadOnlyList<UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Активні користувачі, чия роль дає дозвіл <paramref name="permission"/> і чия область видимості охоплює підрозділ
+    /// (кандидати на погодження запиту: збіг із <c>IDataScope</c> тих самих призначень).
+    /// </summary>
+    Task<IReadOnlyList<UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default);
+
     /// <summary>Імена й email користувачів за ідентифікаторами (відсутні в результаті пропускаються).</summary>
     Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default);
 

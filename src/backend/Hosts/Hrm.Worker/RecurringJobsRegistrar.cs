@@ -35,6 +35,10 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         // Відсутності (порт IAbsenceSource): синхронізація кожні 2 години за Києвом, ретенція 24 міс щодня о 03:50.
         jobs.AddOrUpdate<AbsenceSyncJob>("absence-sync", j => j.Run(CancellationToken.None), "0 */2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<AbsenceRetentionJob>("absence-retention", j => j.Run(CancellationToken.None), "50 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Запити керівника до HR: синхронізація з Processes кожні 5 хвилин, щоденні задачі о 07:00 за Києвом; повтор запусків BPMS кожні 5 хвилин.
+        jobs.AddOrUpdate<HrRequestSyncJob>("hr-requests-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
+        jobs.AddOrUpdate<HrRequestDailyJob>("hr-requests-daily", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<ProcessSyncJob>("processes-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         return Task.CompletedTask;
     }
 

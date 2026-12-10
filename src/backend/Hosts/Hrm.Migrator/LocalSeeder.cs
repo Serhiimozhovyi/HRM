@@ -2,6 +2,11 @@ using Hrm.Modules.Access.Domain;
 using Hrm.Modules.AiTasks.Domain;
 using Hrm.Modules.AiTasks.Infrastructure;
 using Hrm.Modules.Files;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.HrAdmin.Domain;
+using Hrm.Modules.HrAdmin.Infrastructure;
+using Hrm.Modules.Processes.Contracts;
+using Hrm.Modules.Processes.Infrastructure;
 using Hrm.Modules.ManagerCabinet;
 using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Onboarding.Application;
@@ -76,6 +81,7 @@ internal static class LocalSeeder
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
+        if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
     }
 
@@ -109,6 +115,59 @@ internal static class LocalSeeder
             if (separated) c.Separate(items.Count);
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Чотири вигадані запити «Інше питання до HR» від «Керівника Тестового» (чернетка, на погодженні, погоджений, виконаний) без працівників і ПІБ:
+    /// лише підрозділ. Погодження рішенням «Кадровика Тестового». Ідемпотентно (якщо запити вже є, нічого не робить).
+    /// </summary>
+    private static async Task SeedHrRequests(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<HrAdminDbContext>();
+        if (await db.Requests.AnyAsync(ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
+        var type = await db.Types.AsNoTracking().FirstOrDefaultAsync(t => t.Code == HrRequestTypes.HrQuestion, ct);
+        var departmentName = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstOrDefaultAsync(ct);
+        if (type is null || departmentName is null) return;
+        var protector = sp.GetRequiredService<IFieldProtector>();
+        var engine = sp.GetRequiredService<IProcessEngine>();
+        var processes = sp.GetRequiredService<ProcessesDbContext>();
+        var time = sp.GetRequiredService<TimeProvider>();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+        foreach (var (text, stage) in new[]
+                 {
+                     ("Потрібна довідка про робочий графік відділу.", "draft"), ("Уточніть порядок оформлення відпусток у відділі.", "in_approval"),
+                     ("Потрібен приклад оформлення наказу про відрядження.", "approved"), ("Чи є шаблон заяви на матеріальну допомогу?", "done")
+                 })
+        {
+            var r = HrRequest.NewDraft(type, manager, department, departmentName);
+            var json = RequestForms.Canonical(new HrQuestionForm("documents", text));
+            r.SetContent(protector.Protect(json, $"hradmin.hr_request:{r.Id}:payload"), department, departmentName, null, null, "", "", null);
+            db.Requests.Add(r);
+            await db.SaveChangesAsync(ct);
+            if (stage == "draft") continue;
+
+            var now = time.GetUtcNow();
+            r.Submit(now, today.AddDays(type.SlaDays), null);
+            await db.SaveChangesAsync(ct);
+            var started = await engine.Start(new ProcessStart(
+                HrAdminProcess.KeyOf(type.Code), HrAdminProcess.SourceModule, r.Id, department, type.DecidePermission, manager, $"Погодити запит: {type.Name}",
+                $"{HrRequestNumber.Format(r.Number)}: {departmentName}", $"/hr-requests/{r.Id}", r.DueOn,
+                new Dictionary<string, string> { ["request_id"] = r.Id.ToString(), ["type"] = type.Code }), ct);
+            r.ProcessStarted(started.RunId, started.Engine, type.Code, type.DecidePermission);
+            await db.SaveChangesAsync(ct);
+            if (stage == "in_approval") continue;
+
+            var run = await processes.Runs.FirstAsync(x => x.Id == started.RunId, ct);
+            run.Complete(ProcessOutcomes.Approved, hr, null, now);
+            await processes.SaveChangesAsync(ct);
+            r.ApplyOutcome(HrRequestOutcomes.Approved, hr, now, "", false, "", started.RunId);
+            if (stage == "done") r.MarkDone(hr, now, "");
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     /// <summary>
@@ -289,7 +348,8 @@ internal static class LocalSeeder
         {
             // Антивірус потребує окремого контейнера ClamAV (профіль antivirus): його вмикають свідомо.
             // Плинність у кабінеті керівника вимкнена за замовчуванням і в Local (вмикається свідомо після погодження показника).
-            var enable = f.Key != FilesModule.AntivirusFeature.Key && f.Key != ManagerCabinetModule.TurnoverFeature.Key;
+            // AI BPMS у Local лише через клієнта-заглушку (Processes:Bpms:Client = Stub): без свідомого вмикання погодження ручне.
+            var enable = f.Key != FilesModule.AntivirusFeature.Key && f.Key != ManagerCabinetModule.TurnoverFeature.Key && f.Key != ProcessesFeatureKeys.Bpms;
             if (rows.TryGetValue(f.Key, out var row)) { if (enable) row.SetEnabled(true); }
             else db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enable));
         }

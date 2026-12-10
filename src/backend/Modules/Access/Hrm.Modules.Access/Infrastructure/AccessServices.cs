@@ -104,6 +104,29 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default)
+    {
+        var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();
+        var enterprise = (await org.GetEnterpriseDepartments(departmentId, ct)).ToHashSet();
+
+        var rows = await db.RoleAssignments.AsNoTracking()
+            .Join(db.RolePermissions.Where(p => p.PermissionCode == permission), a => a.RoleId, p => p.RoleId, (a, _) => a)
+            .Join(db.Users.Where(u => u.IsActive), a => a.UserId, u => u.Id, (a, u) => new { a.Scope, a.RootDepartmentId, u.Id, u.Name, u.Email })
+            .ToListAsync(ct);
+
+        return rows
+            .Where(r => r.Scope switch
+            {
+                ScopeKind.All => true,
+                ScopeKind.Subtree => r.RootDepartmentId is { } root && ancestors.Contains(root),
+                ScopeKind.Enterprise => r.RootDepartmentId is { } root && enterprise.Contains(root),
+                _ => false
+            })
+            .Select(r => new UserRef(r.Id, r.Name, r.Email))
+            .DistinctBy(u => u.UserId)
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default)
     {
         var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();

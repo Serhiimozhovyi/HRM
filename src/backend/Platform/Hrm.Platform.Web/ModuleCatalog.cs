@@ -3,10 +3,12 @@ using Hrm.Modules.AiTasks;
 using Hrm.Modules.Audit;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.Files;
+using Hrm.Modules.HrAdmin;
 using Hrm.Modules.ManagerCabinet;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Onboarding;
 using Hrm.Modules.Org;
+using Hrm.Modules.Processes;
 using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Settings;
@@ -30,9 +32,12 @@ public static class ModuleCatalog
         new FilesModule(),
         new NotificationsModule(),
         new AiTasksModule(),
+        new ProcessesModule(),
         new RecruitingModule(),
         new CandidatePortalModule(),
         new PsychologyModule(),
+        // HR Admin перед Onboarding: Onboarding підписується на hr-requests.dismissal-approved.
+        new HrAdminModule(),
         new OnboardingModule(),
         // Останній: лише читає дані модулів вище, власних міграцій немає.
         new ManagerCabinetModule()

@@ -1,8 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ManagerCabinetService, ManagerTeamMemberDto, TeamDepartmentDto, VacantSlotDto } from 'api';
 import { UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField } from 'ui';
+import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { PERMISSIONS } from '../../core/permissions';
 import { ABSENCE_STYLES, MANAGER_STYLES, ManagerScope, absenceKind, rate, years } from './manager-common';
 
 interface TreeRow { d: TeamDepartmentDto; depth: number }
@@ -13,7 +16,7 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
  */
 @Component({
   selector: 'app-manager-team',
-  imports: [TranslocoPipe, UiDataTable, UiCell, UiFormField, UiEmptyState, KyivDatePipe],
+  imports: [TranslocoPipe, UiDataTable, UiCell, UiFormField, UiEmptyState, KyivDatePipe, RouterLink, HasPermissionDirective],
   template: `
     <div class="layout">
       <aside class="card tree" data-test="team-tree" [attr.aria-label]="'manager.team.tree' | transloco">
@@ -46,6 +49,9 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
           </ng-template>
           <ng-template uiCell="startDate" let-row>{{ $any(row).startDate | kyivDate }}</ng-template>
           <ng-template uiCell="tenureYears" let-row>{{ years($any(row).tenureYears) }}</ng-template>
+          <ng-template uiCell="actions" let-row>
+            <a *hasPermission="perms.hrRequestCreate" routerLink="/hr-requests/new" [queryParams]="{ personId: $any(row).personId, search: $any(row).fullName }" data-test="hr-request-for">{{ 'manager.team.hrRequest' | transloco }}</a>
+          </ng-template>
         </ui-data-table>
 
         @if (vacant().length > 0) {
@@ -89,6 +95,7 @@ export class ManagerTeam {
   protected readonly absenceKind = absenceKind;
   protected readonly years = years;
   protected readonly rate = rate;
+  protected readonly perms = PERMISSIONS;
 
   protected readonly people = signal<ManagerTeamMemberDto[]>([]);
   protected readonly vacant = signal<VacantSlotDto[]>([]);
@@ -109,6 +116,7 @@ export class ManagerTeam {
       { key: 'departmentName', header: t('department') },
       { key: 'startDate', header: t('start'), mono: true },
       { key: 'tenureYears', header: t('tenure'), mono: true },
+      { key: 'actions', header: t('actions') },
     ];
   })();
 

@@ -61,6 +61,7 @@ const KIND_LABELS = new Set([
   'recruiting.manager-decision', 'recruiting.requisition-approval', 'onboarding.task-approval', 'onboarding.task',
   'onboarding.checkpoint-form', 'onboarding.probation-decision',
   'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
+  'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted',
 ]);
 
 /** Вакансії області з воронкою за етапами. */

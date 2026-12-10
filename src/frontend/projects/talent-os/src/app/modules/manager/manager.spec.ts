@@ -335,3 +335,16 @@ describe('Dashboard — картка кабінету', () => {
     expect(q(off.el, '[data-test="home-manager"]')).toBeNull();
   });
 });
+
+describe('ManagerTeam: запит щодо працівника', () => {
+  it('посилання «Запит щодо працівника…» лише з дозволом на створення; веде на форму з personId', async () => {
+    const api = { getManagerScope: () => of(scopeFx()), getManagerTeam: () => of(teamFx(2)) };
+    const without = await mount(ManagerTeam, api);
+    expect(all(without.el, '[data-test="hr-request-for"]').length).toBe(0);
+    TestBed.resetTestingModule();
+    const { el } = await mount(ManagerTeam, api, ['manager.cabinet.read', 'manager.team.read', 'hradmin.request.create']);
+    const links = all(el, '[data-test="hr-request-for"]');
+    expect(links.length).toBe(2);
+    expect(links[0].getAttribute('href')).toContain('/hr-requests/new?personId=');
+  });
+});

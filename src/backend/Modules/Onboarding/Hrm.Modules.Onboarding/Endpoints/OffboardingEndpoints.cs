@@ -29,8 +29,8 @@ internal static class OffboardingEndpoints
         var module = OnboardingModule.ModuleFeature.Key;
         var feature = OnboardingModule.OffboardingFeature.Key;
 
-        g.MapGet("/cases", (string? status, Guid? departmentId, DateOnly? from, DateOnly? to, bool? overdue, string? cursor, int? limit, IDispatcher d, CancellationToken ct) =>
-                d.Query(new ListExitCasesQuery(status, departmentId, from, to, overdue, cursor, limit ?? 25), ct))
+        g.MapGet("/cases", (string? status, Guid? departmentId, DateOnly? from, DateOnly? to, bool? overdue, string? cursor, int? limit, Guid? requestId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListExitCasesQuery(status, departmentId, from, to, overdue, cursor, limit ?? 25, requestId), ct))
             .WithName("listExitCases").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseRead);
 
         g.MapPost("/cases", async (CreateExitCaseRequest body, IDispatcher d, CancellationToken ct) =>

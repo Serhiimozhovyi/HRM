@@ -17,6 +17,7 @@ export interface ListExitCases$Params {
   overdue?: boolean;
   cursor?: string;
   limit?: (number | string);
+  requestId?: string;
 }
 
 export function listExitCases(http: HttpClient, rootUrl: string, params?: ListExitCases$Params, context?: HttpContext): Observable<StrictHttpResponse<PageOfExitListItemDto>> {
@@ -29,6 +30,7 @@ export function listExitCases(http: HttpClient, rootUrl: string, params?: ListEx
     rb.query('overdue', params.overdue, {});
     rb.query('cursor', params.cursor, {});
     rb.query('limit', params.limit, {});
+    rb.query('requestId', params.requestId, {});
   }
 
   return http.request(

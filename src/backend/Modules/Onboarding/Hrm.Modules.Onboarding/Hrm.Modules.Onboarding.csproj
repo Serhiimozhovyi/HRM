@@ -8,6 +8,7 @@
     <ProjectReference Include="../../Files/Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
     <ProjectReference Include="../../CandidatePortal/Hrm.Modules.CandidatePortal.Contracts/Hrm.Modules.CandidatePortal.Contracts.csproj" />
     <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+    <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

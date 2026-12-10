@@ -127,6 +127,9 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             // Одна активна справа на трудові відносини й на справу адаптації.
             b.HasIndex(x => x.EmploymentId).IsUnique().HasFilter("employment_id is not null and status in ('in_progress', 'separated')");
             b.HasIndex(x => x.OnboardingCaseId).IsUnique().HasFilter("onboarding_case_id is not null and status in ('in_progress', 'separated', 'closed')");
+            // Один запит HR — одна справа (ідемпотентність обробника hr-requests.dismissal-approved).
+            b.Property(x => x.LinkedRequestNumber).HasMaxLength(16);
+            b.HasIndex(x => x.RequestId).IsUnique().HasFilter("request_id is not null");
             b.HasIndex(x => x.DepartmentId);
             b.HasIndex(x => x.Status);
             b.HasIndex(x => x.LastDay);

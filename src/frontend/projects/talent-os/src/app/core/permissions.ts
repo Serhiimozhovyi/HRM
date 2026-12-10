@@ -60,6 +60,13 @@ export const PERMISSIONS = {
   managerCabinetRead: 'manager.cabinet.read',
   managerTeamRead: 'manager.team.read',
   managerAbsenceRead: 'manager.absence.read',
+  hrRequestCreate: 'hradmin.request.create',
+  hrRequestRead: 'hradmin.request.read',
+  hrRequestHandle: 'hradmin.request.handle',
+  hrRequestDecide: 'hradmin.request.decide',
+  hrRequestDecidePay: 'hradmin.request.decide-pay',
+  hrRequestDecideDevelopment: 'hradmin.request.decide-development',
+  processRunManage: 'processes.run.manage',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
 } as const;
