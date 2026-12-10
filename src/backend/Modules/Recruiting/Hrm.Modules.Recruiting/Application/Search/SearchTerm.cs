@@ -19,7 +19,8 @@ public static partial class SearchTermParser
 {
     public const int MinLength = 3;
 
-    [GeneratedRegex(@"^(?<p>[КкKkНнNnHh#])?\s*-?\s*(?<d>\d{1,7})$")]
+    // [0-9], а не \d: \d у .NET збігається й з іншими цифрами Unicode («١٢٣»), і long.Parse тоді впав би з 500.
+    [GeneratedRegex(@"^(?<p>[КкKkНнNnHh#])?\s*-?\s*(?<d>[0-9]{1,7})$")]
     private static partial Regex NumberPattern();
 
     /// <summary>

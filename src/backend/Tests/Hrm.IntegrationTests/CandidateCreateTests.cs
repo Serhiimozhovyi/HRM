@@ -105,4 +105,55 @@ public class CandidateCreateTests(HrmFixture fx)
         (await loser.Code()).ShouldBe("candidate_exists");
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.candidate_identity where kind = 'email' and value = '{email}'")).ShouldBe(1);
     }
+
+    /// <summary>
+    /// Детермінована гонка: конкурент уставив той самий email у незакомічену транзакцію. Перевірка дубліката запиту його не бачить,
+    /// вставка запиту чекає на унікальному індексі, а після коміту конкурента отримує порушення ux_candidate_identity_email_phone;
+    /// обробник очищає контекст, повторює перевірку й відповідає candidate_exists з id конкурента (автор бачить свого кандидата).
+    /// </summary>
+    [Fact]
+    public async Task A_unique_index_conflict_after_the_duplicate_check_is_retried_and_answers_candidate_exists()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var email = $"interleave.{s.Tag}@example.test";
+        var rival = Guid.CreateVersion7();
+        await using var connection = new Npgsql.NpgsqlConnection(fx.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var insert = new Npgsql.NpgsqlCommand("""
+            insert into recruit.candidate (id, full_name, email, phones, city, source_id, consent_given_on, created_at, created_by)
+            values (@id, @name, @email, array[]::text[], null, (select id from recruit.candidate_source where code = 'work.ua'), date '2026-12-01', now(), @author);
+            insert into recruit.candidate_identity (id, candidate_id, kind, value, created_at, created_by)
+            values (gen_random_uuid(), @id, 'email', @email, now(), @author);
+            """, connection, transaction))
+        {
+            insert.Parameters.AddWithValue("id", rival);
+            insert.Parameters.AddWithValue("name", $"Конкурент{s.Tag}");
+            insert.Parameters.AddWithValue("email", email);
+            insert.Parameters.AddWithValue("author", s.RecruiterEastUser.Id);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var request = s.RecruiterEast.Post($"{Api}/candidates", Body($"Перехоплений{s.Tag}", email));
+        // Чекаємо, доки вставка запиту стане в чергу на блокуванні індексу (перевірку дубліката вона вже пройшла).
+        var waiting = 0;
+        for (var i = 0; i < 200 && waiting == 0 && !request.IsCompleted; i++)
+        {
+            await Task.Delay(50);
+            waiting = await fx.Sql<int>("""
+                select count(*)::int as "Value" from pg_stat_activity
+                where wait_event_type = 'Lock' and query ilike '%insert into recruit.candidate_identity%'
+                """);
+        }
+        waiting.ShouldBeGreaterThan(0, "запит мав чекати на унікальному індексі");
+        await transaction.CommitAsync();
+
+        var response = await request;
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        problem["code"]!.GetValue<string>().ShouldBe("candidate_exists");
+        problem["existingCandidateId"]!.GetValue<Guid>().ShouldBe(rival);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.candidate_identity where kind = 'email' and value = '{email}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.candidate where full_name = 'Перехоплений{s.Tag}'")).ShouldBe(0);
+    }
 }

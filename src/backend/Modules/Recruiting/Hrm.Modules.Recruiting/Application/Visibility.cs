@@ -41,14 +41,20 @@ internal sealed class Visibility(RecruitingDbContext db, IDataScope scope, ICurr
         return query.Where(a => ids.Contains(a.DepartmentId) || (me != null && a.CreatedBy == me));
     }
 
-    /// <summary>Видимі вакансії дозволу (підписи фасетів і перевірка <c>vacancyIds</c> фільтра).</summary>
+    /// <summary>
+    /// Вакансії, які пошук може назвати й прийняти у фільтрі <c>vacancyIds</c>: вакансії підрозділів дозволу плюс вакансії видимих
+    /// наймів (<see cref="Applications"/>). Для області «своє» це вакансії власних наймів, навіть у чужому підрозділі: фільтр і
+    /// фасет мусять бачити ті самі вакансії, що й список.
+    /// </summary>
     public async Task<IQueryable<Vacancy>> Vacancies(string permission, CancellationToken ct)
     {
         var allowed = await scope.DepartmentIds(permission, ct);
         IQueryable<Vacancy> query = db.Vacancies.AsNoTracking();
         if (allowed.Unrestricted) return query;
         var ids = allowed.DepartmentIds.ToList();
-        return query.Where(v => ids.Contains(v.DepartmentId));
+        var me = allowed.Own ? user.UserId : null;
+        return query.Where(v => ids.Contains(v.DepartmentId)
+                                || (me != null && db.Applications.Any(a => a.VacancyId == v.Id && a.CreatedBy == me)));
     }
 
     public async Task<Candidate> Candidate(Guid id, string permission, CancellationToken ct) =>

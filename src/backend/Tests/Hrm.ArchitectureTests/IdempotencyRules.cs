@@ -4,6 +4,7 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Hrm.Platform.Web;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
@@ -23,7 +24,7 @@ public class IdempotencyRules
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
         var marked = Endpoints(factory).Where(e => e.Metadata.GetMetadata<IdempotencyMetadata>() is not null).ToList();
 
-        marked.Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList().ShouldBe(["createCandidate"]);
+        marked.Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList().ShouldBe(["applyCandidate", "applyCandidateByContact", "createCandidate"]);
         foreach (var endpoint in marked)
         {
             var path = endpoint.RoutePattern.RawText!;
@@ -47,8 +48,35 @@ public class IdempotencyRules
         }
     }
 
+    /// <summary>
+    /// Виконує конвеєр ендпоінта без БД і автентифікації: фільтр групи Recruiting (no-store) стоїть першим і ставить заголовок до
+    /// перевірок прав і тоглів, тож заголовок видно, навіть якщо далі запит падає.
+    /// </summary>
+    private sealed class HasBody : Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature
+    {
+        public bool CanHaveBody => true;
+    }
+
+    private static async Task<string?> CacheControlOf(WebApplicationFactory<Program> factory, RouteEndpoint endpoint)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        http.Request.Method = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods[0];
+        http.Request.ContentType = "application/json";
+        http.Request.Body = new MemoryStream("{}"u8.ToArray());
+        http.Request.ContentLength = 2;
+        http.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>(new HasBody());
+        http.Response.Body = new MemoryStream();
+        foreach (var parameter in endpoint.RoutePattern.Parameters)
+            http.Request.RouteValues[parameter.Name] = Guid.NewGuid().ToString();
+        http.SetEndpoint(endpoint);
+        try { await endpoint.RequestDelegate!(http); }
+        catch (Exception) { /* без БД і користувача обробник падає; заголовок уже стоїть */ }
+        return http.Response.Headers.CacheControl.ToString();
+    }
+
     [Fact]
-    public void Search_and_view_endpoints_have_permission_feature_and_no_store_and_search_is_post_so_the_query_never_reaches_a_url()
+    public async Task Search_and_view_endpoints_have_permission_feature_and_no_store_and_search_is_post_so_the_query_never_reaches_a_url()
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
         var byName = Endpoints(factory).Where(e => e.Metadata.GetMetadata<IEndpointNameMetadata>() is not null)
@@ -60,6 +88,7 @@ public class IdempotencyRules
             var e = byName[name];
             e.Metadata.GetMetadata<RequirePermissionMetadata>().ShouldNotBeNull(name);
             e.Metadata.GetMetadata<RequireFeatureMetadata>().ShouldNotBeNull(name);
+            (await CacheControlOf(factory, e)).ShouldBe("no-store", name);
         }
         byName["searchCandidates"].Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ShouldBe(["POST"]);
         byName["searchCandidates"].RoutePattern.Parameters.ShouldBeEmpty("ПІБ, email чи телефон не ходять у URL");

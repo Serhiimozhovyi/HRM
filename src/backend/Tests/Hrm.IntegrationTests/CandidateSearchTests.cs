@@ -203,8 +203,11 @@ public class CandidateSearchTests(HrmFixture fx)
             result.Ids().ShouldBeEmpty();
             result["total"]!.GetValue<int>().ShouldBe(0);
         }
-        // Номер й UUID чужого кандидата теж нічого не розкривають.
+        // Номер й UUID чужого кандидата теж нічого не розкривають (а своїм номером кандидат знаходиться — перевірка не порожня).
         (await s.RecruiterEast.IdsOf(q: westCandidate.ToString())).ShouldBeEmpty();
+        var westNumber = await fx.Sql<long>($"select number as \"Value\" from recruit.candidate where id = '{westCandidate}'");
+        (await s.RecruiterEast.IdsOf(q: $"К-{westNumber}")).ShouldBeEmpty();
+        (await s.RecruiterWest.IdsOf(q: $"К-{westNumber}")).ShouldBe([westCandidate]);
         // Facets і total бачать лише область користувача.
         var east2 = await s.RecruiterEast.Search(new { include = new[] { "total", "facets" } });
         east2["total"]!.GetValue<int>().ShouldBe(1);

@@ -35,7 +35,7 @@ internal sealed class SearchCandidatesValidator : AbstractValidator<SearchCandid
 }
 
 internal sealed class SearchCandidatesHandler(
-    CandidateSearchEngine engine, SavedViewStore views, RecruitingDbContext db, ISettings settings)
+    CandidateSearchEngine engine, SavedViewStore views, RecruitingDbContext db, ISettings settings, SearchBudgets budgets)
     : IQueryHandler<SearchCandidatesQuery, CandidateSearchResult>
 {
     private static string FieldName(SortField f) => f switch
@@ -54,7 +54,7 @@ internal sealed class SearchCandidatesHandler(
         // Вид — база: фільтр і сортування з тіла перекривають його цілком.
         var view = request.ViewId is { } viewId ? await views.Resolve(viewId, ct) : null;
         var plan = await engine.Plan(request.Filter ?? view?.Filter, term, ct);
-        var sort = request.Sort ?? view?.Sort ?? SystemViews.DefaultSort;
+        var sort = (request.Sort ?? view?.Sort ?? SystemViews.DefaultSort).Resolved();
         var include = request.Include ?? [];
 
         var hash = CandidateCursor.HashOf(JsonSerializer.Serialize(new
@@ -85,11 +85,25 @@ internal sealed class SearchCandidatesHandler(
         string Cursor(CandidateSearchEngine.Row row, string direction) => new CandidateCursor(field, direction, KeyOf(row, sort.Field), row.Id, hash).Encode();
 
         var items = await ToItems(plan, rows, ct);
-        int? total = include.Contains("total") ? await engine.Count(plan, ct) : null;
-        var facets = include.Contains("facets")
-            ? await engine.Facets(plan, await settings.Get(SearchSettings.FacetOptionsMax, SearchSettings.DefaultFacetOptionsMax, ct), ct)
-            : null;
-        return new CandidateSearchResult(items, Next(), Prev(), total, facets);
+
+        // Кількість і фасети — у межах бюджету: сторінка рядків повертається завжди, а те, що не вклалось, стає null з прапорцем.
+        int? total = null;
+        var totalTimedOut = false;
+        if (include.Contains("total"))
+        {
+            var (count, timedOut) = await QueryBudget.Run(db, new Deadline(budgets.Total), null,
+                async _ => (int?)await engine.Count(plan, ct), ct);
+            (total, totalTimedOut) = (count, timedOut);
+        }
+        List<FacetDto>? facets = null;
+        var facetsTimedOut = false;
+        if (include.Contains("facets"))
+        {
+            var maxOptions = await settings.Get(SearchSettings.FacetOptionsMax, SearchSettings.DefaultFacetOptionsMax, ct);
+            (facets, facetsTimedOut) = await QueryBudget.Run(db, new Deadline(budgets.Facets), null,
+                arm => engine.Facets(plan, maxOptions, arm, ct), ct);
+        }
+        return new CandidateSearchResult(items, Next(), Prev(), total, facets, totalTimedOut, facetsTimedOut);
     }
 
     private static string? KeyOf(CandidateSearchEngine.Row row, SortField field) => field switch

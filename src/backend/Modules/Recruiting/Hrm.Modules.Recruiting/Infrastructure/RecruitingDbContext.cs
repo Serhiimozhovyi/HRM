@@ -218,7 +218,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.FilterJson).HasColumnName("filter").HasColumnType("jsonb");
             b.Property(x => x.SortJson).HasColumnName("sort").HasColumnType("jsonb");
             b.Property(x => x.ColumnsJson).HasColumnName("columns").HasColumnType("jsonb");
-            b.HasIndex(x => new { x.OwnerUserId, x.ListKey, x.Name }).IsUnique().HasDatabaseName("ux_saved_view_owner_list_name");
+            // Унікальність назви без урахування регістру — індекс за виразом lower(name) (ux_saved_view_owner_list_lower_name), який
+            // EF не моделює: його створює міграція SavedViewNameIgnoreCase сирим SQL.
             b.HasIndex(x => new { x.OwnerUserId, x.ListKey }).IsUnique().HasFilter("is_default").HasDatabaseName("ux_saved_view_default");
         });
         modelBuilder.Entity<VacancyPublication>(b =>

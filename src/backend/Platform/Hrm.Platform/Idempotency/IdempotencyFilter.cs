@@ -6,6 +6,7 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Hrm.Platform.Idempotency;
@@ -34,6 +35,21 @@ public static class IdempotencyEndpointExtensions
     }
 }
 
+public static class IdempotencyActor
+{
+    /// <summary>
+    /// Простір ключів — виконавець: <c>user:&lt;id&gt;</c> або <c>agent:&lt;clientId&gt;:task:&lt;taskId&gt;</c>. Задача AI входить у
+    /// простір агента: один клієнт виконує задачі різних користувачів, і однаковий ключ двох задач не повинен віддати чужу відповідь.
+    /// </summary>
+    public static string? Of(ICurrentActor current) => current switch
+    {
+        { AgentClientId: { } agent, AiTaskId: { } task } => $"agent:{agent}:task:{task}",
+        { AgentClientId: { } agent } => $"agent:{agent}",
+        { UserId: { } user } => $"user:{user}",
+        _ => null
+    };
+}
+
 internal sealed partial class IdempotencyFilter(bool required)
 {
     /// <summary>Більшу відповідь не зберігаємо (бронь знімається): ліміт ADR-0019.</summary>
@@ -57,8 +73,7 @@ internal sealed partial class IdempotencyFilter(bool required)
             throw new AppException("idempotency_key_invalid", "Idempotency-Key має містити від 1 до 64 символів: літери, цифри, «-» і «_».", 400);
 
         var services = http.RequestServices;
-        var current = services.GetRequiredService<ICurrentActor>();
-        var actor = current.AgentClientId is { } agent ? $"agent:{agent}" : current.UserId is { } user ? $"user:{user}" : null;
+        var actor = IdempotencyActor.Of(services.GetRequiredService<ICurrentActor>());
         if (actor is null) return await next(ctx);
 
         var endpoint = http.GetEndpoint();
@@ -85,14 +100,26 @@ internal sealed partial class IdempotencyFilter(bool required)
                 return new ReplayResult(reservation.Stored!);
         }
 
+        // Обрив з'єднання клієнтом не скасовує обробник: інакше коміт уже відбувся б, а побудова відповіді впала б, бронь знялася б,
+        // і повтор з тим самим ключем отримав би 409 «уже існує» замість збереженої 201. Обробник доходить до кінця, відповідь
+        // зберігається, повтор її віддає. Скасовує обробник лише зупинка застосунку.
+        var aborted = http.RequestAborted;
+        var handlerToken = services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
+        DetachFromClientAbort(ctx, handlerToken);
         try
         {
             var result = await next(ctx);
-            return await Finish(http, store, reservation.Id, result);
+            return await Finish(http, store, reservation.Id, result, aborted);
         }
         catch (AppException app) when (app.Status is StatusCodes.Status409Conflict or StatusCodes.Status422UnprocessableEntity)
         {
             await StoreProblem(http, store, reservation.Id, app);
+            throw;
+        }
+        catch (OperationCanceledException) when (aborted.IsCancellationRequested || handlerToken.IsCancellationRequested)
+        {
+            // Скасування (обрив з'єднання, якщо обробник усе ж читав його токен, чи зупинка процесу): обробник міг уже закомітити.
+            // Бронь не знімаємо: після locked_until її забере повтор, а природний захист ендпоінта (ADR-0019, п. 7) не дасть дубля.
             throw;
         }
         catch
@@ -101,6 +128,17 @@ internal sealed partial class IdempotencyFilter(bool required)
             await store.Release(reservation.Id, CancellationToken.None);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Замінює токен скасування в аргументах обробника (і <c>HttpContext.RequestAborted</c>) на токен, не пов'язаний з обривом
+    /// з'єднання. Аргументи фільтра читає сам обробник мінімального API, тож заміна діє на весь його виклик.
+    /// </summary>
+    private static void DetachFromClientAbort(EndpointFilterInvocationContext ctx, CancellationToken token)
+    {
+        for (var i = 0; i < ctx.Arguments.Count; i++)
+            if (ctx.Arguments[i] is CancellationToken) ctx.Arguments[i] = token;
+        ctx.HttpContext.RequestAborted = token;
     }
 
     private static System.Text.Json.Nodes.JsonNode? Body(EndpointFilterInvocationContext ctx, Endpoint? endpoint, IServiceProvider services)
@@ -113,7 +151,7 @@ internal sealed partial class IdempotencyFilter(bool required)
         return JsonSerializer.SerializeToNode(argument, argument.GetType(), options);
     }
 
-    private static async Task<object?> Finish(HttpContext http, IIdempotencyStore store, Guid id, object? result)
+    private static async Task<object?> Finish(HttpContext http, IIdempotencyStore store, Guid id, object? result, CancellationToken aborted)
     {
         IResult executable = result switch
         {
@@ -141,8 +179,11 @@ internal sealed partial class IdempotencyFilter(bool required)
         else
             await store.Release(id, CancellationToken.None);
 
+        // Відповідь уже збережено: обрив з'єднання тут нічого не змінює (повтор отримає збережене).
+        http.RequestAborted = aborted;
+        if (aborted.IsCancellationRequested) return Results.Empty;
         buffer.Position = 0;
-        await buffer.CopyToAsync(original, http.RequestAborted);
+        await buffer.CopyToAsync(original, aborted);
         return Results.Empty;
     }
 

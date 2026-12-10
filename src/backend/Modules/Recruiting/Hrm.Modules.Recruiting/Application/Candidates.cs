@@ -112,7 +112,9 @@ internal sealed class CreateCandidateHandler(RecruitingDbContext db, Visibility 
                 db.ChangeTracker.Clear();
                 continue;
             }
-            return await views.Build(candidate, ct);
+            // Після коміту відповідь будується без токена запиту: кандидата вже створено, і скасування тут дало б помилку замість 201
+            // (ідемпотентний повтор тоді не отримав би збереженої відповіді).
+            return await views.Build(candidate, CancellationToken.None);
         }
     }
 

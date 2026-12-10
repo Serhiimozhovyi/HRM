@@ -253,8 +253,10 @@ internal sealed class CandidateSearchEngine(
     }
 
     /// <summary>
-    /// Рядки після точки курсора в напрямі <paramref name="asc"/> з повним порядком <c>(поле, id)</c>. <c>null</c> у
-    /// <c>nextDueAt</c> стоїть наприкінці при <c>asc</c> і на початку при <c>desc</c> (так само сортує PostgreSQL).
+    /// Рядки після точки курсора в напрямі <paramref name="asc"/> з повним порядком <c>(поле, id)</c>. Умова курсора — порівняння
+    /// рядкових значень <c>(поле, id) &gt; (v, id)</c>: його PostgreSQL бере як межу індексу (<c>ix_candidate_live_name</c>,
+    /// <c>ix_candidate_live_number</c>). <c>null</c> у <c>nextDueAt</c> стоїть наприкінці при <c>asc</c> і на початку при <c>desc</c>
+    /// (так само сортує PostgreSQL); це обчислене поле без індексу, тож для нього умова розписана явно.
     /// </summary>
     public IQueryable<Row> Page(IQueryable<Row> rows, SortField field, bool asc, CandidateCursor? cursor)
     {
@@ -267,36 +269,35 @@ internal sealed class CandidateSearchEngine(
                 return asc ? rows.OrderBy(r => r.Id) : rows.OrderByDescending(r => r.Id);
             case SortField.Number:
             {
-                var n = has ? long.Parse(cursor!.Value ?? throw CandidateCursor.Invalid(), System.Globalization.CultureInfo.InvariantCulture) : 0;
                 if (has)
-                    rows = asc ? rows.Where(r => r.Number > n || (r.Number == n && r.Id.CompareTo(id) > 0))
-                               : rows.Where(r => r.Number < n || (r.Number == n && r.Id.CompareTo(id) < 0));
+                {
+                    var n = cursor!.NumberValue();
+                    rows = asc
+                        ? rows.Where(r => EF.Functions.GreaterThan(ValueTuple.Create(r.Number, r.Id), ValueTuple.Create(n, id)))
+                        : rows.Where(r => EF.Functions.LessThan(ValueTuple.Create(r.Number, r.Id), ValueTuple.Create(n, id)));
+                }
                 return asc ? rows.OrderBy(r => r.Number).ThenBy(r => r.Id) : rows.OrderByDescending(r => r.Number).ThenByDescending(r => r.Id);
             }
             case SortField.FullName:
             {
-                var name = has ? cursor!.Value ?? throw CandidateCursor.Invalid() : "";
                 if (has)
+                {
+                    var name = cursor!.NameValue();
                     rows = asc
-                        ? rows.Where(r => EF.Functions.Collate(r.FullName, NameCollation).CompareTo(name) > 0
-                                          || (r.FullName == name && r.Id.CompareTo(id) > 0))
-                        : rows.Where(r => EF.Functions.Collate(r.FullName, NameCollation).CompareTo(name) < 0
-                                          || (r.FullName == name && r.Id.CompareTo(id) < 0));
+                        ? rows.Where(r => EF.Functions.GreaterThan(
+                            ValueTuple.Create(EF.Functions.Collate(r.FullName, NameCollation), r.Id), ValueTuple.Create(name, id)))
+                        : rows.Where(r => EF.Functions.LessThan(
+                            ValueTuple.Create(EF.Functions.Collate(r.FullName, NameCollation), r.Id), ValueTuple.Create(name, id)));
+                }
                 return asc
                     ? rows.OrderBy(r => EF.Functions.Collate(r.FullName, NameCollation)).ThenBy(r => r.Id)
                     : rows.OrderByDescending(r => EF.Functions.Collate(r.FullName, NameCollation)).ThenByDescending(r => r.Id);
             }
             default:
             {
-                DateTimeOffset? due = null;
-                if (has && cursor!.Value is { } text)
-                {
-                    if (!DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
-                        throw CandidateCursor.Invalid();
-                    due = parsed;
-                }
                 if (has)
                 {
+                    var due = cursor!.DueValue();
                     if (asc)
                         rows = due is { } d
                             ? rows.Where(r => r.NextDue == null || r.NextDue > d || (r.NextDue == d && r.Id.CompareTo(id) > 0))
@@ -313,49 +314,74 @@ internal sealed class CandidateSearchEngine(
 
     // ---- Фасети ----
 
-    public async Task<List<FacetDto>> Facets(SearchPlan p, int maxOptions, CancellationToken ct)
+    /// <summary>
+    /// Лічильники фасетів. <paramref name="arm"/> викликається перед кожним запитом до БД (бюджет часу, <see cref="QueryBudget"/>).
+    /// </summary>
+    public async Task<List<FacetDto>> Facets(SearchPlan p, int maxOptions, Func<Task> arm, CancellationToken ct)
     {
         var facets = new List<FacetDto>();
+        await arm();
         var stageNames = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Name, ct);
 
         // Кандидати без умов найму: умови найму накладає Apps(…, поле) на самі найми, тож найм і кандидат рахуються разом.
         var candidateIds = CandidateLevel(p).Select(c => c.Id);
 
+        await arm();
         var byStage = await Apps(p, "stage").Where(a => candidateIds.Contains(a.CandidateId))
             .GroupBy(a => a.StageCode).Select(g => new { Key = g.Key, Count = g.Select(a => a.CandidateId).Distinct().Count() }).ToListAsync(ct);
         facets.Add(new FacetDto("stage", Options(
             byStage.Select(x => (x.Key, stageNames.GetValueOrDefault(x.Key, x.Key), x.Count)),
             p.Stages, v => v, v => stageNames.GetValueOrDefault(v, v), maxOptions)));
 
+        await arm();
         var byVacancy = await Apps(p, "vacancy").Where(a => candidateIds.Contains(a.CandidateId))
             .GroupBy(a => a.VacancyId).Select(g => new { Key = g.Key, Count = g.Select(a => a.CandidateId).Distinct().Count() }).ToListAsync(ct);
         var vacancyIds = byVacancy.Select(x => x.Key).Concat(p.VacancyIds).Distinct().ToList();
-        var titles = await (await visibility.Vacancies(RecruitingPermissions.CandidateRead, ct))
+        var visibleVacancies = await visibility.Vacancies(RecruitingPermissions.CandidateRead, ct);
+        await arm();
+        var titles = await visibleVacancies
             .Where(v => vacancyIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Title, ct);
         facets.Add(new FacetDto("vacancy", Options(
             byVacancy.Where(x => titles.ContainsKey(x.Key)).Select(x => (x.Key.ToString(), titles[x.Key], x.Count)),
             p.VacancyIds.Select(v => v.ToString()).ToList(), v => v, v => titles.GetValueOrDefault(Guid.Parse(v), ""), maxOptions, skipUnknownSelected: true)));
 
+        await arm();
         var sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => (s.Code, s.Name), ct);
+        await arm();
         var bySource = await Candidates(p, "source").GroupBy(c => c.SourceId).Select(g => new { Key = g.Key, Count = g.Count() }).ToListAsync(ct);
         var sourceNames = sources.Values.ToDictionary(s => s.Code, s => s.Name);
         facets.Add(new FacetDto("source", Options(
             bySource.Where(x => sources.ContainsKey(x.Key)).Select(x => (sources[x.Key].Code, sources[x.Key].Name, x.Count)),
             p.Filter.Sources ?? [], v => v, v => sourceNames.GetValueOrDefault(v, v), maxOptions)));
 
+        await arm();
         var byRecruiter = await Apps(p, "recruiter").Where(a => a.RecruiterId != null && candidateIds.Contains(a.CandidateId))
             .GroupBy(a => a.RecruiterId!.Value).Select(g => new { Key = g.Key, Count = g.Select(a => a.CandidateId).Distinct().Count() }).ToListAsync(ct);
         var selectedRecruiters = p.RecruiterIds.Where(r => r is not null).Select(r => r!.Value).ToList();
-        var userIds = byRecruiter.Select(x => x.Key).Concat(selectedRecruiters).Distinct().ToList();
+        // Підпис отримують лише рекрутери з видимих наймів (і сам користувач): ім'я довільного id з фільтра не розкриваємо,
+        // так само як назву чужої вакансії. Вибраний невідомий рекрутер у фасет не потрапляє.
+        var labelled = byRecruiter.Select(x => x.Key).ToHashSet();
+        if (user.UserId is { } self) labelled.Add(self);
+        var unlabelled = selectedRecruiters.Where(r => !labelled.Contains(r)).ToList();
+        if (unlabelled.Count > 0)
+        {
+            await arm();
+            labelled.UnionWith(await p.VisibleApps.Where(a => a.RecruiterId != null && unlabelled.Contains(a.RecruiterId.Value))
+                .Select(a => a.RecruiterId!.Value).Distinct().ToListAsync(ct));
+        }
+        var userIds = byRecruiter.Select(x => x.Key).Concat(selectedRecruiters.Where(labelled.Contains)).Distinct().ToList();
         var names = userIds.Count == 0 ? [] : (await access.GetUsers(userIds, ct)).ToDictionary(u => u.UserId, u => u.Name);
         facets.Add(new FacetDto("recruiter", Options(
             byRecruiter.Select(x => (x.Key.ToString(), names.GetValueOrDefault(x.Key, "—"), x.Count)),
-            selectedRecruiters.Select(r => r.ToString()).ToList(), v => v, v => names.GetValueOrDefault(Guid.Parse(v), "—"), maxOptions)));
+            selectedRecruiters.Select(r => r.ToString()).ToList(), v => v,
+            v => labelled.Contains(Guid.Parse(v)) ? names.GetValueOrDefault(Guid.Parse(v), "—") : "", maxOptions, skipUnknownSelected: true)));
 
         var now = p.Now;
         var overdueApps = Apps(p, "overdue").Where(a => candidateIds.Contains(a.CandidateId));
+        await arm();
         var overdueCount = await overdueApps.Where(a => a.Status == ApplicationStatus.Active && a.SlaDueAt != null && a.SlaDueAt < now)
             .Select(a => a.CandidateId).Distinct().CountAsync(ct);
+        await arm();
         var onTimeCount = await overdueApps.Where(a => a.Status == ApplicationStatus.Active && (a.SlaDueAt == null || a.SlaDueAt >= now))
             .Select(a => a.CandidateId).Distinct().CountAsync(ct);
         facets.Add(new FacetDto("overdue",

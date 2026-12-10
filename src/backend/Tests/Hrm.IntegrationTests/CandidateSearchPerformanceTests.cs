@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
 namespace Hrm.IntegrationTests;
@@ -86,8 +88,9 @@ public class CandidateSearchPerformanceTests(HrmFixture fx, ITestOutputHelper ou
         await Run(c, "analyze recruit.candidate; analyze recruit.candidate_identity; analyze recruit.application; analyze recruit.vacancy;");
     }
 
-    private async Task Cleanup(NpgsqlConnection c, Guid marker)
+    private async Task Cleanup(NpgsqlConnection c, Guid marker, string tag)
     {
+        await Run(c, "delete from recruit.saved_view where name like @pattern", ("pattern", $"Перф % {tag}"));
         foreach (var table in new[] { "application", "candidate_identity", "candidate", "vacancy", "requisition" })
             await Run(c, $"delete from recruit.{table} where created_by = @marker", ("marker", marker));
     }
@@ -111,13 +114,63 @@ public class CandidateSearchPerformanceTests(HrmFixture fx, ITestOutputHelper ou
         return p95;
     }
 
-    private async Task Explain(NpgsqlConnection c, string title, string sql)
+    /// <summary>
+    /// SQL, який EF Core справді відправив під час виклику (подія діагностики CommandExecuted), з параметрами. План знімається саме з
+    /// нього, а не з рукописного запиту: регресія плану в згенерованому SQL інакше лишилась би непомітною.
+    /// </summary>
+    private sealed class EfCommandCapture : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
-        var text = new StringBuilder();
-        await using var cmd = new NpgsqlCommand("explain (analyze, buffers) " + sql, c);
-        await using var reader = await cmd.ExecuteReaderAsync();
-        while (await reader.ReadAsync()) text.AppendLine(reader.GetString(0));
-        output.WriteLine($"--- EXPLAIN (ANALYZE, BUFFERS): {title}\n{text}");
+        private readonly IDisposable _subscription;
+        private readonly List<IDisposable> _listeners = [];
+        public List<NpgsqlCommand> Commands { get; } = [];
+        public bool Enabled { get; set; }
+
+        public EfCommandCapture() => _subscription = DiagnosticListener.AllListeners.Subscribe(this);
+
+        public void OnNext(DiagnosticListener listener)
+        {
+            if (listener.Name == DbLoggerCategory.Name) lock (_listeners) _listeners.Add(listener.Subscribe(this));
+        }
+
+        public void OnNext(KeyValuePair<string, object?> e)
+        {
+            if (!Enabled || e.Key != RelationalEventId.CommandExecuted.Name || e.Value is not CommandExecutedEventData data) return;
+            if (data.Command is not NpgsqlCommand command || !command.CommandText.Contains("recruit.", StringComparison.Ordinal)) return;
+            var copy = new NpgsqlCommand(command.CommandText);
+            foreach (NpgsqlParameter p in command.Parameters) copy.Parameters.Add(p.Clone());
+            lock (Commands) Commands.Add(copy);
+        }
+
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
+
+        public void Dispose()
+        {
+            _subscription.Dispose();
+            lock (_listeners) foreach (var l in _listeners) l.Dispose();
+        }
+    }
+
+    /// <summary>Знімає SQL одного виклику API і пише <c>EXPLAIN (ANALYZE, BUFFERS)</c> кожного запиту пошуку.</summary>
+    private async Task ExplainCall(NpgsqlConnection c, EfCommandCapture capture, string title, Func<Task<HttpResponseMessage>> call)
+    {
+        lock (capture.Commands) capture.Commands.Clear();
+        capture.Enabled = true;
+        (await call()).EnsureSuccessStatusCode();
+        capture.Enabled = false;
+        List<NpgsqlCommand> commands;
+        lock (capture.Commands) commands = [.. capture.Commands];
+        commands.ShouldNotBeEmpty(title);
+        var n = 0;
+        foreach (var command in commands.Where(x => x.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)))
+        {
+            var text = new StringBuilder();
+            await using var explain = new NpgsqlCommand("explain (analyze, buffers) " + command.CommandText, c);
+            foreach (NpgsqlParameter p in command.Parameters) explain.Parameters.Add(p.Clone());
+            await using (var reader = await explain.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) text.AppendLine(reader.GetString(0));
+            output.WriteLine($"--- EXPLAIN (ANALYZE, BUFFERS): {title}, запит {++n}\n{command.CommandText}\n{text}");
+        }
     }
 
     [Fact]
@@ -157,25 +210,31 @@ public class CandidateSearchPerformanceTests(HrmFixture fx, ITestOutputHelper ou
                 limits.Add(("3 q з 3 літер ПІБ", who, await Measure("3 q з 3 літер ПІБ", who, () => Search(new { q = "ков", include = new[] { "total" } })), 500));
                 limits.Add(("4 q з 6 цифр телефону", who, await Measure("4 q з 6 цифр телефону", who, () => Search(new { q = "000123", include = new[] { "total" } })), 500));
                 limits.Add(("5a сортування nextDueAt, сторінка 20", who, await Measure("5a сортування nextDueAt, сторінка 20", who,
-                    () => Search(new { sort = new { field = "nextDueAt", direction = "asc" }, limit = 20 })), 500));
+                    () => Search(new { sort = new { field = "nextDueAt", dir = "asc" }, limit = 20 })), 500));
                 limits.Add(("5b сортування fullName, сторінка 20", who, await Measure("5b сортування fullName, сторінка 20", who,
-                    () => Search(new { sort = new { field = "fullName", direction = "asc" }, limit = 20 })), 500));
+                    () => Search(new { sort = new { field = "fullName", dir = "asc" }, limit = 20 })), 500));
                 limits.Add(("6 списки видів з лічильниками (10 видів)", who, await Measure("6 списки видів з лічильниками (10 видів)", who,
                     () => client.Get($"{SearchApi.Api}/candidate-views?counts=true")), 1000));
             }
 
-            await Explain(c, "q з 3 літер ПІБ (trigram)", "select candidate_id from recruit.candidate_identity where kind = 'name' and value like '%kov%'");
-            await Explain(c, "q з 6 цифр телефону (trigram)", "select candidate_id from recruit.candidate_identity where kind = 'phone' and value like '%000123%'");
-            await Explain(c, "сторінка за fullName (ICU, keyset)",
-                "select id, full_name from recruit.candidate where merged_into_id is null order by full_name collate \"uk-UA-x-icu\", id limit 20");
-            await Explain(c, "лічильник за етапом і підрозділом",
-                $"select count(distinct candidate_id) from recruit.application where department_id = '{s.Org.East}' and stage_code = 'screening' and status = 'Active'");
+            using (var capture = new EfCommandCapture())
+            {
+                Task<HttpResponseMessage> Scoped(object body) => s.RecruiterEast.Post($"{SearchApi.Api}/candidates/search", body);
+                await ExplainCall(c, capture, "1 перша сторінка з total і фасетами (scope)", () => Scoped(new { include = new[] { "total", "facets" } }));
+                await ExplainCall(c, capture, "3 q з 3 літер ПІБ (scope)", () => Scoped(new { q = "ков", include = new[] { "total" } }));
+                await ExplainCall(c, capture, "4 q з 6 цифр телефону (scope)", () => Scoped(new { q = "000123", include = new[] { "total" } }));
+                await ExplainCall(c, capture, "5b сортування fullName, наступна сторінка (scope)", async () =>
+                {
+                    var page = await s.RecruiterEast.Search(new { sort = new { field = "fullName", dir = "asc" }, limit = 20 });
+                    return await Scoped(new { sort = new { field = "fullName", dir = "asc" }, limit = 20, cursor = page["nextCursor"]!.GetValue<string>() });
+                });
+            }
 
             foreach (var (name, who, p95, limit) in limits) p95.ShouldBeLessThanOrEqualTo(limit, $"{name} ({who})");
         }
         finally
         {
-            await Cleanup(c, marker);
+            await Cleanup(c, marker, s.Tag);
         }
     }
 }

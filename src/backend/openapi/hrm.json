@@ -1265,7 +1265,7 @@
           "Recruiting"
         ],
         "summary": "Пошук кандидатів: фільтри, рядок пошуку, сортування, keyset-сторінки, кількість і лічильники фасетів.",
-        "description": "Рядок пошуку q (ПІБ, email, частина телефону від 5 цифр, номер кандидата чи найму, UUID) ходить лише в тілі. include: total, facets. Лічильник варіанта фасета рахується з усіма фільтрами, крім фільтра цього самого поля; одиниця — кандидат, тож сума лічильників по етапах може бути більшою за total. Коди помилок: search_too_short, cursor_invalid, validation.",
+        "description": "Рядок пошуку q (ПІБ, email, частина телефону від 5 цифр, номер кандидата чи найму, UUID) ходить лише в тілі. include: total, facets. Лічильник варіанта фасета рахується з усіма фільтрами, крім фільтра цього самого поля; одиниця — кандидат, тож сума лічильників по етапах може бути більшою за total. total і facets мають бюджет часу (1 с і 2 с): якщо не вклались, поле null, а totalTimedOut чи facetsTimedOut — true; рядки сторінки повертаються завжди. sort.dir необов'язковий: createdAt і number — desc, fullName і nextDueAt — asc. Коди помилок: search_too_short, cursor_invalid, validation.",
         "operationId": "searchCandidates",
         "requestBody": {
           "content": {
@@ -1306,7 +1306,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Системні й особисті види списку кандидатів. counts=true додає кількість записів кожного виду на зараз (бюджет 300 мс на вид; якщо не вклався, count: null і countTimedOut: true).",
+        "description": "Системні й особисті види списку кандидатів. counts=true додає кількість записів кожного виду на зараз (бюджет 300 мс на вид і 2 с на всі; якщо не вклався, count: null і countTimedOut: true, а після вичерпання загального бюджету решта видів отримує countTimedOut без підрахунку).",
         "operationId": "listCandidateViews",
         "parameters": [
           {
@@ -1337,7 +1337,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Особистий вид (фільтр, сортування, колонки; рядок пошуку у вид не зберігається). Коди помилок: views_limit, view_name_exists, validation.",
+        "description": "Особистий вид (фільтр, сортування, колонки; рядок пошуку у вид не зберігається). Назва унікальна без урахування регістру. Коди помилок: views_limit, view_name_exists, validation.",
         "operationId": "createCandidateView",
         "requestBody": {
           "content": {
@@ -1684,6 +1684,7 @@
         "tags": [
           "Recruiting"
         ],
+        "description": "Додає кандидата на вакансію. Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і не створює другого найму. 409 application_exists — кандидат уже на цій вакансії; 409 vacancy_closed — вакансію закрито. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).",
         "operationId": "applyCandidate",
         "parameters": [
           {
@@ -1693,6 +1694,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1716,6 +1724,26 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1725,6 +1753,7 @@
         "tags": [
           "Recruiting"
         ],
+        "description": "«Продовжити за контактом»: додає наявного кандидата на вакансію (обов'язкова, у шляху) за точним email чи телефоном, навіть якщо його картка недоступна користувачу. Idempotency-Key — як у applyCandidate. 404 candidate_not_found — кандидата з такими контактами немає; 409 application_exists — уже на цій вакансії.",
         "operationId": "applyCandidateByContact",
         "parameters": [
           {
@@ -1734,6 +1763,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1754,6 +1790,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApplicationDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -11740,13 +11796,20 @@
             "items": {
               "$ref": "#/components/schemas/FacetDto"
             }
+          },
+          "totalTimedOut": {
+            "type": "boolean",
+            "default": false
+          },
+          "facetsTimedOut": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
       "CandidateSort": {
         "required": [
-          "field",
-          "dir"
+          "field"
         ],
         "type": "object",
         "properties": {
@@ -11754,7 +11817,14 @@
             "$ref": "#/components/schemas/SortField"
           },
           "dir": {
-            "$ref": "#/components/schemas/SortDirection"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SortDirection"
+              }
+            ]
           }
         }
       },
@@ -23527,7 +23597,8 @@
       "SortDirection": {
         "enum": [
           "asc",
-          "desc"
+          "desc",
+          null
         ]
       },
       "SortField": {

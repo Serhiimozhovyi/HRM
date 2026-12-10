@@ -4,6 +4,7 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Shouldly;
+using SortDirection = Hrm.Modules.Recruiting.Application.SortDirection;
 
 namespace Hrm.UnitTests;
 
@@ -400,5 +401,100 @@ public class IdempotencyFingerprintTests
         var b = IdempotencyFingerprint.Compute(p, "POST", "/x", NoValues, [new("force", "false")], null);
 
         a.ShouldNotBe(b);
+    }
+}
+
+public class SearchReviewFixTests
+{
+    private const string Hash = "0123456789abcdef0123456789abcdef";
+
+    [Theory]
+    [InlineData("١٢٣٤٥")] // арабсько-індійські цифри
+    [InlineData("К-١٢٣")]
+    [InlineData("１２３４５")] // повноширинні цифри
+    public void Non_ascii_digits_are_never_a_number_and_never_a_500(string q)
+    {
+        SearchTerm? term;
+        try { term = SearchTermParser.Parse(q); }
+        catch (AppException e)
+        {
+            e.Code.ShouldBe("search_too_short"); // 400, а не 500 від long.Parse
+            return;
+        }
+        term.ShouldNotBeNull();
+        term.CandidateNumber.ShouldBeNull();
+        term.ApplicationNumber.ShouldBeNull();
+        term.PhoneDigits.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("1e3")]
+    [InlineData("-5")]
+    [InlineData("99999999999999999999999")]
+    [InlineData(null)]
+    public void A_number_cursor_with_a_non_number_is_cursor_invalid(string? value) =>
+        Should.Throw<AppException>(() => new CandidateCursor("number", "asc", value, Guid.NewGuid(), Hash).NumberValue()).Code.ShouldBe("cursor_invalid");
+
+    [Fact]
+    public void A_due_cursor_with_an_offset_is_converted_to_utc_and_garbage_is_cursor_invalid()
+    {
+        var due = new CandidateCursor("nextDueAt", "asc", "2026-12-10T14:00:00+02:00", Guid.NewGuid(), Hash).DueValue();
+        due.ShouldBe(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        due!.Value.Offset.ShouldBe(TimeSpan.Zero);
+        new CandidateCursor("nextDueAt", "asc", null, Guid.NewGuid(), Hash).DueValue().ShouldBeNull();
+        Should.Throw<AppException>(() => new CandidateCursor("nextDueAt", "asc", "вчора", Guid.NewGuid(), Hash).DueValue()).Code.ShouldBe("cursor_invalid");
+        new CandidateCursor("number", "asc", "42", Guid.NewGuid(), Hash).NumberValue().ShouldBe(42);
+    }
+
+    [Theory]
+    [InlineData(SortField.CreatedAt, SortDirection.Desc)]
+    [InlineData(SortField.Number, SortDirection.Desc)]
+    [InlineData(SortField.FullName, SortDirection.Asc)]
+    [InlineData(SortField.NextDueAt, SortDirection.Asc)]
+    public void Sort_without_dir_takes_the_field_default_and_an_explicit_dir_wins(SortField field, SortDirection expected)
+    {
+        new CandidateSort(field).Resolved().Dir.ShouldBe(expected);
+        var other = expected == SortDirection.Asc ? SortDirection.Desc : SortDirection.Asc;
+        new CandidateSort(field, other).Resolved().Dir.ShouldBe(other);
+        ViewJson.Read("""{"field":"createdAt"}""", new CandidateSort(SortField.Number)).Resolved().Dir.ShouldBe(SortDirection.Desc);
+    }
+
+    [Fact]
+    public void Copy_names_keep_the_suffix_when_truncated_and_never_collide()
+    {
+        ViewNames.CopyName("Мої", new HashSet<string>()).ShouldBe("Мої (копія)");
+        ViewNames.CopyName("Мої", new HashSet<string> { "мої (копія)" }).ShouldBe("Мої (копія) 2");
+
+        var longName = new string('Я', 100);
+        var taken = new HashSet<string>();
+        for (var i = 0; i < 12; i++)
+        {
+            var name = ViewNames.CopyName(longName, taken);
+            name.Length.ShouldBeLessThanOrEqualTo(ViewNames.MaxName);
+            name.ShouldContain("(копія)");
+            taken.Add(name.ToLowerInvariant()).ShouldBeTrue(name);
+        }
+    }
+}
+
+public class IdempotencyActorTests
+{
+    private sealed record Actor(ActorKind Kind, Guid? UserId, Guid? AgentClientId, Guid? AiTaskId) : ICurrentActor;
+
+    [Fact]
+    public void Agent_keys_are_scoped_by_the_ai_task_so_two_tasks_of_one_client_never_share_a_response()
+    {
+        var client = Guid.NewGuid();
+        var first = IdempotencyActor.Of(new Actor(ActorKind.Agent, null, client, Guid.NewGuid()));
+        var second = IdempotencyActor.Of(new Actor(ActorKind.Agent, null, client, Guid.NewGuid()));
+
+        first.ShouldStartWith($"agent:{client}:task:");
+        first.ShouldNotBe(second);
+        first!.Length.ShouldBeLessThanOrEqualTo(100); // platform.idempotency_key.actor
+        IdempotencyActor.Of(new Actor(ActorKind.Agent, null, client, null)).ShouldBe($"agent:{client}");
+        var user = Guid.NewGuid();
+        IdempotencyActor.Of(new Actor(ActorKind.User, user, null, null)).ShouldBe($"user:{user}");
+        IdempotencyActor.Of(new Actor(ActorKind.System, null, null, null)).ShouldBeNull();
     }
 }

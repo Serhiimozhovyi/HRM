@@ -1033,10 +1033,6 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasDatabaseName("ux_saved_view_default")
                         .HasFilter("is_default");
 
-                    b.HasIndex("OwnerUserId", "ListKey", "Name")
-                        .IsUnique()
-                        .HasDatabaseName("ux_saved_view_owner_list_name");
-
                     b.ToTable("saved_view", "recruit");
                 });
 
