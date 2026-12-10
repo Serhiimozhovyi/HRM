@@ -99,9 +99,21 @@ public interface IEmployeeDirectory
 
     /// <summary>Особи джерела сторінками за id (keyset): для заглушок і звірок. Без ПІБ.</summary>
     Task<IReadOnlyList<PersonRefWithId>> ListPersonRefs(string source, Guid? afterPersonId, int take, CancellationToken ct = default);
+
+    /// <summary>Особи за робочим email: лише точний збіг без урахування регістру (ключ учня LMS); відсутні пропускаються.</summary>
+    Task<IReadOnlyList<PersonEmailRef>> FindPersonsByEmail(IReadOnlyCollection<string> emails, CancellationToken ct = default);
+
+    /// <summary>Ключі учня LMS осіб (джерело, зовнішній ключ, email): лише для відправлення в LMS; без ПІБ.</summary>
+    Task<IReadOnlyList<PersonContact>> GetContacts(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
 }
 
 public sealed record PersonRefWithId(Guid PersonId, string ExtRef);
+
+/// <summary>Особа за email (у нижньому регістрі).</summary>
+public sealed record PersonEmailRef(string Email, Guid PersonId);
+
+/// <summary>Ключі особи для зіставлення з обліковим записом зовнішньої системи.</summary>
+public sealed record PersonContact(Guid PersonId, string Source, string ExtRef, string? Email);
 
 /// <summary>Особа за зовнішнім ключем джерела.</summary>
 public sealed record PersonRef(string ExtRef, Guid PersonId);

@@ -92,6 +92,7 @@ public sealed class HrAdminModule : ModuleBase
         // Вкладення: лише pdf/doc/docx/xlsx/jpg/png й обов'язкова антивірусна перевірка (поза Local і тестами).
         services.AddSingleton(new FileUploadRules(HrAdminFileOwner.Module, new HashSet<string> { "pdf", "doc", "docx", "xlsx", "jpg", "png" }, RequireScan: true));
         services.AddScoped<IHrRequestNoticeDirectory, HrRequestNoticeDirectory>();
+        services.AddScoped<IHrTrainingRequests, HrTrainingRequests>();
         services.AddScoped<IHrRequestJobs, HrRequestJobs>();
         AddControl(services, configuration);
         services.AddScoped<IPendingActionSource, HrAdminActionSource>();

@@ -62,7 +62,10 @@ public sealed record PresenceTileDto(
 public sealed record SummaryDto(
     DateOnly AsOf, Guid? DepartmentId, DataFreshnessDto DataFreshness, bool ScopeConfigured, string? EmptyStateMessage,
     StaffingTileDto? Staffing, TenureTileDto? Tenure, VacancyTileDto? Vacancies, NewcomerTileDto? Newcomers, TurnoverTileDto? Turnover,
-    PresenceTileDto? Presence = null);
+    PresenceTileDto? Presence = null, LearningTileDto? Learning = null);
+
+/// <summary>Плитка «Навчання команди»: лише кількості (працівників, у навчанні, пройдено за 12 місяців, прострочено, % завершення обов'язкових).</summary>
+public sealed record LearningTileDto(int Employees, int Assigned, int InProgress, int Completed, int Overdue, int MandatoryCompletionPercent);
 
 public sealed record PositionStaffingDto(Guid PositionId, string PositionName, decimal PlannedRate, decimal FilledFte, decimal Deviation, decimal? FillPercent, int People);
 

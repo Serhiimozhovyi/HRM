@@ -98,7 +98,7 @@ internal sealed class DecideRequestHandler(
 
         var result = await manual.Decide(run.RunId, command.Approve, comment, ct);
         var outcome = result.Outcome ?? (command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected);
-        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId))
+        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId, await workflow.HandoverOn(type, ct)))
         {
             db.Touch(r);
             if (!await DecisionRules.TrySave(db, ct)) (r, s) = await access.Load(command.Id, ct);

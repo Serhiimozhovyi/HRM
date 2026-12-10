@@ -44,6 +44,12 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<HrDataCheckNightlyJob>("hr-data-check-nightly", j => j.Run(CancellationToken.None), "15 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<HrControlRetentionJob>("hr-control-retention", j => j.Run(CancellationToken.None), "10 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<HrDeadlinesDailyJob>("hr-deadlines-daily", j => j.Run(CancellationToken.None), "30 6 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Розвиток персоналу (за Києвом): нагадування й звірка о 07:30, синхронізація кожні 15 хв, знімок LMS щогодини о :20, дайджест у понеділок о 08:00, ретенція о 04:30.
+        jobs.AddOrUpdate<DevelopmentDailyJob>("development-daily", j => j.Run(CancellationToken.None), "30 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<DevelopmentSyncJob>("development-sync", j => j.Run(CancellationToken.None), "*/15 * * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<DevelopmentLmsPullJob>("development-lms-pull", j => j.Run(CancellationToken.None), "20 * * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<DevelopmentWeeklyJob>("development-weekly", j => j.Run(CancellationToken.None), "0 8 * * 1", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<DevelopmentRetentionJob>("development-retention", j => j.Run(CancellationToken.None), "30 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<ProcessSyncJob>("processes-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         return Task.CompletedTask;
     }

@@ -41,6 +41,7 @@ public sealed class NotificationsModule : ModuleBase
         services.AddScoped<OffboardingNotifier>();
         services.AddScoped<HrRequestNotifier>();
         services.AddScoped<HrControlNotifier>();
+        services.AddScoped<DevelopmentNotifier>();
         services.AddHandlersFrom(typeof(NotificationsModule).Assembly);
     }
 

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.ManagerCabinet.Endpoints;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Org.Contracts;
@@ -48,7 +49,7 @@ public sealed record GetSummaryQuery(Guid? DepartmentId) : IQuery<SummaryDto>;
 
 internal sealed class GetSummaryHandler(
     CabinetAreaResolver resolver, CabinetSections sections, IOrgOverview org, IRecruitingOverview recruiting, IAbsenceOverview absences,
-    ISettings settings, IFeatureToggles toggles, TimeProvider time) : IQueryHandler<GetSummaryQuery, SummaryDto>
+    ISettings settings, IFeatureToggles toggles, ILearningOverview learning, TimeProvider time) : IQueryHandler<GetSummaryQuery, SummaryDto>
 {
     public async Task<SummaryDto> Handle(GetSummaryQuery query, CancellationToken ct)
     {
@@ -75,7 +76,17 @@ internal sealed class GetSummaryHandler(
             new StaffingTileDto(planned, filled, CabinetMetrics.Deviation(planned, filled), CabinetMetrics.FillPercent(planned, filled), people),
             new TenureTileDto(tenure.CompanyYears, tenure.PositionYears), vacancyTile,
             newcomers is null ? null : new NewcomerTileDto(newcomers.Count, newcomers.Count(n => n.TasksOverdue > 0 || n.MissedCheckpoints > 0)),
-            turnover, presence);
+            turnover, presence, await LearningTile(area, ct));
+    }
+
+    /// <summary>«Навчання команди»: лише з <c>development.team.read</c> і тоглом <c>development</c>; підрозділ поза областю — <c>null</c> (як інші плитки).</summary>
+    private async Task<LearningTileDto?> LearningTile(CabinetArea area, CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return null;
+        var source = await resolver.Source(area, DevelopmentPermissionCodes.TeamRead, ct);
+        if (!source.VisibleFor(area, false)) return null;
+        var s = await learning.GetTeamSummary(source.Ids.ToList(), ct);
+        return new LearningTileDto(s.Employees, s.Assigned, s.InProgress, s.Completed, s.Overdue, s.MandatoryCompletionPercent);
     }
 
     /// <summary>

@@ -1,0 +1,93 @@
+using Hrm.Modules.Development.Application;
+using Hrm.Modules.Development.Contracts;
+using Hrm.Modules.Development.Endpoints;
+using Hrm.Modules.Development.Infrastructure;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Work;
+using Microsoft.Extensions.Hosting;
+
+namespace Hrm.Modules.Development;
+
+/// <summary>
+/// Розвиток персоналу (схема <c>develop</c>), зріз 1: каталог курсів, призначення й обов'язкове навчання з дедлайнами й нагадуваннями, факти проходження, порт
+/// openLMS (ADR-0018) з імпортом файлу й заглушкою, навчання команди для керівника, погоджені запити HR на навчання.
+/// </summary>
+public sealed class DevelopmentModule : ModuleBase
+{
+    public static readonly FeatureDefinition ModuleFeature = new(
+        DevelopmentFeatureKeys.Module, "—", "Розвиток персоналу",
+        "Вмикає модуль: каталог курсів, «Моє навчання», навчання команди, призначення, проходження, імпорт файлу LMS, вхідні дії, джоби development-* і плитку кабінету керівника. Вимкнено — ендпоінти повертають 404, вхідних немає, джоби нічого не роблять.");
+
+    public static readonly FeatureDefinition HrRequestsFeature = new(
+        DevelopmentFeatureKeys.HrRequests, "—", "Запити HR на навчання",
+        "Вмикає передачу погоджених запитів виду «навчання» з HR Admin адміністратору навчання: екран запитів і вхідну дію. Потребує тоглів development і hr-requests. Вимкнено — запит виконує кадровик вручну.");
+
+    public static readonly FeatureDefinition RemindersFeature = new(
+        DevelopmentFeatureKeys.Reminders, "—", "Нагадування про навчання",
+        "Вмикає листи й повідомлення працівникам (призначено курс, за 7 днів до дедлайну, прострочено) і тижневий дайджест керівникам. Вимкнено — призначення видно в HRM, листів немає.");
+
+    public static readonly FeatureDefinition LmsSyncFeature = new(
+        DevelopmentFeatureKeys.LmsSync, "—", "Синхронізація з LMS",
+        "Вмикає джоби обміну через адаптер LMS з конфігурації (stub у Local і Testing): знімок каталогу, проходження й запис на курс. Не вмикається з адаптером manual чи moodle. Вимкнено — лишається імпорт файлу.");
+
+    public override string Name => "Development";
+    public override string Schema => "develop";
+    public override Type DbContextType => typeof(DevelopmentDbContext);
+
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature];
+
+    public override IReadOnlyList<Permission> Permissions =>
+    [
+        new(DevelopmentPermissionCodes.LearningSelf, "Моє навчання: власні призначення й проходження, кнопка «Почати» для рекомендованого курсу"),
+        new(DevelopmentPermissionCodes.CatalogRead, "Каталог курсів (без персональних даних)"),
+        new(DevelopmentPermissionCodes.TeamRead, "Навчання команди: призначення й проходження працівників області (кожен перегляд картки пишеться в журнал доступу)"),
+        new(DevelopmentPermissionCodes.AssignTeam, "Рекомендувати курс працівникам своєї області (обов'язкові курси призначає лише адміністратор навчання)"),
+        new(DevelopmentPermissionCodes.CatalogManage, "Курси HRM: створення, редагування, архівування; строк за замовчуванням і напрям курсів LMS"),
+        new(DevelopmentPermissionCodes.AssignmentManage, "Призначення курсів (одиничні й масові), скасування, строки, ручне проходження, вивантаження списку"),
+        new(DevelopmentPermissionCodes.CompletionRecord, "Ручне внесення проходження без призначення (зовнішнє навчання, очний тренінг)"),
+        new(DevelopmentPermissionCodes.RequestHandle, "Погоджені запити HR на навчання: призначити курс або повернути кадровику"),
+        new(DevelopmentPermissionCodes.LmsImport, "LMS: імпорт файлу каталогу й проходжень, вивантаження «очікує запису», журнал обмінів (лише область «все»)")
+    ];
+
+    public override void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddHrmDbContext<DevelopmentDbContext>(configuration, Schema);
+        services.AddIntegrationEvents(typeof(LearningAssigned).Assembly);
+        services.AddScoped<LearningCrypto>();
+        services.AddScoped<LearningAccess>();
+        services.AddScoped<LearningPeople>();
+        services.AddScoped<AssignmentFactory>();
+        services.AddScoped<CursorProtector>();
+        services.AddScoped<LearningCatalog>();
+        services.AddScoped<LearningAssignments>();
+        services.AddScoped<LearningStats>();
+        services.AddScoped<LearningViews>();
+        services.AddScoped<LearningRequests>();
+        services.AddScoped<LmsBatchApplier>();
+        services.AddScoped<LmsPuller>();
+        services.AddScoped<LmsAdmin>();
+        services.AddScoped<DevelopmentWorker>();
+        services.AddScoped<ILearningOverview, LearningOverview>();
+        services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
+        services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();
+        services.AddScoped<IDevelopmentJobs, DevelopmentJobs>();
+        services.AddScoped<IPendingActionSource, DevelopmentActionSource>();
+
+        // Адаптер LMS за конфігурацією; заглушка не стартує поза Local/CI/Testing (LmsAdapterStartupCheck).
+        switch (LmsAdapters.Adapter(configuration))
+        {
+            case LmsAdapters.Stub: services.AddScoped<ILmsGateway, StubLmsGateway>(); break;
+            case LmsAdapters.Moodle: services.AddScoped<ILmsGateway, MoodleLmsGateway>(); break;
+            default: services.AddScoped<ILmsGateway, ManualLmsGateway>(); break;
+        }
+        services.AddScoped<IFeatureGuard, LmsFeatureGuard>();
+        services.AddHostedService<LmsAdapterStartupCheck>();
+        services.AddHandlersFrom(typeof(DevelopmentModule).Assembly);
+    }
+
+    public override void MapEndpoints(IEndpointRouteBuilder endpoints) => DevelopmentEndpoints.Map(endpoints);
+}

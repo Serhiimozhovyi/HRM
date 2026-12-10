@@ -1,0 +1,113 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Development.Contracts;
+using Hrm.Modules.Development.Domain;
+using Hrm.Modules.Development.Infrastructure;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Features;
+using Hrm.Platform.Security;
+using Hrm.Platform.Work;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Development.Application;
+
+public static class DevelopmentActionKinds
+{
+    /// <summary>Погоджений запит HR на навчання, який треба обробити (адміністратору навчання).</summary>
+    public const string Request = "development.request";
+
+    /// <summary>Збій запису в LMS, незавершена передача запиту HR чи знімок каталогу, що чекає підтвердження.</summary>
+    public const string LmsAttention = "development.lms-attention";
+}
+
+/// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
+internal sealed class DevelopmentActionSource(
+    DevelopmentDbContext db, LearningAccess access, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IEmploymentFacts facts, TimeProvider time)
+    : IPendingActionSource
+{
+    public string Module => "Development";
+
+    public async Task<PendingActionPage> ForCurrentUser(int max, CancellationToken ct)
+    {
+        if (user.UserId is null || max <= 0 || !await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return PendingActionPage.Empty;
+        var today = Kyiv.Today(time);
+        var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
+
+        if (user.Has(DevelopmentPermissionCodes.RequestHandle) && await toggles.IsEnabled(DevelopmentFeatureKeys.HrRequests, ct))
+        {
+            var scope = await access.Requests(ct);
+            var q = db.Requests.AsNoTracking().Where(r => r.Status == LearningRequestStatuses.New);
+            if (!scope.Unrestricted)
+            {
+                var ids = scope.DepartmentIds.ToList();
+                q = q.Where(r => ids.Contains(r.DepartmentId));
+            }
+            var days = await settings.Get(DevelopmentSettings.RequestDays, DevelopmentSettings.DefaultRequestDays, ct);
+            var cutoff = Kyiv.StartOf(today.AddDays(-days));
+            var total = await q.CountAsync(ct);
+            var overdue = await q.CountAsync(r => r.CreatedAt < cutoff, ct);
+            var rows = await q.OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).Take(max).Select(r => new { r.Id, r.HrRequestNumber, r.DepartmentId, r.CreatedAt }).ToListAsync(ct);
+            var names = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
+            var items = rows.Select(r =>
+            {
+                var due = Kyiv.DateOf(r.CreatedAt).AddDays(days);
+                var dept = names.GetValueOrDefault(r.DepartmentId);
+                return new PendingAction($"{DevelopmentActionKinds.Request}:{r.Id}", Module, DevelopmentActionKinds.Request, $"Запит на навчання {r.HrRequestNumber} · {dept}",
+                    "Запит на навчання", dept, due, due < today, $"/development/requests/{r.Id}");
+            }).ToList();
+            parts.Add((items, total, overdue));
+        }
+
+        if (user.Has(DevelopmentPermissionCodes.LmsImport) && (await access.LmsScope(ct)).Unrestricted)
+        {
+            var items = new List<PendingAction>();
+            var failed = await db.Assignments.AsNoTracking().CountAsync(a => a.LmsEnrolStatus == EnrolStatuses.Failed, ct);
+            if (failed > 0)
+                items.Add(new PendingAction($"{DevelopmentActionKinds.LmsAttention}:enrol", Module, DevelopmentActionKinds.LmsAttention,
+                    $"LMS: не вдалося записати {failed} працівників", "LMS", null, null, false, "/development/lms"));
+            var hr = await db.Requests.AsNoTracking().CountAsync(r => r.Status != LearningRequestStatuses.New && r.HrDoneAt == null && r.HrAttempts >= DevelopmentJobs.MaxHrAttempts, ct);
+            if (hr > 0)
+                items.Add(new PendingAction($"{DevelopmentActionKinds.LmsAttention}:hr", Module, DevelopmentActionKinds.LmsAttention,
+                    "Запит HR не позначено виконаним", "LMS", null, null, false, "/development/lms"));
+            var lastPull = await db.Exchanges.AsNoTracking().Where(e => e.Kind == ExchangeKinds.PullCourses && !e.DryRun).OrderByDescending(e => e.StartedAt).FirstOrDefaultAsync(ct);
+            if (lastPull is { Status: ExchangeStatuses.Refused })
+                items.Add(new PendingAction($"{DevelopmentActionKinds.LmsAttention}:pull", Module, DevelopmentActionKinds.LmsAttention,
+                    "LMS: знімок каталогу чекає підтвердження архівування", "LMS", null, null, false, "/development/lms"));
+            if (items.Count > 0) parts.Add((items.Take(max).ToList(), items.Count, 0));
+        }
+        return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+}
+
+/// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
+internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
+{
+    public async Task<LearningNotice?> Get(Guid assignmentId, CancellationToken ct = default)
+    {
+        var row = await db.Assignments.AsNoTracking().Where(a => a.Id == assignmentId).Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c.Title }).FirstOrDefaultAsync(ct);
+        if (row is null) return null;
+        var dept = (await facts.GetDepartmentNames([row.a.DepartmentId], ct)).GetValueOrDefault(row.a.DepartmentId) ?? "";
+        return new LearningNotice(row.a.Id, row.a.UserId, row.Title, row.a.DueOn, row.a.Kind, row.a.Status, dept);
+    }
+
+    public async Task<LearningTeamDigestInfo?> TeamDigest(Guid userId, CancellationToken ct = default)
+    {
+        var today = Kyiv.Today(time);
+        var overdue = await db.Assignments.AsNoTracking().Where(a => a.Kind == AssignmentKinds.Mandatory && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)
+                                                                     && a.DueOn < today).Select(a => new { a.DepartmentId, a.UserId }).ToListAsync(ct);
+        // Один запит призначень ролей на всі підрозділи з простроченими (а не по запиту на підрозділ).
+        var holders = await access.FindUsersByPermission(DevelopmentPermissionCodes.TeamRead, overdue.Select(o => o.DepartmentId).Distinct().ToList(), ct);
+        var mine = holders.Where(kv => kv.Value.Any(u => u.UserId == userId)).Select(kv => kv.Key).ToList();
+        if (mine.Count == 0) return null;
+        var rows = overdue.Where(o => mine.Contains(o.DepartmentId)).ToList();
+        var names = await facts.GetDepartmentNames(mine, ct);
+        return new LearningTeamDigestInfo(rows.Count, rows.Count(r => r.UserId == null), mine.Count == 1 ? names.GetValueOrDefault(mine[0]) ?? "" : "кілька підрозділів");
+    }
+
+    public async Task<LearningRequestNotice?> Request(Guid learningRequestId, CancellationToken ct = default)
+    {
+        var r = await db.Requests.AsNoTracking().FirstOrDefaultAsync(x => x.Id == learningRequestId, ct);
+        if (r is null) return null;
+        var dept = (await facts.GetDepartmentNames([r.DepartmentId], ct)).GetValueOrDefault(r.DepartmentId) ?? "";
+        return new LearningRequestNotice(r.Id, r.HrRequestNumber, dept);
+    }
+}

@@ -3,6 +3,7 @@ using Hrm.Modules.AiTasks;
 using Hrm.Modules.Audit;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.Files;
+using Hrm.Modules.Development;
 using Hrm.Modules.HrAdmin;
 using Hrm.Modules.ManagerCabinet;
 using Hrm.Modules.Notifications;
@@ -40,6 +41,7 @@ public static class ModuleCatalog
         new HrAdminModule(),
         new OnboardingModule(),
         // Останній: лише читає дані модулів вище, власних міграцій немає.
+        new DevelopmentModule(),
         new ManagerCabinetModule()
     ];
 

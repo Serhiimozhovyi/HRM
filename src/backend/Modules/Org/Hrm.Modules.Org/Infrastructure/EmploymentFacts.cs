@@ -141,6 +141,27 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         return new EmploymentFactPage(items, ids.Count == take ? ids[^1] : null);
     }
 
+    public async Task<IReadOnlyList<ActiveEmployment>> ListActiveEmployments(
+        IReadOnlyCollection<Guid> departmentIds, IReadOnlyCollection<Guid>? positionIds, Guid? afterEmploymentId, int take, CancellationToken ct = default)
+    {
+        var depts = departmentIds.Distinct().ToList();
+        if (depts.Count == 0) return [];
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+        var positions = positionIds?.Distinct().ToList();
+        var query =
+            from e in db.Employments.AsNoTracking()
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            where e.StartDate <= today && (e.EndDate == null || e.EndDate >= today) && depts.Contains(s.DepartmentId)
+                  // Лише основне місце особи: немає активних відносин з пізнішим початком.
+                  && !db.Employments.Any(o => o.PersonId == e.PersonId && o.Id != e.Id && o.StartDate <= today && (o.EndDate == null || o.EndDate >= today)
+                                              && (o.StartDate > e.StartDate || (o.StartDate == e.StartDate && o.Id.CompareTo(e.Id) < 0)))
+            select new { e.Id, e.PersonId, s.DepartmentId, s.PositionId };
+        if (positions is { Count: > 0 }) query = query.Where(x => positions.Contains(x.PositionId));
+        if (afterEmploymentId is { } after) query = query.Where(x => x.Id.CompareTo(after) > 0);
+        var rows = await query.OrderBy(x => x.Id).Take(Math.Clamp(take, 1, 1000)).ToListAsync(ct);
+        return rows.Select(x => new ActiveEmployment(x.Id, x.PersonId, x.DepartmentId, x.PositionId)).ToList();
+    }
+
     public async Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default)
     {
         var ids = personIds.Distinct().ToList();

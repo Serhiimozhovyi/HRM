@@ -173,6 +173,9 @@ HR-метрики з BRD кадрової служби (укомплектова
    виклик чужого контракту (запит або команда) дозволений лише за явним **ациклічним графом залежностей**, який
    записаний в архітектурних тестах; ребро в граф додається тим самим PR, що й виклик. Стартовий граф: усі →
    Org, Access, Settings, Notifications; Candidate Portal → Recruiting; Manager Cabinet → контракти доменних модулів.
+   Розвиток персоналу (ADR-0018): Development → Org, Access, Audit, HR Admin (подія `hr-requests.training-approved` і
+   `IHrTrainingRequests`); Notifications → Development (підписка на події); Manager Cabinet → Development (плитка «Навчання»).
+   Development не посилається на Notifications, Psychology, Files і AI-модулі.
 2. Модуль не читає й не пише чужу схему. Винятків два: область видимості (`subtree`) рахується через контракт Org
    `IOrgDirectory.GetSubtree`, а схема `reports` читає подання модулів окремою роллю БД (без `psych`).
 3. Реакції на події іншого модуля — через інтеграційні події: модуль записує подію в `platform.outbox_message` у тій
