@@ -12229,7 +12229,8 @@
           "departmentName",
           "tasks",
           "interviews",
-          "interviewOpen"
+          "interviewOpen",
+          "reasons"
         ],
         "type": "object",
         "properties": {
@@ -12264,6 +12265,12 @@
           },
           "interviewOpen": {
             "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitReasonDto"
+            }
           }
         }
       },

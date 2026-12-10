@@ -12,4 +12,5 @@ export interface TemplateDto {
   name: string;
   positionId: (string | null);
   positionName: (string | null);
+  process?: string;
 }

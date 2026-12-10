@@ -60,6 +60,7 @@ export class InboxItems {
 const KIND_LABELS = new Set([
   'recruiting.manager-decision', 'recruiting.requisition-approval', 'onboarding.task-approval', 'onboarding.task',
   'onboarding.checkpoint-form', 'onboarding.probation-decision',
+  'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
 ]);
 
 /** Вакансії області з воронкою за етапами. */

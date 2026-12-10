@@ -192,6 +192,22 @@ describe('ManagerInboxPage', () => {
     ]);
   });
 
+  it('нові види дій звільнення: підписи за видом, посилання на картку справи й «Мій вихід»', async () => {
+    const exit = [
+      inboxItem({ key: 'x1', module: 'Onboarding', kind: 'offboarding.manager-confirm', title: 'Підтвердити звільнення й повторний найм', dueOn: '2099-01-01', link: '/offboarding/e1' }),
+      inboxItem({ key: 'x2', module: 'Onboarding', kind: 'offboarding.task', dueOn: '2099-01-01', link: '/my-exit' }),
+      inboxItem({ key: 'x3', module: 'Onboarding', kind: 'offboarding.manager-form', dueOn: '2099-01-01', link: '/offboarding/e1' }),
+      inboxItem({ key: 'x4', module: 'Onboarding', kind: 'offboarding.hr-attention', dueOn: null, link: '/offboarding/e2' }),
+    ];
+    const { el } = await mount(ManagerInboxPage, { getManagerInbox: vi.fn(() => of(inboxFx(exit))) });
+    const kinds = all(el, '[data-test="inbox-item"]').map((r) => text(r.querySelector('td'))).join('|');
+    expect(kinds).toContain('Підтвердження звільнення');
+    expect(kinds).toContain('Пункт обхідного листа');
+    expect(kinds).toContain('Анкета керівника про звільнення');
+    expect(kinds).toContain('Справа звільнення: потрібна увага кадровика');
+    expect(all(el, '[data-test="inbox-open"]').map((a) => a.getAttribute('href'))).toEqual(['/offboarding/e1', '/my-exit', '/offboarding/e1', '/offboarding/e2']);
+  });
+
   it('фільтр за модулем запитує сервер; сторонні посилання не відображаються', async () => {
     const getManagerInbox = vi.fn((p?: { module?: string }) => of(inboxFx(p?.module ? items.filter((i) => i.module === p.module) : [...items, inboxItem({ key: 'x', link: 'https://evil.example/x' })])));
     const { fixture, el } = await mount(ManagerInboxPage, { getManagerInbox });

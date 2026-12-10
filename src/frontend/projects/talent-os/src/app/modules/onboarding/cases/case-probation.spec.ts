@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { OnboardingService } from 'api';
+import { OffboardingService, OnboardingService } from 'api';
+import { Router } from '@angular/router';
 import { of } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { card, checkpoint, reference } from '../../../../testing/onboarding-fixtures';
@@ -42,9 +43,11 @@ describe('CaseProbation', () => {
     getOnboardingForm: vi.fn(() => of({ code: 'manager-30', version: 1, title: 'a', respondent: 'manager', questions: [{ key: 'q', text: 'Якість', type: 'scale5', required: true }] })),
   };
 
+  const exitApi = { createExitCaseFromOnboarding: vi.fn(() => of({ id: 'e-new' })) };
+
   function setup(perms: string[], over: Parameters<typeof card>[0]) {
     Object.values(api).forEach((f) => f.mockClear());
-    TestBed.configureTestingModule({ providers: [provideTestI18n(), provideFakeAuth(perms), { provide: OnboardingService, useValue: api }] });
+    TestBed.configureTestingModule({ providers: [provideTestI18n(), provideFakeAuth(perms), { provide: OnboardingService, useValue: api }, { provide: OffboardingService, useValue: exitApi }] });
     TestBed.inject(OnboardingFeatures).reference.set(reference());
     const fixture = TestBed.createComponent(CaseProbation);
     fixture.componentRef.setInput('card', card(over));
@@ -120,5 +123,33 @@ describe('CaseProbation', () => {
     expect(api.getOnboardingFeedback).toHaveBeenCalledWith({ id: 'c1' });
     expect(el.querySelector('[data-test="feedback"]')?.textContent).toContain('Якість');
     expect(el.querySelector('[data-test="readiness"]')?.textContent).toContain('4 / 5');
+  });
+
+  it('дострокове завершення після «наказ оформлено»: кадровик створює справу звільнення й переходить до неї; без права — кнопки немає', async () => {
+    exitApi.createExitCaseFromOnboarding.mockClear();
+    const decision = { id: 'd1', decision: 'terminated_early', decidedAt: '2027-03-01T10:00:00Z', acknowledged: true, newEndDate: null, orderTaskId: null };
+    const none = setup(['onboarding.probation.ack'], { status: 'terminated', decision, canManage: true });
+    await none.fixture.whenStable();
+    expect(none.el.querySelector('[data-test="create-exit"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const { fixture, el } = setup(['onboarding.probation.ack', 'offboarding.case.manage'], { status: 'terminated', decision, canManage: true });
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await fixture.whenStable();
+    (el.querySelector('[data-test="create-exit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(exitApi.createExitCaseFromOnboarding).toHaveBeenCalledWith({ onboardingCaseId: 'c1' });
+    expect(nav).toHaveBeenCalledWith(['/offboarding', 'e-new']);
+  });
+
+  it('справа звільнення не пропонується, якщо рішення не «достроково» або наказ ще не оформлено', async () => {
+    const mk = (d: string, acknowledged: boolean) => ({ id: 'd1', decision: d, decidedAt: '2027-03-01T10:00:00Z', acknowledged, newEndDate: null, orderTaskId: null });
+    const a = setup(['onboarding.probation.ack', 'offboarding.case.manage'], { status: 'completed', decision: mk('passed', true), canManage: true });
+    await a.fixture.whenStable();
+    expect(a.el.querySelector('[data-test="create-exit"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const b = setup(['onboarding.probation.ack', 'offboarding.case.manage'], { status: 'terminated', decision: mk('terminated_early', false), canManage: true });
+    await b.fixture.whenStable();
+    expect(b.el.querySelector('[data-test="create-exit"]')).toBeNull();
   });
 });

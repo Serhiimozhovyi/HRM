@@ -45,7 +45,8 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
     }
 
     public async Task<IReadOnlyList<EmploymentInfo>> GetEmployments(Guid personId, CancellationToken ct = default) =>
-        await Employments(e => e.PersonId == personId).OrderByDescending(x => x.StartDate).ThenBy(x => x.EmploymentId).ToListAsync(ct);
+        (await Employments(e => e.PersonId == personId).ToListAsync(ct))
+            .OrderByDescending(x => x.StartDate).ThenBy(x => x.EmploymentId).ToList();
 
     public async Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default) =>
         await Employments(e => e.Id == employmentId).FirstOrDefaultAsync(ct);

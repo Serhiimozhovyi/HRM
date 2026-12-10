@@ -10,10 +10,12 @@ export interface QueueTaskDto {
   description: (string | null);
   dueDate: (string | null);
   fileId: (string | null);
+  lastDay?: (string | null);
   newcomerName: string;
   overdue: boolean;
   phase: string;
   positionName: string;
+  process?: string;
   requiresApproval: boolean;
   startDate: (string | null);
   status: string;

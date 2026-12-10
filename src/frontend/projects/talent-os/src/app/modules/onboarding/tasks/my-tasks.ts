@@ -40,8 +40,11 @@ const PAGE_SIZE = 25;
           @if ($any(row).description) { <div class="ui-mute">{{ $any(row).description }}</div> }
           @if ($any(row).comment) { <div class="ui-mute">{{ $any(row).comment }}</div> }
         </ng-template>
+        <ng-template uiCell="process" let-row>
+          <span class="chip" [attr.data-test]="'queue-process-' + processOf($any(row))">{{ 'onboarding.tasks.process.' + processOf($any(row)) | transloco }}</span>
+        </ng-template>
         <ng-template uiCell="newcomerName" let-row>{{ $any(row).newcomerName }}<div class="ui-mute">{{ $any(row).positionName }}</div></ng-template>
-        <ng-template uiCell="startDate" let-row>{{ $any(row).startDate ? ($any(row).startDate | kyivDate) : '—' }}</ng-template>
+        <ng-template uiCell="startDate" let-row>{{ dateOf($any(row)) ? (dateOf($any(row)) | kyivDate) : '—' }}</ng-template>
         <ng-template uiCell="workEmail" let-row>{{ $any(row).workEmail || '—' }}</ng-template>
         <ng-template uiCell="dueDate" let-row>
           {{ $any(row).dueDate ? ($any(row).dueDate | kyivDate) : '—' }}
@@ -82,7 +85,7 @@ export class MyTasks implements OnInit {
   protected readonly columns: UiColumn[] = (() => {
     const t = (k: string) => this.i18n.translate(`onboarding.tasks.columns.${k}`);
     return [
-      { key: 'title', header: t('task') }, { key: 'newcomerName', header: t('newcomer') }, { key: 'departmentName', header: t('department') },
+      { key: 'title', header: t('task') }, { key: 'process', header: t('process') }, { key: 'newcomerName', header: t('newcomer') }, { key: 'departmentName', header: t('department') },
       { key: 'startDate', header: t('start'), mono: true }, { key: 'workEmail', header: t('workEmail') }, { key: 'dueDate', header: t('due'), mono: true },
       { key: 'status', header: t('status') }, { key: 'actions', header: '' },
     ];
@@ -95,6 +98,10 @@ export class MyTasks implements OnInit {
   }
 
   protected tone = (s: string) => TASK_STATUS_TONE[s] ?? 'neutral';
+  /** Процес задачі: адаптація (за замовчуванням) чи звільнення. */
+  protected processOf = (r: QueueTaskDto): string => (r.process === 'offboarding' ? 'offboarding' : 'onboarding');
+  /** Дата виходу для адаптації, останній день для звільнення. */
+  protected dateOf = (r: QueueTaskDto): string | null | undefined => (this.processOf(r) === 'offboarding' ? r.lastDay : r.startDate);
   protected setStatus(v: string): void { this.status = v; this.load(true); }
   protected setOverdue(v: boolean): void { this.overdue = v; this.load(true); }
 

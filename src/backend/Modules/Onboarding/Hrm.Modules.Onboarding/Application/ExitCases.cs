@@ -536,6 +536,9 @@ internal sealed class GetMyExitHandler(OnboardingDbContext db, ExitViews views, 
         var interviews = (await views.InterviewStatuses(c.Id, ct)).Where(i => i.FormCode == ExitFormCodes.Leaver).ToList();
         var open = c.Status == ExitStatuses.InProgress;
         return new MyExitDto(c.Id, c.LastDay, c.Status, c.PositionName, c.DepartmentName, tasks.Select(t => CaseViews.ToDto(t, today, users)).ToList(), interviews,
-            open && !interviews.Any(i => i.Submitted));
+            open && !interviews.Any(i => i.Submitted),
+            // Довідник причин для питання анкети «головна причина»: працівник не має права на /reference.
+            (await db.Reasons.AsNoTracking().Where(r => r.Active).OrderBy(r => r.SortOrder).ThenBy(r => r.Code).ToListAsync(ct))
+                .Select(r => new ExitReasonDto(r.Code, r.Category, r.Title)).ToList());
     }
 }

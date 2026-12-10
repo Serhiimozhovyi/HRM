@@ -10,6 +10,7 @@ import { PERMISSIONS } from '../core/permissions';
 import { RealtimeService } from '../core/realtime/realtime.service';
 import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
+import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboarding-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
 import { NotificationBell } from './notification-bell';
 
@@ -41,6 +42,7 @@ export class Shell {
   protected readonly auth = inject(AuthService);
   private readonly i18n = inject(TranslocoService);
   private readonly onboarding = inject(OnboardingFeatures);
+  private readonly offboarding = inject(OffboardingFeatures);
   protected readonly psych = inject(PsychFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
@@ -50,6 +52,7 @@ export class Shell {
     inject(RealtimeService).start();
     void inject(AiAvailability).load();
     void this.onboarding.load();
+    void this.offboarding.load();
     void this.psych.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
     // Лічильник «Вхідні» оновлюється при зміні маршруту, без опитування.
@@ -95,7 +98,11 @@ export class Shell {
             ...(this.onboarding.hasMentees() ? slice('users', 'myMentees', '/my/mentees', PERMISSIONS.onboardingMyPlan) : []),
           ] : []),
         ] : []),
-        off('log-out', 'offboarding'), off('file-text', 'events'), off('shield', 'military'),
+        ...(this.offboarding.moduleOn() ? [
+          ...slice('log-out', 'offboarding', '/offboarding', PERMISSIONS.offboardingCaseRead),
+          ...(this.offboarding.hasMyExit() ? slice('log-out', 'myExit', '/my-exit', PERMISSIONS.offboardingMyExit) : []),
+        ] : []),
+        off('file-text', 'events'), off('shield', 'military'),
       ]),
       g('people', [
         ...(this.manager.off() ? [] : slice('network', 'manager', '/manager', PERMISSIONS.managerCabinetRead)),
@@ -108,6 +115,7 @@ export class Shell {
       ]),
       g('analytics', [
         off('chart', 'reports'),
+        ...(this.offboarding.moduleOn() ? slice('chart', 'exitAnalytics', '/offboarding/analytics', PERMISSIONS.offboardingAnalyticsRead) : []),
         ...(this.psych.statsOn() ? slice('chart', 'psychStats', '/reports/psych-stats', PERMISSIONS.psychStatsRead) : []),
         ...slice('toggle', 'toggles', '/admin/toggles', PERMISSIONS.togglesRead),
         ...slice('bot', 'aiAgents', '/admin/ai', PERMISSIONS.aiAgentClientManage),

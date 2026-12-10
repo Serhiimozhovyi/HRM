@@ -13,5 +13,6 @@ export { AiTasksService } from './services/ai-tasks.service';
 export { RecruitingService } from './services/recruiting.service';
 export { PortalService } from './services/portal.service';
 export { PsychologyService } from './services/psychology.service';
+export { OffboardingService } from './services/offboarding.service';
 export { ManagerCabinetService } from './services/manager-cabinet.service';
 export { AgentService } from './services/agent.service';

@@ -36,7 +36,7 @@ public sealed record ExitPersonHitDto(Guid PersonId, string FullName, string? De
 /// <summary>«Мій вихід»: працівник бачить лише власні дати, власні пункти й стан власної анкети; не причину, не рекомендацію, не чужі пункти.</summary>
 public sealed record MyExitDto(
     Guid CaseId, DateOnly LastDay, string Status, string PositionName, string DepartmentName, IReadOnlyList<TaskDto> Tasks,
-    IReadOnlyList<ExitInterviewStatusDto> Interviews, bool InterviewOpen);
+    IReadOnlyList<ExitInterviewStatusDto> Interviews, bool InterviewOpen, IReadOnlyList<ExitReasonDto> Reasons);
 
 public sealed record ExitInterviewAnswerDto(
     Guid Id, string FormCode, int FormVersion, string Respondent, string Mode, bool Declined, Guid? AuthorUserId, string? AuthorName,
