@@ -12,3 +12,5 @@ td { padding: 8px 10px; border-bottom: 1px solid var(--ui-line); }
 .actions { display: flex; gap: 8px; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 8px; }
 [data-test='absence-confirm'] { border: 1px solid var(--ui-warn); background: var(--ui-warn-2); border-radius: var(--ui-r); padding: 10px 14px; }
+.confirm { border: 1px solid var(--ui-warn); background: var(--ui-warn-2); border-radius: var(--ui-r); padding: 10px 14px; }
+.confirm h2 { margin-bottom: 6px; }

@@ -12,6 +12,7 @@ import { ImportReport } from '../../models/import-report';
 
 export interface ImportOrg$Params {
   source?: string;
+  confirmDeletes?: boolean;
       body: {
 'file'?: IFormFile;
 }
@@ -21,6 +22,7 @@ export function importOrg(http: HttpClient, rootUrl: string, params: ImportOrg$P
   const rb = new RequestBuilder(rootUrl, importOrg.PATH, 'post');
   if (params) {
     rb.query('source', params.source, {});
+    rb.query('confirmDeletes', params.confirmDeletes, {});
     rb.body(params.body, 'multipart/form-data');
   }
 
