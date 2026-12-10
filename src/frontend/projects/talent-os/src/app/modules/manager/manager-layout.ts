@@ -33,6 +33,7 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
             </select>
           </ui-form-field>
         }
+        <a *hasPermission="perms.hrRequestCreate" uiButton routerLink="/hr-requests/new" data-test="new-hr-request">{{ 'manager.newHrRequest' | transloco }}</a>
         <a *hasPermission="perms.requisitionCreate" uiButton variant="primary" routerLink="/recruiting/requisitions/new" data-test="new-requisition">{{ 'manager.newRequisition' | transloco }}</a>
       </ui-page-header>
 

@@ -57,6 +57,16 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/onboarding/offboarding/my-exit').then((m) => m.MyExit),
       },
       {
+        path: 'hr-requests',
+        canActivate: [permissionGuard(PERMISSIONS.hrRequestRead)],
+        loadChildren: () => import('./modules/hr-requests/hr-requests.routes').then((m) => m.HR_REQUEST_ROUTES),
+      },
+      {
+        path: 'admin/processes',
+        canActivate: [permissionGuard(PERMISSIONS.processRunManage)],
+        loadComponent: () => import('./modules/hr-requests/process-runs').then((m) => m.ProcessRuns),
+      },
+      {
         path: 'my',
         canActivate: [permissionGuard(PERMISSIONS.onboardingMyPlan)],
         loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.MY_ONBOARDING_ROUTES),
