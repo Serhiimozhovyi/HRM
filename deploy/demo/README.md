@@ -28,8 +28,8 @@
 |---|---|
 | http://localhost:5080 | застосунок для працівників |
 | http://localhost:5090/q#… | анкета кандидата (посилання приходить листом) |
-| http://localhost:8025 | Mailpit: усі листи, які надсилає система (анкети, коди, повідомлення) |
-| http://localhost:8080 | Keycloak (адмінка `admin` / `admin-local-dev`) |
+| http://localhost:18025 | Mailpit: усі листи, які надсилає система (анкети, коди, повідомлення) |
+| http://localhost:18080 | Keycloak (адмінка `admin` / `admin-local-dev`) |
 
 ## Зупинка й очищення
 
@@ -42,9 +42,9 @@ docker compose -f deploy/demo/docker-compose.yml down -v   # зупинити й
 
 ## Обмеження демо
 
-- Порти 5432, 8080, 8025, 5080, 5090 мають бути вільні (не запускайте одночасно з `deploy/local`).
+- Порти 5080, 5090, 18080, 18025 мають бути вільні. PostgreSQL назовні не відкритий.
 - AI-задачі з персональними даними кандидатів вимкнені (`AiTasks:CandidatePersonalData:Enforce`), бо БД у контейнері
   застосунок вважає ознакою продакшну.
 - Файли зберігаються на диску контейнера (том `files-data`), без MinIO й антивірусу.
-- Бекенд ходить у Keycloak за адресою `keycloak:8080`, браузер — `localhost:8080` (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`).
+- Бекенд ходить у Keycloak за адресою `keycloak:8080`, браузер — `localhost:18080` (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`).
 - Якщо `quay.io` недоступний, задайте інший образ Keycloak: `KEYCLOAK_IMAGE=keycloak/keycloak:26.4 docker compose …`.
