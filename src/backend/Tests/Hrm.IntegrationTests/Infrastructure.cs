@@ -172,8 +172,27 @@ public sealed class HrmFixture : IAsyncLifetime
     public string PublicConnectionString => new NpgsqlConnectionStringBuilder(_db.GetConnectionString())
         { Username = PublicRole, Password = PublicRolePassword }.ConnectionString;
 
+    /// <summary>Фікстура колекції «hrm» (одна на запуск): її бачить <see cref="RetireTestUsersAttribute"/>.</summary>
+    public static HrmFixture? Current { get; private set; }
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Guid> _createdUsers = new();
+
+    /// <summary>
+    /// Знімає призначення ролей з користувачів, створених тестом, що завершився. Кожен сценарій створює власних кадровиків
+    /// (область «все»), і без цього кожна подія сповіщає їх усіх: вартість тесту росте разом із кількістю попередніх (квадратично).
+    /// Дані самих користувачів лишаються; тести створюють власних і чужих призначень не потребують.
+    /// </summary>
+    public async Task RetireCreatedUsers()
+    {
+        var ids = new List<Guid>();
+        while (_createdUsers.TryDequeue(out var id)) ids.Add(id);
+        if (ids.Count == 0) return;
+        await this.Exec($"delete from access.role_assignment where user_id in ({string.Join(',', ids.Select(i => $"'{i}'"))})");
+    }
+
     public async ValueTask InitializeAsync()
     {
+        Current = this;
         await _db.StartAsync();
         // Міграції й гранти — роллю-власником (як Hrm.Migrator); потім Web/Worker підключаються роллю hrm_app (SDR-0001, п. 1).
         await MigrationRunner.Run(BuildMigrator());
@@ -290,6 +309,7 @@ public sealed class HrmFixture : IAsyncLifetime
         var roleRow = await db.Roles.AsNoTracking().FirstAsync(r => r.Code == role);
         db.RoleAssignments.Add(new RoleAssignment(user.Id, roleRow.Id, scope, rootDepartmentId));
         await db.SaveChangesAsync();
+        _createdUsers.Enqueue(user.Id);
         return new TestUser(sub, displayName, email, user.Id);
     }
 
@@ -304,6 +324,16 @@ public sealed class HrmFixture : IAsyncLifetime
     }
 
     public ApiClient Anonymous() => new(Factory.CreateClient());
+}
+
+/// <summary>Після кожного тесту прибирає призначення ролей його користувачів (див. <see cref="HrmFixture.RetireCreatedUsers"/>).</summary>
+[AttributeUsage(AttributeTargets.Assembly)]
+public sealed class RetireTestUsersAttribute : Xunit.v3.BeforeAfterTestAttribute
+{
+    public override void After(System.Reflection.MethodInfo methodUnderTest, Xunit.v3.IXunitTest test)
+    {
+        if (HrmFixture.Current is { } fx) fx.RetireCreatedUsers().GetAwaiter().GetResult();
+    }
 }
 
 public sealed record TestUser(string Subject, string Name, string Email, Guid Id);
