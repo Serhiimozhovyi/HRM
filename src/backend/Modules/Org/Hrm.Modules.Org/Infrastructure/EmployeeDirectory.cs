@@ -44,6 +44,19 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
         return enterprises.Select(e => new EnterpriseInfo(e.Id, e.Name, departments[e.Id].ToList())).ToList();
     }
 
+    public async Task<IReadOnlyList<EmploymentInfo>> GetEmployments(Guid personId, CancellationToken ct = default) =>
+        await Employments(e => e.PersonId == personId).OrderByDescending(x => x.StartDate).ThenBy(x => x.EmploymentId).ToListAsync(ct);
+
+    public async Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default) =>
+        await Employments(e => e.Id == employmentId).FirstOrDefaultAsync(ct);
+
+    private IQueryable<EmploymentInfo> Employments(System.Linq.Expressions.Expression<Func<Hrm.Modules.Org.Domain.Employment, bool>> filter) =>
+        from e in db.Employments.AsNoTracking().Where(filter)
+        join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+        join d in db.Departments on s.DepartmentId equals d.Id
+        join pos in db.Positions on s.PositionId equals pos.Id
+        select new EmploymentInfo(e.Id, d.Id, d.Name, s.Id, pos.Id, pos.Name, e.StartDate, e.EndDate, e.PersonId);
+
     private sealed record Placement(Guid EnterpriseId, string Enterprise, string Department, string Position);
 
     /// <summary>Чинне (без дати завершення або майбутньої) призначення з найпізнішим початком.</summary>

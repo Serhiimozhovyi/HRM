@@ -145,6 +145,10 @@ internal sealed class GetDeadlinesHandler(
                 items.Add(new DeadlineDto(DeadlineKinds.ProbationEnd, c.PersonId, c.NewcomerName, c.DepartmentName, c.PositionName, c.ProbationEndDate!.Value));
         }
 
+        // Останній робочий день працівників, що звільняються (справа Onboarding, лише факт і дата).
+        foreach (var e in (await sections.UpcomingExits(area, from, to, ct)).Where(e => team.Ids.Contains(e.DepartmentId)))
+            items.Add(new DeadlineDto(DeadlineKinds.LastWorkingDay, e.PersonId, e.FullName, e.DepartmentName, e.PositionName, e.LastDay));
+
         // Виходи з довгих відсутностей: імена показуємо лише там, де вони й так доступні (команда), а відсутності — лише в області дозволу.
         AbsenceFreshnessDto? absenceFreshness = null;
         if (await sections.AbsencesAvailable(ct))
@@ -176,4 +180,5 @@ public static class DeadlineKinds
     public const string ProbationEnd = "probation_end";
     public const string ContractEnd = "contract_end";
     public const string AbsenceReturn = "absence_return";
+    public const string LastWorkingDay = "last_working_day";
 }

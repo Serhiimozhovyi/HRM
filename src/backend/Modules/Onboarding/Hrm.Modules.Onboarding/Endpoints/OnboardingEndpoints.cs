@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Hrm.Modules.Onboarding.Application;
+using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Onboarding.Domain;
+using Hrm.Platform.Features;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
@@ -30,12 +33,19 @@ public sealed record MeetingRequest(DateTimeOffset HeldAt, string? Comment);
 public sealed record SubmitResponseRequest(string FormCode, JsonElement Answers, string? Comment, bool? OnPaper);
 public sealed record ProbationDecisionRequest(string Decision, DateOnly? NewEndDate, int? Readiness, string? Comment);
 public sealed record AckRequest(Guid? FileId);
-public sealed record SaveTemplateRequest(string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput>? Items);
+public sealed record SaveTemplateRequest(string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput>? Items, string? Process = null);
 
 internal static class OnboardingEndpoints
 {
     // 20 МБ — ліміт Settings files.max-bytes; +1 МБ на службові частини multipart.
     private const long MaxUpload = 21L * 1024 * 1024;
+
+    /// <summary>Шаблони звільнення доступні лише за тоглом <c>offboarding</c> (інакше 404, як і решта процесу).</summary>
+    private static async Task EnsureProcess(string? process, IFeatureToggles toggles, CancellationToken ct)
+    {
+        if (process == TemplateProcesses.Offboarding && !await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct))
+            throw new NotFoundException("not_found", "Не знайдено.");
+    }
 
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -179,12 +189,19 @@ internal static class OnboardingEndpoints
             .WithName("listMyMentees").RequireFeature(module).RequireFeature(cabinet).RequirePermission(OnboardingPermissions.MyPlan);
 
         // ---- Шаблони, матриця, довідник ----
-        g.MapGet("/templates", (bool? includeArchived, IDispatcher d, CancellationToken ct) => d.Query(new ListTemplatesQuery(includeArchived ?? false), ct))
+        // Шаблони обох процесів: ?process=offboarding — шаблони звільнення (лише за тоглом offboarding), за замовчуванням — прийом.
+        g.MapGet("/templates", async (bool? includeArchived, string? process, IFeatureToggles toggles, IDispatcher d, CancellationToken ct) =>
+            {
+                await EnsureProcess(process, toggles, ct);
+                return await d.Query(new ListTemplatesQuery(includeArchived ?? false, process ?? TemplateProcesses.Onboarding), ct);
+            })
             .WithName("listOnboardingTemplates").RequireFeature(module).RequirePermission(OnboardingPermissions.TemplateRead);
 
-        g.MapPost("/templates", async (SaveTemplateRequest body, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/templates", async (SaveTemplateRequest body, string? process, IFeatureToggles toggles, IDispatcher d, CancellationToken ct) =>
             {
-                var result = await d.Send(new SaveTemplateCommand(null, body.Name ?? "", body.PositionId, body.DepartmentId, body.Items ?? []), ct);
+                var kind = process ?? body.Process ?? TemplateProcesses.Onboarding;
+                await EnsureProcess(kind, toggles, ct);
+                var result = await d.Send(new SaveTemplateCommand(null, body.Name ?? "", body.PositionId, body.DepartmentId, body.Items ?? [], kind), ct);
                 return TypedResults.Created($"/api/v1/onboarding/templates/{result.Id}", result);
             })
             .WithName("createOnboardingTemplate").RequireFeature(module).RequirePermission(OnboardingPermissions.TemplateManage);
@@ -192,8 +209,12 @@ internal static class OnboardingEndpoints
         g.MapGet("/templates/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(id), ct))
             .WithName("getOnboardingTemplate").RequireFeature(module).RequirePermission(OnboardingPermissions.TemplateRead);
 
-        g.MapPut("/templates/{id:guid}", (Guid id, SaveTemplateRequest body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new SaveTemplateCommand(id, body.Name ?? "", body.PositionId, body.DepartmentId, body.Items ?? []), ct))
+        g.MapPut("/templates/{id:guid}", async (Guid id, SaveTemplateRequest body, string? process, IFeatureToggles toggles, IDispatcher d, CancellationToken ct) =>
+            {
+                var kind = process ?? body.Process ?? TemplateProcesses.Onboarding;
+                await EnsureProcess(kind, toggles, ct);
+                return await d.Send(new SaveTemplateCommand(id, body.Name ?? "", body.PositionId, body.DepartmentId, body.Items ?? [], kind), ct);
+            })
             .WithName("updateOnboardingTemplate").RequireFeature(module).RequirePermission(OnboardingPermissions.TemplateManage);
 
         g.MapPost("/templates/{id:guid}/archive", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new ArchiveTemplateCommand(id), ct))
@@ -204,5 +225,7 @@ internal static class OnboardingEndpoints
 
         g.MapGet("/reference", (IDispatcher d, CancellationToken ct) => d.Query(new GetReferenceQuery(), ct))
             .WithName("getOnboardingReference").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseRead);
+
+        OffboardingEndpoints.Map(api);
     }
 }

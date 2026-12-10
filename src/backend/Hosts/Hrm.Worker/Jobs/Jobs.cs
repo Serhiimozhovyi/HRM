@@ -204,6 +204,21 @@ public sealed class OnboardingDailyJob(IFeatureToggles toggles, IOnboardingJobs 
     }
 }
 
+/// <summary>
+/// Щодня о 00:15 за Києвом: звільнення. Наступного дня після останнього робочого дня справа стає «звільнено», відкриті пункти працівника
+/// переходять до керівника, обліковий запис HRM вимикається (тогл offboarding.deactivate-account), знімок дати Org для звірки.
+/// </summary>
+public sealed class OffboardingDailyJob(IFeatureToggles toggles, IOnboardingJobs jobs, ILogger<OffboardingDailyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingModule.OffboardingFeature.Key, ct)) return;
+        var count = await jobs.RunOffboardingDaily(ct);
+        if (count > 0) log.LogInformation("Змін у справах звільнення: {Count}", count);
+    }
+}
+
 /// <summary>Щодня о 08:10: нагадування й ескалації задач адаптації, нагадування про рішення по випробувальному терміну.</summary>
 public sealed class OnboardingRemindersJob(IFeatureToggles toggles, IOnboardingJobs jobs, ILogger<OnboardingRemindersJob> log)
 {

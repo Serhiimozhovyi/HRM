@@ -14,6 +14,12 @@ public static class OnboardingActionKinds
     public const string Task = "onboarding.task";
     public const string CheckpointForm = "onboarding.checkpoint-form";
     public const string ProbationDecision = "onboarding.probation-decision";
+
+    // Звільнення (другий вид справи модуля).
+    public const string ExitManagerConfirm = "offboarding.manager-confirm";
+    public const string ExitTask = "offboarding.task";
+    public const string ExitManagerForm = "offboarding.manager-form";
+    public const string ExitHrAttention = "offboarding.hr-attention";
 }
 
 /// <summary>
@@ -43,7 +49,90 @@ internal sealed class OnboardingActionSource(
             parts.Add(await CheckpointForms(me, today, max, ct));
             parts.Add(await ProbationDecisionActions(me, today, max, ct));
         }
+        if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct))
+        {
+            parts.Add(await ExitManagerConfirms(me, today, max, ct));
+            parts.Add(await ExitTasks(me, today, max, ct));
+            if (await toggles.IsEnabled(OnboardingFeatureKeys.ExitInterview, ct)) parts.Add(await ExitManagerForms(me, today, max, ct));
+            parts.Add(await ExitHrAttention(me, today, max, ct));
+        }
         return PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>Підтвердження звільнення й рекомендація щодо повторного найму: керівник справи; без керівника — кадровик справи.</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ExitManagerConfirms(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        if (!user.Has(OffboardingPermissions.CaseRead)) return None;
+        var manageScope = user.Has(OffboardingPermissions.CaseManage)
+            ? await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct) : DepartmentScope.None;
+        var ids = manageScope.DepartmentIds.ToList();
+        var query = db.ExitCases.AsNoTracking().Where(c => c.Status == ExitStatuses.InProgress && c.ManagerConfirmedAt == null
+            && (c.LeaverUserId == null || c.LeaverUserId != me)
+            && (c.ManagerUserId == me || (c.ManagerUserId == null && (manageScope.Unrestricted || ids.Contains(c.DepartmentId)))))
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay });
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(x => x.LastDay < today, ct);
+        var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
+        return (rows.Select(x => Make(OnboardingActionKinds.ExitManagerConfirm, x.Id, "Підтвердити звільнення й повторний найм", x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}")),
+            total, overdue);
+    }
+
+    /// <summary>Відкритий пункт обхідного листа, призначений мені. Працівник — «Мій вихід»; керівник справи — картка; виконавець за роллю — черга.</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ExitTasks(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        if (!user.Has(OnboardingPermissions.TaskComplete)) return None;
+        var query = from t in db.ExitTasks.AsNoTracking()
+                    join c in db.ExitCases.AsNoTracking() on t.CaseId equals c.Id
+                    where t.Status == TaskStatuses.Open && t.AssigneeUserId == me && (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated)
+                    select new { t.Id, t.CaseId, t.Title, c.DepartmentName, t.DueDate, IsLeaver = c.LeaverUserId == me, IsManager = c.ManagerUserId == me };
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(x => x.DueDate != null && x.DueDate < today, ct);
+        var rows = await query.OrderBy(x => x.DueDate == null).ThenBy(x => x.DueDate).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
+        var canUseQueue = user.Has(OnboardingPermissions.TaskExecute);
+        var canSeeCase = user.Has(OffboardingPermissions.CaseRead);
+        return (rows.Select(x => Make(OnboardingActionKinds.ExitTask, x.Id, "Пункт обхідного листа", x.Title, x.DepartmentName, x.DueDate, today,
+            x.IsLeaver ? "/my-exit" : x.IsManager && canSeeCase ? $"/offboarding/{x.CaseId}" : canUseQueue ? "/onboarding/tasks" : $"/offboarding/{x.CaseId}")), total, overdue);
+    }
+
+    /// <summary>Анкета керівника про звільнення: я керівник справи, анкету ще не подано.</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ExitManagerForms(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        if (!user.Has(OffboardingPermissions.InterviewRespond)) return None;
+        var query = db.ExitCases.AsNoTracking().Where(c => c.Status == ExitStatuses.InProgress && c.ManagerUserId == me
+                && (c.LeaverUserId == null || c.LeaverUserId != me)
+                && !db.ExitInterviews.Any(i => i.CaseId == c.Id && i.FormCode == ExitFormCodes.Manager))
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay });
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(x => x.LastDay < today, ct);
+        var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
+        return (rows.Select(x => Make(OnboardingActionKinds.ExitManagerForm, x.Id, "Заповнити анкету керівника про звільнення", x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}")),
+            total, overdue);
+    }
+
+    /// <summary>
+    /// Кадровику (область <c>offboarding.case.manage</c>): дата закінчення в Org розходиться з останнім днем (тогл звірки), не оформлено наказ,
+    /// коли до останнього дня ≤ 3 днів, або після останнього дня не проведено розрахунок. HRM в Org не пише: кадровик правильно виправляє дату в 1С.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ExitHrAttention(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        if (!user.Has(OffboardingPermissions.CaseManage)) return None;
+        var manageScope = await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct);
+        var ids = manageScope.DepartmentIds.ToList();
+        var reconcile = await toggles.IsEnabled(OnboardingFeatureKeys.OrgReconcile, ct);
+        var soon = today.AddDays(3);
+        var query = db.ExitCases.AsNoTracking().Where(c => (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated)
+                && (c.LeaverUserId == null || c.LeaverUserId != me) && (manageScope.Unrestricted || ids.Contains(c.DepartmentId))
+                && ((reconcile && c.OrgEndDate != null && c.OrgEndDate != c.LastDay)
+                    || (c.OrderAckAt == null && c.LastDay <= soon)
+                    || (c.Status == ExitStatuses.Separated && c.SettlementAckAt == null)))
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt });
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(x => x.LastDay < today, ct);
+        var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
+        return (rows.Select(x => Make(OnboardingActionKinds.ExitHrAttention, x.Id,
+                reconcile && x.OrgEndDate is { } org && org != x.LastDay ? "Дата звільнення в Org розходиться з останнім днем"
+                : x.OrderAckAt is null ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим",
+                x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}")), total, overdue);
     }
 
     private static readonly (IEnumerable<PendingAction> Items, int Total, int Overdue) None = ([], 0, 0);

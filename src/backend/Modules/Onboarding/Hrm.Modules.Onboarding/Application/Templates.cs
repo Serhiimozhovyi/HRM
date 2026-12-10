@@ -22,23 +22,42 @@ internal static class TemplateMapping
         new(i.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind, i.AssigneeRole, i.OffsetDays, i.RequiresApproval, i.SortOrder, i.ProcessStep);
 
     public static TemplateDto ToDto(ChecklistTemplate t, IReadOnlyList<ChecklistItem> items) =>
-        new(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault, t.Active, items.Count, items.OrderBy(i => i.SortOrder).Select(ToDto).ToList());
+        new(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault, t.Active, items.Count, items.OrderBy(i => i.SortOrder).Select(ToDto).ToList()) { Process = t.Process };
 
-    public static void ValidateItems<T>(AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, IEnumerable<TemplateItemInput>>> items)
+    /// <summary>Правила пунктів за процесом: фази, категорії, типи виконавців, ролі й кроки різні для прийому й звільнення.</summary>
+    public static void ValidateItems<T>(
+        AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, IEnumerable<TemplateItemInput>>> items, Func<T, string> process)
     {
+        var read = items.Compile();
         v.RuleFor(items).NotNull().Must(i => i.Count() <= 100).WithMessage("У шаблоні має бути до 100 пунктів.");
         v.RuleForEach(items).ChildRules(item =>
         {
-            item.RuleFor(i => i.Phase).Must(Phases.All.Contains).WithMessage("Невідома фаза.");
-            item.RuleFor(i => i.Category).Must(Categories.All.Contains).WithMessage("Невідома категорія.");
             item.RuleFor(i => i.Title).NotEmpty().MaximumLength(300).WithMessage("Вкажіть назву пункту (до 300 символів).");
             item.RuleFor(i => i.Description).MaximumLength(2000).WithMessage("Опис не може бути довшим за 2000 символів.");
-            item.RuleFor(i => i.AssigneeKind).Must(AssigneeKinds.All.Contains).WithMessage("Невідомий тип виконавця.");
-            item.RuleFor(i => i.AssigneeRole).Must((i, r) => i.AssigneeKind != AssigneeKinds.Role ? r is null : r is not null && ExecutorRoles.All.Contains(r))
-                .WithMessage("Для виконавця-ролі вкажіть роль: hr_admin, it_admin або facilities.");
             item.RuleFor(i => i.OffsetDays).InclusiveBetween(-60, 365).When(i => i.OffsetDays is not null)
-                .WithMessage("Строк від дати виходу — від −60 до 365 днів.");
-            item.RuleFor(i => i.ProcessStep).InclusiveBetween(4, 7).When(i => i.ProcessStep is not null).WithMessage("Крок процесу — від 4 до 7.");
+                .WithMessage("Строк від дати виходу (останнього дня) — від −60 до 365 днів.");
+        });
+        v.RuleFor(x => x).Custom((command, context) =>
+        {
+            var exit = process(command) == TemplateProcesses.Offboarding;
+            var phases = exit ? ExitPhases.All : Phases.All;
+            var categories = exit ? Categories.Exit : Categories.All;
+            var kinds = exit ? AssigneeKinds.Exit : AssigneeKinds.All;
+            var (minStep, maxStep) = exit ? (1, 7) : (4, 7);
+            var index = 0;
+            foreach (var i in read(command) ?? [])
+            {
+                var path = $"Items[{index++}]";
+                if (!phases.Contains(i.Phase)) context.AddFailure($"{path}.Phase", "Невідома фаза.");
+                if (!categories.Contains(i.Category)) context.AddFailure($"{path}.Category", "Невідома категорія.");
+                if (!kinds.Contains(i.AssigneeKind)) context.AddFailure($"{path}.AssigneeKind", "Невідомий тип виконавця.");
+                else if (i.AssigneeKind != AssigneeKinds.Role ? i.AssigneeRole is not null : i.AssigneeRole is null || !ExecutorRoles.All.Contains(i.AssigneeRole))
+                    context.AddFailure($"{path}.AssigneeRole", exit
+                        ? "Для виконавця-ролі вкажіть роль: hr_admin, it_admin, facilities або hrbp; для інших типів роль не вказується."
+                        : "Для виконавця-ролі вкажіть роль: hr_admin, it_admin, facilities або hrbp.");
+                if (i.ProcessStep is { } step && (step < minStep || step > maxStep))
+                    context.AddFailure($"{path}.ProcessStep", $"Крок процесу — від {minStep} до {maxStep}.");
+            }
         });
     }
 }
@@ -69,18 +88,19 @@ internal sealed class TemplateScope(IDataScope scope, IOrgDirectory org)
     }
 }
 
-public sealed record ListTemplatesQuery(bool IncludeArchived) : IQuery<IReadOnlyList<TemplateDto>>;
+public sealed record ListTemplatesQuery(bool IncludeArchived, string Process = TemplateProcesses.Onboarding) : IQuery<IReadOnlyList<TemplateDto>>;
 
 internal sealed class ListTemplatesHandler(OnboardingDbContext db) : IQueryHandler<ListTemplatesQuery, IReadOnlyList<TemplateDto>>
 {
     public async Task<IReadOnlyList<TemplateDto>> Handle(ListTemplatesQuery query, CancellationToken ct)
     {
-        var templates = await db.Templates.AsNoTracking().Where(t => query.IncludeArchived || t.Active).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(ct);
+        if (!TemplateProcesses.All.Contains(query.Process)) throw new AppException("invalid_process", "Процес шаблону: onboarding або offboarding.", 400);
+        var templates = await db.Templates.AsNoTracking().Where(t => t.Process == query.Process && (query.IncludeArchived || t.Active)).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(ct);
         var ids = templates.Select(t => t.Id).ToList();
         var counts = await db.Items.AsNoTracking().Where(i => ids.Contains(i.TemplateId)).GroupBy(i => i.TemplateId)
             .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         return templates.Select(t => new TemplateDto(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault, t.Active,
-            counts.GetValueOrDefault(t.Id), [])).ToList();
+            counts.GetValueOrDefault(t.Id), []) { Process = t.Process }).ToList();
     }
 }
 
@@ -96,7 +116,8 @@ internal sealed class GetTemplateHandler(OnboardingDbContext db) : IQueryHandler
     }
 }
 
-public sealed record SaveTemplateCommand(Guid? Id, string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput> Items)
+public sealed record SaveTemplateCommand(
+    Guid? Id, string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput> Items, string Process = TemplateProcesses.Onboarding)
     : ICommand<TemplateDto>;
 
 internal sealed class SaveTemplateValidator : AbstractValidator<SaveTemplateCommand>
@@ -104,7 +125,8 @@ internal sealed class SaveTemplateValidator : AbstractValidator<SaveTemplateComm
     public SaveTemplateValidator()
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithMessage("Вкажіть назву шаблону (до 200 символів).");
-        TemplateMapping.ValidateItems(this, x => x.Items);
+        RuleFor(x => x.Process).Must(TemplateProcesses.All.Contains).WithMessage("Процес шаблону: onboarding або offboarding.");
+        TemplateMapping.ValidateItems(this, x => x.Items, x => x.Process);
     }
 }
 
@@ -115,6 +137,10 @@ internal sealed class SaveTemplateHandler(OnboardingDbContext db, TemplateScope 
         ChecklistTemplate? template = null;
         if (command.Id is { } id)
             template = await db.Templates.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new NotFoundException("template_not_found", "Шаблон не знайдено.");
+        // Процес шаблону не змінюється: пункти валідуються за процесом із запиту, тож він має збігатися з процесом шаблону.
+        var process = command.Process;
+        if (template is not null && template.Process != process)
+            throw new AppException("template_process_locked", "Процес шаблону змінити не можна.", 409);
         var isDefault = template?.IsDefault ?? false;
         if (isDefault && (command.PositionId is not null || command.DepartmentId is not null))
             throw new AppException("template_default", "Шаблон за замовчуванням не прив'язується до посади чи підрозділу.");
@@ -125,12 +151,12 @@ internal sealed class SaveTemplateHandler(OnboardingDbContext db, TemplateScope 
         var positionName = await scope.PositionName(command.PositionId, ct);
         if (template is { Active: false }) throw new AppException("template_archived", "Архівний шаблон змінювати не можна.", 409);
 
-        if (await db.Templates.AnyAsync(t => t.Active && t.PositionId == command.PositionId && t.DepartmentId == command.DepartmentId && t.Id != command.Id, ct))
+        if (await db.Templates.AnyAsync(t => t.Active && t.Process == process && t.PositionId == command.PositionId && t.DepartmentId == command.DepartmentId && t.Id != command.Id, ct))
             throw new AppException("template_exists", "Для цієї посади й підрозділу вже є активний шаблон.", 409);
 
         if (template is null)
         {
-            template = new ChecklistTemplate(command.Name, command.PositionId, positionName, command.DepartmentId, false);
+            template = new ChecklistTemplate(command.Name, command.PositionId, positionName, command.DepartmentId, false, process);
             db.Templates.Add(template);
         }
         else
@@ -139,7 +165,7 @@ internal sealed class SaveTemplateHandler(OnboardingDbContext db, TemplateScope 
             db.Items.RemoveRange(await db.Items.Where(i => i.TemplateId == template.Id).ToListAsync(ct));
         }
         var items = command.Items.Select((i, index) => new ChecklistItem(template.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind,
-            i.AssigneeRole, i.OffsetDays, i.RequiresApproval, index + 1, i.ProcessStep)).ToList();
+            i.AssigneeRole, i.OffsetDays, i.RequiresApproval, index + 1, i.ProcessStep, process)).ToList();
         db.Items.AddRange(items);
         await db.SaveChangesAsync(ct);
         return TemplateMapping.ToDto(template, items);
@@ -169,7 +195,8 @@ internal sealed class GetAccessMatrixHandler(OnboardingDbContext db) : IQueryHan
 {
     public async Task<AccessMatrixDto> Handle(GetAccessMatrixQuery query, CancellationToken ct)
     {
-        var templates = await db.Templates.AsNoTracking().Where(t => t.Active).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(ct);
+        var templates = await db.Templates.AsNoTracking().Where(t => t.Active && t.Process == TemplateProcesses.Onboarding)
+            .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(ct);
         var ids = templates.Select(t => t.Id).ToList();
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.TemplateId) && Categories.Matrix.Contains(i.Category)).ToListAsync(ct);
         var rows = items.GroupBy(i => (i.Category, i.Title)).OrderBy(g => Categories.Matrix.ToList().IndexOf(g.Key.Category)).ThenBy(g => g.Key.Title)

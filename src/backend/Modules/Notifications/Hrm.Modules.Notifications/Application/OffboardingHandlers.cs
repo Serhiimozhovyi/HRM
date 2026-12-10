@@ -1,0 +1,228 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Notifications.Infrastructure;
+using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Realtime;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Notifications.Application;
+
+public static class OffboardingNoticeCodes
+{
+    public const string CaseCreated = "offboarding.case-created";
+    public const string TaskAssigned = "offboarding.task-assigned";
+    public const string ApprovalRequested = "offboarding.task-approval";
+    public const string TaskDueSoon = "offboarding.task-due-soon";
+    public const string TaskOverdue = "offboarding.task-overdue";
+    public const string TaskEscalated = "offboarding.task-escalated";
+    public const string InterviewInvited = "offboarding.interview-invited";
+    public const string LastDayTomorrow = "offboarding.last-day-tomorrow";
+    public const string Separated = "offboarding.separated";
+    public const string CaseClosed = "offboarding.case-closed";
+    public const string CaseCancelled = "offboarding.case-cancelled";
+}
+
+/// <summary>
+/// Сповіщення звільнення: повідомлення в застосунку й email за шаблонами Scriban. Тексти містять лише ПІБ, посаду, підрозділ, дату й посилання:
+/// ніколи причину, рекомендацію про повторний найм чи відповіді анкет (SDR-0001). ПІБ беремо через <see cref="ILeaverContactDirectory"/>:
+/// події їх не несуть. Спільна логіка надсилання й дедуплікації — <see cref="OnboardingNotifier"/>.
+/// </summary>
+internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverContactDirectory contacts, IFeatureToggles toggles)
+{
+    public async Task<bool> Enabled(CancellationToken ct) => await toggles.IsEnabled("onboarding", ct) && await toggles.IsEnabled("offboarding", ct);
+
+    public Task<LeaverContact?> Contact(Guid caseId, CancellationToken ct) => contacts.Get(caseId, ct);
+    public Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct) => contacts.GetTask(taskId, ct);
+    public OnboardingNotifier Inner => notifier;
+
+    public static Dictionary<string, string> Model(LeaverContact c, string link, params (string Key, string Value)[] extra)
+    {
+        var model = new Dictionary<string, string>
+        {
+            ["leaver_name"] = c.FullName, ["position"] = c.PositionName, ["department"] = c.DepartmentName, ["last_day"] = OnboardingNotifier.Date(c.LastDay),
+            ["link"] = link
+        };
+        foreach (var (key, value) in extra) model[key] = value;
+        return model;
+    }
+
+    public async Task SendToAssignee(
+        LeaverContact c, string kind, string? role, Guid? userId, string code, IReadOnlyDictionary<string, string> model, string dedupe, CancellationToken ct)
+    {
+        if (kind == AssigneeKinds.Role && role is not null)
+            await notifier.Send(await notifier.Role(role, c.DepartmentId, ct), code, model, dedupe, ct);
+        else if (userId is { } id)
+            await notifier.Send(await notifier.Users([id], ct), code, model, dedupe, ct);
+    }
+
+    public static string AssigneeLink(Guid caseId, string kind) => kind switch
+    {
+        AssigneeKinds.Role => "/onboarding/tasks",
+        AssigneeKinds.Manager => $"/offboarding/{caseId}",
+        _ => "/my-exit"
+    };
+}
+
+internal sealed class OffboardingCaseCreatedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingCaseCreated>
+{
+    public async Task Handle(OffboardingCaseCreated evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+            await notifier.Inner.Send(await notifier.Inner.Role("hr_admin", evt.DepartmentId, ct), OffboardingNoticeCodes.CaseCreated,
+                OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"), $"{OffboardingNoticeCodes.CaseCreated}:{evt.CaseId}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingTaskAssignedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingTaskAssigned>
+{
+    public async Task Handle(OffboardingTaskAssigned evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c && await notifier.GetTask(evt.TaskId, ct) is { } task)
+            await notifier.SendToAssignee(c, evt.AssigneeKind, evt.AssigneeRole, evt.AssigneeUserId, OffboardingNoticeCodes.TaskAssigned,
+                OffboardingNotifier.Model(c, OffboardingNotifier.AssigneeLink(evt.CaseId, evt.AssigneeKind), ("task", task.Title),
+                    ("due_date", OnboardingNotifier.Date(evt.DueDate))),
+                $"{OffboardingNoticeCodes.TaskAssigned}:{evt.TaskId}:{evt.AssigneeRole ?? evt.AssigneeUserId?.ToString() ?? evt.AssigneeKind}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingApprovalRequestedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingTaskApprovalRequested>
+{
+    public async Task Handle(OffboardingTaskApprovalRequested evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c && await notifier.GetTask(evt.TaskId, ct) is { } task)
+        {
+            var recipients = evt.ManagerUserId is { } manager
+                ? await notifier.Inner.Users([manager], ct)
+                : (await notifier.Inner.Role("hr_admin", evt.DepartmentId, ct)).ToList();
+            await notifier.Inner.Send(recipients, OffboardingNoticeCodes.ApprovalRequested,
+                OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}", ("task", task.Title)),
+                $"{OffboardingNoticeCodes.ApprovalRequested}:{evt.TaskId}" + (evt.Reminder ? ":reminder" : ""), ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingTaskDueSoonHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingTaskDueSoon>
+{
+    public async Task Handle(OffboardingTaskDueSoon evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c && await notifier.GetTask(evt.TaskId, ct) is { } task)
+            await notifier.SendToAssignee(c, evt.AssigneeKind, evt.AssigneeRole, evt.AssigneeUserId, OffboardingNoticeCodes.TaskDueSoon,
+                OffboardingNotifier.Model(c, OffboardingNotifier.AssigneeLink(evt.CaseId, evt.AssigneeKind), ("task", task.Title),
+                    ("due_date", OnboardingNotifier.Date(evt.DueDate))),
+                $"{OffboardingNoticeCodes.TaskDueSoon}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingTaskOverdueHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingTaskOverdue>
+{
+    public async Task Handle(OffboardingTaskOverdue evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c && await notifier.GetTask(evt.TaskId, ct) is { } task)
+        {
+            var due = OnboardingNotifier.Date(evt.DueDate);
+            if (evt.Escalate)
+                await notifier.Inner.Send(await notifier.Inner.Role("hrbp", evt.DepartmentId, ct), OffboardingNoticeCodes.TaskEscalated,
+                    OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}", ("task", task.Title), ("due_date", due)),
+                    $"{OffboardingNoticeCodes.TaskEscalated}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct, email: false);
+            else
+                await notifier.SendToAssignee(c, evt.AssigneeKind, evt.AssigneeRole, evt.AssigneeUserId, OffboardingNoticeCodes.TaskOverdue,
+                    OffboardingNotifier.Model(c, OffboardingNotifier.AssigneeLink(evt.CaseId, evt.AssigneeKind), ("task", task.Title), ("due_date", due)),
+                    $"{OffboardingNoticeCodes.TaskOverdue}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Запрошення працівнику заповнити анкету звільнення (лише в застосунку й на робочий email; без змісту питань).</summary>
+internal sealed class OffboardingInterviewInvitedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingInterviewInvited>
+{
+    public async Task Handle(OffboardingInterviewInvited evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { LeaverUserId: { } leaver } c)
+            await notifier.Inner.Send(await notifier.Inner.Users([leaver], ct), OffboardingNoticeCodes.InterviewInvited,
+                OffboardingNotifier.Model(c, "/my-exit"), $"{OffboardingNoticeCodes.InterviewInvited}:{evt.CaseId}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Завтра останній день: ІТ й АГВ підрозділу (їм призначено пункти доступів і майна).</summary>
+internal sealed class OffboardingLastDayTomorrowHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingLastDayTomorrow>
+{
+    public async Task Handle(OffboardingLastDayTomorrow evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+        {
+            var recipients = (await notifier.Inner.Role("it_admin", evt.DepartmentId, ct)).Concat(await notifier.Inner.Role("facilities", evt.DepartmentId, ct));
+            await notifier.Inner.Send(recipients, OffboardingNoticeCodes.LastDayTomorrow, OffboardingNotifier.Model(c, "/onboarding/tasks"),
+                $"{OffboardingNoticeCodes.LastDayTomorrow}:{evt.CaseId}:{c.LastDay:yyyy-MM-dd}", ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingSeparatedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingSeparated>
+{
+    public async Task Handle(OffboardingSeparated evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+            await notifier.Inner.Send(await notifier.Inner.Role("hr_admin", evt.DepartmentId, ct), OffboardingNoticeCodes.Separated,
+                OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}", ("open_tasks", evt.OpenTasks.ToString())),
+                $"{OffboardingNoticeCodes.Separated}:{evt.CaseId}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingCaseClosedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingCaseClosed>
+{
+    public async Task Handle(OffboardingCaseClosed evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+            await notifier.Inner.Send(await notifier.Inner.Users([c.ManagerUserId], ct), OffboardingNoticeCodes.CaseClosed,
+                OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"), $"{OffboardingNoticeCodes.CaseClosed}:{evt.CaseId}", ct, email: false);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal sealed class OffboardingCaseCancelledHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingCaseCancelled>
+{
+    public async Task Handle(OffboardingCaseCancelled evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+        {
+            var recipients = (await notifier.Inner.Users([c.ManagerUserId], ct)).Concat(await notifier.Inner.Role("it_admin", evt.DepartmentId, ct))
+                .Concat(await notifier.Inner.Role("facilities", evt.DepartmentId, ct));
+            await notifier.Inner.Send(recipients, OffboardingNoticeCodes.CaseCancelled, OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"),
+                $"{OffboardingNoticeCodes.CaseCancelled}:{evt.CaseId}", ct, email: false);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Ретенція скасованої справи звільнення: листи й повідомлення з ПІБ видаляються (ключі містять id справи й задач).</summary>
+internal sealed class OffboardingCasePurgedHandler(NotificationsDbContext db) : IIntegrationEventHandler<OffboardingCasePurged>
+{
+    public async Task Handle(OffboardingCasePurged evt, CancellationToken ct)
+    {
+        foreach (var id in evt.TaskIds.Append(evt.CaseId).Select(i => i.ToString()).Distinct())
+        {
+            db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith("offboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+            db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith("offboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+        }
+        await db.SaveChangesAsync(ct);
+    }
+}

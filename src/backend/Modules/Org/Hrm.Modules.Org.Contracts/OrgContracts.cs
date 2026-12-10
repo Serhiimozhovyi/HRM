@@ -61,6 +61,14 @@ public sealed record EmployeeCard(
 public sealed record EmployeeSearchHit(
     Guid PersonId, string FullName, string? EnterpriseName, string? DepartmentName, string? PositionName);
 
+/// <summary>
+/// Трудові відносини особи з копії 1С без окладу (звільнення, Onboarding). <see cref="EndDate"/> — дата закінчення з імпорту;
+/// <see cref="PersonId"/> додано для пошуку за id трудових відносин.
+/// </summary>
+public sealed record EmploymentInfo(
+    Guid EmploymentId, Guid DepartmentId, string DepartmentName, Guid StaffingUnitId, Guid? PositionId, string PositionName,
+    DateOnly StartDate, DateOnly? EndDate, Guid PersonId);
+
 /// <summary>Підприємство й усі його підрозділи (для порівняння з областю видимості).</summary>
 public sealed record EnterpriseInfo(Guid Id, string Name, IReadOnlyList<Guid> DepartmentIds);
 
@@ -76,6 +84,12 @@ public interface IEmployeeDirectory
     Task<EmployeeCard?> GetCard(Guid personId, CancellationToken ct = default);
 
     Task<IReadOnlyList<EnterpriseInfo>> ListEnterprises(CancellationToken ct = default);
+
+    /// <summary>Усі трудові відносини особи (від найновіших) без окладу; без перевірки прав: викликач сам перевіряє область.</summary>
+    Task<IReadOnlyList<EmploymentInfo>> GetEmployments(Guid personId, CancellationToken ct = default);
+
+    /// <summary>Трудові відносини за id (null, якщо немає).</summary>
+    Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default);
 }
 
 // ---- Огляд для кабінету керівника (TDD «Кабінет керівника, зріз 1»): без окладів, ФОП, РНОКПП, email і військового обліку ----

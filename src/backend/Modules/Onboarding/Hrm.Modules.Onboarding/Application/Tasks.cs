@@ -15,8 +15,8 @@ namespace Hrm.Modules.Onboarding.Application;
 
 public static class ExecutorRoles
 {
-    /// <summary>Ролі, яким можна призначати задачі «за роллю» (Access seed + нова роль АГВ).</summary>
-    public static readonly IReadOnlyList<string> All = ["hr_admin", "it_admin", OnboardingRoles.Facilities];
+    /// <summary>Ролі, яким можна призначати задачі «за роллю» (Access seed + нова роль АГВ; HRBP — exit interview).</summary>
+    public static readonly IReadOnlyList<string> All = ["hr_admin", "it_admin", OnboardingRoles.Facilities, "hrbp"];
 }
 
 /// <summary>
@@ -44,44 +44,84 @@ internal sealed class ExecutorScopes(ICurrentUser user, IOrgDirectory org)
         role is not null && (await Load(ct)).Any(s => s.Role == role && s.Scope.Allows(departmentId));
 }
 
-/// <summary>Хто бачить і виконує задачу: призначений користувач або виконавець ролі в області; керівник/кадровик — як справу.</summary>
-internal sealed class TaskAccess(OnboardingDbContext db, ICurrentUser user, ExecutorScopes executors, CaseAccess caseAccess)
+/// <summary>
+/// Хто бачить і виконує задачу: призначений користувач або виконавець ролі в області; керівник/кадровик — як справу. Задача може бути
+/// з будь-якої таблиці: спершу шукаємо в <c>case_task</c> (прийом), потім в <c>exit_task</c> (звільнення, лише за тоглом <c>offboarding</c>).
+/// Суб'єкт справи (новачок, звільнений) не діє як виконавець за роллю, керівник, кадровик чи погоджувач у власній справі.
+/// </summary>
+internal sealed class TaskAccess(
+    OnboardingDbContext db, ICurrentUser user, ExecutorScopes executors, CaseAccess caseAccess, ExitAccess exitAccess, IFeatureToggles toggles)
 {
     public static NotFoundException NotFound() => new("task_not_found", "Задачу не знайдено.");
 
-    public bool IsAssignee(CaseTask task) => user.UserId is { } me && task.AssigneeUserId == me;
+    public bool IsAssignee(ChecklistTask task) => user.UserId is { } me && task.AssigneeUserId == me;
 
-    /// <summary>Виконавець: призначений користувач або роль в області; новачок не виконує задач ролей у власній справі.</summary>
-    public async Task<bool> CanPerform(CaseTask task, OnboardingCase c, CancellationToken ct) =>
+    public bool IsSubject(ITaskCase c) => c switch
+    {
+        OnboardingCase onboarding => caseAccess.IsNewcomer(onboarding),
+        ExitCase exit => exitAccess.IsLeaver(exit),
+        _ => false
+    };
+
+    /// <summary>Виконавець: призначений користувач або роль в області; суб'єкт справи не виконує задач ролей у власній справі.</summary>
+    public async Task<bool> CanPerform(ChecklistTask task, ITaskCase c, CancellationToken ct) =>
         IsAssignee(task)
-        || (task.AssigneeKind == AssigneeKinds.Role && !caseAccess.IsNewcomer(c) && await executors.Allows(task.AssigneeRole, c.DepartmentId, ct));
+        || (task.AssigneeKind == AssigneeKinds.Role && !IsSubject(c) && await executors.Allows(task.AssigneeRole, c.DepartmentId, ct));
 
-    public async Task<bool> CanSee(CaseTask task, OnboardingCase c, CancellationToken ct) =>
-        await CanPerform(task, c, ct) || (user.Has(OnboardingPermissions.CaseRead) && await caseAccess.CanSee(c, OnboardingPermissions.CaseRead, ct));
+    public async Task<bool> CanSee(ChecklistTask task, ITaskCase c, CancellationToken ct) =>
+        await CanPerform(task, c, ct) || c switch
+        {
+            OnboardingCase onboarding => user.Has(OnboardingPermissions.CaseRead) && await caseAccess.CanSee(onboarding, OnboardingPermissions.CaseRead, ct),
+            ExitCase exit => user.Has(OffboardingPermissions.CaseRead) && await exitAccess.CanSee(exit, ct),
+            _ => false
+        };
+
+    public async Task<bool> CanEditPlan(ITaskCase c, CancellationToken ct) => c switch
+    {
+        OnboardingCase onboarding => await caseAccess.CanEditPlan(onboarding, ct),
+        ExitCase exit => await exitAccess.CanEditPlan(exit, ct),
+        _ => false
+    };
+
+    public async Task<bool> CanApprove(ITaskCase c, CancellationToken ct) => c switch
+    {
+        OnboardingCase onboarding => await caseAccess.CanApprove(onboarding, ct),
+        ExitCase exit => await exitAccess.CanApprove(exit, ct),
+        _ => false
+    };
+
+    /// <summary>Задача зі справою; для звільнення при вимкненому тоглі — null (404).</summary>
+    public async Task<(ChecklistTask Task, ITaskCase Case)?> Find(Guid taskId, CancellationToken ct)
+    {
+        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        if (task is not null)
+        {
+            var c = await db.Cases.FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
+            return c is null ? null : (task, c);
+        }
+        if (!await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) return null;
+        var exitTask = await db.ExitTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var exit = exitTask is null ? null : await db.ExitCases.FirstOrDefaultAsync(x => x.Id == exitTask.CaseId, ct);
+        return exit is null ? null : (exitTask!, exit);
+    }
 
     /// <summary>Задача для виконання: чужа — 404.</summary>
-    public async Task<(CaseTask Task, OnboardingCase Case)> LoadForPerform(Guid taskId, CancellationToken ct)
+    public async Task<(ChecklistTask Task, ITaskCase Case)> LoadForPerform(Guid taskId, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
-        var c = task is null ? null : await db.Cases.FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
-        if (task is null || c is null || !await CanPerform(task, c, ct)) throw NotFound();
-        return (task, c);
+        if (await Find(taskId, ct) is not { } found || !await CanPerform(found.Task, found.Case, ct)) throw NotFound();
+        return found;
     }
 
-    public async Task<(CaseTask Task, OnboardingCase Case)> LoadForPlanEdit(Guid taskId, CancellationToken ct)
+    public async Task<(ChecklistTask Task, ITaskCase Case)> LoadForPlanEdit(Guid taskId, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
-        var c = task is null ? null : await db.Cases.FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
-        if (task is null || c is null || !await caseAccess.CanEditPlan(c, ct)) throw NotFound();
-        return (task, c);
+        if (await Find(taskId, ct) is not { } found || !await CanEditPlan(found.Case, ct)) throw NotFound();
+        return found;
     }
 
-    public async Task<(CaseTask Task, OnboardingCase Case)> LoadForApprove(Guid taskId, CancellationToken ct)
+    public async Task<(ChecklistTask Task, ITaskCase Case)> LoadForApprove(Guid taskId, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
-        var c = task is null ? null : await db.Cases.FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
-        if (task is null || c is null || !await caseAccess.CanApprove(c, ct)) throw NotFound();
-        return (task, c);
+        if (await Find(taskId, ct) is not { } found || !await CanApprove(found.Case, ct)) throw NotFound();
+        return found;
     }
 }
 
@@ -108,6 +148,28 @@ internal sealed class TaskFileAccessPolicy(OnboardingDbContext db, TaskAccess ac
     }
 }
 
+/// <summary>
+/// Файл пункту звільнення (<c>owner_type = offboarding_task</c>): виконавець бачить свій файл; кадрові документи (заява, наказ,
+/// розрахунок) — лише виконавець і ті, хто читає причину звільнення (кадровик, HRBP підрозділу); решту — хто бачить справу.
+/// </summary>
+internal sealed class ExitTaskFileAccessPolicy(OnboardingDbContext db, TaskAccess access, ExitAccess exitAccess, IFeatureToggles toggles) : IFileAccessPolicy
+{
+    public string OwnerModule => OnboardingFileOwner.Module;
+    public string OwnerType => OnboardingFileOwner.ExitTask;
+
+    public async Task<bool> CanRead(Guid ownerId, Guid fileId, CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) return false;
+        var task = await db.ExitTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == ownerId, ct);
+        if (task is null || task.FileId != fileId) return false;
+        var c = await db.ExitCases.AsNoTracking().FirstOrDefaultAsync(x => x.Id == task.CaseId, ct);
+        if (c is null) return false;
+        if (await access.CanPerform(task, c, ct)) return true;
+        var restricted = task.Category is Categories.HrDocument or Categories.Settlement || task.AssigneeKind == AssigneeKinds.Leaver;
+        return restricted ? await exitAccess.CanReadReason(c, ct) : await access.CanSee(task, c, ct);
+    }
+}
+
 // ---- Редагування плану ----
 
 public sealed record AddTaskCommand(
@@ -120,7 +182,7 @@ internal static class TaskRules
     {
         v.RuleFor(x => title(x)).NotEmpty().MaximumLength(300).WithMessage("Вкажіть назву пункту (до 300 символів).");
         v.RuleFor(x => description(x)).MaximumLength(2000).WithMessage("Опис не може бути довшим за 2000 символів.");
-        v.RuleFor(x => kind(x)).Must(AssigneeKinds.All.Contains).WithMessage("Невідомий тип виконавця.");
+        v.RuleFor(x => kind(x)).Must(k => AssigneeKinds.All.Contains(k) || AssigneeKinds.Exit.Contains(k)).WithMessage("Невідомий тип виконавця.");
         v.RuleFor(x => role(x)).Must((x, r) => kind(x) != AssigneeKinds.Role ? r is null : r is not null && ExecutorRoles.All.Contains(r))
             .WithMessage("Для виконавця-ролі вкажіть роль: hr_admin, it_admin або facilities; для інших типів роль не вказується.");
     }
@@ -140,7 +202,7 @@ internal sealed class AddTaskValidator : AbstractValidator<AddTaskCommand>
 /// <summary>DTO однієї задачі з іменами виконавця й того, хто закрив.</summary>
 internal sealed class TaskMapper(IAccessDirectory directory, TimeProvider time)
 {
-    public async Task<TaskDto> One(CaseTask task, CancellationToken ct) =>
+    public async Task<TaskDto> One(ChecklistTask task, CancellationToken ct) =>
         CaseViews.ToDto(task, Kyiv.Today(time), await UserNames.Load(directory, [task.AssigneeUserId, task.DoneBy], ct));
 }
 
@@ -186,8 +248,10 @@ internal sealed class EditTaskHandler(OnboardingDbContext db, TaskAccess access,
             var today = Kyiv.Today(time);
             if (command.DueDate is { } due && (due < today.AddDays(-30) || due > today.AddDays(730)))
                 throw new AppException("due_out_of_range", "Строк має бути в межах від 30 днів тому до 2 років уперед.");
+            if (c is ExitCase ? !AssigneeKinds.Exit.Contains(command.AssigneeKind) : command.AssigneeKind == AssigneeKinds.Leaver)
+                throw new AppException("validation", "Цей тип виконавця не підходить для цього процесу.");
             task.Edit(command.Title, command.Description, command.AssigneeKind, command.AssigneeRole, command.DueDate, command.DueDate is not null, c);
-            CaseLog.Add(db, c.Id, "task_edited", user.UserId, time.GetUtcNow(), new { taskId = task.Id });
+            CaseLog.AddFor(db, c, "task_edited", user.UserId, time.GetUtcNow(), new { taskId = task.Id });
             await db.SaveChangesAsync(ct);
             return await mapper.One(task, ct);
         });
@@ -205,7 +269,7 @@ internal sealed class SkipTaskHandler(OnboardingDbContext db, TaskAccess access,
             c.EnsureActive();
             var now = time.GetUtcNow();
             task.Skip(user.UserId ?? throw new ForbiddenException(), now);
-            CaseLog.Add(db, c.Id, "task_skipped", user.UserId, now, new { taskId = task.Id });
+            CaseLog.AddFor(db, c, "task_skipped", user.UserId, now, new { taskId = task.Id });
             await db.SaveChangesAsync(ct);
             return await mapper.One(task, ct);
         });
@@ -232,7 +296,7 @@ internal sealed class ApproveTaskHandler(OnboardingDbContext db, TaskAccess acce
             c.EnsureActive();
             var now = time.GetUtcNow();
             task.Approve(user.UserId!.Value, now, c);
-            CaseLog.Add(db, c.Id, "task_approved", user.UserId, now, new { taskId = task.Id });
+            CaseLog.AddFor(db, c, "task_approved", user.UserId, now, new { taskId = task.Id });
             await db.SaveChangesAsync(ct);
             return await mapper.One(task, ct);
         });
@@ -248,7 +312,7 @@ internal sealed class RejectTaskHandler(OnboardingDbContext db, TaskAccess acces
             c.EnsureActive();
             var now = time.GetUtcNow();
             task.Reject(user.UserId!.Value, now, command.Comment);
-            CaseLog.Add(db, c.Id, "task_rejected", user.UserId, now, new { taskId = task.Id });
+            CaseLog.AddFor(db, c, "task_rejected", user.UserId, now, new { taskId = task.Id });
             await db.SaveChangesAsync(ct);
             return await mapper.One(task, ct);
         });
@@ -276,9 +340,11 @@ internal sealed class CompleteTaskHandler(OnboardingDbContext db, TaskAccess acc
             var (task, c) = await access.LoadForPerform(command.TaskId, ct);
             if (command.FileId is { } fileId && task.FileId != fileId)
                 throw new AppException("file_not_attached", "Файл не завантажено до цієї задачі.");
-            // Обліковий запис: без робочого email задачу не закрити, email стає робочою адресою справи (прив'язка новачка).
+            // Обліковий запис (лише прийом): без робочого email задачу не закрити, email стає робочою адресою справи (прив'язка новачка).
             // Адреса, що вже стоїть в іншій активній справі, — помилка (інакше автоприв'язка не спрацює або прив'яже не того).
-            if (task.Category == Categories.Account)
+            var onboarding = c as OnboardingCase;
+            var isAccount = onboarding is not null && task.Category == Categories.Account;
+            if (isAccount)
             {
                 if (string.IsNullOrWhiteSpace(command.WorkEmail))
                     throw new AppException("work_email_required", "Для задачі «обліковий запис» вкажіть робочий email новачка.");
@@ -289,15 +355,16 @@ internal sealed class CompleteTaskHandler(OnboardingDbContext db, TaskAccess acc
             }
             else if (!string.IsNullOrWhiteSpace(command.WorkEmail))
                 throw new AppException("work_email_not_applicable", "Робочий email вказується лише в задачі «обліковий запис».");
+            if (c is ExitCase) c.EnsureActive();
 
             var now = time.GetUtcNow();
             task.Complete(user.UserId!.Value, now, command.Comment);
-            if (task.Category == Categories.Account)
+            if (isAccount)
             {
-                c.SetWorkEmail(command.WorkEmail!);
-                db.Touch(c);
+                onboarding!.SetWorkEmail(command.WorkEmail!);
+                db.Touch(onboarding);
             }
-            CaseLog.Add(db, c.Id, "task_done", user.UserId, now, new { taskId = task.Id, category = task.Category });
+            CaseLog.AddFor(db, c, "task_done", user.UserId, now, new { taskId = task.Id, category = task.Category });
             await db.SaveChangesAsync(ct);
             return await mapper.One(task, ct);
         });
@@ -312,7 +379,8 @@ internal sealed class UploadTaskFileHandler(OnboardingDbContext db, TaskAccess a
     {
         var (task, c) = await access.LoadForPerform(command.TaskId, ct);
         if (!task.IsUnfinished || !c.IsActive) throw new AppException("task_closed", "До закритої задачі файл не додається.", 409);
-        var stored = await files.Save(new FileOwner(OnboardingFileOwner.Module, OnboardingFileOwner.Task, task.Id),
+        var ownerType = task is ExitTask ? OnboardingFileOwner.ExitTask : OnboardingFileOwner.Task;
+        var stored = await files.Save(new FileOwner(OnboardingFileOwner.Module, ownerType, task.Id),
             command.Content, command.Name, command.ContentType, ct);
         var previous = task.FileId;
         task.AttachFile(stored.Id);
@@ -336,7 +404,12 @@ internal sealed class UploadTaskFileHandler(OnboardingDbContext db, TaskAccess a
 
 public sealed record ListMyTasksQuery(string? Status, bool? Overdue, string? Cursor, int Limit) : IQuery<Page<QueueTaskDto>>;
 
-internal sealed class ListMyTasksHandler(OnboardingDbContext db, ExecutorScopes executors, ICurrentUser user, TimeProvider time)
+/// <summary>
+/// Черга «Мої задачі» обох процесів (прийом і звільнення): кожне джерело (<c>case_task</c>, <c>exit_task</c>) збирає свої перші
+/// <c>limit + 1</c> рядків за keyset-курсором (id за спаданням, UUIDv7 порівнювані між таблицями), далі вони зливаються.
+/// </summary>
+internal sealed class ListMyTasksHandler(
+    OnboardingDbContext db, ExecutorScopes executors, ICurrentUser user, IFeatureToggles toggles, TimeProvider time)
     : IQueryHandler<ListMyTasksQuery, Page<QueueTaskDto>>
 {
     public async Task<Page<QueueTaskDto>> Handle(ListMyTasksQuery query, CancellationToken ct)
@@ -355,41 +428,86 @@ internal sealed class ListMyTasksHandler(OnboardingDbContext db, ExecutorScopes 
             "open" or null or "" => TaskStatuses.Open,
             _ => throw new AppException("invalid_status", "Статус має бути open або done.", 400)
         };
-        // Попередній відбір у SQL: ролі й підрозділи; точна пара «роль × область» перевіряється нижче.
-        var q = from t in db.Tasks.AsNoTracking()
-                join c in db.Cases.AsNoTracking() on t.CaseId equals c.Id
-                where t.Status == status && c.Status != CaseStatuses.Cancelled
-                      && ((t.AssigneeKind == AssigneeKinds.Role && t.AssigneeRole != null && roles.Contains(t.AssigneeRole)
-                           && (unrestricted || departments.Contains(c.DepartmentId)))
-                          || (me != null && t.AssigneeUserId == me))
-                select new { Task = t, Case = c };
-        if (query.Overdue == true) q = q.Where(x => x.Task.DueDate < today);
-        if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(x => x.Task.Id.CompareTo(after) < 0);
-
-        var result = new List<QueueTaskDto>();
-        Guid? last = null;
-        var more = false;
-        var skip = 0;
-        while (result.Count < limit && !more)
+        Guid? after = query.Cursor is not null && Guid.TryParse(query.Cursor, out var parsed) ? parsed : null;
+        bool Matches(ChecklistTask t, Guid departmentId)
         {
-            var batch = await q.OrderByDescending(x => x.Task.Id).Skip(skip).Take(limit * 2).ToListAsync(ct);
+            var mine = me is not null && t.AssigneeUserId == me;
+            var byRole = t.AssigneeKind == AssigneeKinds.Role && scopes.Any(s => s.Role == t.AssigneeRole && s.Scope.Allows(departmentId));
+            return mine || byRole;
+        }
+
+        // Попередній відбір у SQL: ролі й підрозділи; точна пара «роль × область» перевіряється в пам'яті.
+        var onboardingQuery = from t in db.Tasks.AsNoTracking()
+                              join c in db.Cases.AsNoTracking() on t.CaseId equals c.Id
+                              where t.Status == status && c.Status != CaseStatuses.Cancelled
+                                    && ((t.AssigneeKind == AssigneeKinds.Role && t.AssigneeRole != null && roles.Contains(t.AssigneeRole)
+                                         && (unrestricted || departments.Contains(c.DepartmentId)))
+                                        || (me != null && t.AssigneeUserId == me))
+                              select new { Task = t, Case = c };
+        if (query.Overdue == true) onboardingQuery = onboardingQuery.Where(x => x.Task.DueDate < today);
+        if (after is { } a1) onboardingQuery = onboardingQuery.Where(x => x.Task.Id.CompareTo(a1) < 0);
+
+        var rows = new List<(Guid Id, QueueTaskDto Dto)>();
+        foreach (var x in await Collect(onboardingQuery.OrderByDescending(x => x.Task.Id), x => Matches(x.Task, x.Case.DepartmentId), limit + 1, ct))
+            rows.Add((x.Task.Id, Map(x.Task, x.Case, today)));
+
+        if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct))
+        {
+            var exitQuery = from t in db.ExitTasks.AsNoTracking()
+                            join c in db.ExitCases.AsNoTracking() on t.CaseId equals c.Id
+                            where t.Status == status && c.Status != ExitStatuses.Cancelled
+                                  && ((t.AssigneeKind == AssigneeKinds.Role && t.AssigneeRole != null && roles.Contains(t.AssigneeRole)
+                                       && (unrestricted || departments.Contains(c.DepartmentId)))
+                                      || (me != null && t.AssigneeUserId == me))
+                            select new { Task = t, Case = c };
+            if (query.Overdue == true) exitQuery = exitQuery.Where(x => x.Task.DueDate < today);
+            if (after is { } a2) exitQuery = exitQuery.Where(x => x.Task.Id.CompareTo(a2) < 0);
+            // Виконавець за роллю не виконує пунктів власної справи звільнення (як новачок не виконує пунктів ролей у своїй).
+            foreach (var x in await Collect(exitQuery.OrderByDescending(x => x.Task.Id),
+                         x => Matches(x.Task, x.Case.DepartmentId) && (x.Task.AssigneeKind != AssigneeKinds.Role || x.Case.LeaverUserId != me), limit + 1, ct))
+                rows.Add((x.Task.Id, MapExit(x.Task, x.Case, today)));
+        }
+
+        var merged = rows.OrderByDescending(r => r.Id).ToList();
+        var page = merged.Take(limit).ToList();
+        return new Page<QueueTaskDto>(page.Select(r => r.Dto).ToList(), merged.Count > limit ? page[^1].Id.ToString() : null);
+    }
+
+    /// <summary>Перші <paramref name="take"/> рядків, що пройшли точну перевірку; кандидатів читає пачками.</summary>
+    private static async Task<List<T>> Collect<T>(IQueryable<T> ordered, Func<T, bool> accept, int take, CancellationToken ct)
+    {
+        var result = new List<T>();
+        var skip = 0;
+        const int batchSize = 100;
+        while (result.Count < take)
+        {
+            var batch = await ordered.Skip(skip).Take(batchSize).ToListAsync(ct);
             if (batch.Count == 0) break;
             skip += batch.Count;
             foreach (var x in batch)
             {
-                var mine = me is not null && x.Task.AssigneeUserId == me;
-                var byRole = x.Task.AssigneeKind == AssigneeKinds.Role && scopes.Any(s => s.Role == x.Task.AssigneeRole && s.Scope.Allows(x.Case.DepartmentId));
-                if (!mine && !byRole) continue;
-                if (result.Count == limit) { more = true; break; }
-                result.Add(Map(x.Task, x.Case, today));
-                last = x.Task.Id;
+                if (!accept(x)) continue;
+                result.Add(x);
+                if (result.Count == take) break;
             }
-            if (batch.Count < limit * 2) break;
+            if (batch.Count < batchSize) break;
         }
-        return new Page<QueueTaskDto>(result, more && last is { } id ? id.ToString() : null);
+        return result;
     }
 
     public static QueueTaskDto Map(CaseTask t, OnboardingCase c, DateOnly today) => new(
         t.Id, c.Id, t.Title, t.Description, t.Category, t.Phase, t.DueDate, CaseViews.IsOverdue(t, today), t.Status, c.NewcomerName,
         c.PositionName, c.DepartmentName, c.StartDate, c.WorkEmail, t.AssigneeRole, t.RequiresApproval, t.FileId, t.Comment);
+
+    /// <summary>
+    /// Пункт звільнення в черзі: ПІБ, посада, підрозділ, останній день і сама задача; категорії, причини, рекомендації й анкет виконавець не
+    /// бачить. <see cref="QueueTaskDto.StartDate"/> порожній, останній день — у <see cref="QueueTaskDto.LastDay"/>.
+    /// </summary>
+    public static QueueTaskDto MapExit(ExitTask t, ExitCase c, DateOnly today) => new(
+        t.Id, c.Id, t.Title, t.Description, t.Category, t.Phase, t.DueDate, CaseViews.IsOverdue(t, today), t.Status, c.LeaverName,
+        c.PositionName, c.DepartmentName, null, null, t.AssigneeRole, t.RequiresApproval, t.FileId, t.Comment)
+    {
+        Process = TemplateProcesses.Offboarding,
+        LastDay = c.LastDay
+    };
 }

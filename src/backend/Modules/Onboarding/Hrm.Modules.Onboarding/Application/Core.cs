@@ -48,6 +48,9 @@ public static class OnboardingFileOwner
 {
     public const string Module = "Onboarding";
     public const string Task = "onboarding_task";
+
+    /// <summary>Файли пунктів звільнення (заява, наказ, акти): власна політика доступу.</summary>
+    public const string ExitTask = "offboarding_task";
 }
 
 /// <summary>Календарні дні за Києвом (строки задач і точок).</summary>
@@ -177,6 +180,13 @@ internal sealed class CaseAccess(OnboardingDbContext db, IDataScope scope, ICurr
 
 internal static class CaseLog
 {
+    /// <summary>Подія в історії справи свого процесу: <c>case_event</c> для прийому, <c>exit_case_event</c> для звільнення.</summary>
+    public static void AddFor(OnboardingDbContext db, ITaskCase c, string kind, Guid? actor, DateTimeOffset now, object? data = null)
+    {
+        if (c is ExitCase) db.ExitEvents.Add(new ExitCaseEvent(c.Id, kind, actor, now, data));
+        else db.Events.Add(new CaseEvent(c.Id, kind, actor, now, data));
+    }
+
     public static void Add(OnboardingDbContext db, Guid caseId, string kind, Guid? actor, DateTimeOffset now, object? data = null) =>
         db.Events.Add(new CaseEvent(caseId, kind, actor, now, data));
 }
@@ -185,19 +195,19 @@ internal static class CaseLog
 internal sealed class CaseBuilder(OnboardingDbContext db, IOrgDirectory org, ISettings settings, TimeProvider time)
 {
     /// <summary>Найточніший активний шаблон справи; без жодного — null (міграція гарантує шаблон за замовчуванням).</summary>
-    public async Task<Guid?> SelectTemplate(Guid? positionId, Guid departmentId, CancellationToken ct)
+    public async Task<Guid?> SelectTemplate(Guid? positionId, Guid departmentId, CancellationToken ct, string process = TemplateProcesses.Onboarding)
     {
         var chain = await org.GetAncestors(departmentId, ct);
-        var keys = await db.Templates.AsNoTracking().Where(t => t.Active)
-            .Select(t => new TemplateKey(t.Id, t.PositionId, t.DepartmentId, t.IsDefault)).ToListAsync(ct);
-        return TemplateSelector.Select(keys, positionId, chain);
+        var keys = await db.Templates.AsNoTracking().Where(t => t.Active && t.Process == process)
+            .Select(t => new TemplateKey(t.Id, t.PositionId, t.DepartmentId, t.IsDefault, t.Process)).ToListAsync(ct);
+        return TemplateSelector.Select(keys, positionId, chain, process);
     }
 
     /// <summary>Додає задачі з пунктів шаблону; пункти, що збігаються з уже наявними задачами справи (назва й категорія), пропускаються.</summary>
     public async Task<List<CaseTask>> AddTasks(OnboardingCase c, Guid templateId, IReadOnlyCollection<CaseTask> existing, CancellationToken ct)
     {
         var today = Kyiv.Today(time);
-        var items = await db.Items.AsNoTracking().Where(i => i.TemplateId == templateId).OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToListAsync(ct);
+        var items = await db.Items.AsNoTracking().Where(i => i.TemplateId == templateId && i.Process == TemplateProcesses.Onboarding).OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToListAsync(ct);
         var created = new List<CaseTask>();
         foreach (var item in items)
         {

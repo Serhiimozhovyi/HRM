@@ -29,6 +29,22 @@ public static class OnboardingPermissions
     public const string CheckpointRespond = "onboarding.checkpoint.respond";
 }
 
+public static class OffboardingPermissions
+{
+    public const string CaseRead = OffboardingPermissionCodes.CaseRead;
+    /// <summary>Кадрові дії зі справою звільнення: створення, останній день, причина, наказ, розрахунок, закриття, скасування.</summary>
+    public const string CaseManage = "offboarding.case.manage";
+    /// <summary>Код, підстава й коментар причини, коментар щодо повторного найму.</summary>
+    public const string ReasonRead = "offboarding.reason.read";
+    /// <summary>Індивідуальні відповіді анкет звільнення (HRBP підрозділу; кожен перегляд — у журнал доступу).</summary>
+    public const string InterviewRead = "offboarding.interview.read";
+    /// <summary>Заповнення анкет звільнення (працівник свою, керівник свою, HRBP — зі слів чи на папері).</summary>
+    public const string InterviewRespond = "offboarding.interview.respond";
+    public const string AnalyticsRead = "offboarding.analytics.read";
+    /// <summary>«Мій вихід»: працівник бачить власний обхідний лист і анкету.</summary>
+    public const string MyExit = "offboarding.my-exit";
+}
+
 /// <summary>
 /// Onboarding (schema <c>onboard</c>): справа новачка від «найнято» до кінця випробувального терміну, чек-листи за посадою,
 /// задачі з SLA, «Мій план», рішення керівника. Посилається на Recruiting, Org, Access, Files, CandidatePortal, Audit; на
@@ -64,12 +80,29 @@ public sealed class OnboardingModule : ModuleBase
         "onboarding.retention", "—", "Ретенція скасованих справ",
         "Вмикає щоденну джобу onboarding-retention: знеособлює скасовані справи («не вийшов») старші за строк Settings onboarding.retention-days і видаляє файли їхніх задач. Завершені справи не чіпає. Вимкнено — джоба нічого не робить.");
 
+    public static readonly FeatureDefinition OffboardingFeature = new(
+        OnboardingFeatureKeys.Offboarding, "—", "Звільнення: обхідний лист і наказ",
+        "Вмикає процес звільнення (другий вид справи модуля): справи, обхідні листи, підтвердження керівника, «Мій вихід», шаблони звільнення, джобу offboarding-daily. Вимкнено — ендпоінти звільнення повертають 404, джоба нічого не робить.");
+
+    public static readonly FeatureDefinition ExitInterviewFeature = new(
+        OnboardingFeatureKeys.ExitInterview, "—", "Анкета звільнення й аналітика причин",
+        "Вмикає анкети звільнення (власна, зі слів і на папері, відмова), їх перегляд HRBP та агрегати причин із порогом малих груп. Вимкнено — ці ендпоінти повертають 404.");
+
+    public static readonly FeatureDefinition DeactivateAccountFeature = new(
+        OnboardingFeatureKeys.DeactivateAccount, "—", "Вимкнення облікового запису після останнього дня",
+        "Вмикає автоматичне вимкнення облікового запису HRM наступного дня після останнього робочого дня о 00:15 за Києвом і ввімкнення назад, якщо останній день перенесли. Вимкнено — джоба лише міняє статус справи, обліковий запис не чіпає.");
+
+    public static readonly FeatureDefinition OrgReconcileFeature = new(
+        OnboardingFeatureKeys.OrgReconcile, "—", "Звірка дати звільнення з Org",
+        "Вмикає знімок дати закінчення трудових відносин з Org у справі звільнення й вхідну дію кадровику, коли дата розходиться з останнім днем. HRM в Org нічого не пише. Вимкнено — звірки немає.");
+
     public override string Name => "Onboarding";
     public override string Schema => "onboard";
     public override Type DbContextType => typeof(OnboardingDbContext);
 
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, RetentionFeature];
+        [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, RetentionFeature,
+         OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -86,7 +119,14 @@ public sealed class OnboardingModule : ModuleBase
         new(OnboardingPermissions.TemplateRead, "Перегляд шаблонів адаптації й матриці доступів"),
         new(OnboardingPermissions.TemplateManage, "Керування шаблонами адаптації"),
         new(OnboardingPermissions.MyPlan, "«Мій план» новачка й «Мої підопічні» наставника"),
-        new(OnboardingPermissions.CheckpointRespond, "Анкети й зустрічі контрольних точок (респондент, наставник, керівник, кадровик для паперу)")
+        new(OnboardingPermissions.CheckpointRespond, "Анкети й зустрічі контрольних точок (респондент, наставник, керівник, кадровик для паперу)"),
+        new(OffboardingPermissions.CaseRead, "Перегляд справ звільнення (без коду причини й відповідей анкет)"),
+        new(OffboardingPermissions.CaseManage, "Кадрові дії зі справою звільнення: створення, останній день, причина, наказ, розрахунок, закриття, скасування"),
+        new(OffboardingPermissions.ReasonRead, "Код, підстава й коментар причини звільнення, коментар про повторний найм"),
+        new(OffboardingPermissions.InterviewRead, "Індивідуальні відповіді анкет звільнення (кожен перегляд журналюється)"),
+        new(OffboardingPermissions.InterviewRespond, "Заповнення анкет звільнення (власна, керівника, від імені працівника для HRBP)"),
+        new(OffboardingPermissions.AnalyticsRead, "Агрегати причин звільнення й анкет з порогом малих груп"),
+        new(OffboardingPermissions.MyExit, "«Мій вихід»: власний обхідний лист і анкета працівника, що звільняється")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -101,6 +141,12 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<ExecutorScopes>();
         services.AddScoped<TaskAccess>();
         services.AddScoped<TaskMapper>();
+        services.AddScoped<ExitAccess>();
+        services.AddScoped<ExitBuilder>();
+        services.AddScoped<ExitViews>();
+        services.AddScoped<ExitInterviewWriter>();
+        services.AddScoped<IFileAccessPolicy, ExitTaskFileAccessPolicy>();
+        services.AddScoped<ILeaverContactDirectory, LeaverContactDirectory>();
         services.AddScoped<NewcomerLinker>();
         services.AddScoped<IFileAccessPolicy, TaskFileAccessPolicy>();
         // Вкладення до задач: лише pdf/doc/docx/jpg/png й обов'язкова антивірусна перевірка (поза Local і тестами).

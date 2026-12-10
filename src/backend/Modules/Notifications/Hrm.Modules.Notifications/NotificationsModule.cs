@@ -38,6 +38,7 @@ public sealed class NotificationsModule : ModuleBase
         services.AddScoped<IUserNotifications, UserNotifications>();
         services.AddScoped<INotificationJobs, NotificationJobs>();
         services.AddScoped<OnboardingNotifier>();
+        services.AddScoped<OffboardingNotifier>();
         services.AddHandlersFrom(typeof(NotificationsModule).Assembly);
     }
 

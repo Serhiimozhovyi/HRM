@@ -19,7 +19,7 @@ internal static class FormAnswers
 {
     public const int MaxText = 2000;
 
-    public static void Validate(FormTemplate form, JsonElement answers)
+    public static void Validate(FormTemplate form, JsonElement answers, IReadOnlySet<string>? reasonCodes = null)
     {
         var failures = new List<ValidationFailure>();
         var questions = form.Questions();
@@ -39,6 +39,7 @@ internal static class FormAnswers
             {
                 QuestionTypes.Scale5 => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n is >= 1 and <= 5,
                 QuestionTypes.YesNo => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                QuestionTypes.Reason => value.ValueKind == JsonValueKind.String && reasonCodes is not null && reasonCodes.Contains(value.GetString()!),
                 QuestionTypes.Text => value.ValueKind == JsonValueKind.String && value.GetString()!.Length <= MaxText
                                       && (!question.Required || !string.IsNullOrWhiteSpace(value.GetString())),
                 _ => false
@@ -47,6 +48,7 @@ internal static class FormAnswers
             {
                 QuestionTypes.Scale5 => "Оцінка — ціле число від 1 до 5.",
                 QuestionTypes.YesNo => "Відповідь — так чи ні.",
+                QuestionTypes.Reason => "Оберіть причину зі списку.",
                 _ => $"Текст — до {MaxText} символів."
             }));
         }

@@ -21,6 +21,8 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             b.Property(x => x.KeycloakId).HasMaxLength(64);
             b.Property(x => x.Name).HasMaxLength(300);
             b.Property(x => x.Email).HasMaxLength(300);
+            b.Property(x => x.DeactivatedByModule).HasMaxLength(50);
+            b.Property(x => x.DeactivationRef).HasMaxLength(100);
             b.HasIndex(x => x.KeycloakId).IsUnique();
         });
         modelBuilder.Entity<Role>(b =>

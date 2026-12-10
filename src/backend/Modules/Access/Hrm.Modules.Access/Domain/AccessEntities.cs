@@ -26,8 +26,32 @@ public sealed class AccessUser : Entity
         Email = email;
     }
 
+    /// <summary>Коли, яким модулем і за чим (справа звільнення) обліковий запис вимкнено; null — вимкнув адміністратор або запис активний.</summary>
+    public DateTimeOffset? DeactivatedAt { get; private set; }
+    public string? DeactivatedByModule { get; private set; }
+    public string? DeactivationRef { get; private set; }
+
     public void Deactivate() => IsActive = false;
-    public void Activate() => IsActive = true;
+
+    public void Activate()
+    {
+        IsActive = true;
+        DeactivatedAt = null;
+        DeactivatedByModule = null;
+        DeactivationRef = null;
+    }
+
+    /// <summary>Вимикає обліковий запис від імені модуля: лише модуль із тим самим <paramref name="reference"/> зможе його ввімкнути.</summary>
+    public void DeactivateBy(string module, string reference, DateTimeOffset now)
+    {
+        IsActive = false;
+        DeactivatedAt = now;
+        DeactivatedByModule = module;
+        DeactivationRef = reference;
+    }
+
+    public bool IsDeactivatedBy(string module, string reference) =>
+        !IsActive && DeactivatedByModule == module && DeactivationRef == reference;
 
     public void LinkEmployee(Guid employeeId) => EmployeeId = employeeId;
 }

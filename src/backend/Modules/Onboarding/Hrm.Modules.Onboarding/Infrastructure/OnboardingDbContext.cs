@@ -17,6 +17,11 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
     public DbSet<FormResponse> Responses => Set<FormResponse>();
     public DbSet<ProbationDecision> Decisions => Set<ProbationDecision>();
     public DbSet<CaseEvent> Events => Set<CaseEvent>();
+    public DbSet<ExitCase> ExitCases => Set<ExitCase>();
+    public DbSet<ExitTask> ExitTasks => Set<ExitTask>();
+    public DbSet<ExitInterview> ExitInterviews => Set<ExitInterview>();
+    public DbSet<ExitCaseEvent> ExitEvents => Set<ExitCaseEvent>();
+    public DbSet<ReasonDefinition> Reasons => Set<ReasonDefinition>();
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено (паралельні зміни справи конфліктують).</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -29,8 +34,9 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.ToTable("checklist_template");
             b.Property(x => x.Name).HasMaxLength(200);
             b.Property(x => x.PositionName).HasMaxLength(300);
-            // Один активний шаблон на пару (посада, підрозділ); NULL вважаються рівними, тож «за замовчуванням» теж один.
-            b.HasIndex(x => new { x.PositionId, x.DepartmentId }).IsUnique().AreNullsDistinct(false).HasFilter("active");
+            b.Property(x => x.Process).HasMaxLength(16);
+            // Один активний шаблон на (процес, посада, підрозділ); NULL вважаються рівними, тож «за замовчуванням» теж один у межах процесу.
+            b.HasIndex(x => new { x.Process, x.PositionId, x.DepartmentId }).IsUnique().AreNullsDistinct(false).HasFilter("active");
         });
         modelBuilder.Entity<ChecklistItem>(b =>
         {
@@ -41,6 +47,7 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.Property(x => x.Description).HasMaxLength(2000);
             b.Property(x => x.AssigneeKind).HasMaxLength(16);
             b.Property(x => x.AssigneeRole).HasMaxLength(64);
+            b.Property(x => x.Process).HasMaxLength(16);
             b.HasOne<ChecklistTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => x.TemplateId);
         });
@@ -100,6 +107,73 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.HasIndex(x => x.CaseId);
             b.HasIndex(x => new { x.Status, x.DueDate });
             b.HasIndex(x => x.AssigneeUserId);
+        });
+        modelBuilder.Entity<ExitCase>(b =>
+        {
+            b.ToTable("exit_case");
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.LeaverName).HasMaxLength(300);
+            b.Property(x => x.DepartmentName).HasMaxLength(300);
+            b.Property(x => x.PositionName).HasMaxLength(300);
+            b.Property(x => x.ReasonCategory).HasMaxLength(16);
+            b.Property(x => x.ReasonCode).HasMaxLength(32);
+            b.Property(x => x.LegalBasis).HasMaxLength(64);
+            b.Property(x => x.ReasonComment).HasMaxLength(2000);
+            b.Property(x => x.Rehire).HasMaxLength(8);
+            b.Property(x => x.RehireComment).HasMaxLength(1000);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.CancelReason).HasMaxLength(1000);
+            // Одна активна справа на трудові відносини й на справу адаптації.
+            b.HasIndex(x => x.EmploymentId).IsUnique().HasFilter("employment_id is not null and status in ('in_progress', 'separated')");
+            b.HasIndex(x => x.OnboardingCaseId).IsUnique().HasFilter("onboarding_case_id is not null and status in ('in_progress', 'separated', 'closed')");
+            b.HasIndex(x => x.DepartmentId);
+            b.HasIndex(x => x.Status);
+            b.HasIndex(x => x.LastDay);
+            b.HasIndex(x => x.ManagerUserId);
+            b.HasIndex(x => x.LeaverUserId);
+        });
+        modelBuilder.Entity<ExitTask>(b =>
+        {
+            b.ToTable("exit_task");
+            b.Property(x => x.Phase).HasMaxLength(16);
+            b.Property(x => x.Category).HasMaxLength(16);
+            b.Property(x => x.Title).HasMaxLength(300);
+            b.Property(x => x.Description).HasMaxLength(2000);
+            b.Property(x => x.AssigneeKind).HasMaxLength(16);
+            b.Property(x => x.AssigneeRole).HasMaxLength(64);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Comment).HasMaxLength(2000);
+            b.HasOne<ExitCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.CaseId);
+            b.HasIndex(x => new { x.Status, x.DueDate });
+            b.HasIndex(x => x.AssigneeUserId);
+        });
+        modelBuilder.Entity<ExitInterview>(b =>
+        {
+            b.ToTable("exit_interview");
+            b.Property(x => x.FormCode).HasMaxLength(64);
+            b.Property(x => x.Respondent).HasMaxLength(16);
+            b.Property(x => x.Mode).HasMaxLength(16);
+            b.Property(x => x.AnswersJson).HasColumnName("answers").HasColumnType("jsonb");
+            b.Property(x => x.Comment).HasMaxLength(2000);
+            b.HasOne<ExitCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.CaseId, x.FormCode }).IsUnique();
+        });
+        modelBuilder.Entity<ExitCaseEvent>(b =>
+        {
+            b.ToTable("exit_case_event");
+            b.Property(x => x.Kind).HasMaxLength(32);
+            b.Property(x => x.DataJson).HasColumnName("data").HasColumnType("jsonb");
+            b.HasOne<ExitCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.CaseId, x.At });
+        });
+        modelBuilder.Entity<ReasonDefinition>(b =>
+        {
+            b.ToTable("reason_definition");
+            b.Property(x => x.Code).HasMaxLength(32);
+            b.Property(x => x.Category).HasMaxLength(16);
+            b.Property(x => x.Title).HasMaxLength(200);
+            b.HasIndex(x => x.Code).IsUnique();
         });
         modelBuilder.Entity<Checkpoint>(b =>
         {
