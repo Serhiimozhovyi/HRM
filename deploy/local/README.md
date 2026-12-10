@@ -52,6 +52,7 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `mentor` | `mentor-dev` | employee, область `own` (наставник у сідових справах адаптації) |
 | `it` | `it-dev` | it_admin, піддерево «Комерційний департамент» (задачі ІТ адаптації) |
 | `facilities` | `facilities-dev` | facilities, піддерево «Комерційний департамент» (задачі АГС адаптації) |
+| `hrbp` | `hrbp-dev` | hrbp, піддерево «Полтавський кластер» (кабінет керівника: перемикач підрозділів, погодження заявок) |
 | `newcomer` | `newcomer-dev` | employee, область `own`; підтверджений email `newcomer@talent-os.local` прив'язує до сідової справи |
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
@@ -59,13 +60,13 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 ### Нові користувачі в realm-файлі
 
 Keycloak імпортує `keycloak/hrm-local-realm.json` лише при першому старті контейнера (`--import-realm` пропускає наявний realm).
-Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, вони в Keycloak відсутні. Варіанти:
+Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, вони в Keycloak відсутні. Варіанти:
 
 ```bash
 # 1) перестворити лише контейнер Keycloak (дані realm живуть у контейнері — імпорт відбудеться заново; сесії скинуться)
 docker compose -f deploy/local/docker-compose.yml up -d --force-recreate --wait keycloak
 # 2) або без перезапуску: partial import користувачів із файлу (OVERWRITE, id ті самі)
-python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer
+python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp
 # 3) або повністю з нуля (видаляє й БД стенду, далі ./build.sh up)
 docker compose -f deploy/local/docker-compose.yml down -v
 ```

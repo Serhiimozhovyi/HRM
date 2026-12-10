@@ -4,6 +4,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import { UiButton, UiEmptyState, UiPageHeader } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
+import { ManagerInbox, ManagerScope } from '../manager/manager-common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
 
 @Component({
@@ -12,6 +13,18 @@ import { OnboardingFeatures } from '../onboarding/onboarding-features';
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="'dashboard.subtitle' | transloco" />
+    @if (showCabinet()) {
+      <section class="my-plan" data-test="home-manager">
+        <div>
+          <h2>{{ 'manager.title' | transloco }}</h2>
+          <p>{{ 'dashboard.managerText' | transloco }}</p>
+        </div>
+        <div class="actions">
+          <a uiButton variant="primary" routerLink="/manager" data-test="home-manager-link">{{ 'dashboard.managerOpen' | transloco }}</a>
+          <a uiButton routerLink="/manager/inbox" data-test="home-manager-inbox">{{ 'manager.tabs.inbox' | transloco }}@if (inbox.total()) { ({{ inbox.total() }}) }</a>
+        </div>
+      </section>
+    }
     @if (showMyPlan()) {
       <section class="my-plan" data-test="home-my-plan">
         <div>
@@ -23,12 +36,12 @@ import { OnboardingFeatures } from '../onboarding/onboarding-features';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else {
+    } @else if (!showCabinet()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
   styles: `
-    .my-plan { display: flex; justify-content: space-between; align-items: center; gap: 24px; background: linear-gradient(135deg, var(--ui-acc-2), var(--ui-bg)); border: 1px solid var(--ui-acc-3); border-radius: var(--ui-r-2); padding: 20px 24px; max-width: 900px; }
+    .my-plan { margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 24px; background: linear-gradient(135deg, var(--ui-acc-2), var(--ui-bg)); border: 1px solid var(--ui-acc-3); border-radius: var(--ui-r-2); padding: 20px 24px; max-width: 900px; }
     h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
     p { margin: 0; color: var(--ui-ink-2); font-size: 13px; }
     .actions { display: flex; gap: 8px; }
@@ -38,6 +51,10 @@ import { OnboardingFeatures } from '../onboarding/onboarding-features';
 export class Dashboard {
   protected readonly auth = inject(AuthService);
   protected readonly features = inject(OnboardingFeatures);
+  protected readonly inbox = inject(ManagerInbox);
+  private readonly manager = inject(ManagerScope);
+  /** Картка переходу в «Кабінет керівника»: за дозволом `manager.cabinet.read` і ввімкненим тоглом `manager-cabinet`. */
+  protected readonly showCabinet = computed(() => this.auth.hasPermission(PERMISSIONS.managerCabinetRead) && !this.manager.off());
   /** «Мій план» на головній новачка й наставника: за дозволом і тоглом `onboarding.newcomer-cabinet`. */
   protected readonly showMyPlan = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingMyPlan) && this.features.cabinetOn());
 }

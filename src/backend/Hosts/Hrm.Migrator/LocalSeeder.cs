@@ -2,12 +2,14 @@ using Hrm.Modules.Access.Domain;
 using Hrm.Modules.AiTasks.Domain;
 using Hrm.Modules.AiTasks.Infrastructure;
 using Hrm.Modules.Files;
+using Hrm.Modules.ManagerCabinet;
 using Hrm.Modules.Access.Infrastructure;
 using Hrm.Modules.Onboarding.Application;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
 using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Modules.Org.Application;
+using Hrm.Modules.Org.Domain;
 using Hrm.Modules.Org.Infrastructure;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Psychology.Domain;
@@ -40,11 +42,17 @@ internal static class LocalSeeder
         new("66666666-6666-4666-8666-666666666666", "ІТ Тестовий", [("it_admin", ScopeKind.Subtree)]),
         new("77777777-7777-4777-8777-777777777777", "АГС Тестова", [("facilities", ScopeKind.Subtree)]),
         new("88888888-8888-4888-8888-888888888888", "Новачок Вигаданий", [("employee", ScopeKind.Own)]),
-        new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)])
+        new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)]),
+        // HRBP кабінету керівника: область — лише «Полтавський кластер» (див. SeedUsers), не зразок оргструктури.
+        new(HrbpSubject, "HRBP Тестовий", [("hrbp", ScopeKind.Subtree)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
+    private const string ManagerSubject = "22222222-2222-4222-8222-222222222222";
+    private const string HrSubject = "33333333-3333-4333-8333-333333333333";
+    private const string MentorSubject = "55555555-5555-4555-8555-555555555555";
     private const string EmployeeSubject = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private const string HrbpSubject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -58,9 +66,23 @@ internal static class LocalSeeder
         var sales = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking()
             .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
-        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, ct);
+        var poltava = await PoltavaSeed.SeedOrg(sp.GetRequiredService<OrgDbContext>(), sp.GetRequiredService<TimeProvider>(), ct);
+        // Шапка кабінету показує дату імпорту за джерелами підрозділів області: сід-джерела теж мають запис про імпорт.
+        await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), SampleSource, sp.GetRequiredService<TimeProvider>(), ct);
+        await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), PoltavaSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
+        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
         await SeedPsychology(sp, ct);
+        await SeedPoltavaWork(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
+    }
+
+    /// <summary>Вакансії й адаптація «Полтавського кластера»: автор заявок і керівник справ — «Керівник Тестовий», погоджує «Кадровик Тестовий».</summary>
+    private static async Task SeedPoltavaWork(IServiceProvider sp, CancellationToken ct)
+    {
+        var access = sp.GetRequiredService<AccessDbContext>();
+        Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
+        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), ct);
     }
 
     /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>
@@ -168,6 +190,18 @@ internal static class LocalSeeder
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Імпорт зразка (<c>ImportOrgCommand</c>) уже пише <c>org.import_run</c>; сід «Полтавського кластера» не імпортує, а стенд, піднятий до
+    /// появи таблиці, має підрозділи без запису. Якщо підрозділи джерела є, а запису про імпорт немає, додаємо його.
+    /// </summary>
+    private static async Task EnsureImportRun(OrgDbContext db, string source, TimeProvider time, CancellationToken ct)
+    {
+        if (!await db.Departments.AnyAsync(d => d.Source == source, ct) || await db.ImportRuns.AnyAsync(r => r.Source == source, ct)) return;
+        var now = time.GetUtcNow();
+        db.ImportRuns.Add(new ImportRun(Guid.CreateVersion7(), source, now, now, 0, 0));
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Підрозділи потрібні для областей ролей, тож зразок оргструктури імпортується до видачі ролей.</summary>
     private static async Task ImportSample(IServiceProvider sp, CancellationToken ct)
     {
@@ -206,14 +240,15 @@ internal static class LocalSeeder
         foreach (var f in ModuleCatalog.All.SelectMany(m => m.Features))
         {
             // Антивірус потребує окремого контейнера ClamAV (профіль antivirus): його вмикають свідомо.
-            var enable = f.Key != FilesModule.AntivirusFeature.Key;
+            // Плинність у кабінеті керівника вимкнена за замовчуванням і в Local (вмикається свідомо після погодження показника).
+            var enable = f.Key != FilesModule.AntivirusFeature.Key && f.Key != ManagerCabinetModule.TurnoverFeature.Key;
             if (rows.TryGetValue(f.Key, out var row)) { if (enable) row.SetEnabled(true); }
             else db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enable));
         }
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, CancellationToken ct)
+    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, Guid? poltavaRoot, CancellationToken ct)
     {
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
         foreach (var seed in Users)
@@ -231,6 +266,12 @@ internal static class LocalSeeder
                 .Where(r => r.Scope != ScopeKind.Subtree || salesRoot is not null)
                 .Select(r => (RoleId: roles[r.Role], r.Scope, Root: r.Scope == ScopeKind.Subtree ? salesRoot : null))
                 .ToList();
+            // HRBP: лише піддерево Полтавського кластера (а не зразок), щоб перемикач і погодження перевірялися на сід-даних кластера.
+            if (seed.Subject == HrbpSubject)
+                wanted = poltavaRoot is { } hrbpRoot ? [(roles["hrbp"], ScopeKind.Subtree, (Guid?)hrbpRoot)] : [];
+            // «Керівник Тестовий» бачить у кабінеті два корені: зразок (продажі) і Полтавський кластер.
+            if (seed.Subject == ManagerSubject && poltavaRoot is { } poltava)
+                wanted.Add((roles["hiring_manager"], ScopeKind.Subtree, (Guid?)poltava));
             var existing = await db.RoleAssignments.Where(a => a.UserId == user.Id).ToListAsync(ct);
             db.RoleAssignments.RemoveRange(existing.Where(a => !wanted.Any(w => w.RoleId == a.RoleId && w.Scope == a.Scope && w.Root == a.RootDepartmentId)));
             foreach (var w in wanted.Where(w => !existing.Any(a => a.RoleId == w.RoleId && a.Scope == w.Scope && a.RootDepartmentId == w.Root)))

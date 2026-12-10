@@ -5,6 +5,7 @@ using Hrm.Modules.Recruiting.Infrastructure;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
+using Hrm.Platform.Work;
 
 namespace Hrm.Modules.Recruiting;
 
@@ -32,11 +33,11 @@ public static class RecruitingPermissions
 public sealed class RecruitingModule : ModuleBase
 {
     public static readonly FeatureDefinition RequisitionsFeature = new(
-        "recruiting.requisitions", "—", "Заявки на підбір",
+        RecruitingFeatureKeys.Requisitions, "—", "Заявки на підбір",
         "Вмикає заявки на підбір і вакансії (створення зі штатної одиниці, подання, погодження). Вимкнено — ендпоінти повертають 404.");
 
     public static readonly FeatureDefinition CandidatesFeature = new(
-        "recruiting.candidates", "—", "Кандидати й воронка",
+        RecruitingFeatureKeys.Candidates, "—", "Кандидати й воронка",
         "Вмикає кандидатів, заявки на вакансії, воронку з SLA, карту найму, публікації та денні джоби recruiting-sla і vacancy-age. Вимкнено — ендпоінти повертають 404, джоби нічого не роблять.");
 
     public static readonly FeatureDefinition LettersFeature = new(
@@ -91,6 +92,8 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<IFileAccessPolicy, CandidateFileAccessPolicy>();
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
         services.AddScoped<IApplicationDirectory, ApplicationDirectory>();
+        services.AddScoped<IRecruitingOverview, RecruitingOverview>();
+        services.AddScoped<IPendingActionSource, RecruitingActionSource>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ShortlistTaskType>();

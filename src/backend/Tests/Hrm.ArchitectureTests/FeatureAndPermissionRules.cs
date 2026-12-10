@@ -44,11 +44,54 @@ public class FeatureAndPermissionRules
         var registered = ModuleCatalog.All.SelectMany(m => m.Permissions).Select(p => p.Code).ToHashSet();
 
         endpoints.Count.ShouldBeGreaterThan(10);
+        var authenticatedOnly = new List<string>();
         foreach (var endpoint in endpoints)
         {
+            // Вхідні дії кабінету — єдиний виняток: лише автентифікація, а кожне джерело саме перевіряє дозволи й область.
+            if (endpoint.Metadata.GetMetadata<AuthenticatedOnlyMetadata>() is not null)
+            {
+                endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                    .ShouldNotBeEmpty($"{endpoint.RoutePattern.RawText}: ендпоінт без авторизації");
+                authenticatedOnly.Add(endpoint.RoutePattern.RawText!);
+                continue;
+            }
             var requirement = endpoint.Metadata.GetMetadata<RequirePermissionMetadata>();
             requirement.ShouldNotBeNull($"Ендпоінт {endpoint.RoutePattern.RawText} без RequirePermission");
             registered.ShouldContain(requirement.Permission, $"{endpoint.RoutePattern.RawText}: дозвіл не зареєстровано модулем");
+        }
+    }
+
+    [Fact]
+    public void Only_the_manager_inbox_is_authenticated_only()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<AuthenticatedOnlyMetadata>() is not null).Select(e => e.RoutePattern.RawText).ToList();
+        endpoints.ShouldBe(["/api/v1/manager/inbox"]);
+    }
+
+    [Fact]
+    public void Manager_list_endpoints_accept_a_department_scope_and_are_behind_the_toggle()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/manager/", StringComparison.Ordinal) == true).ToList();
+        endpoints.Select(e => e.RoutePattern.RawText!).Order().ToList().ShouldBe(
+            ["/api/v1/manager/inbox", "/api/v1/manager/newcomers", "/api/v1/manager/scope", "/api/v1/manager/staffing", "/api/v1/manager/summary",
+             "/api/v1/manager/team", "/api/v1/manager/vacancies"]);
+        foreach (var endpoint in endpoints)
+        {
+            endpoint.Metadata.GetMetadata<RequireFeatureMetadata>().ShouldNotBeNull($"{endpoint.RoutePattern.RawText}: немає тоглу manager-cabinet");
+            var path = endpoint.RoutePattern.RawText!;
+            if (path.EndsWith("/scope", StringComparison.Ordinal) || path.EndsWith("/inbox", StringComparison.Ordinal)) continue;
+            var parameters = endpoint.Metadata.GetMetadata<System.Reflection.MethodInfo>()!.GetParameters().Select(p => p.Name).ToList();
+            parameters.ShouldContain("departmentId", $"{path}: list-ендпоінт без параметра підрозділу (області)");
+        }
+        // Секції з правом-джерелом перевіряють і дозвіл кабінету, і дозвіл джерела.
+        foreach (var (path, source) in new[] { ("/api/v1/manager/vacancies", "recruiting.vacancy.read"), ("/api/v1/manager/newcomers", "onboarding.case.read") })
+        {
+            var filters = endpoints.Single(e => e.RoutePattern.RawText == path).Metadata.GetOrderedMetadata<RequirePermissionMetadata>().Select(m => m.Permission).ToList();
+            filters.ShouldBe(["manager.cabinet.read", source]);
         }
     }
 

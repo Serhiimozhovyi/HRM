@@ -28,15 +28,16 @@ public partial class OnboardingTests(HrmFixture fx) : IAsyncLifetime
 
     private sealed record Hired(Slice1Scenario S, Guid Case, Guid Application, string Name, string Email);
 
-    private async Task<Hired> Hire(Slice1Scenario? scenario = null, string? name = null)
+    private async Task<Hired> Hire(Slice1Scenario? scenario = null, string? name = null, bool west = false)
     {
         var s = scenario ?? await Slice1Scenario.Create(fx);
-        var vacancy = await s.OpenVacancy();
+        var recruiter = west ? s.RecruiterWest : s.RecruiterEast;
+        var vacancy = await s.OpenVacancy(west: west);
         var fullName = name ?? $"Новачок {Guid.NewGuid():N}"[..20];
         var email = Slice1Scenario.UniqueEmail("nc");
-        var candidate = await s.NewCandidate(s.RecruiterEast, fullName, email);
-        var application = await s.Apply(s.RecruiterEast, vacancy, candidate, sendLetter: false);
-        await s.MoveOk(s.RecruiterEast, application, "hired", sendLetter: false);
+        var candidate = await s.NewCandidate(recruiter, fullName, email);
+        var application = await s.Apply(recruiter, vacancy, candidate, sendLetter: false);
+        await s.MoveOk(recruiter, application, "hired", sendLetter: false);
         await fx.Drain();
         var id = await FindCase(s, application);
         return new Hired(s, id, application, fullName, email);

@@ -29,7 +29,10 @@ public class ModuleGraphRules
         // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
         // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
         // Сповіщення — лише через події: Onboarding не посилається на Notifications.
-        ["Onboarding"] = ["Recruiting", "Org", "Access", "Files", "CandidatePortal", "Audit"]
+        ["Onboarding"] = ["Recruiting", "Org", "Access", "Files", "CandidatePortal", "Audit"],
+        // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
+        // користувачів). Вхідні дії — платформний порт IPendingActionSource, ребер не додає. Лист графа: на нього ніхто не посилається.
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>
@@ -95,5 +98,68 @@ public class ModuleGraphRules
         var onboarding = Actual()["Onboarding"];
         onboarding.ShouldNotContain("Notifications");
         onboarding.ShouldNotContain("AiTasks");
+    }
+
+    [Fact]
+    public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access()
+    {
+        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Onboarding", "Org", "Recruiting"]);
+    }
+
+    [Fact]
+    public void Nothing_depends_on_manager_cabinet()
+    {
+        // Кабінет — лист графа: ні реалізації, ні Contracts модулів на нього не посилаються (інакше з'явиться цикл).
+        foreach (var module in Modules.All.Where(m => m.Name != "ManagerCabinet"))
+        {
+            Actual()[module.Name].ShouldNotContain("ManagerCabinet");
+            module.Contracts.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Hrm.Modules.ManagerCabinet", StringComparison.Ordinal))
+                .ShouldBeEmpty($"Contracts {module.Name} посилаються на ManagerCabinet");
+        }
+        typeof(Hrm.Platform.Domain.Entity).Assembly.GetReferencedAssemblies().Select(a => a.Name!)
+            .ShouldNotContain(n => n.StartsWith("Hrm.Modules.ManagerCabinet", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Manager_cabinet_does_not_reference_psychology_ai_tasks_files_or_candidate_portal()
+    {
+        var cabinet = Modules.All.Single(m => m.Name == "ManagerCabinet");
+        var referenced = cabinet.Implementation.GetReferencedAssemblies().Concat(cabinet.Contracts.GetReferencedAssemblies()).Select(a => a.Name!).ToList();
+        foreach (var forbidden in new[] { "Psychology", "AiTasks", "Files", "CandidatePortal" })
+            referenced.Where(n => n.StartsWith($"Hrm.Modules.{forbidden}", StringComparison.Ordinal))
+                .ShouldBeEmpty($"ManagerCabinet посилається на {forbidden}");
+    }
+
+    [Fact]
+    public void Manager_cabinet_assembly_has_no_psychology_types_or_strings()
+    {
+        // Кабінет не має підключення HrmPsych і не згадує психологію ні в типах, ні в рядкових літералах збірки.
+        var assembly = Modules.All.Single(m => m.Name == "ManagerCabinet").Implementation;
+        assembly.GetTypes().Select(t => t.FullName!).Where(n => n.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+
+        using var stream = File.OpenRead(assembly.Location);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        var strings = new List<string>();
+        var handle = System.Reflection.Metadata.Ecma335.MetadataTokens.UserStringHandle(1);
+        while (!handle.IsNil)
+        {
+            strings.Add(reader.GetUserString(handle));
+            handle = System.Reflection.Metadata.Ecma335.MetadataReaderExtensions.GetNextHandle(reader, handle);
+        }
+        strings.ShouldNotBeEmpty();
+        strings.Where(s => s.Contains("psych", StringComparison.OrdinalIgnoreCase) || s.Contains("HrmPsych", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeEmpty("рядки з psych у збірці кабінету");
+    }
+
+    [Fact]
+    public void Psychology_does_not_implement_the_pending_action_port()
+    {
+        // Вхідні дії — не для психолога: порт реалізують лише Recruiting і Onboarding (джерела зрізу 1).
+        var psychology = Modules.All.Single(m => m.Name == "Psychology").Implementation;
+        psychology.GetTypes().Where(t => typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t)).ShouldBeEmpty();
+        var implementors = Modules.All.Select(m => (m.Name, Types: m.Implementation.GetTypes().Where(t => !t.IsAbstract && typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t))))
+            .Where(x => x.Types.Any()).Select(x => x.Name).Order().ToList();
+        implementors.ShouldBe(["Onboarding", "Recruiting"]);
     }
 }

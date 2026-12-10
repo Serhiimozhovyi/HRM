@@ -8,6 +8,7 @@ using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Files;
 using Hrm.Modules.Files.Contracts;
+using Hrm.Modules.ManagerCabinet;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Onboarding;
@@ -39,7 +40,8 @@ internal static class Modules
         new("Recruiting", typeof(RecruitingModule).Assembly, typeof(RequisitionSubmitted).Assembly),
         new("CandidatePortal", typeof(CandidatePortalModule).Assembly, typeof(QuestionnaireSubmitted).Assembly),
         new("Psychology", typeof(PsychologyModule).Assembly, typeof(Hrm.Modules.Psychology.Contracts.AssemblyMarker).Assembly),
-        new("Onboarding", typeof(OnboardingModule).Assembly, typeof(Hrm.Modules.Onboarding.Contracts.AssemblyMarker).Assembly)
+        new("Onboarding", typeof(OnboardingModule).Assembly, typeof(Hrm.Modules.Onboarding.Contracts.AssemblyMarker).Assembly),
+        new("ManagerCabinet", typeof(ManagerCabinetModule).Assembly, typeof(Hrm.Modules.ManagerCabinet.Contracts.AssemblyMarker).Assembly)
     ];
 
     public static Assembly[] Implementations => All.Select(m => m.Implementation).ToArray();

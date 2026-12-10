@@ -9,6 +9,7 @@
           <a class="item" [routerLink]="item.link" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: exactLinks().has(item.link) }" #rla="routerLinkActive"
              [attr.aria-current]="rla.isActive ? 'page' : null">
             <ui-icon [name]="item.icon" />{{ item.label }}
+            @if (item.badge) { <span class="cnt" data-test="nav-badge">{{ item.badge }}</span> }
           </a>
         } @else {
           <span class="item off" aria-disabled="true" [attr.title]="item.disabledHint ?? null">

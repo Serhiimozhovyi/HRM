@@ -14,6 +14,13 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./modules/dashboard/dashboard').then((m) => m.Dashboard) },
+      // «Вхідні» — лише автентифікація: кожне джерело саме перевіряє дозволи й область.
+      { path: 'manager/inbox', loadComponent: () => import('./modules/manager/manager-inbox').then((m) => m.ManagerInboxPage) },
+      {
+        path: 'manager',
+        canActivate: [permissionGuard(PERMISSIONS.managerCabinetRead)],
+        loadChildren: () => import('./modules/manager/manager.routes').then((m) => m.MANAGER_ROUTES),
+      },
       {
         path: 'recruiting/requisitions',
         canActivate: [permissionGuard(PERMISSIONS.requisitionRead)],

@@ -214,6 +214,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "username": "hrbp",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "HRBP",
+      "lastName": "Тестовий",
+      "email": "hrbp@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "hrbp-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

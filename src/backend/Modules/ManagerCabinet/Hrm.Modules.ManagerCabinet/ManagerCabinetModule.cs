@@ -1,0 +1,54 @@
+using Hrm.Modules.ManagerCabinet.Application;
+using Hrm.Modules.ManagerCabinet.Endpoints;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
+
+namespace Hrm.Modules.ManagerCabinet;
+
+public static class ManagerCabinetPermissions
+{
+    public const string CabinetRead = "manager.cabinet.read";
+    public const string TeamRead = "manager.team.read";
+}
+
+/// <summary>
+/// Кабінет керівника (TDD «зріз 1»): модуль без власних таблиць, схеми й DbContext. Лише збирає дані модулів-власників через їхні
+/// Contracts (<c>IOrgOverview</c>, <c>IRecruitingOverview</c>, <c>IOnboardingOverview</c>) і вхідні дії через платформний порт
+/// <c>IPendingActionSource</c>. Посилається на Org, Recruiting, Onboarding, Access (Contracts); на нього не посилається ніхто.
+/// </summary>
+public sealed class ManagerCabinetModule : ModuleBase
+{
+    public const string CabinetRead = ManagerCabinetPermissions.CabinetRead;
+    public const string TeamRead = ManagerCabinetPermissions.TeamRead;
+
+    public static readonly FeatureDefinition Main = new(
+        "manager-cabinet", "—", "Кабінет керівника",
+        "Вмикає кабінет керівника: головну з плитками, команду, вакансії, новачків і вхідні дії (/api/v1/manager). Вимкнено — ендпоінти повертають 404, сторінок і пункту меню немає.");
+
+    public static readonly FeatureDefinition TurnoverFeature = new(
+        "manager-cabinet.turnover", "—", "Кабінет керівника: плинність",
+        "Показує плинність за 12 місяців і ранню плинність на головній кабінету. Вимкнено до відповіді на Q-53 (чи містить вивантаження звільнених за 12–18 місяців): без цього цифра буде нулем або неправдою.");
+
+    public override string Name => "ManagerCabinet";
+
+    // Власних таблиць немає, але схема «mgr» зарезервована за модулем: Migrator створює порожню схему, а гранти hrm_app пропускають
+    // схему, якої немає (AppRoleGrants ітерує pg_namespace).
+    public override string Schema => "mgr";
+
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature];
+
+    public override IReadOnlyList<Permission> Permissions =>
+    [
+        new(CabinetRead, "Кабінет керівника: числа за підрозділами своєї області (укомплектованість, вакансії, новачки, стаж)"),
+        new(TeamRead, "Кабінет керівника: поіменний склад підрозділів області (ПІБ, посада, дата прийому, стаж)")
+    ];
+
+    public override void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<CabinetAreaResolver>();
+        services.AddScoped<CabinetSections>();
+        services.AddHandlersFrom(typeof(ManagerCabinetModule).Assembly);
+    }
+
+    public override void MapEndpoints(IEndpointRouteBuilder endpoints) => ManagerEndpoints.Map(endpoints);
+}
