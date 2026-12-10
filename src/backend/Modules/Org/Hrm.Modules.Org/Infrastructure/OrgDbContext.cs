@@ -14,6 +14,15 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
     public DbSet<Person> People => Set<Person>();
     public DbSet<Employment> Employments => Set<Employment>();
     public DbSet<ImportRun> ImportRuns => Set<ImportRun>();
+    public DbSet<Absence> Absences => Set<Absence>();
+    public DbSet<VacationBalance> VacationBalances => Set<VacationBalance>();
+
+    /// <summary>
+    /// Відсутності й залишки замінюються пакетами (до 100 тис. рядків) і стосуються здоров'я (лікарняні): рядкового журналу змін
+    /// немає, підсумок імпорту (кількості, помилки без даних) пише <c>AbsenceBatchApplier</c>.
+    /// </summary>
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
+        entry.Entity is not (Absence or VacationBalance);
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -71,14 +80,35 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.HasOne<Person>().WithMany().HasForeignKey(x => x.ManagerPersonId);
         });
 
+        modelBuilder.Entity<Absence>(b =>
+        {
+            b.ToTable("absence");
+            b.Property(x => x.Kind).HasMaxLength(20);
+            b.HasOne<Employment>().WithMany().HasForeignKey(x => x.EmploymentId);
+            b.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId);
+            b.HasIndex(x => x.EmploymentId);
+            b.HasIndex(x => new { x.StartDate, x.EndDate });
+        });
+        modelBuilder.Entity<VacationBalance>(b =>
+        {
+            b.ToTable("vacation_balance");
+            b.Property(x => x.Id).HasColumnName("employment_id");
+            b.Ignore(x => x.EmploymentId);
+            b.Property(x => x.Source).HasMaxLength(200);
+            b.Property(x => x.AnnualDaysLeft).HasPrecision(6, 2);
+            b.HasOne<Employment>().WithOne().HasForeignKey<VacationBalance>(x => x.Id);
+            b.HasIndex(x => x.Source);
+        });
+
         modelBuilder.Entity<ImportRun>(b =>
         {
             b.ToTable("import_run");
             b.Property(x => x.Source).HasMaxLength(200);
+            b.Property(x => x.Dataset).HasMaxLength(20).HasDefaultValue(ImportRun.Datasets.Structure);
             b.HasIndex(x => x.FinishedAt);
         });
 
-        foreach (var type in new[] { typeof(Enterprise), typeof(Department), typeof(Position), typeof(StaffingUnit), typeof(Person), typeof(Employment) })
+        foreach (var type in new[] { typeof(Enterprise), typeof(Department), typeof(Position), typeof(StaffingUnit), typeof(Person), typeof(Employment), typeof(Absence) })
         {
             var b = modelBuilder.Entity(type);
             b.Property(nameof(ExternalEntity.Source)).HasMaxLength(200);

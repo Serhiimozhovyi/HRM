@@ -1,4 +1,5 @@
 using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Security;
@@ -13,10 +14,40 @@ internal sealed record VacancySection(IReadOnlyList<VacancyOverview> Items, Sour
 /// тогл модуля-джерела так само, як відсутній дозвіл, дає <c>null</c> (UI розділ не показує).
 /// </summary>
 internal sealed class CabinetSections(
-    CabinetAreaResolver resolver, ICurrentUser user, IFeatureToggles toggles, IRecruitingOverview recruiting, IOnboardingOverview onboarding)
+    CabinetAreaResolver resolver, ICurrentUser user, IFeatureToggles toggles, IRecruitingOverview recruiting, IOnboardingOverview onboarding,
+    IAbsenceOverview absences, IOrgOverview org, ISettings settings, TimeProvider time)
 {
     public const string VacancyPermission = "recruiting.vacancy.read";
     public const string CasePermission = "onboarding.case.read";
+    public const string AbsencePermission = ManagerCabinetModule.AbsenceRead;
+
+    /// <summary>Секції відсутностей: дозвіл <c>manager.absence.read</c> і тогл <c>manager-cabinet.absences</c> (поверх тоглу кабінету).</summary>
+    public async Task<bool> AbsencesAvailable(CancellationToken ct) =>
+        user.Has(AbsencePermission) && await toggles.IsEnabled(ManagerCabinetModule.AbsencesFeature.Key, ct);
+
+    /// <summary>Давність відсутностей області за джерелами підрозділів; <c>Stale</c> — старші за налаштований поріг (48 год) чи давність невідома.</summary>
+    public async Task<(AbsenceFreshnessDto Dto, DataFreshness Raw)> AbsenceFreshness(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct)
+    {
+        var raw = await org.GetDataFreshness(departmentIds, OrgDataset.Absences, ct);
+        var hours = CabinetMetrics.InRange(await settings.Get(ManagerCabinetSettings.AbsenceStaleHours, ManagerCabinetSettings.DefaultAbsenceStaleHours, ct),
+            1, 24 * 365, ManagerCabinetSettings.DefaultAbsenceStaleHours);
+        var stale = raw.HasAnyImport && (raw.ImportedAt is not { } at || time.GetUtcNow() - at > TimeSpan.FromHours(hours));
+        return (new AbsenceFreshnessDto(raw.ImportedAt, raw.HasAnyImport, stale), raw);
+    }
+
+    /// <summary>
+    /// Позначки «зараз відсутній» для людей сторінки «Команди»: лише підтверджені відсутності й лише для людей підрозділів в області
+    /// <c>manager.absence.read</c> (перетин із областю кабінету). Без дозволу чи при вимкненому тоглі — порожньо.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, TeamAbsenceMarkDto>> AbsenceMarks(
+        CabinetArea area, IReadOnlyCollection<EmployeeRow> people, DateOnly today, CancellationToken ct)
+    {
+        if (people.Count == 0 || !await AbsencesAvailable(ct)) return new Dictionary<Guid, TeamAbsenceMarkDto>();
+        var source = await resolver.Source(area, AbsencePermission, ct);
+        if (source.Ids.Count == 0) return new Dictionary<Guid, TeamAbsenceMarkDto>();
+        var visible = people.Where(p => source.Ids.Contains(p.DepartmentId)).Select(p => p.PersonId).Distinct().ToList();
+        return (await absences.CurrentAbsences(visible, today, ct)).ToDictionary(a => a.PersonId, a => new TeamAbsenceMarkDto(a.Kind, a.Until));
+    }
 
     public async Task<bool> VacanciesAvailable(CancellationToken ct) =>
         user.Has(VacancyPermission) && await toggles.IsEnabled(RecruitingFeatureKeys.Requisitions, ct);

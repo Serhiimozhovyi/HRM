@@ -23,6 +23,96 @@ namespace Hrm.Modules.Org.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Hrm.Modules.Org.Domain.Absence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("EmploymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employment_id");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<string>("ExtRef")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ext_ref");
+
+                    b.Property<Guid>("ImportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<bool>("Planned")
+                        .HasColumnType("boolean")
+                        .HasColumnName("planned");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_absence");
+
+                    b.HasIndex("EmploymentId")
+                        .HasDatabaseName("ix_absence_employment_id");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_absence_person_id");
+
+                    b.HasIndex("Source", "ExtRef")
+                        .IsUnique()
+                        .HasDatabaseName("ix_absence_source_ext_ref");
+
+                    b.HasIndex("StartDate", "EndDate")
+                        .HasDatabaseName("ix_absence_start_date_end_date");
+
+                    b.ToTable("absence", "org");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Org.Domain.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -116,6 +206,10 @@ namespace Hrm.Modules.Org.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateOnly?>("ContractEndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("contract_end_date");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -146,6 +240,10 @@ namespace Hrm.Modules.Org.Migrations
                     b.Property<Guid>("PersonId")
                         .HasColumnType("uuid")
                         .HasColumnName("person_id");
+
+                    b.Property<DateOnly?>("ProbationEndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("probation_end_date");
 
                     b.Property<decimal?>("Salary")
                         .HasPrecision(12, 2)
@@ -275,6 +373,14 @@ namespace Hrm.Modules.Org.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<string>("Dataset")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("structure")
+                        .HasColumnName("dataset");
 
                     b.Property<int>("Failed")
                         .HasColumnType("integer")
@@ -546,6 +652,62 @@ namespace Hrm.Modules.Org.Migrations
                     b.ToTable("staffing_unit", "org");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Org.Domain.VacationBalance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employment_id");
+
+                    b.Property<decimal>("AnnualDaysLeft")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("annual_days_left");
+
+                    b.Property<DateOnly>("AsOf")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("ImportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vacation_balance");
+
+                    b.HasIndex("Source")
+                        .HasDatabaseName("ix_vacation_balance_source");
+
+                    b.ToTable("vacation_balance", "org");
+                });
+
             modelBuilder.Entity("Hrm.Platform.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -691,6 +853,23 @@ namespace Hrm.Modules.Org.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Org.Domain.Absence", b =>
+                {
+                    b.HasOne("Hrm.Modules.Org.Domain.Employment", null)
+                        .WithMany()
+                        .HasForeignKey("EmploymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_absence_employment_employment_id");
+
+                    b.HasOne("Hrm.Modules.Org.Domain.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_absence_person_person_id");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Org.Domain.Department", b =>
                 {
                     b.HasOne("Hrm.Modules.Org.Domain.Enterprise", null)
@@ -748,6 +927,16 @@ namespace Hrm.Modules.Org.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_staffing_unit_position_position_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Org.Domain.VacationBalance", b =>
+                {
+                    b.HasOne("Hrm.Modules.Org.Domain.Employment", null)
+                        .WithOne()
+                        .HasForeignKey("Hrm.Modules.Org.Domain.VacationBalance", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vacation_balance_employment_employment_id");
                 });
 #pragma warning restore 612, 618
         }

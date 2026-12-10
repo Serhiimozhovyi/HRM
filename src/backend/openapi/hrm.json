@@ -334,6 +334,50 @@
         }
       }
     },
+    "/api/v1/org/absences/import": {
+      "post": {
+        "tags": [
+          "Org"
+        ],
+        "operationId": "importAbsences",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsenceImportReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}": {
       "get": {
         "tags": [
@@ -5358,6 +5402,94 @@
         }
       }
     },
+    "/api/v1/manager/absences": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerAbsences",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsencesDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/deadlines": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerDeadlines",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadlinesDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/manager/inbox": {
       "get": {
         "tags": [
@@ -5537,6 +5669,330 @@
   },
   "components": {
     "schemas": {
+      "AbsenceConflictDto": {
+        "required": [
+          "departmentId",
+          "departmentName",
+          "positionName",
+          "from",
+          "to",
+          "peakAbsent",
+          "groupSize"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "peakAbsent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "groupSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "AbsenceFreshnessDto": {
+        "required": [
+          "importedAt",
+          "hasAnyImport",
+          "stale"
+        ],
+        "type": "object",
+        "properties": {
+          "importedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hasAnyImport": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AbsenceImportReport": {
+        "required": [
+          "importId",
+          "source",
+          "from",
+          "to",
+          "created",
+          "updated",
+          "unchanged",
+          "deleted",
+          "balancesLoaded",
+          "balancesAsOf",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "created": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "updated": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unchanged": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "deleted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "balancesLoaded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "balancesAsOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportError"
+            }
+          },
+          "processed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "AbsenceIntervalDto": {
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "planned"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date"
+          },
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "planned": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AbsenceRowDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentId",
+          "departmentName",
+          "positionName",
+          "intervals",
+          "annualDaysLeft",
+          "balanceWarn"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "intervals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbsenceIntervalDto"
+            }
+          },
+          "annualDaysLeft": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "balanceWarn": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AbsencesDto": {
+        "required": [
+          "from",
+          "to",
+          "hasData",
+          "emptyStateMessage",
+          "freshness",
+          "rows",
+          "peopleTotal",
+          "truncated",
+          "balanceAsOf",
+          "balanceWarnDays",
+          "conflicts"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "hasData": {
+            "type": "boolean"
+          },
+          "emptyStateMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/AbsenceFreshnessDto"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbsenceRowDto"
+            }
+          },
+          "peopleTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "balanceAsOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "balanceWarnDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbsenceConflictDto"
+            }
+          }
+        }
+      },
       "AccessLogDto": {
         "required": [
           "id",
@@ -6348,6 +6804,40 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "BalanceWarnDto": {
+        "required": [
+          "people",
+          "asOf",
+          "warnDays"
+        ],
+        "type": "object",
+        "properties": {
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "asOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "warnDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -8037,6 +8527,98 @@
           }
         }
       },
+      "DataFreshnessDto": {
+        "required": [
+          "structure",
+          "absences"
+        ],
+        "type": "object",
+        "properties": {
+          "structure": {
+            "$ref": "#/components/schemas/FreshnessDto"
+          },
+          "absences": {
+            "$ref": "#/components/schemas/AbsenceFreshnessDto"
+          }
+        }
+      },
+      "DeadlineDto": {
+        "required": [
+          "kind",
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "DeadlinesDto": {
+        "required": [
+          "from",
+          "to",
+          "days",
+          "truncated",
+          "dataFreshness",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "dataFreshness": {
+            "$ref": "#/components/schemas/DataFreshnessDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeadlineDto"
+            }
+          }
+        }
+      },
       "DecisionDto": {
         "required": [
           "id",
@@ -9355,6 +9937,16 @@
           },
           "onAdaptation": {
             "type": "boolean"
+          },
+          "absence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TeamAbsenceMarkDto"
+              }
+            ]
           }
         }
       },
@@ -10468,6 +11060,109 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "PresenceKindsDto": {
+        "required": [
+          "annual",
+          "unpaid",
+          "sick",
+          "maternity",
+          "other"
+        ],
+        "type": "object",
+        "properties": {
+          "annual": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unpaid": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sick": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maternity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "other": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PresenceTileDto": {
+        "required": [
+          "asOf",
+          "headcount",
+          "working",
+          "absent",
+          "byKind",
+          "balanceWarn",
+          "freshness"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "headcount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "working": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "absent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byKind": {
+            "$ref": "#/components/schemas/PresenceKindsDto"
+          },
+          "balanceWarn": {
+            "$ref": "#/components/schemas/BalanceWarnDto"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/AbsenceFreshnessDto"
           }
         }
       },
@@ -12157,7 +12852,7 @@
             "format": "uuid"
           },
           "dataFreshness": {
-            "$ref": "#/components/schemas/FreshnessDto"
+            "$ref": "#/components/schemas/DataFreshnessDto"
           },
           "sections": {
             "$ref": "#/components/schemas/SectionFlagsDto"
@@ -12300,6 +12995,10 @@
           },
           "turnover": {
             "type": "boolean"
+          },
+          "absences": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -13231,6 +13930,16 @@
                 "$ref": "#/components/schemas/TurnoverTileDto"
               }
             ]
+          },
+          "presence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PresenceTileDto"
+              }
+            ]
           }
         }
       },
@@ -13405,6 +14114,22 @@
           "deadlineAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TeamAbsenceMarkDto": {
+        "required": [
+          "kind",
+          "until"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
           }
         }
       },

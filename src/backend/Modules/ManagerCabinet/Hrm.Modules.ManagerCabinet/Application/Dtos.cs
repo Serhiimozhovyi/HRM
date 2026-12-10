@@ -5,13 +5,22 @@ namespace Hrm.Modules.ManagerCabinet.Application;
 /// <summary>Давність оргструктури області (найстаріший з останніх імпортів за її джерелами); назви джерела немає навмисно.</summary>
 public sealed record FreshnessDto(DateTimeOffset? ImportedAt);
 
+/// <summary>
+/// Давність відсутностей з імпорту: <see cref="HasAnyImport"/> = false — імпорту не було (порожній стан, не нулі); <see cref="Stale"/> — дані
+/// старші за <c>manager-cabinet.absence-stale-hours</c> (48 год) або давність невідома.
+/// </summary>
+public sealed record AbsenceFreshnessDto(DateTimeOffset? ImportedAt, bool HasAnyImport, bool Stale);
+
+/// <summary>Давність за наборами даних: оргструктура й відсутності (різний ритм оновлення).</summary>
+public sealed record DataFreshnessDto(FreshnessDto Structure, AbsenceFreshnessDto Absences);
+
 public sealed record RootDepartmentDto(Guid Id, string Name);
 
 /// <summary>Розділи, доступні користувачеві (дозвіл джерела й тогл модуля): UI не показує розділ, який тут <c>false</c>.</summary>
-public sealed record SectionFlagsDto(bool Vacancies, bool Newcomers, bool Team, bool Turnover);
+public sealed record SectionFlagsDto(bool Vacancies, bool Newcomers, bool Team, bool Turnover, bool Absences = false);
 
 public sealed record ScopeDto(
-    IReadOnlyList<RootDepartmentDto> Roots, Guid? DefaultDepartmentId, FreshnessDto DataFreshness, SectionFlagsDto Sections,
+    IReadOnlyList<RootDepartmentDto> Roots, Guid? DefaultDepartmentId, DataFreshnessDto DataFreshness, SectionFlagsDto Sections,
     bool ScopeConfigured, string? EmptyStateMessage);
 
 public sealed record StaffingTileDto(decimal PlannedRate, decimal FilledFte, decimal Deviation, decimal? FillPercent, int People);
@@ -30,10 +39,23 @@ public sealed record TurnoverTileDto(
     decimal? TurnoverPercent, int Left, decimal AverageHeadcount, decimal? EarlyTurnoverPercent, int EarlyCohort, int EarlyLeft, int Months,
     int EarlyLeaveDays);
 
-/// <summary>Плитки головної. Секція без права-джерела (чи з вимкненим тоглом) — <c>null</c>.</summary>
+public sealed record PresenceKindsDto(int Annual, int Unpaid, int Sick, int Maternity, int Other);
+
+/// <summary>Люди із залишком щорічної відпустки не менше <see cref="WarnDays"/>; <see cref="People"/> = null, якщо залишків не завантажено.</summary>
+public sealed record BalanceWarnDto(int? People, DateOnly? AsOf, int WarnDays);
+
+/// <summary>«Стан працівників» на день: фактично працюють і відсутні за видами (лише підтверджені відсутності).</summary>
+public sealed record PresenceTileDto(
+    DateOnly AsOf, int Headcount, int Working, int Absent, PresenceKindsDto ByKind, BalanceWarnDto BalanceWarn, AbsenceFreshnessDto Freshness);
+
+/// <summary>
+/// Плитки головної. Секція без права-джерела (чи з вимкненим тоглом) — <c>null</c>; <see cref="Presence"/> — також без жодного імпорту
+/// відсутностей (порожній стан замість нулів).
+/// </summary>
 public sealed record SummaryDto(
     DateOnly AsOf, Guid? DepartmentId, FreshnessDto DataFreshness, bool ScopeConfigured, string? EmptyStateMessage,
-    StaffingTileDto? Staffing, TenureTileDto? Tenure, VacancyTileDto? Vacancies, NewcomerTileDto? Newcomers, TurnoverTileDto? Turnover);
+    StaffingTileDto? Staffing, TenureTileDto? Tenure, VacancyTileDto? Vacancies, NewcomerTileDto? Newcomers, TurnoverTileDto? Turnover,
+    PresenceTileDto? Presence = null);
 
 public sealed record PositionStaffingDto(Guid PositionId, string PositionName, decimal PlannedRate, decimal FilledFte, decimal Deviation, decimal? FillPercent, int People);
 
@@ -47,9 +69,12 @@ public sealed record StaffingDto(DateOnly AsOf, decimal ThresholdPercent, IReadO
 
 public sealed record TeamDepartmentDto(Guid Id, Guid? ParentId, string Name, string? HeadName);
 
+/// <summary>Позначка «зараз відсутній»: вид і останній день відсутності (включно). Лише з <c>manager.absence.read</c>.</summary>
+public sealed record TeamAbsenceMarkDto(string Kind, DateOnly Until);
+
 public sealed record ManagerTeamMemberDto(
     Guid PersonId, string FullName, Guid DepartmentId, string DepartmentName, string PositionName, DateOnly StartDate, decimal? TenureYears,
-    bool OnAdaptation);
+    bool OnAdaptation, TeamAbsenceMarkDto? Absence = null);
 
 public sealed record VacantSlotDto(Guid DepartmentId, string DepartmentName, Guid PositionId, string PositionName, decimal VacantRate);
 
@@ -81,3 +106,29 @@ public sealed record InboxModuleDto(string Module, int Count);
 /// <see cref="Truncated"/> — у <see cref="Items"/> показано не всі дії (ліміт на джерело).
 /// </summary>
 public sealed record InboxDto(int Total, int OverdueTotal, bool Truncated, IReadOnlyList<InboxModuleDto> Modules, IReadOnlyList<InboxItemDto> Items);
+
+// ---- Відсутності, графік відпусток і найближчі строки (зріз 2) ----
+
+public sealed record AbsenceIntervalDto(string Kind, DateOnly Start, DateOnly End, bool Planned);
+
+public sealed record AbsenceRowDto(
+    Guid PersonId, string FullName, Guid DepartmentId, string DepartmentName, string PositionName, IReadOnlyList<AbsenceIntervalDto> Intervals,
+    decimal? AnnualDaysLeft, bool BalanceWarn);
+
+/// <summary>Конфлікт графіка: у групі (підрозділ, посада) одночасно відсутні <see cref="PeakAbsent"/> з <see cref="GroupSize"/>.</summary>
+public sealed record AbsenceConflictDto(
+    Guid DepartmentId, string DepartmentName, string PositionName, DateOnly From, DateOnly To, int PeakAbsent, int GroupSize);
+
+/// <summary>
+/// Календар відсутностей. <see cref="HasData"/> = false — відсутностей ще не імпортовано (<see cref="EmptyStateMessage"/> замість порожніх
+/// рядків). <see cref="BalanceAsOf"/> — дата, на яку порахований залишок відпустки.
+/// </summary>
+public sealed record AbsencesDto(
+    DateOnly From, DateOnly To, bool HasData, string? EmptyStateMessage, AbsenceFreshnessDto Freshness, IReadOnlyList<AbsenceRowDto> Rows,
+    int PeopleTotal, bool Truncated, DateOnly? BalanceAsOf, int BalanceWarnDays, IReadOnlyList<AbsenceConflictDto> Conflicts);
+
+/// <summary><see cref="Kind"/>: <c>probation_end</c>, <c>contract_end</c> чи <c>absence_return</c> (вихід з довгої відсутності, без виду й причини).</summary>
+public sealed record DeadlineDto(string Kind, Guid? PersonId, string FullName, string DepartmentName, string PositionName, DateOnly Date);
+
+public sealed record DeadlinesDto(
+    DateOnly From, DateOnly To, int Days, bool Truncated, DataFreshnessDto DataFreshness, IReadOnlyList<DeadlineDto> Items);

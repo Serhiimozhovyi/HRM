@@ -165,7 +165,8 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
             OrgMetrics.Percent(left, average), OrgMetrics.Percent(earlyLeft, cohort));
     }
 
-    public async Task<DataFreshness> GetDataFreshness(IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct = default)
+    public async Task<DataFreshness> GetDataFreshness(
+        IReadOnlyCollection<Guid>? departmentIds, OrgDataset dataset = OrgDataset.Structure, CancellationToken ct = default)
     {
         var departments = db.Departments.AsNoTracking().AsQueryable();
         if (departmentIds is not null)
@@ -175,10 +176,39 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
         }
         var sources = await departments.Select(d => d.Source).Distinct().ToListAsync(ct);
         if (sources.Count == 0) return new DataFreshness(null);
-        var latest = await db.ImportRuns.AsNoTracking().Where(r => r.FinishedAt != null && sources.Contains(r.Source))
+        // Набір даних «відсутності» живе в джерелі трудових відносин (як і підрозділи області), але має власні імпорти: давність окрема.
+        var name = dataset == OrgDataset.Absences ? ImportRun.Datasets.Absences : ImportRun.Datasets.Structure;
+        var latest = await db.ImportRuns.AsNoTracking().Where(r => r.FinishedAt != null && r.Dataset == name && sources.Contains(r.Source))
             .GroupBy(r => r.Source).Select(g => new { Source = g.Key, At = g.Max(r => r.FinishedAt) }).ToListAsync(ct);
         // Джерело області без жодного імпорту: давність невідома, дату не показуємо.
-        return new DataFreshness(latest.Count < sources.Count ? null : latest.Min(x => x.At));
+        return new DataFreshness(latest.Count < sources.Count ? null : latest.Min(x => x.At)) { HasAnyImport = latest.Count > 0 };
+    }
+
+    public async Task<IReadOnlyList<EmploymentDeadline>> ListEmploymentDeadlines(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly rangeFrom, DateOnly to, CancellationToken ct = default)
+    {
+        var ids = departmentIds.ToList();
+        var rows = await (
+            from e in db.Employments.AsNoTracking()
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            join d in db.Departments on s.DepartmentId equals d.Id
+            join p in db.Positions on s.PositionId equals p.Id
+            join pr in db.People on e.PersonId equals pr.Id
+            where ids.Contains(s.DepartmentId) && e.StartDate <= rangeFrom && (e.EndDate == null || e.EndDate >= rangeFrom)
+                  && ((e.ProbationEndDate >= rangeFrom && e.ProbationEndDate <= to) || (e.ContractEndDate >= rangeFrom && e.ContractEndDate <= to))
+            select new { e.PersonId, pr.LastName, pr.FirstName, pr.MiddleName, DepartmentName = d.Name, PositionName = p.Name, e.ProbationEndDate, e.ContractEndDate })
+            .ToListAsync(ct);
+
+        var result = new List<EmploymentDeadline>();
+        foreach (var r in rows)
+        {
+            var name = Join(r.LastName, r.FirstName, r.MiddleName);
+            if (r.ProbationEndDate is { } probation && probation >= rangeFrom && probation <= to)
+                result.Add(new EmploymentDeadline(r.PersonId, name, r.DepartmentName, r.PositionName, EmploymentDeadlineKind.ProbationEnd, probation));
+            if (r.ContractEndDate is { } contract && contract >= rangeFrom && contract <= to)
+                result.Add(new EmploymentDeadline(r.PersonId, name, r.DepartmentName, r.PositionName, EmploymentDeadlineKind.ContractEnd, contract));
+        }
+        return result.OrderBy(x => x.Date).ThenBy(x => x.FullName, StringComparer.Ordinal).ThenBy(x => x.Kind).ToList();
     }
 
     /// <summary>Відносини підрозділів, що перетинають [since, until] (початок ≤ until, кінець порожній або ≥ since): фільтр у SQL.</summary>
