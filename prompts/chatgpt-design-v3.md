@@ -29,8 +29,8 @@ v3, яку Claude зверстає без додаткових питань.
 - `design/ui-v2/tokens.scss` — поточні токени. `design/ui-v2/NOTES.md` — що зроблено, перевірено і що ні.
 - `design/ui-v1/NOTES.md` — бриф і перші референси.
 
-**Відповідь:** у репозиторії — новий файл `prompts/ui-ux/01-design-v3.md` (якщо такий є — наступний номер)
-у новій гілці `docs/hrm-design-v3-spec` і pull request у `main`. Нічого іншого не змінюй. У чаті —
+**Відповідь:** у репозиторії — новий файл `prompts/ui-ux/01-design-v3.md` у новій гілці
+`docs/hrm-design-round-1` і pull request у `main`. Нічого іншого не змінюй. У чаті —
 один Markdown-документ у відповіді.
 
 ## 1. Продукт
