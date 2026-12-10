@@ -88,6 +88,16 @@ interface StaffingRow { d: DepartmentStaffingDto; depth: number }
             <em>{{ 'manager.tiles.presence.empty' | transloco }}</em>
           </div>
         }
+        @if (s.learning; as t) {
+          <div class="tile" data-test="tile-learning">
+            <small [attr.title]="'manager.tiles.learning.hint' | transloco">{{ 'manager.tiles.learning.label' | transloco }}</small>
+            <b data-test="learning-value">{{ int(t.mandatoryCompletionPercent) }}%</b>
+            <em>{{ 'manager.tiles.learning.mandatory' | transloco }}</em>
+            <em>{{ 'manager.tiles.learning.progress' | transloco: { progress: int(t.inProgress), assigned: int(t.assigned), completed: int(t.completed) } }}</em>
+            <em [class.bad]="num(t.overdue) > 0" data-test="learning-overdue">{{ 'manager.tiles.learning.overdue' | transloco: { n: int(t.overdue) } }}</em>
+            <a routerLink="/development/team" data-test="learning-link">{{ 'manager.tiles.learning.open' | transloco }}</a>
+          </div>
+        }
         @if (s.turnover; as t) {
           <div class="tile" data-test="tile-turnover">
             <small [attr.title]="'manager.tiles.turnover.hint' | transloco">{{ 'manager.tiles.turnover.label' | transloco: { m: int(t.months) } }}</small>

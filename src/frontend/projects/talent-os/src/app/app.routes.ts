@@ -72,6 +72,16 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/military/military.routes').then((m) => m.MILITARY_ROUTES),
       },
       {
+        path: 'development',
+        canActivate: [anyPermissionGuard(PERMISSIONS.learningTeamRead, PERMISSIONS.learningCatalogRead, PERMISSIONS.learningAssignmentManage, PERMISSIONS.learningRequestHandle, PERMISSIONS.learningLmsImport)],
+        loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),
+      },
+      {
+        path: 'me/learning',
+        canActivate: [permissionGuard(PERMISSIONS.learningSelf)],
+        loadComponent: () => import('./modules/development/my-learning').then((m) => m.MyLearning),
+      },
+      {
         path: 'admin/processes',
         canActivate: [permissionGuard(PERMISSIONS.processRunManage)],
         loadComponent: () => import('./modules/hr-requests/process-runs').then((m) => m.ProcessRuns),
