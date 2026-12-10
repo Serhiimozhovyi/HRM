@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>AgriChain HRM — UI v1 (прототип)</title>
+<meta name="viewport" content="width=1280">
+<style>
+/* ============ Токени v2 (джерело правди — design/ui-v1/tokens.scss) ============ */
+:root{
+  /* нейтральні */
+  --ui-bg:#ffffff; --ui-bg-2:#fafafa; --ui-bg-3:#f4f4f5; --ui-bg-hover:#f4f4f5; --ui-bg-selected:#eef2ff;
+  --ui-line:#e4e4e7; --ui-line-2:#d4d4d8; --ui-line-control:#909099;
+  --ui-ink:#18181b; --ui-ink-2:#3f3f46; --ui-mute:#71717a; --ui-mute-2:#a1a1aa;
+  /* бренд і ШІ */
+  --ui-acc:#4f46e5; --ui-acc-hover:#4338ca; --ui-acc-2:#eef2ff; --ui-acc-3:#c7d2fe; --ui-acc-ink:#4338ca;
+  --ui-ai:#6d28d9; --ui-ai-2:#f5f3ff; --ui-ai-3:#ddd6fe;
+  /* статуси: *-ink — текст на *-2 (контраст ≥ 4.5:1) */
+  --ui-ok:#059669; --ui-ok-2:#ecfdf5; --ui-ok-ink:#047857;
+  --ui-warn:#d97706; --ui-warn-2:#fffbeb; --ui-warn-ink:#b45309;
+  --ui-bad:#dc2626; --ui-bad-2:#fef2f2; --ui-bad-ink:#b91c1c;
+  --ui-info:#0284c7; --ui-info-2:#f0f9ff; --ui-info-ink:#0369a1;
+  /* типографіка: розмір/рядок */
+  --ui-sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --ui-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --ui-fs-xs:12px; --ui-lh-xs:16px;
+  --ui-fs-sm:13px; --ui-lh-sm:20px;
+  --ui-fs-md:14px; --ui-lh-md:20px;
+  --ui-fs-lg:16px; --ui-lh-lg:24px;
+  --ui-fs-xl:20px; --ui-lh-xl:28px;
+  --ui-fs-2xl:24px; --ui-lh-2xl:32px;
+  --ui-fs-3xl:30px; --ui-lh-3xl:36px;
+  /* відступи (шкала 4) */
+  --ui-s-1:4px; --ui-s-2:8px; --ui-s-3:12px; --ui-s-4:16px; --ui-s-5:20px; --ui-s-6:24px; --ui-s-8:32px; --ui-s-10:40px; --ui-s-12:48px; --ui-s-16:64px;
+  /* контроли */
+  --ui-h-sm:28px; --ui-h-md:32px; --ui-h-lg:36px;
+  --ui-row-compact:36px; --ui-row:48px;
+  /* радіуси */
+  --ui-r-xs:4px; --ui-r-sm:6px; --ui-r:8px; --ui-r-lg:12px; --ui-r-full:999px;
+  /* підйоми */
+  --ui-shadow-1:0 1px 2px rgba(16,24,40,.06);
+  --ui-shadow-2:0 4px 12px rgba(16,24,40,.10), 0 1px 2px rgba(16,24,40,.06);
+  --ui-shadow-3:0 16px 40px rgba(16,24,40,.18), 0 2px 6px rgba(16,24,40,.08);
+  --ui-scrim:rgba(24,24,27,.32);
+  --ui-focus:0 0 0 2px var(--ui-bg), 0 0 0 4px var(--ui-acc);
+  /* рух */
+  --ui-dur-1:120ms; --ui-dur-2:180ms; --ui-dur-3:240ms; --ui-ease:cubic-bezier(.2,0,0,1);
+  /* шари */
+  --ui-z-sticky:100; --ui-z-pop:1000; --ui-z-drawer:1100; --ui-z-modal:1200; --ui-z-toast:1300;
+  /* макет */
+  --ui-nav-w:240px; --ui-nav-w-collapsed:56px; --ui-top-h:52px; --ui-page-px:24px;
+  --ui-form-max:880px; --ui-drawer-sm:480px; --ui-drawer-md:640px; --ui-drawer-lg:800px;
+  --ui-modal-sm:400px; --ui-modal-md:560px; --ui-modal-lg:720px;
+}
+@media (min-width:1600px){ :root{ --ui-page-px:32px; } }
+@media (prefers-reduced-motion:reduce){ :root{ --ui-dur-1:0ms; --ui-dur-2:0ms; --ui-dur-3:0ms; } }
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{min-width:1280px;background:var(--ui-bg-3);color:var(--ui-ink);font:400 var(--ui-fs-md)/var(--ui-lh-md) var(--ui-sans);-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,p{margin:0}
+button{font:inherit;color:inherit}
+a{color:var(--ui-acc-ink)}
+:focus-visible{outline:none;box-shadow:var(--ui-focus);border-radius:var(--ui-r-sm)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:var(--ui-mono);font-size:var(--ui-fs-xs);letter-spacing:-.01em}
+.mute{color:var(--ui-mute)}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.lg{width:20px;height:20px}
+
+/* ============ Демо-панель (поза застосунком) ============ */
+.demo{position:fixed;left:calc(var(--ui-nav-w) + 16px);bottom:20px;white-space:nowrap;z-index:1050;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;background:#18181b;color:#fafafa;border-radius:var(--ui-r-full);box-shadow:var(--ui-shadow-3);font-size:var(--ui-fs-xs)}
+.demo b{font-weight:600;margin-right:4px}
+.demo button{height:26px;padding:0 10px;border:0;border-radius:var(--ui-r-full);background:transparent;color:#d4d4d8;cursor:pointer}
+.demo button[aria-pressed="true"]{background:#fafafa;color:#18181b}
+.demo[hidden]{display:none}
+.demo .sep{width:1px;height:16px;background:#3f3f46;margin:0 4px}
+
+/* ============ Оболонка ============ */
+.shell{display:grid;grid-template-columns:var(--ui-nav-w) minmax(0,1fr);min-height:100vh;transition:grid-template-columns var(--ui-dur-2) var(--ui-ease)}
+.shell.collapsed{grid-template-columns:var(--ui-nav-w-collapsed) minmax(0,1fr)}
+.nav{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:var(--ui-s-3) var(--ui-s-2);gap:2px;overflow:hidden auto;color:var(--ui-ink-2);font-size:var(--ui-fs-sm)}
+.brand{display:flex;align-items:center;gap:10px;height:36px;padding:0 6px;margin-bottom:var(--ui-s-2);color:var(--ui-ink);text-decoration:none;white-space:nowrap}
+.brand-mark{position:relative;flex:none;width:28px;height:28px;border-radius:6px;background:var(--ui-acc);color:#fff;font:700 13px/1 var(--ui-sans);display:flex;align-items:flex-end;padding:0 0 4px 4px}
+.brand-mark i{position:absolute;top:3px;right:3px;font:600 6px/1 var(--ui-sans);font-style:normal}
+.brand-wm b{font-weight:700}
+.navsearch{display:flex;align-items:center;gap:8px;height:var(--ui-h-md);padding:0 8px;margin-bottom:var(--ui-s-2);border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);background:var(--ui-bg);color:var(--ui-mute);cursor:pointer;white-space:nowrap;text-align:left}
+.navsearch kbd{margin-left:auto}
+kbd{font:500 11px/16px var(--ui-mono);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:var(--ui-r-xs);background:var(--ui-bg);color:var(--ui-ink-2)}
+.grp{font-size:var(--ui-fs-xs);font-weight:600;color:var(--ui-ink-2);padding:var(--ui-s-4) 8px var(--ui-s-1);white-space:nowrap;display:flex;align-items:center;gap:6px;border:0;background:none;cursor:pointer;width:100%;text-align:left}
+.grp svg{width:12px;height:12px;transition:transform var(--ui-dur-1)}
+.grp[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.nav a.item{display:flex;align-items:center;gap:10px;height:var(--ui-h-md);padding:0 8px;border-radius:var(--ui-r-sm);color:inherit;text-decoration:none;white-space:nowrap}
+.nav a.item:hover{background:rgba(0,0,0,.045)}
+.nav a.item[aria-current="page"]{background:var(--ui-bg);color:var(--ui-ink);font-weight:600;box-shadow:var(--ui-shadow-1)}
+.nav a.item .cnt{margin-left:auto;min-width:20px;height:18px;padding:0 6px;border-radius:var(--ui-r-full);background:var(--ui-acc);color:#fff;font:600 11px/18px var(--ui-sans);text-align:center}
+.nav .foot{margin-top:auto;padding-top:var(--ui-s-3);border-top:1px solid var(--ui-line)}
+.shell.collapsed .nav .lbl,.shell.collapsed .nav .grp,.shell.collapsed .brand-wm,.shell.collapsed .navsearch span,.shell.collapsed .navsearch kbd,.shell.collapsed .nav a.item .cnt{display:none}
+.shell.collapsed .nav a.item,.shell.collapsed .navsearch{justify-content:center;padding:0}
+
+.frame{display:flex;flex-direction:column;min-width:0;margin:8px 8px 8px 0;background:var(--ui-bg);border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);min-height:calc(100vh - 16px)}
+.top{position:sticky;top:0;z-index:var(--ui-z-sticky);display:flex;align-items:center;gap:var(--ui-s-3);height:var(--ui-top-h);padding:0 var(--ui-page-px) 0 var(--ui-s-3);border-bottom:1px solid var(--ui-line);background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border-radius:var(--ui-r-lg) var(--ui-r-lg) 0 0}
+.crumbs{display:flex;align-items:center;gap:6px;font-size:var(--ui-fs-sm);color:var(--ui-mute);min-width:0}
+.crumbs a{color:var(--ui-mute);text-decoration:none}.crumbs a:hover{color:var(--ui-ink)}
+.crumbs [aria-current]{color:var(--ui-ink);font-weight:500}
+.top .sp{flex:1}
+.user{display:flex;align-items:center;gap:8px;font-size:var(--ui-fs-sm)}
+.bellwrap{position:relative}
+.bellwrap .dot{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--ui-bad);box-shadow:0 0 0 2px var(--ui-bg)}
+
+.page{padding:var(--ui-s-6) var(--ui-page-px) var(--ui-s-16)}
+.ph{display:flex;align-items:flex-start;gap:var(--ui-s-4);margin-bottom:var(--ui-s-5)}
+.ph h1{font-size:var(--ui-fs-xl);line-height:var(--ui-lh-xl);font-weight:600;letter-spacing:-.01em;display:flex;align-items:baseline;gap:var(--ui-s-2)}
+.ph h1 .count{font:500 var(--ui-fs-md) var(--ui-sans);color:var(--ui-mute)}
+.ph .desc{margin-top:2px;color:var(--ui-mute);font-size:var(--ui-fs-sm)}
+.ph .sp{flex:1}
+.ph .acts{display:flex;gap:var(--ui-s-2)}
+
+/* ============ Кнопки ============ */
+.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--ui-h-md);padding:0 12px;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line-2);background:var(--ui-bg);color:var(--ui-ink);font-weight:500;font-size:var(--ui-fs-sm);white-space:nowrap;cursor:pointer;transition:background var(--ui-dur-1),border-color var(--ui-dur-1)}
+.btn:hover{background:var(--ui-bg-hover)}
+.btn:active{background:var(--ui-line)}
+.btn.primary{background:var(--ui-acc);border-color:var(--ui-acc);color:#fff}
+.btn.primary:hover{background:var(--ui-acc-hover);border-color:var(--ui-acc-hover)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ui-ink-2)}
+.btn.ghost:hover{background:var(--ui-bg-hover)}
+.btn.ai{background:var(--ui-ai-2);border-color:var(--ui-ai-3);color:var(--ui-ai)}
+.btn.danger{background:var(--ui-bad);border-color:var(--ui-bad);color:#fff}
+.btn.sm{height:var(--ui-h-sm);padding:0 10px;font-size:var(--ui-fs-xs)}
+.btn.icon{width:var(--ui-h-md);padding:0}
+.btn.icon.sm{width:var(--ui-h-sm)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.loading{position:relative;color:transparent!important}
+.btn.loading::after{content:"";position:absolute;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ============ Поля ============ */
+.field{display:flex;flex-direction:column;gap:6px}
+.field>label,.field>.lbl{font-size:var(--ui-fs-sm);font-weight:500;color:var(--ui-ink)}
+.field .req{color:var(--ui-bad-ink);margin-left:2px}
+.field .hint{font-size:var(--ui-fs-xs);color:var(--ui-mute)}
+.field .err{font-size:var(--ui-fs-xs);color:var(--ui-bad-ink);display:flex;gap:4px;align-items:center}
+.input{display:flex;align-items:center;gap:8px;height:var(--ui-h-md);padding:0 10px;border:1px solid var(--ui-line-control);border-radius:var(--ui-r-sm);background:var(--ui-bg);font-size:var(--ui-fs-sm);color:var(--ui-ink);min-width:0}
+.input:focus-within{border-color:var(--ui-acc);box-shadow:0 0 0 3px var(--ui-acc-3)}
+.input input,.input select,.input textarea{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;color:inherit;height:100%}
+.input input::placeholder,.input textarea::placeholder{color:var(--ui-mute)}
+.input.invalid{border-color:var(--ui-bad)}
+.input.ta{height:auto;padding:8px 10px}
+.input.ta textarea{min-height:72px;resize:vertical}
+.input .sfx{color:var(--ui-mute);font-size:var(--ui-fs-xs)}
+
+/* ============ Бейджі й чипи ============ */
+.badge{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:var(--ui-r-full);font-size:var(--ui-fs-xs);font-weight:500;white-space:nowrap;background:var(--ui-bg-3);color:var(--ui-ink-2)}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.9}
+.badge.plain::before{display:none}
+.badge.acc{background:var(--ui-acc-2);color:var(--ui-acc-ink)}
+.badge.ok{background:var(--ui-ok-2);color:var(--ui-ok-ink)}
+.badge.warn{background:var(--ui-warn-2);color:var(--ui-warn-ink)}
+.badge.bad{background:var(--ui-bad-2);color:var(--ui-bad-ink)}
+.badge.info{background:var(--ui-info-2);color:var(--ui-info-ink)}
+.badge.ai{background:var(--ui-ai-2);color:var(--ui-ai)}
+.av{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;font:600 11px/1 var(--ui-sans);color:#fff}
+.av.lg{width:48px;height:48px;font-size:16px}
+
+/* ============ Панель інструментів списку ============ */
+.views{display:flex;gap:2px;border-bottom:1px solid var(--ui-line);margin-bottom:var(--ui-s-3)}
+.tab{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border:0;background:none;border-bottom:2px solid transparent;margin-bottom:-1px;color:var(--ui-mute);font-size:var(--ui-fs-sm);font-weight:500;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--ui-ink)}
+.tab[aria-selected="true"]{color:var(--ui-ink);border-color:var(--ui-acc)}
+.tab .n{font:500 11px var(--ui-mono);color:var(--ui-mute)}
+.toolbar{display:flex;align-items:center;gap:var(--ui-s-2);margin-bottom:var(--ui-s-3);flex-wrap:wrap}
+.toolbar .search{width:320px}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:var(--ui-h-md);padding:0 10px;border:1px dashed var(--ui-line-control);border-radius:var(--ui-r-sm);background:var(--ui-bg);font-size:var(--ui-fs-sm);color:var(--ui-ink-2);cursor:pointer;white-space:nowrap}
+.fchip.on{border-style:solid;border-color:var(--ui-acc-3);background:var(--ui-acc-2);color:var(--ui-acc-ink)}
+.fchip.on b{font-weight:600}
+.toolbar .sp{flex:1}
+.seg{display:inline-flex;padding:2px;border-radius:var(--ui-r-sm);background:var(--ui-bg-3);gap:2px}
+.seg button{height:26px;padding:0 8px;border:0;border-radius:var(--ui-r-xs);background:transparent;color:var(--ui-ink-2);cursor:pointer;display:inline-flex;align-items:center}
+.seg button[aria-pressed="true"]{background:var(--ui-bg);color:var(--ui-ink);box-shadow:var(--ui-shadow-1)}
+.resultline{font-size:var(--ui-fs-xs);color:var(--ui-mute);margin-bottom:var(--ui-s-2)}
+
+/* ============ Таблиця ============ */
+.tablewrap{border:1px solid var(--ui-line);border-radius:var(--ui-r);overflow:auto;max-height:calc(100vh - 300px);position:relative}
+table.dt{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--ui-fs-sm)}
+.dt th{position:sticky;top:0;z-index:2;height:36px;padding:0 12px;background:var(--ui-bg-2);border-bottom:1px solid var(--ui-line);font-size:var(--ui-fs-xs);font-weight:600;color:var(--ui-ink-2);text-align:left;white-space:nowrap}
+.dt th.sort{cursor:pointer}
+.dt th .si{display:inline-flex;vertical-align:-3px;color:var(--ui-mute)}
+.dt td{height:var(--ui-row);padding:0 12px;border-bottom:1px solid var(--ui-line);white-space:nowrap;vertical-align:middle}
+.dt tbody tr:last-child td{border-bottom:0}
+.dt.compact td{height:var(--ui-row-compact)}
+.dt.compact .who small{display:none}
+.dt.compact .av{width:24px;height:24px;font-size:10px}
+.dt tbody tr{cursor:pointer}
+.dt tbody tr:hover td{background:var(--ui-bg-2)}
+.dt tbody tr[aria-selected="true"] td{background:var(--ui-bg-selected)}
+.dt tbody tr.peeked td{background:var(--ui-acc-2)}
+.dt tbody tr.peeked td:first-child{box-shadow:inset 2px 0 0 var(--ui-acc)}
+.dt .chk{width:40px;padding:0 0 0 12px}
+.dt .num{text-align:right}
+.dt .empty{color:var(--ui-mute-2)}
+.dt .who{display:flex;align-items:center;gap:10px;min-width:0}
+.dt .who b{font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis}
+.dt .who small{display:block;font-size:var(--ui-fs-xs);color:var(--ui-mute);overflow:hidden;text-overflow:ellipsis}
+.dt .rowacts{width:76px;text-align:right;position:sticky;right:0;background:inherit;padding:0 8px 0 0}
+.dt td.rowacts{background:var(--ui-bg)}
+.dt th.rowacts{background:var(--ui-bg-2)}
+.dt tbody tr:hover td.rowacts{background:var(--ui-bg-2)}
+.dt tbody tr.peeked td.rowacts{background:var(--ui-acc-2)}
+@media (max-width:1599px){.dt .lo{display:none}}
+@media (max-width:1439px){.dt .lo2{display:none}}
+.dt .rowacts .btn{visibility:hidden}
+.dt tr:hover .rowacts .btn,.dt tr:focus-within .rowacts .btn,.dt tr.peeked .rowacts .btn{visibility:visible}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--ui-acc);margin:0;vertical-align:middle;cursor:pointer}
+.tfoot{display:flex;align-items:center;gap:var(--ui-s-3);padding-top:var(--ui-s-3);font-size:var(--ui-fs-xs);color:var(--ui-mute)}
+.tfoot .sp{flex:1}
+.bulk{position:sticky;bottom:16px;z-index:var(--ui-z-sticky);display:flex;align-items:center;gap:var(--ui-s-2);width:max-content;margin:var(--ui-s-3) auto 0;padding:6px 6px 6px 14px;border-radius:var(--ui-r);background:var(--ui-ink);color:#fff;box-shadow:var(--ui-shadow-3);font-size:var(--ui-fs-sm)}
+.bulk .btn{background:transparent;border-color:#52525b;color:#fff}
+.bulk .btn:hover{background:#27272a}
+.bulk[hidden]{display:none}
+
+/* скелетон */
+.sk{display:block;height:12px;border-radius:var(--ui-r-xs);background:linear-gradient(90deg,var(--ui-bg-3) 0,#ececee 50%,var(--ui-bg-3) 100%);background-size:200% 100%;animation:sk 1.2s ease-in-out infinite}
+@keyframes sk{from{background-position:100% 0}to{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+
+/* порожній стан / помилка */
+.state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--ui-s-2);padding:var(--ui-s-16) var(--ui-s-6);border:1px solid var(--ui-line);border-radius:var(--ui-r)}
+.state .ic{width:44px;height:44px;border-radius:var(--ui-r);display:flex;align-items:center;justify-content:center;background:var(--ui-bg-3);color:var(--ui-ink-2);margin-bottom:var(--ui-s-2)}
+.state.err .ic{background:var(--ui-bad-2);color:var(--ui-bad-ink)}
+.state h2{font-size:var(--ui-fs-lg);line-height:var(--ui-lh-lg);font-weight:600}
+.state p{max-width:440px;color:var(--ui-mute);font-size:var(--ui-fs-sm)}
+.state .acts{display:flex;gap:var(--ui-s-2);margin-top:var(--ui-s-3)}
+
+/* банери */
+.banner{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:var(--ui-r);border:1px solid;font-size:var(--ui-fs-sm);margin-bottom:var(--ui-s-4)}
+.banner b{font-weight:600}
+.banner .sp{flex:1}
+.banner.info{background:var(--ui-info-2);border-color:#bae6fd;color:var(--ui-info-ink)}
+.banner.warn{background:var(--ui-warn-2);border-color:#fde68a;color:var(--ui-warn-ink)}
+.banner.bad{background:var(--ui-bad-2);border-color:#fecaca;color:var(--ui-bad-ink)}
+.banner.ai{background:var(--ui-ai-2);border-color:var(--ui-ai-3);color:var(--ui-ai)}
+.banner a{color:inherit;font-weight:600;white-space:nowrap}
+.banner .btn{flex:none}
+
+/* ============ Бічна панель (drawer) ============ */
+.scrim{position:fixed;inset:0;background:rgba(24,24,27,.16);z-index:var(--ui-z-drawer);opacity:0;transition:opacity var(--ui-dur-2) var(--ui-ease)}
+.scrim.open{opacity:1}
+.drawer{position:fixed;top:8px;right:8px;bottom:8px;width:var(--ui-drawer-md);z-index:calc(var(--ui-z-drawer) + 1);display:flex;flex-direction:column;background:var(--ui-bg);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-3);transform:translateX(24px);opacity:0;transition:transform var(--ui-dur-3) var(--ui-ease),opacity var(--ui-dur-2) var(--ui-ease)}
+.drawer.open{transform:none;opacity:1}
+.dh{display:flex;align-items:center;gap:var(--ui-s-1);height:48px;padding:0 var(--ui-s-3);border-bottom:1px solid var(--ui-line);flex:none}
+.dh .pos{font-size:var(--ui-fs-xs);color:var(--ui-mute);margin:0 var(--ui-s-2)}
+.dh .sp{flex:1}
+.db{flex:1;overflow:auto;padding:var(--ui-s-5) var(--ui-s-6)}
+.df{flex:none;display:flex;gap:var(--ui-s-2);padding:var(--ui-s-3) var(--ui-s-6);border-top:1px solid var(--ui-line)}
+.df .sp{flex:1}
+.rec-head{display:flex;gap:var(--ui-s-4);align-items:flex-start;margin-bottom:var(--ui-s-5)}
+.rec-head h2{font-size:var(--ui-fs-xl);line-height:var(--ui-lh-xl);font-weight:600}
+.rec-head .meta{display:flex;gap:var(--ui-s-2);align-items:center;margin-top:6px;flex-wrap:wrap}
+dl.props{display:grid;grid-template-columns:140px minmax(0,1fr);gap:10px var(--ui-s-4);margin:0;font-size:var(--ui-fs-sm)}
+dl.props dt{color:var(--ui-mute)}
+dl.props dd{margin:0;display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.card dl.props{grid-template-columns:96px minmax(0,1fr)}
+.sect{margin-top:var(--ui-s-6)}
+.sect>h3{font-size:var(--ui-fs-sm);font-weight:600;margin-bottom:var(--ui-s-3);display:flex;align-items:center;gap:var(--ui-s-2)}
+.sect>h3 .sp{flex:1}
+
+/* таймлайн */
+.tl{list-style:none;margin:0;padding:0;position:relative}
+.tl li{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);gap:var(--ui-s-3);padding-bottom:var(--ui-s-4);font-size:var(--ui-fs-sm)}
+.tl li::before{content:"";position:absolute;left:11px;top:24px;bottom:0;width:1px;background:var(--ui-line)}
+.tl li:last-child::before{display:none}
+.tl .dot{width:24px;height:24px;border-radius:50%;background:var(--ui-bg-3);display:flex;align-items:center;justify-content:center;color:var(--ui-ink-2)}
+.tl .dot svg{width:12px;height:12px}
+.tl .when{font-size:var(--ui-fs-xs);color:var(--ui-mute)}
+
+/* етапи */
+.stages{display:flex;gap:2px;margin:var(--ui-s-1) 0 var(--ui-s-2)}
+.stages span{flex:1;height:6px;border-radius:var(--ui-r-full);background:var(--ui-bg-3)}
+.stages span.done{background:var(--ui-acc)}
+.stages span.cur{background:var(--ui-acc-3)}
+.stagelbl{display:flex;justify-content:space-between;font-size:var(--ui-fs-xs);color:var(--ui-mute)}
+
+/* ============ Модальне ============ */
+.modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-48%);width:var(--ui-modal-sm);z-index:var(--ui-z-modal);background:var(--ui-bg);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-3);opacity:0;transition:opacity var(--ui-dur-2),transform var(--ui-dur-2) var(--ui-ease)}
+.modal.open{opacity:1;transform:translate(-50%,-50%)}
+.modal .mb{padding:var(--ui-s-6) var(--ui-s-6) var(--ui-s-4)}
+.modal h2{font-size:var(--ui-fs-lg);line-height:var(--ui-lh-lg);font-weight:600;margin-bottom:var(--ui-s-2)}
+.modal p{color:var(--ui-ink-2);font-size:var(--ui-fs-sm)}
+.modal .mf{display:flex;justify-content:flex-end;gap:var(--ui-s-2);padding:var(--ui-s-3) var(--ui-s-6) var(--ui-s-5)}
+.scrim.modal-scrim{z-index:calc(var(--ui-z-modal) - 1);background:var(--ui-scrim)}
+
+/* ============ Тост ============ */
+.toast{position:fixed;right:24px;bottom:64px;z-index:var(--ui-z-toast);display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;min-width:320px;background:var(--ui-ink);color:#fff;border-radius:var(--ui-r);box-shadow:var(--ui-shadow-3);font-size:var(--ui-fs-sm);transform:translateY(8px);opacity:0;transition:all var(--ui-dur-2) var(--ui-ease);pointer-events:none}
+.toast.show{transform:none;opacity:1;pointer-events:auto}
+.toast .sp{flex:1}
+.toast .btn{background:transparent;border-color:#52525b;color:#fff}
+
+/* ============ Командна палітра ============ */
+.cmdk{position:fixed;top:14vh;left:50%;transform:translateX(-50%);width:640px;z-index:var(--ui-z-modal);background:var(--ui-bg);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-3);overflow:hidden}
+.cmdk .q{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;border-bottom:1px solid var(--ui-line)}
+.cmdk .q input{flex:1;border:0;outline:0;font:inherit;font-size:var(--ui-fs-lg)}
+.cmdk ul{list-style:none;margin:0;padding:6px;max-height:360px;overflow:auto}
+.cmdk li.h{padding:8px 10px 4px;font-size:var(--ui-fs-xs);font-weight:600;color:var(--ui-mute)}
+.cmdk li.o{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:var(--ui-r-sm);font-size:var(--ui-fs-sm);cursor:pointer}
+.cmdk li.o[aria-selected="true"]{background:var(--ui-bg-3)}
+.cmdk li.o .sfx{margin-left:auto;color:var(--ui-mute);font-size:var(--ui-fs-xs)}
+
+/* ============ Дашборд ============ */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ui-s-4);margin-bottom:var(--ui-s-6)}
+.kpi{display:flex;flex-direction:column;padding:var(--ui-s-4);border:1px solid var(--ui-line);border-radius:var(--ui-r);background:var(--ui-bg);min-height:132px;text-decoration:none;color:inherit;transition:border-color var(--ui-dur-1)}
+.kpi:hover{border-color:var(--ui-line-control)}
+.kpi .k{font-size:var(--ui-fs-sm);color:var(--ui-ink-2);display:flex;align-items:center;gap:6px}
+.kpi .k .sp{flex:1}
+.kpi .vr{display:flex;align-items:baseline;gap:var(--ui-s-2);margin-top:var(--ui-s-2)}
+.kpi .vr .sp{flex:1}
+.kpi .vr .badge{align-self:center}
+.kpi .k{white-space:nowrap}
+.kpi .v{font-size:var(--ui-fs-3xl);line-height:var(--ui-lh-3xl);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:var(--ui-fs-lg);color:var(--ui-mute);font-weight:500}
+.kpi .d{margin-top:auto;padding-top:var(--ui-s-2);font-size:var(--ui-fs-xs);color:var(--ui-mute);display:flex;gap:var(--ui-s-2);align-items:center}
+.kpi .bar{height:6px;border-radius:var(--ui-r-full);background:var(--ui-bg-3);margin-top:var(--ui-s-2);overflow:hidden}
+.kpi .bar i{display:block;height:100%;background:var(--ui-acc);border-radius:inherit}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--ui-s-6)}
+.panel{border:1px solid var(--ui-line);border-radius:var(--ui-r);background:var(--ui-bg)}
+.panel>header{display:flex;align-items:center;gap:var(--ui-s-2);height:48px;padding:0 var(--ui-s-4);border-bottom:1px solid var(--ui-line)}
+.panel>header h2{font-size:var(--ui-fs-md);font-weight:600}
+.panel>header .sp{flex:1}
+.panel .dt td,.panel .dt th{padding:0 var(--ui-s-4)}
+.panel .tablewrap{border:0;border-radius:0 0 var(--ui-r) var(--ui-r);max-height:none}
+.list{list-style:none;margin:0;padding:var(--ui-s-2) 0}
+.list li{display:flex;align-items:center;gap:var(--ui-s-3);padding:var(--ui-s-2) var(--ui-s-4);font-size:var(--ui-fs-sm)}
+.list li .sp{flex:1}
+
+/* ============ Форма ============ */
+.formgrid{display:grid;grid-template-columns:minmax(0,var(--ui-form-max)) 300px;gap:var(--ui-s-8);align-items:start}
+.fsec{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--ui-s-6);padding:var(--ui-s-6) 0;border-bottom:1px solid var(--ui-line)}
+.fsec:first-child{padding-top:0}
+.fsec h2{font-size:var(--ui-fs-md);font-weight:600}
+.fsec .fdesc{font-size:var(--ui-fs-xs);color:var(--ui-mute);margin-top:4px}
+.frow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ui-s-4)}
+.frow.one{grid-template-columns:1fr}
+.fstack{display:flex;flex-direction:column;gap:var(--ui-s-4)}
+.aside{position:sticky;top:calc(var(--ui-top-h) + 24px);display:flex;flex-direction:column;gap:var(--ui-s-4)}
+.steps{list-style:none;margin:0;padding:0;font-size:var(--ui-fs-sm)}
+.steps li{display:flex;align-items:center;gap:10px;height:32px;color:var(--ui-mute)}
+.steps li .c{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ui-line-control);display:flex;align-items:center;justify-content:center;font-size:11px}
+.steps li.done{color:var(--ui-ink-2)}.steps li.done .c{background:var(--ui-ok);border-color:var(--ui-ok);color:#fff}
+.steps li.cur{color:var(--ui-ink);font-weight:600}.steps li.cur .c{border-color:var(--ui-acc);color:var(--ui-acc)}
+.stickybar{position:sticky;bottom:0;z-index:var(--ui-z-sticky);display:flex;align-items:center;gap:var(--ui-s-2);margin:var(--ui-s-6) calc(var(--ui-page-px) * -1) calc(var(--ui-s-16) * -1);padding:var(--ui-s-3) var(--ui-page-px);background:rgba(255,255,255,.95);border-top:1px solid var(--ui-line);border-radius:0 0 var(--ui-r-lg) var(--ui-r-lg)}
+.stickybar .sp{flex:1}
+.stickybar .saved{font-size:var(--ui-fs-xs);color:var(--ui-mute);display:flex;align-items:center;gap:6px}
+
+/* ============ Картка-сторінка ============ */
+.rechero{display:flex;gap:var(--ui-s-4);align-items:flex-start;padding-bottom:var(--ui-s-5);border-bottom:1px solid var(--ui-line);margin-bottom:var(--ui-s-5)}
+.rechero h1{font-size:var(--ui-fs-2xl);line-height:var(--ui-lh-2xl);font-weight:600;letter-spacing:-.01em}
+.rechero .sp{flex:1}
+.rechero .meta{display:flex;gap:var(--ui-s-2);align-items:center;margin-top:6px}
+.pipeline{display:flex;margin-bottom:var(--ui-s-5);border:1px solid var(--ui-line);border-radius:var(--ui-r);overflow:hidden}
+.pipeline button{flex:1;height:40px;border:0;border-right:1px solid var(--ui-line);background:var(--ui-bg);font-size:var(--ui-fs-sm);color:var(--ui-mute);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.pipeline button:last-child{border-right:0}
+.pipeline button.done{color:var(--ui-ink-2);background:var(--ui-bg-2)}
+.pipeline button.done svg{color:var(--ui-ok)}
+.pipeline button[aria-current="step"]{background:var(--ui-acc-2);color:var(--ui-acc-ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--ui-acc)}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:var(--ui-s-6);align-items:start}
+.card{border:1px solid var(--ui-line);border-radius:var(--ui-r);padding:var(--ui-s-4)}
+.card+.card{margin-top:var(--ui-s-4)}
+.card>h3{font-size:var(--ui-fs-sm);font-weight:600;margin-bottom:var(--ui-s-3);display:flex;align-items:center;gap:6px}
+.card>h3 .sp{flex:1}
+.score{display:grid;grid-template-columns:1fr auto;gap:8px 12px;font-size:var(--ui-fs-sm);align-items:center}
+.meter{display:flex;gap:2px}.meter i{width:14px;height:6px;border-radius:2px;background:var(--ui-bg-3)}.meter i.f{background:var(--ui-acc)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v7H2v-7z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-brief" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5h8v2M3 13h18"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.8 2.6 3 5.2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/></symbol>
+  <symbol id="i-org" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9-9.5C2 6.8 5.5 4 8.5 5.2 10 5.8 11 7 12 8.2 13 7 14 5.8 15.5 5.2 18.5 4 22 6.8 21 10.5 19.5 15.4 12 20 12 20z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 17V11M13 17V7M18 17v-4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="i-rows2" viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 15h18M3 20h18"/></symbol>
+  <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 11 4 4 0 0 1 17.5 19z"/></symbol>
+</svg>
+
+<div class="shell" id="shell">
+  <nav class="nav" aria-label="Головна навігація">
+    <a class="brand" href="#candidates" aria-label="AgriChain HRM — на головну"><span class="brand-mark" aria-hidden="true">Hr<i>AC</i></span><span class="brand-wm">AgriChain <b>HRM</b></span></a>
+    <button class="navsearch" type="button" id="openCmdk"><svg class="i"><use href="#i-search"/></svg><span>Пошук і команди</span><kbd>Ctrl K</kbd></button>
+    <a class="item" href="#dashboard" data-screen="dashboard"><svg class="i"><use href="#i-home"/></svg><span class="lbl">Кабінет керівника</span></a>
+    <a class="item" href="#inbox"><svg class="i"><use href="#i-inbox"/></svg><span class="lbl">Вхідні</span><span class="cnt">12</span></a>
+    <button class="grp" type="button" aria-expanded="true"><svg class="i"><use href="#i-down"/></svg>Підбір</button>
+    <div class="grpbody">
+      <a class="item" href="#requisition" data-screen="requisition"><svg class="i"><use href="#i-file"/></svg><span class="lbl">Заявки на підбір</span></a>
+      <a class="item" href="#vacancies"><svg class="i"><use href="#i-brief"/></svg><span class="lbl">Вакансії</span></a>
+      <a class="item" href="#candidates" data-screen="candidates"><svg class="i"><use href="#i-users"/></svg><span class="lbl">Кандидати</span></a>
+      <a class="item" href="#application" data-screen="application"><svg class="i"><use href="#i-cal"/></svg><span class="lbl">Найми й співбесіди</span></a>
+    </div>
+    <button class="grp" type="button" aria-expanded="true"><svg class="i"><use href="#i-down"/></svg>Персонал</button>
+    <div class="grpbody">
+      <a class="item" href="#onb"><svg class="i"><use href="#i-login"/></svg><span class="lbl">Прийом і адаптація</span></a>
+      <a class="item" href="#offb"><svg class="i"><use href="#i-logout"/></svg><span class="lbl">Звільнення</span></a>
+      <a class="item" href="#mil"><svg class="i"><use href="#i-shield"/></svg><span class="lbl">Військовий облік</span></a>
+    </div>
+    <button class="grp" type="button" aria-expanded="false"><svg class="i"><use href="#i-down"/></svg>Люди</button>
+    <div class="grpbody" hidden>
+      <a class="item" href="#team"><svg class="i"><use href="#i-org"/></svg><span class="lbl">Команда</span></a>
+      <a class="item" href="#care"><svg class="i"><use href="#i-heart"/></svg><span class="lbl">Психологічна служба</span></a>
+    </div>
+    <a class="item" href="#reports"><svg class="i"><use href="#i-chart"/></svg><span class="lbl">Звіти</span></a>
+    <div class="foot">
+      <a class="item" href="#settings"><svg class="i"><use href="#i-gear"/></svg><span class="lbl">Налаштування</span></a>
+    </div>
+  </nav>
+
+  <div class="frame">
+    <header class="top">
+      <button class="btn ghost icon" type="button" id="collapse" aria-label="Згорнути меню" aria-pressed="false"><svg class="i"><use href="#i-panel"/></svg></button>
+      <nav class="crumbs" aria-label="Хлібні крихти" id="crumbs"></nav>
+      <span class="sp"></span>
+      <div class="bellwrap"><button class="btn ghost icon" type="button" aria-label="Сповіщення, 3 нових"><svg class="i"><use href="#i-bell"/></svg></button><span class="dot" aria-hidden="true"></span></div>
+      <div class="user"><span class="av" style="background:#0f766e">ОК</span><span>Оксана Кадрова</span></div>
+    </header>
+
+    <main id="main">
+      <!-- ================= ЕТАЛОН: Кандидати ================= -->
+      <section class="screen page" id="s-candidates" data-crumbs="Підбір|Кандидати">
+        <div class="ph">
+          <div><h1>Кандидати <span class="count" id="candCount">248</span></h1><p class="desc">Усі кандидати у вашій області видимості</p></div>
+          <span class="sp"></span>
+          <div class="acts"><button class="btn" type="button"><svg class="i"><use href="#i-file"/></svg>Імпорт резюме</button><button class="btn primary" type="button" id="newCand"><svg class="i"><use href="#i-plus"/></svg>Новий кандидат</button></div>
+        </div>
+        <div class="views" role="tablist" aria-label="Збережені види">
+          <button class="tab" role="tab" aria-selected="true">Усі <span class="n">248</span></button>
+          <button class="tab" role="tab" aria-selected="false">Мої <span class="n">37</span></button>
+          <button class="tab" role="tab" aria-selected="false">Нові за тиждень <span class="n">14</span></button>
+          <button class="tab" role="tab" aria-selected="false">Кадровий резерв <span class="n">52</span></button>
+          <button class="tab" type="button" aria-label="Зберегти поточний вид"><svg class="i"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="toolbar">
+          <label class="input search"><svg class="i mute"><use href="#i-search"/></svg><span class="sr">Пошук</span><input id="q" placeholder="Пошук за ПІБ, email або телефоном" autocomplete="off"><kbd>/</kbd></label>
+          <button class="fchip on" type="button">Місто: <b>Полтава</b><svg class="i" aria-label="Прибрати фільтр"><use href="#i-x"/></svg></button>
+          <button class="fchip" type="button"><svg class="i"><use href="#i-plus"/></svg>Етап</button>
+          <button class="fchip" type="button"><svg class="i"><use href="#i-plus"/></svg>Джерело</button>
+          <button class="fchip" type="button"><svg class="i"><use href="#i-plus"/></svg>Додано</button>
+          <button class="btn ghost sm" type="button" id="reset">Скинути</button>
+          <span class="sp"></span>
+          <div class="seg" role="group" aria-label="Щільність рядків">
+            <button type="button" aria-pressed="false" data-d="compact" aria-label="Щільно"><svg class="i"><use href="#i-rows2"/></svg></button>
+            <button type="button" aria-pressed="true" data-d="" aria-label="Звичайно"><svg class="i"><use href="#i-rows"/></svg></button>
+          </div>
+          <button class="btn sm" type="button"><svg class="i"><use href="#i-cols"/></svg>Колонки</button>
+        </div>
+        <div class="resultline" aria-live="polite" id="resultline">Знайдено 9 з 248 · фільтр «Місто: Полтава»</div>
+        <div id="candBody"></div>
+        <div class="bulk" id="bulk" hidden role="region" aria-label="Дії з вибраними"><span id="bulkN">0 вибрано</span><button class="btn sm" type="button">Змінити етап</button><button class="btn sm" type="button">Надіслати лист</button><button class="btn sm" type="button">До резерву</button><button class="btn sm icon" type="button" id="bulkClear" aria-label="Скасувати вибір"><svg class="i"><use href="#i-x"/></svg></button></div>
+      </section>
+
+      <!-- ================= Шаблон: дашборд ================= -->
+      <section class="screen page" id="s-dashboard" data-crumbs="Кабінет керівника" hidden>
+        <div class="ph">
+          <div><h1>Кабінет керівника</h1><p class="desc">Агроцентр «Південь» · 22 ставки · дані на 10.12.2026, 13:00</p></div>
+          <span class="sp"></span>
+          <div class="acts"><label class="input" style="width:220px"><span class="sr">Підрозділ</span><select><option>Уся область</option><option>Агроцентр «Південь»</option></select></label><button class="btn primary" type="button"><svg class="i"><use href="#i-plus"/></svg>Заявка на підбір</button></div>
+        </div>
+        <div class="banner info" role="status"><svg class="i"><use href="#i-info"/></svg><span><b>Дані неповні.</b> Відсутності завантажено для 4 з 7 підрозділів (імпорт з 1С від 10.12.2026, 13:00). Цифри «Відсутні сьогодні» можуть бути занижені.</span><span class="sp"></span><a href="#dashboard">Що не завантажилось</a></div>
+        <div class="kpis">
+          <a class="kpi" href="#dashboard"><span class="k">Укомплектованість</span><span class="vr"><span class="v">12,5 <small>/ 22</small></span><span class="sp"></span><span class="badge bad">−9,5</span></span><span class="bar" aria-hidden="true"><i style="width:57%"></i></span><span class="d">57 % ставок зайнято · 13 працівників</span></a>
+          <a class="kpi" href="#candidates"><span class="k">Відкриті вакансії</span><span class="vr"><span class="v">2</span><span class="sp"></span><span class="badge warn">1 &gt; 60 дн</span></span><span class="d">3 ставки до закриття · сер. 47 дн</span></a>
+          <a class="kpi" href="#dashboard"><span class="k">Новачки на адаптації</span><span class="vr"><span class="v">4</span><span class="sp"></span><span class="badge bad">2 прострочені</span></span><span class="d">Найближчий строк 12.12.2026</span></a>
+          <a class="kpi" href="#dashboard"><span class="k">Відсутні сьогодні</span><span class="vr"><span class="v">5 <small>з 13</small></span><span class="sp"></span><span class="badge info plain">неповні</span></span><span class="d">відпустка 3 · лікарняний 1 · декрет 1</span></a>
+        </div>
+        <div class="cols">
+          <section class="panel" aria-labelledby="needs">
+            <header><h2 id="needs">Потребує дій</h2><span class="badge plain">12</span><span class="sp"></span><a class="btn ghost sm" href="#inbox">Усі вхідні<svg class="i"><use href="#i-right"/></svg></a></header>
+            <div class="tablewrap"><table class="dt"><thead><tr><th>Дія</th><th>Підрозділ</th><th>Строк</th><th class="rowacts"><span class="sr">Дії</span></th></tr></thead><tbody>
+              <tr><td><div class="who"><span><b>Погодити пункт адаптації</b><small>Доступ до карт полів · Ігор Демченко</small></span></div></td><td>Полтава Центр</td><td><span class="badge bad">прострочено 3 дн</span></td><td class="rowacts"><button class="btn sm" type="button">Погодити</button></td></tr>
+              <tr><td><div class="who"><span><b>План на випробувальний термін</b><small>3–5 цілей · Марта Гнатюк</small></span></div></td><td>Полтава Центр</td><td><span class="badge warn">сьогодні</span></td><td class="rowacts"><button class="btn sm" type="button">Відкрити</button></td></tr>
+              <tr><td><div class="who"><span><b>Оцінити кандидата після співбесіди</b><small>Агроном · Тарас Мирошник</small></span></div></td><td>Лубни</td><td><span class="mono">14.12.2026</span></td><td class="rowacts"><button class="btn sm" type="button">Оцінити</button></td></tr>
+              <tr><td><div class="who"><span><b>Затвердити графік відпусток</b><small>Q1 2027 · 6 працівників</small></span></div></td><td>Гадяч</td><td><span class="mono">20.12.2026</span></td><td class="rowacts"><button class="btn sm" type="button">Відкрити</button></td></tr>
+            </tbody></table></div>
+          </section>
+          <section class="panel" aria-labelledby="soon">
+            <header><h2 id="soon">Найближчі строки</h2><span class="sp"></span><a class="btn ghost sm" href="#dashboard">Календар</a></header>
+            <ul class="list">
+              <li><span class="mono mute">12.12</span><span>Кінець випробувального · Марта Гнатюк</span></li>
+              <li><span class="mono mute">15.12</span><span>Повернення з відпустки · Ігор Демченко</span></li>
+              <li><span class="mono mute">18.12</span><span>Річниця роботи · Олена Ярова</span></li>
+              <li><span class="mono mute">23.12</span><span>Закінчення договору · Петро Сидоренко</span></li>
+            </ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- ================= Шаблон: форма ================= -->
+      <section class="screen page" id="s-requisition" data-crumbs="Підбір|Заявки на підбір|Нова заявка" hidden>
+        <div class="ph"><div><h1>Нова заявка на підбір</h1><p class="desc">Після надсилання заявку погоджує HR-бізнес-партнер, далі відкривається вакансія</p></div></div>
+        <div class="formgrid">
+          <form class="fstack" onsubmit="return false" novalidate>
+            <div class="fsec"><div><h2>Посада</h2><p class="fdesc">Що за роль і де вона в оргструктурі</p></div>
+              <div class="fstack">
+                <div class="frow"><div class="field"><label for="f1">Посада<span class="req" aria-hidden="true">*</span></label><div class="input"><input id="f1" value="Агроном з захисту рослин"></div></div>
+                <div class="field"><label for="f2">Підрозділ<span class="req" aria-hidden="true">*</span></label><div class="input"><select id="f2"><option>Полтава Центр</option></select></div></div></div>
+                <div class="frow"><div class="field"><label for="f3">Кількість ставок<span class="req" aria-hidden="true">*</span></label><div class="input"><input id="f3" value="0" aria-invalid="true" aria-describedby="f3e"></div><span class="err" id="f3e"><svg class="i"><use href="#i-alert"/></svg>Має бути від 0,25 до 10</span></div>
+                <div class="field"><label for="f4">Бажана дата виходу</label><div class="input"><input id="f4" placeholder="ДД.ММ.РРРР"><svg class="i mute"><use href="#i-cal"/></svg></div><span class="hint">Не раніше ніж через 14 днів</span></div></div>
+              </div></div>
+            <div class="fsec"><div><h2>Умови</h2><p class="fdesc">Видно лише HR і погоджувачам</p></div>
+              <div class="fstack">
+                <div class="frow"><div class="field"><label for="f5">Оклад, грн</label><div class="input"><input id="f5" placeholder="Напр. 28 000"><span class="sfx">грн/міс</span></div></div>
+                <div class="field"><label for="f6">Графік</label><div class="input"><select id="f6"><option>5/2, 8 год</option></select></div></div></div>
+              </div></div>
+            <div class="fsec"><div><h2>Вимоги</h2><p class="fdesc">Можна згенерувати чернетку ШІ і відредагувати</p></div>
+              <div class="fstack">
+                <div class="field"><label for="f7">Обов'язки й вимоги</label><div class="input ta"><textarea id="f7" placeholder="Що робитиме людина, досвід, освіта"></textarea></div></div>
+                <div><button class="btn ai sm" type="button"><svg class="i"><use href="#i-spark"/></svg>Чернетка від ШІ</button></div>
+              </div></div>
+          </form>
+          <aside class="aside">
+            <div class="card"><h3>Кроки</h3><ol class="steps"><li class="cur"><span class="c">1</span>Посада<span class="badge bad plain" style="margin-left:auto">1 помилка</span></li><li><span class="c">2</span>Умови</li><li><span class="c">3</span>Вимоги</li></ol></div>
+            <div class="card"><h3>Хто погоджує</h3><ul class="list" style="padding:0"><li style="padding:4px 0"><span class="av" style="background:#7c3aed">НК</span><span>Наталія Коваль<br><small class="mute">HR-бізнес-партнер</small></span></li></ul></div>
+          </aside>
+        </div>
+        <div class="stickybar"><span class="saved"><svg class="i"><use href="#i-check"/></svg>Чернетку збережено о 21:14</span><span class="sp"></span><a class="btn ghost" href="#candidates">Скасувати</a><button class="btn" type="button">Зберегти чернетку</button><button class="btn primary" type="button" id="submitReq">Надіслати на погодження</button></div>
+      </section>
+
+      <!-- ================= Шаблон: картка-сторінка ================= -->
+      <section class="screen page" id="s-application" data-crumbs="Підбір|Вакансії|Агроном з захисту рослин|Тарас Мирошник" hidden>
+        <div class="rechero">
+          <span class="av lg" style="background:#b45309">ТМ</span>
+          <div><h1>Тарас Мирошник</h1><div class="meta"><span class="badge acc">Співбесіда з керівником</span><span class="mute" style="font-size:13px">Агроном з захисту рослин · Полтава Центр · у воронці 12 дн</span></div></div>
+          <span class="sp"></span>
+          <button class="btn" type="button"><svg class="i"><use href="#i-mail"/></svg>Лист</button>
+          <button class="btn" type="button"><svg class="i"><use href="#i-cal"/></svg>Запланувати</button>
+          <button class="btn primary" type="button">Перевести на «Оффер»</button>
+          <button class="btn icon" type="button" aria-label="Інші дії"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <nav class="pipeline" aria-label="Етапи найму">
+          <button class="done" type="button"><svg class="i"><use href="#i-check"/></svg>Новий</button>
+          <button class="done" type="button"><svg class="i"><use href="#i-check"/></svg>Скринінг</button>
+          <button class="done" type="button"><svg class="i"><use href="#i-check"/></svg>Співбесіда HR</button>
+          <button type="button" aria-current="step">Співбесіда з керівником</button>
+          <button type="button">Анкета і СБ</button>
+          <button type="button">Оффер</button>
+          <button type="button">Найнято</button>
+        </nav>
+        <div class="detail">
+          <div>
+            <div class="views" role="tablist" aria-label="Розділи картки"><button class="tab" role="tab" aria-selected="true">Огляд</button><button class="tab" role="tab" aria-selected="false">Оцінки <span class="n">2</span></button><button class="tab" role="tab" aria-selected="false">Анкета</button><button class="tab" role="tab" aria-selected="false">Листи <span class="n">4</span></button><button class="tab" role="tab" aria-selected="false">Файли</button></div>
+            <div class="banner ai"><svg class="i"><use href="#i-spark"/></svg><span><b>Підсумок ШІ.</b> 6 років у захисті рослин, сильний у плануванні обробок, слабше — звітність у 1С. Рекомендує уточнити готовність до роз'їздів.</span><span class="sp"></span><button class="btn ghost sm" type="button">Оновити</button></div>
+            <section class="sect"><h3>Активність</h3>
+              <ol class="tl">
+                <li><span class="dot"><svg class="i"><use href="#i-cal"/></svg></span><div><b>Співбесіда з керівником</b> запланована на 14.12.2026, 10:00<div class="when">Оксана Кадрова · сьогодні, 11:20</div></div></li>
+                <li><span class="dot"><svg class="i"><use href="#i-msg"/></svg></span><div><b>Оцінка HR:</b> 4 з 5 — «впевнено, мотивований, хоче рости до головного агронома»<div class="when">Наталія Коваль · 08.12.2026</div></div></li>
+                <li><span class="dot"><svg class="i"><use href="#i-right"/></svg></span><div>Переведено на етап <b>Співбесіда HR</b><div class="when">Оксана Кадрова · 05.12.2026</div></div></li>
+                <li><span class="dot"><svg class="i"><use href="#i-plus"/></svg></span><div>Відгук з <b>work.ua</b><div class="when">Система · 28.11.2026</div></div></li>
+              </ol>
+            </section>
+          </div>
+          <aside>
+            <div class="card"><h3>Контакти</h3><dl class="props"><dt>Email</dt><dd>t.myroshnyk@example.com</dd><dt>Телефон</dt><dd class="mono">+380 50 123 45 07</dd><dt>Місто</dt><dd>Лубни</dd><dt>Джерело</dt><dd><span class="badge plain">work.ua</span></dd></dl></div>
+            <div class="card"><h3>Оцінки<span class="sp"></span><span class="mute" style="font-weight:400">2 з 3</span></h3><div class="score"><span>Профільні знання</span><span class="meter"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span><span>Комунікація</span><span class="meter"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><span>Мотивація</span><span class="meter"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></span></div></div>
+            <div class="card"><h3>Вакансія</h3><dl class="props"><dt>Рекрутер</dt><dd>Оксана Кадрова</dd><dt>Керівник</dt><dd>Олег Савчук</dd><dt>Відкрита</dt><dd class="mono">20.10.2026</dd></dl></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Drawer -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" hidden>
+  <div class="dh">
+    <button class="btn ghost icon sm" type="button" id="dPrev" aria-label="Попередній (K)"><svg class="i"><use href="#i-up"/></svg></button>
+    <button class="btn ghost icon sm" type="button" id="dNext" aria-label="Наступний (J)"><svg class="i"><use href="#i-down"/></svg></button>
+    <span class="pos" id="dPos">1 з 9</span>
+    <span class="sp"></span>
+    <a class="btn ghost sm" href="#application" id="dFull"><svg class="i"><use href="#i-expand"/></svg>Відкрити повністю</a>
+    <button class="btn ghost icon sm" type="button" aria-label="Інші дії"><svg class="i"><use href="#i-more"/></svg></button>
+    <button class="btn ghost icon sm" type="button" id="dClose" aria-label="Закрити (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="db" id="dBody"></div>
+  <div class="df"><button class="btn" type="button" id="dArchive">У резерв</button><span class="sp"></span><button class="btn" type="button"><svg class="i"><use href="#i-mail"/></svg>Лист</button><button class="btn primary" type="button">Додати до вакансії</button></div>
+</aside>
+
+<!-- Modal -->
+<div class="scrim modal-scrim" id="mScrim" hidden></div>
+<div class="modal" id="modal" role="alertdialog" aria-modal="true" aria-labelledby="mTitle" aria-describedby="mText" hidden>
+  <div class="mb"><h2 id="mTitle">Перевести в кадровий резерв?</h2><p id="mText">Кандидата буде знято з усіх активних наймів (1). Його можна повернути з резерву будь-коли.</p></div>
+  <div class="mf"><button class="btn" type="button" id="mCancel">Скасувати</button><button class="btn primary" type="button" id="mOk">Перевести в резерв</button></div>
+</div>
+
+<!-- Cmd+K -->
+<div class="scrim modal-scrim" id="kScrim" hidden></div>
+<div class="cmdk" id="cmdk" role="dialog" aria-modal="true" aria-label="Пошук і команди" hidden>
+  <div class="q"><svg class="i lg mute"><use href="#i-search"/></svg><input id="kq" placeholder="Знайти людину, вакансію або дію…" aria-controls="klist" aria-autocomplete="list"><kbd>Esc</kbd></div>
+  <ul id="klist" role="listbox">
+    <li class="h">Нещодавні</li>
+    <li class="o" role="option" aria-selected="true" data-go="application"><svg class="i"><use href="#i-users"/></svg>Тарас Мирошник<span class="sfx">кандидат · Агроном</span></li>
+    <li class="o" role="option" aria-selected="false" data-go="dashboard"><svg class="i"><use href="#i-home"/></svg>Кабінет керівника<span class="sfx">розділ</span></li>
+    <li class="h">Дії</li>
+    <li class="o" role="option" aria-selected="false" data-go="requisition"><svg class="i"><use href="#i-plus"/></svg>Створити заявку на підбір<span class="sfx">N потім R</span></li>
+    <li class="o" role="option" aria-selected="false" data-go="candidates"><svg class="i"><use href="#i-plus"/></svg>Додати кандидата<span class="sfx">N потім C</span></li>
+  </ul>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><svg class="i"><use href="#i-check"/></svg><span id="toastText"></span><span class="sp"></span><button class="btn sm" type="button" id="toastUndo">Скасувати</button></div>
+
+<div class="demo" role="toolbar" aria-label="Демо: стан екрана">
+  <b>Демо · стан:</b>
+  <button type="button" data-state="data" aria-pressed="true">Дані</button>
+  <button type="button" data-state="loading" aria-pressed="false">Завантаження</button>
+  <button type="button" data-state="empty" aria-pressed="false">Порожньо</button>
+  <button type="button" data-state="nores" aria-pressed="false">Нічого не знайдено</button>
+  <button type="button" data-state="error" aria-pressed="false">Помилка</button>
+  <button type="button" data-state="partial" aria-pressed="false">1С недоступна</button>
+  <button type="button" data-state="denied" aria-pressed="false">Немає доступу</button>
+</div>
+
+<script>
+// Усі дані вигадані.
+const C=[
+ {id:1,n:'Тарас Мирошник',e:'t.myroshnyk@example.com',p:'+380 50 123 45 07',c:'Лубни',s:'work.ua',st:['Співбесіда','acc'],v:'Агроном з захисту рослин',d:'08.12.2026',col:'#b45309'},
+ {id:2,n:'Марта Гнатюк',e:'marta.h@example.com',p:'+380 67 210 33 18',c:'Полтава',s:'Рекомендація',st:['Оффер','ok'],v:'Бухгалтер',d:'07.12.2026',col:'#0f766e'},
+ {id:3,n:'Ігор Демченко',e:'',p:'+380 63 554 10 02',c:'Полтава',s:'robota.ua',st:['Скринінг','info'],v:'Механізатор',d:'06.12.2026',col:'#4f46e5'},
+ {id:4,n:'Олена Ярова',e:'o.yarova@example.com',p:'',c:'Полтава',s:'LinkedIn',st:['Новий',''],v:'HR-генераліст',d:'05.12.2026',col:'#be185d'},
+ {id:5,n:'Петро Сидоренко',e:'p.sydorenko@example.com',p:'+380 96 777 01 45',c:'Полтава',s:'Прямий пошук',st:['Відмова','bad'],v:'Інженер-енергетик',d:'03.12.2026',col:'#475569'},
+ {id:6,n:'Наталія Коваль',e:'n.koval@example.com',p:'+380 50 300 12 90',c:'Полтава',s:'work.ua',st:['Анкета і СБ','warn'],v:'Агроном з захисту рослин',d:'02.12.2026',col:'#7c3aed'},
+ {id:7,n:'Василь Остапенко-Григорчук',e:'vasyl.ostapenko.hryhorchuk@example.com',p:'+380 99 450 22 61',c:'Полтава',s:'work.ua',st:['Співбесіда','acc'],v:'Начальник дільниці зберігання зерна',d:'01.12.2026',col:'#15803d'},
+ {id:8,n:'Ірина Бондар',e:'i.bondar@example.com',p:'+380 68 145 98 30',c:'Полтава',s:'Сайт кар\'єри',st:['Новий',''],v:'—',d:'29.11.2026',col:'#c2410c'},
+ {id:9,n:'Сергій Ткаченко',e:'s.tkachenko@example.com',p:'+380 73 901 44 12',c:'Полтава',s:'Рекомендація',st:['Найнято','ok'],v:'Водій',d:'27.11.2026',col:'#0369a1'}
+];
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const ini=n=>n.split(' ').slice(0,2).map(w=>w[0]).join('');
+const dash='<span class="empty" aria-label="немає">—</span>';
+let state='data', density='', peek=null, sel=new Set(), lastFocus=null;
+
+function tableHtml(rows){
+  return `<div class="tablewrap"><table class="dt ${density}" aria-rowcount="${rows.length}">
+  <thead><tr><th class="chk"><input type="checkbox" id="all" aria-label="Вибрати всі"></th>
+  <th class="sort" aria-sort="ascending" style="width:26%">Кандидат <span class="si"><svg class="i"><use href="#i-up"/></svg></span></th>
+  <th>Етап</th><th style="width:22%">Вакансія</th><th>Телефон</th><th class="lo2">Місто</th><th class="lo">Джерело</th>
+  <th class="sort">Додано</th><th class="rowacts"><span class="sr">Дії</span></th></tr></thead><tbody>
+  ${rows.map((r,i)=>`<tr data-i="${i}" tabindex="0" aria-selected="${sel.has(r.id)}" class="${peek===i?'peeked':''}">
+   <td class="chk"><input type="checkbox" data-id="${r.id}" ${sel.has(r.id)?'checked':''} aria-label="Вибрати ${r.n}"></td>
+   <td><div class="who"><span class="av" style="background:${r.col}">${ini(r.n)}</span><span style="min-width:0;max-width:260px"><b title="${r.n}">${r.n}</b><small>${r.e||'email не вказано'}</small></span></div></td>
+   <td><span class="badge ${r.st[1]}">${r.st[0]}</span></td>
+   <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${r.v}">${r.v==='—'?dash:r.v}</td>
+   <td class="mono">${r.p||dash}</td><td class="lo2">${r.c}</td><td class="lo">${r.s}</td><td class="mono">${r.d}</td>
+   <td class="rowacts"><button class="btn ghost icon sm" type="button" aria-label="Лист ${r.n}"><svg class="i"><use href="#i-mail"/></svg></button><button class="btn ghost icon sm" type="button" aria-label="Інші дії"><svg class="i"><use href="#i-more"/></svg></button></td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="tfoot"><span>Показано 1–9 з 9</span><span class="sp"></span><span>Рядків на сторінці</span><label class="input" style="height:28px;width:72px"><span class="sr">Рядків на сторінці</span><select><option>50</option><option>100</option></select></label><button class="btn sm icon" disabled aria-label="Попередня сторінка"><svg class="i" style="transform:rotate(90deg)"><use href="#i-down"/></svg></button><button class="btn sm icon" disabled aria-label="Наступна сторінка"><svg class="i"><use href="#i-right"/></svg></button></div>`;
+}
+function skeleton(){
+  const row=()=>`<tr><td class="chk"><span class="sk" style="width:16px;height:16px"></span></td><td><div class="who"><span class="sk" style="width:28px;height:28px;border-radius:50%"></span><span style="flex:1"><span class="sk" style="width:60%"></span><span class="sk" style="width:40%;height:10px;margin-top:6px"></span></span></div></td>${'<td><span class="sk" style="width:70%"></span></td>'.repeat(3)}<td class="lo2"><span class="sk" style="width:70%"></span></td><td class="lo"><span class="sk" style="width:70%"></span></td><td><span class="sk" style="width:70%"></span></td><td></td></tr>`;
+  return `<div class="tablewrap" aria-busy="true"><table class="dt"><thead><tr><th class="chk"></th><th style="width:28%">Кандидат</th><th>Етап</th><th style="width:22%">Вакансія</th><th>Телефон</th><th class="lo2">Місто</th><th class="lo">Джерело</th><th>Додано</th><th class="rowacts"></th></tr></thead><tbody>${row().repeat(8)}</tbody></table></div><span class="sr" role="status">Завантаження кандидатів</span>`;
+}
+function renderCand(){
+  const body=$('#candBody'); const rl=$('#resultline');
+  rl.hidden=false;
+  if(state==='loading'){body.innerHTML=skeleton();rl.textContent='Завантаження…';return}
+  if(state==='empty'){rl.hidden=true;body.innerHTML=`<div class="state"><span class="ic"><svg class="i lg"><use href="#i-users"/></svg></span><h2>Тут з'являться кандидати</h2><p>Додайте кандидата вручну, імпортуйте резюме або опублікуйте вакансію — відгуки з work.ua і robota.ua потраплять сюди автоматично.</p><div class="acts"><button class="btn" type="button">Імпорт резюме</button><button class="btn primary" type="button"><svg class="i"><use href="#i-plus"/></svg>Новий кандидат</button></div></div>`;return}
+  if(state==='nores'){rl.textContent='Знайдено 0 з 248';body.innerHTML=`<div class="state"><span class="ic"><svg class="i lg"><use href="#i-search"/></svg></span><h2>Нікого не знайдено</h2><p>За запитом «Коваленко» з фільтром «Місто: Полтава» немає кандидатів. Спробуйте прибрати фільтр або шукати за телефоном.</p><div class="acts"><button class="btn" type="button" onclick="setState('data')">Скинути фільтри</button></div></div>`;return}
+  if(state==='error'){rl.hidden=true;body.innerHTML=`<div class="state err" role="alert"><span class="ic"><svg class="i lg"><use href="#i-alert"/></svg></span><h2>Не вдалося завантажити кандидатів</h2><p>Сервер не відповів за 30 с. Ваші фільтри збережено. Якщо повториться — напишіть у підтримку, код <span class="mono">HRM-504-7F2A</span>.</p><div class="acts"><button class="btn primary" type="button" onclick="setState('data')"><svg class="i"><use href="#i-refresh"/></svg>Повторити</button></div></div>`;return}
+  if(state==='denied'){rl.hidden=true;body.innerHTML=`<div class="state"><span class="ic"><svg class="i lg"><use href="#i-lock"/></svg></span><h2>Немає доступу до кандидатів</h2><p>Розділ доступний рекрутерам і кадровикам. Якщо він потрібен вам для роботи, попросіть доступ у адміністратора HRM.</p><div class="acts"><a class="btn" href="#dashboard">На головну</a><button class="btn primary" type="button">Запросити доступ</button></div></div>`;return}
+  let pre='';
+  if(state==='partial') pre=`<div class="banner warn" role="status"><svg class="i"><use href="#i-cloud"/></svg><span><b>1С не відповідає з 12:40.</b> Список актуальний, але статус «працівник компанії» для кандидатів може бути застарілим. Оновимо автоматично.</span><span class="sp"></span><button class="btn ghost sm" type="button">Деталі</button></div>`;
+  rl.textContent='Знайдено 9 з 248 · фільтр «Місто: Полтава»';
+  body.innerHTML=pre+tableHtml(C);
+  bindTable();
+}
+function bindTable(){
+  $$('#candBody tbody tr').forEach(tr=>{
+    tr.addEventListener('click',e=>{ if(e.target.closest('input,button'))return; openPeek(+tr.dataset.i,tr)});
+    tr.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();openPeek(+tr.dataset.i,tr)}});
+  });
+  $$('#candBody tbody input[type=checkbox]').forEach(cb=>cb.addEventListener('change',()=>{const id=+cb.dataset.id;cb.checked?sel.add(id):sel.delete(id);cb.closest('tr').setAttribute('aria-selected',cb.checked);syncBulk()}));
+  const all=$('#all'); if(all) all.addEventListener('change',()=>{C.forEach(r=>all.checked?sel.add(r.id):sel.delete(r.id));renderCand();syncBulk()});
+}
+function syncBulk(){ $('#bulk').hidden=sel.size===0; $('#bulkN').textContent=sel.size+' вибрано'; const a=$('#all'); if(a){a.checked=sel.size===C.length;a.indeterminate=sel.size>0&&sel.size<C.length} }
+$('#bulkClear').onclick=()=>{sel.clear();renderCand();syncBulk()};
+
+function peekHtml(r){
+  return `<div class="rec-head"><span class="av lg" style="background:${r.col}">${ini(r.n)}</span><div style="min-width:0"><h2 id="dTitle">${r.n}</h2><div class="meta"><span class="badge ${r.st[1]}">${r.st[0]}</span><span class="mute" style="font-size:13px">${r.v==='—'?'Без вакансії':r.v}</span></div></div></div>
+  <dl class="props"><dt>Email</dt><dd>${r.e||dash}</dd><dt>Телефон</dt><dd class="mono">${r.p||dash}</dd><dt>Місто</dt><dd><svg class="i mute"><use href="#i-pin"/></svg>${r.c}</dd><dt>Джерело</dt><dd>${r.s}</dd><dt>Додано</dt><dd class="mono">${r.d}</dd><dt>Відповідальний</dt><dd><span class="av" style="width:20px;height:20px;font-size:9px;background:#0f766e">ОК</span>Оксана Кадрова</dd></dl>
+  ${r.v==='—'?`<section class="sect"><h3>Найми <span class="badge plain">0</span></h3><div class="card mute" style="font-size:13px">Кандидат ще не бере участі в жодній вакансії. Додайте його кнопкою внизу.</div></section>`:`<section class="sect"><h3>Найми <span class="badge plain">1</span></h3><div class="card"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-weight:600">${r.v}</b><span class="sp" style="flex:1"></span><a href="#application" style="font-size:13px">Картка найму</a></div><div class="stages" aria-hidden="true"><span class="done"></span><span class="done"></span><span class="done"></span><span class="cur"></span><span></span><span></span></div><div class="stagelbl"><span>Новий</span><span>${r.st[0]}</span><span>Найнято</span></div></div></section>`}
+  <div class="banner ai" style="margin-top:20px"><svg class="i"><use href="#i-spark"/></svg><span><b>Підсумок ШІ.</b> Досвід релевантний вакансії; у резюме немає дат останнього місця роботи — уточнити на скринінгу.</span></div>
+  <section class="sect"><h3>Останні події<span class="sp"></span><a href="#application" style="font-weight:400;font-size:13px">Усі</a></h3><ol class="tl"><li><span class="dot"><svg class="i"><use href="#i-msg"/></svg></span><div>Оцінка HR: <b>4 з 5</b><div class="when">Наталія Коваль · 08.12.2026</div></div></li><li><span class="dot"><svg class="i"><use href="#i-plus"/></svg></span><div>Відгук з <b>${r.s}</b><div class="when">Система · ${r.d}</div></div></li></ol></section>`;
+}
+function openPeek(i,from){
+  peek=i; lastFocus=from||document.activeElement;
+  $('#dBody').innerHTML=peekHtml(C[i]); $('#dPos').textContent=`${i+1} з ${C.length}`;
+  $$('#candBody tbody tr').forEach(t=>t.classList.toggle('peeked',+t.dataset.i===i));
+  const d=$('#drawer'),s=$('#scrim');
+  if(d.hidden){d.hidden=false;s.hidden=false;requestAnimationFrame(()=>{d.classList.add('open');s.classList.add('open')});setInert(true)}
+  history.replaceState(null,'',`#candidates?peek=${C[i].id}`);
+  setTimeout(()=>$('#dClose').focus(),10);
+}
+function closePeek(){
+  const d=$('#drawer'),s=$('#scrim'); d.classList.remove('open');s.classList.remove('open');
+  setTimeout(()=>{d.hidden=true;s.hidden=true},240); setInert(false);
+  $$('#candBody tbody tr').forEach(t=>t.classList.remove('peeked')); peek=null;
+  history.replaceState(null,'','#candidates');
+  const tr=lastFocus&&lastFocus.dataset&&lastFocus.dataset.i!=null?$(`#candBody tr[data-i="${lastFocus.dataset.i}"]`):lastFocus; tr&&tr.focus();
+}
+function setInert(on){ $('#shell').inert=on; }
+$('#dClose').onclick=closePeek; $('#scrim').onclick=closePeek;
+$('#dNext').onclick=()=>openPeek(Math.min(C.length-1,peek+1),lastFocus);
+$('#dPrev').onclick=()=>openPeek(Math.max(0,peek-1),lastFocus);
+$('#dFull').onclick=()=>{closePeek()};
+
+// модальне підтвердження
+let mFrom=null;
+function openModal(){mFrom=document.activeElement;const m=$('#modal'),s=$('#mScrim');m.hidden=false;s.hidden=false;requestAnimationFrame(()=>{m.classList.add('open');s.classList.add('open')});$('#drawer').inert=true;setTimeout(()=>$('#mCancel').focus(),10)}
+function closeModal(){const m=$('#modal'),s=$('#mScrim');m.classList.remove('open');s.classList.remove('open');setTimeout(()=>{m.hidden=true;s.hidden=true},180);$('#drawer').inert=false;mFrom&&mFrom.focus()}
+$('#dArchive').onclick=openModal; $('#mCancel').onclick=closeModal; $('#mScrim').onclick=closeModal;
+$('#mOk').onclick=()=>{closeModal();toast(`${C[peek].n} — у кадровому резерві`)};
+let tt; function toast(t){$('#toastText').textContent=t;$('#toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('show'),5000)}
+$('#toastUndo').onclick=()=>$('#toast').classList.remove('show');
+$('#submitReq').onclick=e=>{const b=e.currentTarget;b.classList.add('loading');b.setAttribute('aria-busy','true');setTimeout(()=>{b.classList.remove('loading');b.removeAttribute('aria-busy');toast('Заявку надіслано на погодження')},1200)};
+
+// командна палітра
+function openK(){lastFocus=document.activeElement;$('#cmdk').hidden=false;$('#kScrim').hidden=false;$('#kScrim').classList.add('open');setInert(true);$('#kq').focus()}
+function closeK(){$('#cmdk').hidden=true;$('#kScrim').hidden=true;setInert(false);lastFocus&&lastFocus.focus()}
+$('#openCmdk').onclick=openK; $('#kScrim').onclick=closeK;
+$$('#klist .o').forEach(o=>o.onclick=()=>{closeK();location.hash=o.dataset.go});
+$('#kq').addEventListener('keydown',e=>{const os=$$('#klist .o');let i=os.findIndex(o=>o.getAttribute('aria-selected')==='true');
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();os[i].setAttribute('aria-selected','false');i=(i+(e.key==='ArrowDown'?1:-1)+os.length)%os.length;os[i].setAttribute('aria-selected','true')}
+  if(e.key==='Enter'){closeK();location.hash=os[i].dataset.go}});
+
+// клавіатура
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#cmdk').hidden?openK():closeK();return}
+  if(e.key==='Escape'){ if(!$('#cmdk').hidden)return closeK(); if(!$('#modal').hidden)return closeModal(); if(!$('#drawer').hidden)return closePeek(); }
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if(!typing&&e.key==='/'&&!$('#s-candidates').hidden){e.preventDefault();$('#q').focus()}
+  if(!typing&&peek!==null&&$('#modal').hidden){ if(e.key==='j'||e.key==='ArrowDown'){e.preventDefault();$('#dNext').click()} if(e.key==='k'||e.key==='ArrowUp'){e.preventDefault();$('#dPrev').click()} }
+  // пастка фокуса в drawer/modal
+  if(e.key==='Tab'){const box=!$('#modal').hidden?$('#modal'):!$('#drawer').hidden?$('#drawer'):!$('#cmdk').hidden?$('#cmdk'):null; if(!box)return;
+    const f=[...box.querySelectorAll('a[href],button:not([disabled]),input,select,textarea,[tabindex="0"]')].filter(x=>x.offsetParent!==null); if(!f.length)return;
+    if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f[f.length-1].focus()} else if(!e.shiftKey&&document.activeElement===f[f.length-1]){e.preventDefault();f[0].focus()}}
+});
+
+// демо-стани, щільність, меню
+function setState(s){state=s;$$('.demo [data-state]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.state===s));renderCand()}
+window.setState=setState;
+$$('.demo [data-state]').forEach(b=>b.onclick=()=>{if(location.hash.split('?')[0]!=='#candidates')location.hash='candidates';setState(b.dataset.state)});
+$$('.seg [data-d]').forEach(b=>b.onclick=()=>{density=b.dataset.d;$$('.seg [data-d]').forEach(x=>x.setAttribute('aria-pressed',x===b));renderCand()});
+$('#reset').onclick=()=>{$('#q').value='';setState('data')};
+$('#q').addEventListener('input',()=>{clearTimeout(window._qt);window._qt=setTimeout(()=>setState($('#q').value.trim().length>2?'nores':'data'),250)});
+$('#collapse').onclick=e=>{const c=$('#shell').classList.toggle('collapsed');e.currentTarget.setAttribute('aria-pressed',c);e.currentTarget.setAttribute('aria-label',c?'Розгорнути меню':'Згорнути меню')};
+$$('.grp').forEach(g=>g.onclick=()=>{const ex=g.getAttribute('aria-expanded')==='true';g.setAttribute('aria-expanded',!ex);g.nextElementSibling.hidden=ex});
+$$('.tab[role=tab]').forEach(t=>t.addEventListener('click',()=>{t.parentElement.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute('aria-selected',x===t))}));
+$('#newCand').onclick=()=>toast('Демо: тут відкриється модальне вікно «Новий кандидат» (до 6 полів)');
+
+// маршрути
+function route(){
+  const [h,qs]=(location.hash.slice(1)||'candidates').split('?');
+  const id=['candidates','dashboard','requisition','application'].includes(h)?h:'candidates';
+  $$('.screen').forEach(s=>s.hidden=s.id!=='s-'+id);
+  $$('.nav a.item').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+id)); $$('.nav a.item[aria-current]').forEach(a=>a.setAttribute('aria-current','page'));
+  const parts=$('#s-'+id).dataset.crumbs.split('|');
+  $('#crumbs').innerHTML=parts.map((p,i)=>i===parts.length-1?`<span aria-current="page">${p}</span>`:`<a href="#candidates">${p}</a><svg class="i" style="width:12px;height:12px"><use href="#i-right"/></svg>`).join('');
+  document.title=parts[parts.length-1]+' — AgriChain HRM';
+  if(id==='candidates'){renderCand(); const m=/peek=(\d+)/.exec(qs||''); if(m){const i=C.findIndex(r=>r.id===+m[1]); if(i>=0)openPeek(i,$(`#candBody tr[data-i="${i}"]`))}}
+  else if(!$('#drawer').hidden) closePeek();
+  $('.demo').hidden=id!=='candidates';
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',route); route();
+</script>
+</body>
+</html>
