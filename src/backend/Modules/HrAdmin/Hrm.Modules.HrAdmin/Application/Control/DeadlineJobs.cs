@@ -1,0 +1,435 @@
+using System.Runtime.CompilerServices;
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.HrAdmin.Domain;
+using Hrm.Modules.HrAdmin.Infrastructure;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace Hrm.Modules.HrAdmin.Application;
+
+/// <summary>
+/// Фази <c>hr-deadlines-daily</c> (TDD «Рушій строків»): строки <c>employment</c>, строки бронювання <c>military</c>, військові події з даних Org,
+/// ранковий дайджест задач даних. Кожен строк обробляється у власному DI-scope (збій одного не зупиняє інших), вибірки — сторінками за keyset.
+/// У логах лише id, коди й кількості.
+/// </summary>
+internal sealed class DeadlineJobs(
+    HrAdminDbContext db, IEmploymentFacts facts, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, TimeProvider time, ILogger<DeadlineJobs> logger)
+{
+    private const int Batch = 200;
+
+    public async Task<int> Run(CancellationToken ct)
+    {
+        var total = 0;
+        var deadlinesOn = await toggles.IsEnabled(HrControlFeatureKeys.Deadlines, ct);
+        var militaryOn = await toggles.IsEnabled(HrControlFeatureKeys.Military, ct);
+        var dataOn = await toggles.IsEnabled(HrControlFeatureKeys.DataCheck, ct);
+        if (!deadlinesOn && !militaryOn && !dataOn) return 0;
+        var today = Kyiv.Today(time);
+        var cfg = await ControlConfig.Load(settings, ct);
+
+        if (deadlinesOn) total += await Phase(CheckJobs.Deadlines, cfg, c => Employment(today, cfg, c), ct);
+        if (militaryOn)
+        {
+            total += await Phase(CheckJobs.Deadlines, cfg, c => Reservations(today, cfg, c), ct);
+            total += await Phase(CheckJobs.MilitaryEvents, cfg, c => MilitaryEvents(today, c), ct);
+        }
+        if (dataOn) total += await Digest(ct);
+        return total;
+    }
+
+    private async Task<int> Phase(string job, ControlConfig cfg, Func<CancellationToken, Task<(int Found, int Opened, int Closed, int Failed)>> body, CancellationToken ct)
+    {
+        var run = new CheckRun(job, time.GetUtcNow(), false);
+        string? error = cfg.BadSetting ? "bad_setting" : null;
+        (int Found, int Opened, int Closed, int Failed) r = default;
+        try { r = await body(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            error = "job_failed";
+            logger.LogError("Фаза {Job} не завершилась ({ErrorType})", job, ex.GetType().Name);
+        }
+        run.Finish(time.GetUtcNow(), r.Found, r.Opened, r.Closed, r.Failed, r.Failed > 0 && error is null ? "item_failed" : error);
+        db.CheckRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        return r.Opened + r.Closed;
+    }
+
+    // ---- Строки трудових відносин ----
+
+    private async Task<(int, int, int, int)> Employment(DateOnly today, ControlConfig cfg, CancellationToken ct)
+    {
+        var ends = (await facts.ListTermEnds(today.AddDays(-ControlConfig.MilitaryWindowBack), today.AddDays(cfg.MaxThreshold), today, ct))
+            .Where(e => !cfg.DisabledKinds.Contains(e.Kind)).ToList();
+        int opened = 0, closed = 0, failed = 0;
+        foreach (var end in ends)
+        {
+            var (done, ok) = await Each(w => w.ProcessTerm(end, today, cfg, ct), end.SourceRef);
+            opened += done;
+            if (!ok) failed++;
+        }
+        var present = ends.Select(e => e.SourceRef).ToHashSet(StringComparer.Ordinal);
+        var low = today.AddDays(-ControlConfig.MilitaryWindowBack);
+        var high = today.AddDays(cfg.MaxThreshold);
+        await foreach (var page in Pages(after => db.Deadlines.AsNoTracking()
+                           .Where(d => d.Id.CompareTo(after) > 0 && d.Area == DeadlineAreas.Employment && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired)
+                                       && d.DueOn >= low && d.DueOn <= high)
+                           .OrderBy(d => d.Id).Select(d => new IdRef(d.Id, d.SourceRef)).Take(Batch).ToListAsync(ct), ct))
+            foreach (var row in page.Where(p => !present.Contains(p.Key)))
+            {
+                var (done, ok) = await Each(w => w.CloseMissing(row.Id, today, ct), row.Key);
+                closed += done;
+                if (!ok) failed++;
+            }
+        return (ends.Count, opened, closed, failed);
+    }
+
+    // ---- Строки бронювання ----
+
+    private async Task<(int, int, int, int)> Reservations(DateOnly today, ControlConfig cfg, CancellationToken ct)
+    {
+        int found = 0, opened = 0, closed = 0, failed = 0;
+        var high = today.AddDays(cfg.MaxThreshold);
+        var low = today.AddDays(-ControlConfig.MilitaryWindowBack);
+        await foreach (var page in Pages(after => db.MilitaryRecords.AsNoTracking()
+                           .Where(r => r.Id.CompareTo(after) > 0 && r.Reserved && r.RemovedFromSourceAt == null && r.ReservedUntil != null && r.ReservedUntil <= high
+                                       && (r.ReservedUntil >= low || db.ControlTasks.Any(t => t.MilitaryRecordId == r.Id && t.Kind == ControlTaskKinds.Reservation && t.Status == ControlTaskStatuses.Open)))
+                           .OrderBy(r => r.Id).Select(r => new IdRef(r.Id, "")).Take(Batch).ToListAsync(ct), ct))
+            foreach (var row in page)
+            {
+                found++;
+                var (done, ok) = await Each(w => w.ProcessReservation(row.Id, today, cfg, ct), row.Id.ToString());
+                opened += done;
+                if (!ok) failed++;
+            }
+        // Закриття: запис більше не заброньований, знятий з джерела чи дата змінилась.
+        await foreach (var page in Pages(after => db.Deadlines.AsNoTracking()
+                           .Where(d => d.Id.CompareTo(after) > 0 && d.Area == DeadlineAreas.Military && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired))
+                           .OrderBy(d => d.Id).Select(d => new IdRef(d.Id, d.SourceRef)).Take(Batch).ToListAsync(ct), ct))
+            foreach (var row in page)
+            {
+                var (done, ok) = await Each(w => w.CloseReservationIfGone(row.Id, today, ct), row.Id.ToString());
+                closed += done;
+                if (!ok) failed++;
+            }
+        return (found, opened, closed, failed);
+    }
+
+    // ---- Військові події з даних Org ----
+
+    private async Task<(int, int, int, int)> MilitaryEvents(DateOnly today, CancellationToken ct)
+    {
+        var lookback = Math.Clamp(await settings.Get(HrControlSettings.EventLookbackDays, HrControlSettings.DefaultEventLookbackDays, ct), 1, 366);
+        int found = 0, opened = 0, failed = 0;
+        var hires = await facts.ListNewHires(today.AddDays(-lookback), today, ct);
+        foreach (var hire in hires)
+        {
+            found++;
+            var (done, ok) = await Each(w => w.NewHire(hire, today, ct), hire.EmploymentId.ToString());
+            opened += done;
+            if (!ok) failed++;
+        }
+        await foreach (var page in Pages(after => db.MilitaryRecords.AsNoTracking()
+                           .Where(r => r.Id.CompareTo(after) > 0 && r.RemovedFromSourceAt == null && r.RegistrationStatus != RegistrationStatuses.Removed)
+                           .OrderBy(r => r.Id).Select(r => new IdRef(r.Id, "")).Take(Batch).ToListAsync(ct), ct))
+        {
+            var ids = page.Select(p => p.Id).ToList();
+            var persons = await db.MilitaryRecords.AsNoTracking().Where(r => ids.Contains(r.Id)).Select(r => new { r.Id, r.PersonId }).ToListAsync(ct);
+            var placements = (await facts.GetPlacements(persons.Select(p => p.PersonId).Distinct().ToList(), today, ct)).ToDictionary(p => p.PersonId);
+            foreach (var p in persons)
+            {
+                if (!placements.TryGetValue(p.PersonId, out var pl) || pl.Active || pl.LastEnd is not { } end || end < today.AddDays(-lookback)) continue;
+                found++;
+                var (done, ok) = await Each(w => w.Dismissed(p.Id, today, ct), p.Id.ToString());
+                opened += done;
+                if (!ok) failed++;
+            }
+        }
+        return (found, opened, 0, failed);
+    }
+
+    // ---- Ранковий дайджест задач даних ----
+
+    /// <summary>
+    /// Нові задачі даних (ще не в дайджесті) піднімають <c>hr-control.task-opened</c> одним збереженням: Notifications збирає з них одне повідомлення
+    /// на користувача й добу. Задачі військових правил у дайджест не йдуть (їх бачить стіл у вхідних, текст нейтральний).
+    /// </summary>
+    private async Task<int> Digest(CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        var tasks = await db.ControlTasks.Where(t => t.Area == ControlAreas.Data && t.Status == ControlTaskStatuses.Open && t.NotifiedAt == null).ToListAsync(ct);
+        if (tasks.Count == 0) return 0;
+        var now = time.GetUtcNow();
+        foreach (var task in tasks)
+        {
+            if (!task.IsMilitary && task.DepartmentId is not null) task.RaiseOpened();
+            task.MarkNotified(now);
+        }
+        await db.SaveChangesAsync(ct);
+        return tasks.Count;
+    }
+
+    private sealed record IdRef(Guid Id, string Key);
+
+    private static async IAsyncEnumerable<List<IdRef>> Pages(Func<Guid, Task<List<IdRef>>> page, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var after = Guid.Empty;
+        while (true)
+        {
+            var rows = await page(after);
+            if (rows.Count == 0) yield break;
+            yield return rows;
+            if (rows.Count < Batch) yield break;
+            after = rows[^1].Id;
+        }
+    }
+
+    private async Task<(int Done, bool Ok)> Each(Func<DeadlineWorker, Task<int>> action, string key)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return (await action(scope.ServiceProvider.GetRequiredService<DeadlineWorker>()), true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Строк {Key} не оброблено ({ErrorType}); наступний запуск спробує знову", key, ex.GetType().Name);
+            return (0, false);
+        }
+    }
+}
+
+/// <summary>Обробка одного строку (власний scope = власний <see cref="HrAdminDbContext"/>). Конфлікт унікальності — крок уже є: нічого не робимо.</summary>
+internal sealed class DeadlineWorker(
+    HrAdminDbContext db, ControlRecipients recipients, IAccessDirectory directory, IEmployeeDirectory people, IEmploymentFacts facts, IFeatureToggles toggles, TimeProvider time)
+{
+    public async Task<int> ProcessTerm(TermEnd t, DateOnly today, ControlConfig cfg, CancellationToken ct)
+    {
+        try
+        {
+            return await ProcessTermCore(t, today, cfg, ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+    }
+
+    private async Task<int> ProcessTermCore(TermEnd t, DateOnly today, ControlConfig cfg, CancellationToken ct)
+    {
+        var changes = 0;
+        var live = await db.Deadlines.Where(d => d.SourceRef == t.SourceRef && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired)).ToListAsync(ct);
+        var deadline = live.FirstOrDefault(d => d.DueOn == t.DueOn);
+        foreach (var old in live.Where(d => d.DueOn != t.DueOn))
+        {
+            old.Supersede();
+            await CloseTask(old.Id, ControlResolutions.DateChanged, ct);
+            changes++;
+        }
+        var manager = await ManagerUser(t, ct);
+        if (deadline is null)
+        {
+            if (await db.Deadlines.AnyAsync(d => d.SourceRef == t.SourceRef && d.DueOn == t.DueOn, ct))
+            {
+                await db.SaveChangesAsync(ct);
+                return changes;
+            }
+            deadline = new Deadline(DeadlineAreas.Employment, t.Kind, t.SourceRef, t.PersonId, t.EmploymentId, t.DepartmentId, t.DueOn, manager);
+            db.Deadlines.Add(deadline);
+            changes++;
+        }
+        else deadline.SetPlacement(t.DepartmentId, manager);
+
+        changes += await Advance(deadline, ControlTaskKinds.Deadline(t.Kind), HrControlPermissionCodes.DeadlineHandle, ControlAreas.Deadline, null, null,
+            cfg.ChainOf(t.Kind), today, cfg, true, ct);
+        await db.SaveChangesAsync(ct);
+        return changes;
+    }
+
+    /// <summary>Керівник: <c>Employment.ManagerPersonId</c>, далі керівник підрозділу; зв'язку з обліковим записом немає — null (Q-33). Сам працівник — не адресат.</summary>
+    private async Task<Guid?> ManagerUser(TermEnd t, CancellationToken ct)
+    {
+        var own = await directory.FindUserByEmployee(t.PersonId, ct);
+        foreach (var person in new[] { t.ManagerPersonId, t.DepartmentHeadPersonId })
+        {
+            if (person is not { } p || p == t.PersonId) continue;
+            if (await directory.FindUserByEmployee(p, ct) is { } user && user != own) return user;
+        }
+        return null;
+    }
+
+    public async Task<int> CloseMissing(Guid deadlineId, DateOnly today, CancellationToken ct)
+    {
+        var d = await db.Deadlines.FirstOrDefaultAsync(x => x.Id == deadlineId && (x.Status == DeadlineStatuses.Active || x.Status == DeadlineStatuses.Expired), ct);
+        if (d is null) return 0;
+        var ended = d.EmploymentId is { } employment && await people.GetEmployment(employment, ct) is { EndDate: { } end } && end < today;
+        d.Close(ended ? DeadlineCloseReasons.EmploymentEnded : DeadlineCloseReasons.SourceRemoved);
+        await CloseTask(d.Id, ended ? ControlResolutions.EmploymentEnded : ControlResolutions.SourceRemoved, ct);
+        await db.SaveChangesAsync(ct);
+        return 1;
+    }
+
+    // ---- Бронювання ----
+
+    public async Task<int> ProcessReservation(Guid recordId, DateOnly today, ControlConfig cfg, CancellationToken ct)
+    {
+        try
+        {
+            var record = await db.MilitaryRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Id == recordId, ct);
+            if (record is not { Reserved: true, ReservedUntil: { } until } || !record.IsLive) return 0;
+            var sourceRef = $"hradmin.military_record:{recordId}";
+            var changes = 0;
+            var live = await db.Deadlines.Where(d => d.SourceRef == sourceRef && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired)).ToListAsync(ct);
+            var deadline = live.FirstOrDefault(d => d.DueOn == until);
+            foreach (var old in live.Where(d => d.DueOn != until))
+            {
+                old.Supersede();
+                await CloseTask(old.Id, ControlResolutions.DateChanged, ct);
+                changes++;
+            }
+            var placement = (await facts.GetPlacements([record.PersonId], today, ct)).FirstOrDefault();
+            var department = placement?.DepartmentId ?? record.DepartmentId;
+            var manager = await ReservationManager(record.PersonId, placement, ct);
+            if (deadline is null)
+            {
+                if (await db.Deadlines.AnyAsync(d => d.SourceRef == sourceRef && d.DueOn == until, ct))
+                {
+                    await db.SaveChangesAsync(ct);
+                    return changes;
+                }
+                deadline = new Deadline(DeadlineAreas.Military, DeadlineKinds.Reservation, sourceRef, record.PersonId, placement?.EmploymentId, department, until, manager);
+                db.Deadlines.Add(deadline);
+                changes++;
+            }
+            else deadline.SetPlacement(department, manager);
+            var managerNotice = await toggles.IsEnabled(HrControlFeatureKeys.MilitaryManagerNotice, ct);
+            changes += await Advance(deadline, ControlTaskKinds.Reservation, HrControlPermissionCodes.MilitaryHandle, ControlAreas.Military, ControlTaskStages.Task, recordId,
+                cfg.Reservation, today, cfg, managerNotice, ct);
+            await db.SaveChangesAsync(ct);
+            return changes;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+    }
+
+    private async Task<Guid?> ReservationManager(Guid personId, PersonPlacement? placement, CancellationToken ct)
+    {
+        if (placement is null) return null;
+        var own = await directory.FindUserByEmployee(personId, ct);
+        foreach (var person in new[] { placement.ManagerPersonId, placement.DepartmentHeadPersonId })
+        {
+            if (person is not { } p || p == personId) continue;
+            if (await directory.FindUserByEmployee(p, ct) is { } user && user != own) return user;
+        }
+        return null;
+    }
+
+    public async Task<int> CloseReservationIfGone(Guid deadlineId, DateOnly today, CancellationToken ct)
+    {
+        var d = await db.Deadlines.FirstOrDefaultAsync(x => x.Id == deadlineId && (x.Status == DeadlineStatuses.Active || x.Status == DeadlineStatuses.Expired), ct);
+        if (d is null) return 0;
+        var recordId = Guid.TryParse(d.SourceRef.AsSpan(d.SourceRef.IndexOf(':') + 1), out var id) ? id : Guid.Empty;
+        var record = await db.MilitaryRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Id == recordId, ct);
+        if (record is { Reserved: true, ReservedUntil: { } until } && record.IsLive)
+        {
+            if (until == d.DueOn) return 0;
+            // Нова дата поза вікном обробки: старий строк замінено, нова дата підхопиться, коли ввійде у вікно.
+            d.Supersede();
+            await CloseTask(d.Id, ControlResolutions.DateChanged, ct);
+        }
+        else
+        {
+            d.Close(DeadlineCloseReasons.SourceRemoved);
+            await CloseTask(d.Id, ControlResolutions.SourceRemoved, ct);
+        }
+        await db.SaveChangesAsync(ct);
+        return 1;
+    }
+
+    // ---- Кроки й задача ----
+
+    private async Task<int> Advance(
+        Deadline d, string taskKind, string permission, string area, string? stage, Guid? recordId, IReadOnlyList<ChainStep> chain, DateOnly today, ControlConfig cfg,
+        bool managerNotice, CancellationToken ct)
+    {
+        var changes = 0;
+        if (d.Status == DeadlineStatuses.Active && d.DueOn < today) d.Expire();
+        var task = await db.ControlTasks.FirstOrDefaultAsync(t => t.DeadlineId == d.Id, ct);
+        var steps = chain.Select(s => s with
+        {
+            Audiences = s.Audiences.Where(a => managerNotice || !(d.IsMilitary && a == DeadlineAudiences.MilitaryManager)).ToList()
+        }).ToList();
+        var done = (await db.DeadlineSteps.AsNoTracking().Where(s => s.DeadlineId == d.Id).Select(s => s.ThresholdDays).ToListAsync(ct)).ToHashSet();
+        var plan = DeadlinePlanner.Plan(today, d.DueOn, steps, done, task?.Status == ControlTaskStatuses.Open);
+        var daysLeft = DeadlinePlanner.DaysLeft(today, d.DueOn);
+
+        // Задача ставиться на першому кроці будь-якого порогу, і лише одна на строк. Порожній список порогів не губить строк.
+        if (task is null && (plan is not null || (chain.Count == 0 && daysLeft <= cfg.TaskOnlyThreshold)))
+        {
+            task = new ControlTask(area, taskKind, $"deadline:{d.Id}", permission, d.DepartmentId, d.PersonId, d.EmploymentId, recordId, d.Id, d.DueOn, today, stage);
+            db.ControlTasks.Add(task);
+            db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, time.GetUtcNow(), ControlEventKinds.Opened, null));
+            changes++;
+        }
+        else if (task is { IsLive: true })
+        {
+            task.SetDue(d.DueOn);
+            task.Seen(today, d.DepartmentId);
+        }
+        if (plan is null) return changes;
+
+        var resolved = await recipients.Resolve(d, plan.Audiences, ct);
+        var present = plan.Audiences.Where(resolved.ContainsKey).ToList();
+        var ids = resolved.Values.SelectMany(v => v).Distinct().ToList();
+        var now = time.GetUtcNow();
+        db.DeadlineSteps.Add(d.AddStep(plan.Sent, DeadlineStepStatuses.Sent, present, ids, ControlRecipients.ToJson(resolved), now));
+        foreach (var skipped in plan.Skipped) db.DeadlineSteps.Add(d.AddStep(skipped, DeadlineStepStatuses.Skipped, [], [], "{}", now));
+        return changes + 1;
+    }
+
+    private async Task CloseTask(Guid deadlineId, string resolution, CancellationToken ct)
+    {
+        var task = await db.ControlTasks.FirstOrDefaultAsync(t => t.DeadlineId == deadlineId && (t.Status == ControlTaskStatuses.Open || t.Status == ControlTaskStatuses.Dismissed), ct);
+        if (task is null) return;
+        var now = time.GetUtcNow();
+        task.AutoClose(resolution, now);
+        db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, now, ControlEventKinds.AutoClosed, null, resolution));
+    }
+
+    // ---- Військові події ----
+
+    public async Task<int> NewHire(NewHire hire, DateOnly today, CancellationToken ct)
+    {
+        if (await db.MilitaryRecords.AnyAsync(r => r.PersonId == hire.PersonId && r.RemovedFromSourceAt == null, ct)) return 0;
+        var task = await ControlTaskFactory.EnsureLive(db, ControlAreas.Military, ControlTaskKinds.MilitaryNewHire, $"employment:{hire.EmploymentId}",
+            HrControlPermissionCodes.MilitaryHandle, hire.DepartmentId, hire.PersonId, hire.EmploymentId, null, today, raiseMilitary: true, onlyOnce: true, ct: ct);
+        if (task is null) return 0;
+        await Save(ct);
+        return 1;
+    }
+
+    public async Task<int> Dismissed(Guid recordId, DateOnly today, CancellationToken ct)
+    {
+        var record = await db.MilitaryRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Id == recordId, ct);
+        if (record is null) return 0;
+        var task = await ControlTaskFactory.EnsureLive(db, ControlAreas.Military, ControlTaskKinds.MilitaryDismissed, $"military_record:{recordId}",
+            HrControlPermissionCodes.MilitaryHandle, record.DepartmentId, record.PersonId, null, recordId, today, raiseMilitary: true, onlyOnce: true, ct: ct);
+        if (task is null) return 0;
+        await Save(ct);
+        return 1;
+    }
+
+    private async Task Save(CancellationToken ct)
+    {
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) { db.ChangeTracker.Clear(); }
+    }
+}

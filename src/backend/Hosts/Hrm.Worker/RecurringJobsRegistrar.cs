@@ -38,6 +38,12 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         // Запити керівника до HR: синхронізація з Processes кожні 5 хвилин, щоденні задачі о 07:00 за Києвом; повтор запусків BPMS кожні 5 хвилин.
         jobs.AddOrUpdate<HrRequestSyncJob>("hr-requests-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         jobs.AddOrUpdate<HrRequestDailyJob>("hr-requests-daily", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Кадрові строки, військовий облік і перевірка даних (за Києвом): військова синхронізація кожні 6 год, перевірка даних о 03:15,
+        // ретенція о 04:10, строки й дайджест о 06:30. Кожна джоба сама перевіряє свої тогли.
+        jobs.AddOrUpdate<HrMilitarySyncJob>("hr-military-sync", j => j.Run(CancellationToken.None), "0 */6 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<HrDataCheckNightlyJob>("hr-data-check-nightly", j => j.Run(CancellationToken.None), "15 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<HrControlRetentionJob>("hr-control-retention", j => j.Run(CancellationToken.None), "10 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<HrDeadlinesDailyJob>("hr-deadlines-daily", j => j.Run(CancellationToken.None), "30 6 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<ProcessSyncJob>("processes-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         return Task.CompletedTask;
     }

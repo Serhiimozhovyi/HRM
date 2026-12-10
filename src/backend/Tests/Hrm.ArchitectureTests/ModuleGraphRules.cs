@@ -215,7 +215,7 @@ public class ModuleGraphRules
     public void Hr_admin_and_processes_events_carry_only_ids_codes_and_dates()
     {
         // Події без довільних рядків: лише коди (вид, результат, рушій, дозвіл), id й дати; тексти й суми в подіях заборонені (SDR-0001).
-        var allowedStringNames = new HashSet<string> { "TypeCode", "Outcome", "Engine", "DecidePermission", "ProcessKey", "SourceModule" };
+        var allowedStringNames = new HashSet<string> { "TypeCode", "Outcome", "Engine", "DecidePermission", "ProcessKey", "SourceModule", "Area", "Kind" };
         foreach (var name in new[] { "HrAdmin", "Processes" })
         {
             var events = Modules.All.Single(m => m.Name == name).Contracts.GetExportedTypes()
@@ -232,7 +232,7 @@ public class ModuleGraphRules
         var names = Modules.All.Single(m => m.Name == "HrAdmin").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList();
-        names.ShouldBe(["hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
+        names.ShouldBe(["hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
             "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted"]);
         Modules.All.Single(m => m.Name == "Processes").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())

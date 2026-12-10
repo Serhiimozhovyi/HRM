@@ -53,6 +53,8 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `it` | `it-dev` | it_admin, піддерево «Комерційний департамент» (задачі ІТ адаптації) |
 | `facilities` | `facilities-dev` | facilities, піддерево «Комерційний департамент» (задачі АГС адаптації) |
 | `hrbp` | `hrbp-dev` | hrbp, піддерево «Полтавський кластер» (кабінет керівника: перемикач підрозділів, погодження заявок) |
+| `military` | `military-dev` | military_clerk, область `all` («Військовий облік Тестовий»: реєстр, імпорт, задачі військово-облікового столу; `hr_admin` цих даних не бачить) |
+| `militarylead` | `militarylead-dev` | military_lead, піддерево «Комерційний департамент» («Відповідальний ВО Тестовий»: перегляд, задачі й ескалація за 7 днів) |
 | `newcomer` | `newcomer-dev` | employee, область `own`; підтверджений email `newcomer@talent-os.local` прив'язує до сідової справи |
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
@@ -60,13 +62,13 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 ### Нові користувачі в realm-файлі
 
 Keycloak імпортує `keycloak/hrm-local-realm.json` лише при першому старті контейнера (`--import-realm` пропускає наявний realm).
-Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, вони в Keycloak відсутні. Варіанти:
+Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, `military`, `militarylead`, вони в Keycloak відсутні. Варіанти:
 
 ```bash
 # 1) перестворити лише контейнер Keycloak (дані realm живуть у контейнері — імпорт відбудеться заново; сесії скинуться)
 docker compose -f deploy/local/docker-compose.yml up -d --force-recreate --wait keycloak
 # 2) або без перезапуску: partial import користувачів із файлу (OVERWRITE, id ті самі)
-python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp
+python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp,military,militarylead
 # 3) або повністю з нуля (видаляє й БД стенду, далі ./build.sh up)
 docker compose -f deploy/local/docker-compose.yml down -v
 ```
@@ -110,8 +112,10 @@ docker compose -f deploy/local/docker-compose.yml down -v
 
 ## Файл імпорту
 
-`samples/org-import.xlsx` — вигадані дані; аркуші `departments`, `positions`, `staffing_units`, `employees`. Згенерований
+`samples/org-import.xlsx` — вигадані дані; аркуші `departments`, `positions`, `staffing_units`, `employees` і `employment_terms` (доплата, суміщення, виконання обов'язків і тимчасове переведення зі строками 7, 14, 30 і 40 днів від дати генерації; два працівники без дати прийому показують правило «Немає дати прийому»). Згенерований
 тестом: `GENERATE_SAMPLES=1 dotnet test --project src/backend/Tests/Hrm.IntegrationTests` (з каталогу `src/backend`).
+
+`samples/military.xlsx` і `samples/military.json` — вигадані записи військового обліку для ручного імпорту (`POST /api/v1/military/import`, роль `military_clerk`; обидва файли дають однаковий результат). Особи зіставляються з `employees.ext_ref` зразка оргструктури (джерело `file:org`). У Local заглушка `HrAdmin:Military:Adapter=stub` сама створює вигадані записи для осіб зразка, а `Hrm.Migrator` одразу запускає синхронізацію, перевірку даних і строки.
 
 ## Анкета кандидата (зріз 2)
 

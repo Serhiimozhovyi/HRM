@@ -50,7 +50,10 @@ internal static class LocalSeeder
         new("88888888-8888-4888-8888-888888888888", "Новачок Вигаданий", [("employee", ScopeKind.Own)]),
         new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)]),
         // HRBP кабінету керівника: область — лише «Полтавський кластер» (див. SeedUsers), не зразок оргструктури.
-        new(HrbpSubject, "HRBP Тестовий", [("hrbp", ScopeKind.Subtree)])
+        new(HrbpSubject, "HRBP Тестовий", [("hrbp", ScopeKind.Subtree)]),
+        // Військовий облік (ADR-0017): вигадані користувачі без жодних даних; hr_admin цих даних не бачить.
+        new(MilitaryClerkSubject, "Військовий облік Тестовий", [("military_clerk", ScopeKind.All)]),
+        new(MilitaryLeadSubject, "Відповідальний ВО Тестовий", [("military_lead", ScopeKind.Subtree)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
@@ -59,6 +62,8 @@ internal static class LocalSeeder
     private const string MentorSubject = "55555555-5555-4555-8555-555555555555";
     private const string EmployeeSubject = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     private const string HrbpSubject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    private const string MilitaryClerkSubject = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    private const string MilitaryLeadSubject = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -82,7 +87,21 @@ internal static class LocalSeeder
         await SeedPoltavaWork(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
+        await SeedControl(sp, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
+    }
+
+    /// <summary>
+    /// Local: заглушка військового обліку створює вигадані записи для осіб зразка (один раз), далі запускаються нічна перевірка даних і фази строків,
+    /// щоб одразу були видні пороги, події й правила. Усе ідемпотентне: повторний запуск нічого не дублює.
+    /// </summary>
+    private static async Task SeedControl(IServiceProvider sp, CancellationToken ct)
+    {
+        var jobs = sp.GetRequiredService<IHrControlJobs>();
+        var db = sp.GetRequiredService<HrAdminDbContext>();
+        if (!await db.MilitaryImports.AnyAsync(ct)) await jobs.RunMilitarySync(ct);
+        await jobs.RunDataCheck(false, ct);
+        await jobs.RunDeadlines(ct);
     }
 
     /// <summary>

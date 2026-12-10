@@ -7,6 +7,7 @@ using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
 using Hrm.Platform.Work;
+using Hrm.Platform.Features;
 
 namespace Hrm.Modules.HrAdmin;
 
@@ -28,11 +29,33 @@ public sealed class HrAdminModule : ModuleBase
         HrAdminFeatureKeys.Dismissal, "—", "Запит на звільнення",
         "Вмикає вид «Звільнення»: після погодження запит створює справу звільнення в Onboarding. Потребує тоглів onboarding і offboarding. Вимкнено — вид не пропонується.");
 
+
+    public static readonly FeatureDefinition DeadlinesFeature = new(
+        HrControlFeatureKeys.Deadlines, "—", "Кадрові строки",
+        "Вмикає строки трудових відносин (договір, випробувальний термін, строкові умови, декрет): фазу джоби hr-deadlines-daily, задачі кадровику, повідомлення кадровику й керівнику, вхідні дії та екран «Строки і контроль даних». Вимкнено — ендпоінти повертають 404, джоба нічого не робить.");
+
+    public static readonly FeatureDefinition DataCheckFeature = new(
+        HrControlFeatureKeys.DataCheck, "—", "Нічна перевірка даних",
+        "Вмикає нічну перевірку даних 1С (джоба hr-data-check-nightly), задачі за знахідками, ранковий дайджест, вхідні дії й запуск «Перевірити зараз». Вимкнено — перевірка не працює, ендпоінти повертають 404.");
+
+    public static readonly FeatureDefinition MilitaryFeature = new(
+        HrControlFeatureKeys.Military, "—", "Військовий облік",
+        "Вмикає реєстр військового обліку, імпорт файлу, строки бронювання, облікові події, задачі військово-облікового столу й ендпоінти /military. Поза Local, CI і Testing вмикається лише з висновком юриста (HrAdmin:Military:Approval). Вимкнено — ендпоінти повертають 404, вхідні порожні.");
+
+    public static readonly FeatureDefinition MilitarySyncFeature = new(
+        HrControlFeatureKeys.MilitarySync, "—", "Синхронізація військового обліку",
+        "Вмикає джобу hr-military-sync: знімок військового обліку через адаптер з конфігурації (stub у Local, CI і Testing). Потребує тоглу hr-military. Вимкнено — джоба нічого не робить, лишається ручний імпорт файлу.");
+
+    public static readonly FeatureDefinition MilitaryManagerNoticeFeature = new(
+        HrControlFeatureKeys.MilitaryManagerNotice, "—", "Повідомлення керівнику про бронювання",
+        "Вмикає повідомлення керівнику за 14 днів до кінця строку бронювання й картку повідомлення (лише ПІБ, посада, підрозділ і дата). Потребує тоглу hr-military. Вимкнено — керівник нічого не отримує, ланцюжок для військово-облікового столу триває.");
+
     public override string Name => "HrAdmin";
     public override string Schema => "hradmin";
     public override Type DbContextType => typeof(HrAdminDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, PayFeature, DismissalFeature];
+    public override IReadOnlyList<FeatureDefinition> Features =>
+        [ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -41,7 +64,16 @@ public sealed class HrAdminModule : ModuleBase
         new(HrAdminPermissionCodes.RequestHandle, "Виконання запитів до HR: взяти в роботу, позначити виконаним, внутрішні нотатки, скасування погодженого запиту"),
         new(HrAdminPermissionCodes.RequestDecide, "Рішення по запитах до HR загального виду (звільнення, питання до HR)"),
         new(HrAdminPermissionCodes.RequestDecidePay, "Рішення по запитах про оклад, надбавку й переведення"),
-        new(HrAdminPermissionCodes.RequestDecideDevelopment, "Рішення по запитах про навчання, кадровий резерв і наставника")
+        new(HrAdminPermissionCodes.RequestDecideDevelopment, "Рішення по запитах про навчання, кадровий резерв і наставника"),
+        new(HrControlPermissionCodes.DeadlineHandle, "Кадрові строки: перегляд строків області, задачі кадровику, резолюції"),
+        new(HrControlPermissionCodes.DeadlineNotice, "Картка повідомлення про строк працівника підрозділу (для керівника-адресата)"),
+        new(HrControlPermissionCodes.DataCheckHandle, "Нічна перевірка даних: задачі за знахідками кадрових даних області"),
+        new(HrControlPermissionCodes.DataCheckPay, "Нічна перевірка даних: задачі за знахідками з окладами (C&B)"),
+        new(HrControlPermissionCodes.DataCheckRun, "Запуск нічної перевірки даних вручну («Перевірити зараз»)"),
+        new(HrControlPermissionCodes.MilitaryRead, "Військовий облік: реєстр, картки, журнал змін і плитки в області підрозділу (кожен перегляд пишеться в журнал доступу)"),
+        new(HrControlPermissionCodes.MilitaryHandle, "Військовий облік: задачі військово-облікового столу, етапи й резолюції"),
+        new(HrControlPermissionCodes.MilitaryImport, "Військовий облік: імпорт знімка з файлу й журнал обмінів з 1С (повний знімок джерела)"),
+        new(HrControlPermissionCodes.MilitaryEscalation, "Військовий облік: повідомлення відповідальному за 7 днів до кінця строку й після нього")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -61,9 +93,38 @@ public sealed class HrAdminModule : ModuleBase
         services.AddSingleton(new FileUploadRules(HrAdminFileOwner.Module, new HashSet<string> { "pdf", "doc", "docx", "xlsx", "jpg", "png" }, RequireScan: true));
         services.AddScoped<IHrRequestNoticeDirectory, HrRequestNoticeDirectory>();
         services.AddScoped<IHrRequestJobs, HrRequestJobs>();
+        AddControl(services, configuration);
         services.AddScoped<IPendingActionSource, HrAdminActionSource>();
         services.AddHandlersFrom(typeof(HrAdminModule).Assembly);
     }
 
-    public override void MapEndpoints(IEndpointRouteBuilder endpoints) => HrRequestEndpoints.Map(endpoints);
+    public override void MapEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        HrRequestEndpoints.Map(endpoints);
+        ControlEndpoints.Map(endpoints);
+    }
+
+    /// <summary>Кадрові строки, військовий облік і нічна перевірка даних (TDD «hr-deadlines-military», ADR-0017).</summary>
+    private static void AddControl(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<MilitaryCrypto>();
+        services.AddScoped<ControlAccess>();
+        services.AddScoped<ControlRecipients>();
+        services.AddScoped<MilitaryBatchApplier>();
+        services.AddScoped<MilitaryViews>();
+        services.AddScoped<ControlTaskService>();
+        services.AddScoped<ControlViews>();
+        services.AddScoped<DeadlineJobs>();
+        services.AddScoped<DeadlineWorker>();
+        services.AddScoped<DataCheckJobs>();
+        services.AddScoped<DataRuleWorker>();
+        services.AddScoped<RetentionJobs>();
+        services.AddScoped<MilitarySyncJob>();
+        services.AddScoped<IHrControlJobs, HrControlJobs>();
+        services.AddScoped<IHrControlNoticeDirectory, HrControlNoticeDirectory>();
+        services.AddScoped<IFeatureGuard, MilitaryFeatureGuard>();
+        // Заглушка реєструється лише за конфігурацією stub, а MilitaryAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.
+        if (MilitarySourceSettings.Adapter(configuration) == MilitaryAdapters.Stub) services.AddScoped<IMilitarySource, StubMilitarySource>();
+        services.AddHostedService<MilitaryAdapterStartupCheck>();
+    }
 }

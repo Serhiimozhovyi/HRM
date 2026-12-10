@@ -9,9 +9,11 @@ public static class OrgWorkbook
     public sealed record Pos(string ExtRef, string Name, string? Category = null);
     public sealed record Unit(string ExtRef, string Dept, string Pos, string Rate, string? Salary);
     public sealed record Emp(string ExtRef, string Last, string First, string? Middle, string? Email, string Unit,
-        string Fte, string Hire, string? Salary, string? Manager = null, string? TaxId = null, string? ProbationEnd = null, string? ContractEnd = null);
+        string Fte, string? Hire, string? Salary, string? Manager = null, string? TaxId = null, string? ProbationEnd = null, string? ContractEnd = null);
 
-    public static byte[] Build(IEnumerable<Dept> depts, IEnumerable<Pos> positions, IEnumerable<Unit> units, IEnumerable<Emp> employees)
+    public sealed record Term(string ExtRef, string Employment, string Kind, string? Start, string End);
+
+    public static byte[] Build(IEnumerable<Dept> depts, IEnumerable<Pos> positions, IEnumerable<Unit> units, IEnumerable<Emp> employees, IEnumerable<Term>? terms = null)
     {
         using var wb = new XLWorkbook();
         Sheet(wb, "departments", ["ext_ref", "name", "parent_ext_ref", "head_ext_ref", "enterprise"],
@@ -22,6 +24,9 @@ public static class OrgWorkbook
         Sheet(wb, "employees",
             ["ext_ref", "last_name", "first_name", "middle_name", "email", "tax_id", "staffing_unit_ext_ref", "fte", "hire_date", "salary", "manager_ext_ref", "probation_end", "contract_end"],
             employees.Select(e => new[] { e.ExtRef, e.Last, e.First, e.Middle, e.Email, e.TaxId, e.Unit, e.Fte, e.Hire, e.Salary, e.Manager, e.ProbationEnd, e.ContractEnd }));
+        if (terms is not null)
+            Sheet(wb, "employment_terms", ["ext_ref", "employment_ext_ref", "kind", "start_date", "end_date"],
+                terms.Select(t => new[] { t.ExtRef, t.Employment, t.Kind, t.Start, t.End }));
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
@@ -42,8 +47,14 @@ public static class OrgWorkbook
         ws.Columns().AdjustToContents();
     }
 
-    /// <summary>Еталонний набір: два підприємства-гілки, керівник підрозділу й підпорядкування.</summary>
-    public static byte[] Sample(string prefix = "")
+    private static string At(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days).ToString("yyyy-MM-dd");
+
+    /// <summary>
+    /// Еталонний набір: два підприємства-гілки, керівник підрозділу й підпорядкування. <paramref name="forDeploy"/> — файл для
+    /// <c>deploy/local/samples</c>: ще й строкові умови (7, 14, 30, 40 днів від дати генерації) і двоє працівників без дати прийому (відмови імпорту
+    /// для правила «Немає дати прийому»); тести, що імпортують набір без помилок, його не беруть.
+    /// </summary>
+    public static byte[] Sample(string prefix = "", bool forDeploy = false)
     {
         string P(string s) => prefix + s;
         string N(string s) => prefix.Length == 0 ? s : $"{s} {prefix}";
@@ -81,8 +92,24 @@ public static class OrgWorkbook
                 new(P("E-004"), "Мельник", "Тетяна", "Василівна", "t.melnyk@example.test", P("U-004"), "1", "2018-09-03", "80000"),
                 new(P("E-005"), "Ткаченко", "Віктор", "Сергійович", "v.tkachenko@example.test", P("U-005"), "1", "2017-02-20", "90000"),
                 new(P("E-006"), "Кравченко", "Ірина", "Миколаївна", "i.kravchenko@example.test", P("U-006"), "1", "2022-04-04", "32000", P("E-002"), ProbationEnd: "2022-07-04"),
-                new(P("E-007"), "Олійник", "Дмитро", "Андрійович", "d.oliynyk@example.test", P("U-008"), "0.5", "2023-08-21", "19000", P("E-004"), ContractEnd: "2027-06-30")
-            ]);
+                new(P("E-007"), "Олійник", "Дмитро", "Андрійович", "d.oliynyk@example.test", P("U-008"), "0.5", "2023-08-21", "19000", P("E-004"), ContractEnd: "2027-06-30"),
+                .. forDeploy
+                    ? new Emp[]
+                    {
+                        new(P("E-008"), "Гнатюк", "Оксана", "Романівна", "o.hnatiuk@example.test", P("U-009"), "1", null, "70000"),
+                        new(P("E-009"), "Мазур", "Богдан", "Ігорович", "b.mazur@example.test", P("U-009"), "1", null, "70000")
+                    }
+                    : []
+            ],
+            forDeploy
+                ?
+                [
+                    new(P("T-001"), P("E-006"), "temporary_allowance", null, At(7)),
+                    new(P("T-002"), P("E-002"), "combination", null, At(14)),
+                    new(P("T-003"), P("E-003"), "acting", null, At(30)),
+                    new(P("T-004"), P("E-007"), "temporary_transfer", null, At(40))
+                ]
+                : null);
     }
 }
 
@@ -140,4 +167,58 @@ public static class AbsenceWorkbook
         asOf: "2026-12-10",
         balances: [("E-001", "12"), ("E-002", "28"), ("E-003", "9.5"), ("E-004", "30"), ("E-005", "3"), ("E-006", "18"), ("E-007", "21")],
         withHelp: true);
+}
+
+/// <summary>Збирає файли імпорту військового обліку (аркуш military і JSON-масив). Лише вигадані дані.</summary>
+public static class MilitaryWorkbook
+{
+    public sealed record Row(
+        string ExtRef, string Person, string Registration, string Service, bool Reserved = false, string? ReservedFrom = null, string? ReservedUntil = null,
+        string? MobilizedOn = null, string? DemobilizedOn = null, string? Tcc = null, string? ReservationRef = null);
+
+    public static byte[] Build(IEnumerable<Row> rows)
+    {
+        using var wb = new ClosedXML.Excel.XLWorkbook();
+        var ws = wb.AddWorksheet("military");
+        string[] headers = ["ext_ref", "person_ext_ref", "registration_status", "service_status", "reserved", "reserved_from", "reserved_until", "mobilized_on", "demobilized_on", "tcc", "reservation_ref"];
+        for (var c = 0; c < headers.Length; c++) ws.Cell(1, c + 1).Value = headers[c];
+        var r = 2;
+        foreach (var x in rows)
+        {
+            string?[] cells = [x.ExtRef, x.Person, x.Registration, x.Service, x.Reserved ? "так" : "ні", x.ReservedFrom, x.ReservedUntil, x.MobilizedOn, x.DemobilizedOn, x.Tcc, x.ReservationRef];
+            for (var c = 0; c < cells.Length; c++)
+                if (cells[c] is { } v) ws.Cell(r, c + 1).SetValue(v);
+            r++;
+        }
+        ws.Row(1).Style.Font.Bold = true;
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public static byte[] BuildJson(IEnumerable<Row> rows) =>
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows.Select(x => new
+        {
+            extRef = x.ExtRef, personExtRef = x.Person, registrationStatus = x.Registration, serviceStatus = x.Service, reserved = x.Reserved,
+            reservedFrom = x.ReservedFrom, reservedUntil = x.ReservedUntil, mobilizedOn = x.MobilizedOn, demobilizedOn = x.DemobilizedOn, tcc = x.Tcc, reservationRef = x.ReservationRef
+        }), new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    private static string At(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days).ToString("yyyy-MM-dd");
+
+    /// <summary>Зразок для <c>deploy/local/samples/military.xlsx|json</c>: особи зразка оргструктури (E-001…E-007, джерело file:org), бронювання зі строками 60, 30, 14 і 7 днів.</summary>
+    public static IReadOnlyList<Row> SampleRows() =>
+    [
+        new("M-001", "E-001", "liable", "none", true, At(-200), At(60), Tcc: "Вигаданий ТЦК № 1", ReservationRef: "БР-0001"),
+        new("M-002", "E-002", "liable", "none", true, At(-150), At(30), Tcc: "Вигаданий ТЦК № 1", ReservationRef: "БР-0002"),
+        new("M-003", "E-003", "reservist", "none", true, At(-100), At(14), Tcc: "Вигаданий ТЦК № 2", ReservationRef: "БР-0003"),
+        new("M-004", "E-004", "liable", "none", true, At(-90), At(7), Tcc: "Вигаданий ТЦК № 2", ReservationRef: "БР-0004"),
+        new("M-005", "E-005", "conscript", "none", Tcc: "Вигаданий ТЦК № 3"),
+        new("M-006", "E-006", "liable", "mobilized", MobilizedOn: At(-20), Tcc: "Вигаданий ТЦК № 3"),
+        new("M-007", "E-007", "not_registered", "none")
+    ];
+
+    public static byte[] Sample() => Build(SampleRows());
+
+    public static byte[] SampleJson() => BuildJson(SampleRows());
 }

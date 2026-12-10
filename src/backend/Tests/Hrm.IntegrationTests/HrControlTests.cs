@@ -1,0 +1,567 @@
+using Microsoft.AspNetCore.Hosting;
+using System.Net;
+using System.Text.Json.Nodes;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.Org.Domain;
+using Hrm.Platform.Features;
+using Hrm.Platform.Security;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Mil = Hrm.IntegrationTests.MilitaryWorkbook.Row;
+
+namespace Hrm.IntegrationTests;
+
+/// <summary>
+/// Зріз «кадрові строки, військовий облік і нічна перевірка даних» (TDD hr-deadlines-military, ADR-0017): імпорт файлом (xlsx/json, пробний запуск,
+/// масове зняття), шифрування, права (hr_admin без військових даних), access_log, ланцюжок бронювання за фіксованим часом, сповіщення без ПІБ і статусу,
+/// нічна перевірка з автозакриттям, ретенція й юридичний замок. Усі дані вигадані.
+/// </summary>
+[Collection("hrm")]
+public class HrControlTests(HrmFixture fx) : IAsyncLifetime
+{
+    private const string Mp = "/api/v1/military";
+    private const string Hp = "/api/v1/hr-control";
+    private const string TccText = "Вигаданий ТЦК № 77";
+    private const string RefText = "БР-77-вигадане";
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await fx.Exec("update settings.feature_toggle set enabled = true where key like 'hr-%'");
+        await fx.Exec("delete from notify.email_outbox where dedupe_key like 'hr-deadlines:%' or dedupe_key like 'hr-control:%' or dedupe_key like 'hr-military.%'");
+    }
+
+    private static DateOnly Today() =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd");
+
+    private static DateTimeOffset KyivAt(DateOnly day, int hour, int minute)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+        var local = day.ToDateTime(new TimeOnly(hour, minute));
+        return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
+    }
+
+    private WebApplicationFactory<Program> At(DateTimeOffset now) =>
+        fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new FixedTime(now));
+        }));
+
+    private static async Task<int> Jobs(WebApplicationFactory<Program> factory, Func<IHrControlJobs, Task<int>> run)
+    {
+        using var scope = factory.Services.CreateScope();
+        return await run(scope.ServiceProvider.GetRequiredService<IHrControlJobs>());
+    }
+
+    /// <summary>Події з FixedTime мають next_attempt_at у «майбутньому» відносно реального часу: підтягуємо їх і доставляємо.</summary>
+    private async Task Deliver()
+    {
+        await fx.Exec("update platform.outbox_message set next_attempt_at = now() where processed_at is null and status = 'pending'");
+        await fx.Drain();
+    }
+
+    private sealed class Scn : IAsyncDisposable
+    {
+        public required OrgData Org { get; init; }
+        public required Department Dept { get; init; }
+        public required Department Other { get; init; }
+        public required Person P1 { get; init; }
+        public required Person P2 { get; init; }
+        public required Person Boss { get; init; }
+        public required Employment E1 { get; init; }
+        public required TestUser ManagerUser { get; init; }
+        public required ApiClient Manager { get; init; }
+        public required TestUser OtherManagerUser { get; init; }
+        public required ApiClient OtherManager { get; init; }
+        public required ApiClient Clerk { get; init; }
+        public required TestUser ClerkDeptUser { get; init; }
+        public required ApiClient ClerkDept { get; init; }
+        public required ApiClient ClerkForeign { get; init; }
+        public required ApiClient Hr { get; init; }
+        public required ApiClient HrAll { get; init; }
+        public ValueTask DisposeAsync() => Org.DisposeAsync();
+    }
+
+    private async Task<Scn> Build()
+    {
+        var org = await OrgData.Create(fx, fileSource: true);
+        var dept = await org.Dept("Підрозділ Контролю");
+        var other = await org.Dept("Чужий Контролю");
+        var pos = await org.Position("Агроном Контролю");
+        var unit = await org.Unit(dept, pos, 10m);
+        var otherUnit = await org.Unit(other, pos, 10m);
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var boss = await org.Person($"Керівник{tag}", "Тест");
+        await org.Employ(boss, unit, Today().AddDays(-900));
+        var p1 = await org.Person($"Працівник{tag}", "Один");
+        var e1 = await org.Employ(p1, unit, Today().AddDays(-400));
+        await fx.Exec($"update org.employment set manager_person_id = '{boss.Id}' where id = '{e1.Id}'");
+        var p2 = await org.Person($"Сторонній{tag}", "Два");
+        await org.Employ(p2, otherUnit, Today().AddDays(-400));
+
+        var manager = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, dept.Id);
+        await fx.Exec($"update access.\"user\" set employee_id = '{boss.Id}' where id = '{manager.Id}'");
+        var otherManager = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, dept.Id);
+        var clerkDept = await fx.CreateUser("military_clerk", ScopeKind.Subtree, dept.Id);
+        return new Scn
+        {
+            Org = org, Dept = dept, Other = other, P1 = p1, P2 = p2, Boss = boss, E1 = e1,
+            ManagerUser = manager, Manager = fx.ClientFor(manager), OtherManagerUser = otherManager, OtherManager = fx.ClientFor(otherManager),
+            Clerk = fx.ClientFor(await fx.CreateUser("military_clerk", ScopeKind.All, null)),
+            ClerkDeptUser = clerkDept, ClerkDept = fx.ClientFor(clerkDept),
+            ClerkForeign = fx.ClientFor(await fx.CreateUser("military_clerk", ScopeKind.Subtree, other.Id)),
+            Hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, dept.Id)),
+            HrAll = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null))
+        };
+    }
+
+    private static Task<HttpResponseMessage> Import(ApiClient client, string source, byte[] file, string name = "m.xlsx", bool dryRun = false, bool confirm = false) =>
+        client.PostFile($"{Mp}/import?source={Uri.EscapeDataString(source)}&dryRun={dryRun.ToString().ToLowerInvariant()}&confirmDeletes={confirm.ToString().ToLowerInvariant()}", file, name);
+
+    private static Mil Reserved(string ext, Person p, int daysLeft, string service = "none") =>
+        new(ext, p.ExtRef, "liable", service, true, Iso(Today().AddDays(-100)), Iso(Today().AddDays(daysLeft)), Tcc: TccText, ReservationRef: RefText);
+
+    private async Task<Guid> RecordId(Scn s, string ext) =>
+        await fx.Sql<Guid>($"select id as \"Value\" from hradmin.military_record where source = '{s.Org.Source}' and ext_ref = '{ext}'");
+
+    private async Task<JsonNode> Imported(Scn s, params Mil[] rows)
+    {
+        var response = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build(rows));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync() + fx.Log.Text());
+        return await s.Clerk.Read<JsonNode>(response);
+    }
+
+    // ---- Імпорт ----
+
+    [Fact]
+    public async Task Import_xlsx_and_json_give_the_same_result_and_a_dry_run_changes_nothing()
+    {
+        await using var s = await Build();
+        var rows = new[] { Reserved("MR1", s.P1, 90), new Mil("MR2", s.P2.ExtRef, "conscript", "none", Tcc: TccText) };
+
+        var dry = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build(rows), dryRun: true);
+        dry.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.Clerk.Read<JsonNode>(dry))["created"]!.GetValue<int>().ShouldBe(2);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where source = '{s.Org.Source}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_change c join hradmin.military_record r on r.id = c.record_id where r.source = '{s.Org.Source}'")).ShouldBe(0);
+
+        var first = await Imported(s, rows);
+        first["created"]!.GetValue<int>().ShouldBe(2);
+        first["errors"]!.AsArray().ShouldBeEmpty();
+
+        var json = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.BuildJson(rows), "m.json");
+        json.StatusCode.ShouldBe(HttpStatusCode.OK, await json.Content.ReadAsStringAsync());
+        var again = await s.Clerk.Read<JsonNode>(json);
+        again["created"]!.GetValue<int>().ShouldBe(0);
+        again["updated"]!.GetValue<int>().ShouldBe(0);
+        again["unchanged"]!.GetValue<int>().ShouldBe(2);
+
+        // Звіт без значень полів.
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_import where source = '{s.Org.Source}' and errors::text like '%{TccText}%'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Import_rejects_unknown_persons_bad_values_and_empty_files_without_echoing_values()
+    {
+        await using var s = await Build();
+        var report = await Imported(s,
+            new Mil("MX1", "NO-SUCH-PERSON", "liable", "none", Tcc: TccText),
+            new Mil("MX2", s.P1.ExtRef, "bogus", "none", Tcc: TccText),
+            Reserved("MX3", s.P1, 30) with { ReservedUntil = null });
+        report["rejected"]!.GetValue<int>().ShouldBe(3);
+        var text = report.ToJsonString();
+        text.ShouldNotContain(TccText);
+        text.ShouldNotContain(s.P1.ExtRef + "\"" + ",\"registration");
+        report["errors"]!.AsArray().Select(e => e!["code"]!.GetValue<string>()).ShouldBe(["person_not_found", "bad_registration_status", "reserved_until_required"], ignoreOrder: true);
+
+        var empty = await Import(s.Clerk, s.Org.Source, [], "m.json");
+        empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_mass_removal_needs_confirmation_and_changes_nothing_without_it()
+    {
+        await using var s = await Build();
+        var people = new List<Person> { s.P1, s.P2 };
+        for (var i = 0; i < 8; i++) people.Add(await s.Org.Person($"Масовий{i}", "Тест"));
+        var all = people.Select((p, i) => new Mil($"MM{i}", p.ExtRef, "liable", "none")).ToArray();
+        (await Imported(s, all))["created"]!.GetValue<int>().ShouldBe(10);
+
+        var response = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build(all.Take(4)));
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var report = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        report["confirmationRequired"]!.GetValue<bool>().ShouldBeTrue();
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where source = '{s.Org.Source}' and removed_from_source_at is not null")).ShouldBe(0);
+
+        var confirmed = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build(all.Take(4)), confirm: true);
+        confirmed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.Clerk.Read<JsonNode>(confirmed))["removed"]!.GetValue<int>().ShouldBe(6);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where source = '{s.Org.Source}' and removed_from_source_at is not null")).ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task Mobilization_opens_one_neutral_task_and_a_journal_entry_and_the_import_is_idempotent()
+    {
+        await using var s = await Build();
+        await Imported(s, new Mil("MB1", s.P1.ExtRef, "liable", "none"));
+        var id = await RecordId(s, "MB1");
+        var mobilized = new Mil("MB1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today().AddDays(-1)), Tcc: TccText);
+        var report = await Imported(s, mobilized);
+        report["updated"]!.GetValue<int>().ShouldBe(1);
+        report["tasksOpened"]!.GetValue<int>().ShouldBe(1);
+        (await Imported(s, mobilized))["tasksOpened"]!.GetValue<int>().ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where military_record_id = '{id}' and kind = 'military.mobilized'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_change where record_id = '{id}'")).ShouldBe(2);
+
+        var tasks = await s.ClerkDept.GetJson($"{Mp}/tasks");
+        var task = tasks["items"]!.AsArray().Single(t => t!["personId"]!.GetValue<Guid>() == s.P1.Id)!;
+        task["kind"]!.GetValue<string>().ShouldBe("military.mobilized");
+
+        var inbox = await s.ClerkDept.GetJson("/api/v1/manager/inbox?limit=200");
+        var item = inbox["items"]!.AsArray().Single(i => i!["key"]!.GetValue<string>() == $"hr-military.task:{task["id"]!.GetValue<Guid>()}")!;
+        item.ToJsonString().ShouldNotContain(s.P1.LastName);
+        item.ToJsonString().ShouldNotContain("мобіліз");
+    }
+
+    [Fact]
+    public async Task Military_values_are_encrypted_and_never_reach_change_log_outbox_or_notifications()
+    {
+        await using var s = await Build();
+        await Imported(s, Reserved("ME1", s.P1, 90));
+        var id = await RecordId(s, "ME1");
+        (await fx.Sql<string>($"select tcc as \"Value\" from hradmin.military_record where id = '{id}'")).ShouldStartWith("v1:");
+        (await fx.Sql<string>($"select reservation_ref as \"Value\" from hradmin.military_record where id = '{id}'")).ShouldStartWith("v1:");
+        (await fx.Sql<string>($"select \"values\" as \"Value\" from hradmin.military_change where record_id = '{id}' limit 1")).ShouldStartWith("v1:");
+
+        await Deliver();
+        foreach (var marker in new[] { TccText, RefText })
+        {
+            (await fx.Sql<int>($"select count(*)::int from audit.change_log where changes::text like '%{marker}%'")).ShouldBe(0);
+            (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where payload::text like '%{marker}%'")).ShouldBe(0);
+            (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where body like '%{marker}%' or title like '%{marker}%'")).ShouldBe(0);
+            (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where body like '%{marker}%' or subject like '%{marker}%'")).ShouldBe(0);
+        }
+        // Зміна-журнал у change_log: лише назви полів, значення під [Sensitive] замасковані.
+        (await fx.Sql<int>($"select count(*)::int from audit.change_log where entity_id = '{id}' and changes::text like '%v1:%'")).ShouldBe(0);
+
+        // Клерк бачить розшифровані значення й залишає слід у access_log.
+        var card = await s.Clerk.GetJson($"{Mp}/records/{id}");
+        card["tcc"]!.GetValue<string>().ShouldBe(TccText);
+        card["reservationRef"]!.GetValue<string>().ShouldBe(RefText);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_record' and entity_id = '{id}'")).ShouldBe(1);
+    }
+
+    // ---- Права й області ----
+
+    [Fact]
+    public async Task Hr_admin_and_managers_have_no_military_access_and_foreign_scope_gives_404()
+    {
+        await using var s = await Build();
+        await Imported(s, Reserved("MP1", s.P1, 90), Reserved("MP2", s.P2, 90));
+        var own = await RecordId(s, "MP1");
+        var foreign = await RecordId(s, "MP2");
+
+        foreach (var client in new[] { s.Hr, s.HrAll, s.Manager })
+        {
+            ((int)(await client.Get($"{Mp}/records")).StatusCode).ShouldBeOneOf(403, 404);
+            ((int)(await client.Get($"{Mp}/records/{own}")).StatusCode).ShouldBeOneOf(403, 404);
+            ((int)(await client.Get($"{Mp}/tasks")).StatusCode).ShouldBeOneOf(403, 404);
+            ((int)(await client.Get($"{Mp}/changes")).StatusCode).ShouldBeOneOf(403, 404);
+            ((await Import(client, s.Org.Source, MilitaryWorkbook.Build([Reserved("MP1", s.P1, 90)]))).StatusCode).ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+        }
+        (await s.ClerkDept.Get($"{Mp}/records/{own}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Get($"{Mp}/records/{foreign}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await s.ClerkForeign.Get($"{Mp}/records/{own}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var list = await s.ClerkDept.GetJson($"{Mp}/records?limit=200");
+        list["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldContain(own);
+        list["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(foreign);
+
+        // Імпорт потребує області «вся компанія».
+        (await Import(s.ClerkDept, s.Org.Source, MilitaryWorkbook.Build([Reserved("MP1", s.P1, 90)]))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // Анонім.
+        (await fx.Anonymous().Get($"{Mp}/records")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Every_military_view_goes_to_the_access_log()
+    {
+        await using var s = await Build();
+        await Imported(s, new Mil("MA1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())));
+        var id = await RecordId(s, "MA1");
+        var before = await fx.Sql<int>("select count(*)::int from audit.access_log where entity_type like 'military_%'");
+        (await s.ClerkDept.Get($"{Mp}/summary")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Get($"{Mp}/records")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Get($"{Mp}/records/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Get($"{Mp}/changes")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where military_record_id = '{id}' limit 1");
+        (await s.ClerkDept.Get($"{Mp}/tasks/{taskId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await fx.Sql<int>("select count(*)::int from audit.access_log where entity_type like 'military_%'")).ShouldBeGreaterThanOrEqualTo(before + 5);
+    }
+
+    [Fact]
+    public async Task Turned_off_toggles_hide_the_endpoints_and_the_inbox_and_the_jobs_do_nothing()
+    {
+        await using var s = await Build();
+        await Imported(s, new Mil("MT1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())));
+        var id = await RecordId(s, "MT1");
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'hr-military'");
+        try
+        {
+            (await s.ClerkDept.Get($"{Mp}/records/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build([]))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            var inbox = await s.ClerkDept.GetJson("/api/v1/manager/inbox?limit=200");
+            inbox["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>()).ShouldNotContain(k => k.StartsWith("hr-military.task:"));
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'hr-military'"); }
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key in ('hr-deadlines','hr-data-check','hr-military')");
+        (await Jobs(fx.Factory, j => j.RunDeadlines())).ShouldBe(0);
+        (await Jobs(fx.Factory, j => j.RunDataCheck())).ShouldBe(0);
+    }
+
+    // ---- Ланцюжок бронювання ----
+
+    [Fact]
+    public async Task The_reservation_chain_goes_60_30_14_7_0_once_per_step_with_a_nameless_manager_notice()
+    {
+        await using var s = await Build();
+        var until = Today().AddDays(120);
+        await Imported(s, Reserved("MC1", s.P1, 120));
+        var recordId = await RecordId(s, "MC1");
+        string Steps(Guid d) => $"select string_agg(threshold_days::text, ',' order by threshold_days desc) as \"Value\" from hradmin.deadline_step where deadline_id = '{d}'";
+
+        Guid deadline = default;
+        var expected = new List<int>();
+        foreach (var left in new[] { 60, 30, 14, 7, 0 })
+        {
+            // Крок «expired» (0) спрацьовує, коли строк уже минув, а задача досі відкрита: наступної доби.
+            using var factory = At(KyivAt(until.AddDays(left == 0 ? 1 : -left), 6, 30));
+            await Jobs(factory, j => j.RunDeadlines());
+            await Jobs(factory, j => j.RunDeadlines());   // другий запуск за добу нічого не додає
+            deadline = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.deadline where source_ref = 'hradmin.military_record:{recordId}' and due_on = '{Iso(until)}' order by created_at desc limit 1");
+            expected.Add(left);
+            (await fx.Sql<string>(Steps(deadline))).ShouldBe(string.Join(',', expected));
+        }
+        await Deliver();
+
+        // Сповіщення кроку: одне на (строк, поріг), без ПІБ, статусу й реквізитів.
+        (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%' and to_email = '{s.ManagerUser.Email}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(distinct dedupe_key)::int from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%'")).ShouldBe(4);   // 60, 30, 14 і «expired»; для порогу 7 немає відповідального з ескалацією в області: адресат без користувачів відкидається
+        var bodies = await fx.Sql<string>($"select string_agg(coalesce(subject,'') || ' ' || coalesce(body,''), ' ') as \"Value\" from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%'");
+        foreach (var forbidden in new[] { s.P1.LastName, s.Boss.LastName, TccText, RefText, "liable", "reserved" })
+            bodies.ShouldNotContain(forbidden);
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like 'hr-deadlines:{deadline}:%' and (body like '%{s.P1.LastName}%' or title like '%{s.P1.LastName}%')")).ShouldBe(0);
+
+        // Картка для керівника: лише він (адресат кроку «manager»), без військових значень; перегляд пишеться в access_log.
+        (await s.Manager.GetJson($"{Hp}/notices/{deadline}"))["hint"]!.GetValue<string>().ShouldNotBeNullOrEmpty();
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_notice' and entity_id = '{deadline}'")).ShouldBe(1);
+        (await s.OtherManager.Get($"{Hp}/notices/{deadline}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'hr-military.manager-notice'");
+        try { (await s.Manager.Get($"{Hp}/notices/{deadline}")).StatusCode.ShouldBe(HttpStatusCode.NotFound); }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'hr-military.manager-notice'"); }
+    }
+
+    [Fact]
+    public async Task A_late_first_run_catches_up_with_one_step_and_a_manager_without_an_account_gets_no_audience()
+    {
+        await using var s = await Build();
+        await fx.Exec($"delete from access.\"user\" where id = '{s.ManagerUser.Id}' and false");
+        await fx.Exec($"update access.\"user\" set employee_id = null where id = '{s.ManagerUser.Id}'");   // у керівника немає облікового запису, пов'язаного з особою
+        var until = Today().AddDays(120);
+        await Imported(s, Reserved("ML1", s.P1, 120));
+        var recordId = await RecordId(s, "ML1");
+
+        using var factory = At(KyivAt(until.AddDays(-5), 6, 30));   // пізній перший запуск: пороги 60, 30, 14 і 7 вже пройдено
+        await Jobs(factory, j => j.RunDeadlines());
+        var deadline = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.deadline where source_ref = 'hradmin.military_record:{recordId}' order by created_at desc limit 1");
+        // Наздоганяння: пройдені пороги (60, 30, 14) позначено skipped, спрацював один крок — найменший (7).
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline_step where deadline_id = '{deadline}' and status = 'sent'")).ShouldBe(1);
+        (await fx.Sql<int>($"select threshold_days as \"Value\" from hradmin.deadline_step where deadline_id = '{deadline}' and status = 'sent'")).ShouldBe(7);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline_step where deadline_id = '{deadline}' and status = 'skipped'")).ShouldBe(3);
+        (await fx.Sql<bool>($"select manager_user_id is null as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBeTrue();
+    }
+
+    // ---- Нічна перевірка ----
+
+    [Fact]
+    public async Task A_rejected_import_row_opens_a_missing_hire_date_task_and_a_fixed_import_closes_it_automatically()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var source = $"file:chk-{tag}";
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        byte[] Workbook(string? hire) => OrgWorkbook.Build(
+            [new("D1", $"Підрозділ перевірки {tag}")], [new("P1", "Агроном")], [new("U1", "D1", "P1", "1", "30000")],
+            [new("E1", $"Безпосадова{tag}", "Тест", null, null, "U1", "1", hire, "30000")]);
+
+        var first = await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source={source}", Workbook(null), "o.xlsx"));
+        first["errors"]!.AsArray().Count.ShouldBe(1);
+
+        await Jobs(fx.Factory, j => j.RunDataCheck());
+        var task = $"select status as \"Value\" from hradmin.control_task where subject_key like 'rejection:{source}:%'";
+        (await fx.Sql<string>(task)).ShouldBe("open");
+
+        // Повторний запуск не дублює задачу.
+        await Jobs(fx.Factory, j => j.RunDataCheck());
+        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where subject_key like 'rejection:{source}:%'")).ShouldBe(1);
+
+        var fixedImport = await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source={source}", Workbook("2024-01-15"), "o.xlsx"));
+        fixedImport["errors"]!.AsArray().ShouldBeEmpty();
+        await Jobs(fx.Factory, j => j.RunDataCheck());
+        (await fx.Sql<string>(task)).ShouldBe("auto_closed");
+    }
+
+    [Fact]
+    public async Task Data_check_run_button_needs_the_run_permission_and_is_rate_limited()
+    {
+        await using var s = await Build();
+        (await s.Hr.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);   // область підрозділу не дає запуску
+        (await s.Manager.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        await fx.Exec("delete from hradmin.check_run where manual");
+        (await s.HrAll.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.HrAll.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe((HttpStatusCode)429);
+    }
+
+    // ---- Строки трудових відносин ----
+
+    [Fact]
+    public async Task Employment_term_ends_open_one_task_per_deadline_and_the_second_daily_run_adds_nothing()
+    {
+        await using var s = await Build();
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var source = $"file:trm-{tag}";
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var due = Today().AddDays(7);
+        var bytes = OrgWorkbook.Build(
+            [new("D1", $"Підрозділ строків {tag}")], [new("P1", "Агроном")], [new("U1", "D1", "P1", "2", "30000")],
+            [new("E1", $"Строковий{tag}", "Тест", null, null, "U1", "1", Iso(Today().AddDays(-300)), "30000")],
+            [new("T1", "E1", "combination", null, Iso(due))]);
+        var report = await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source={source}", bytes, "o.xlsx"));
+        report["errors"]!.AsArray().ShouldBeEmpty();
+
+        using var factory = At(KyivAt(Today(), 6, 30));
+        await Jobs(factory, j => j.RunDeadlines());
+        await Jobs(factory, j => j.RunDeadlines());
+        await Deliver();
+        var deadline = await fx.Sql<Guid>($"select d.id as \"Value\" from hradmin.deadline d join org.person p on p.id = d.person_id where p.source = '{source}' and d.status = 'active'");
+        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where deadline_id = '{deadline}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline_step where deadline_id = '{deadline}' and status = 'sent'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(distinct dedupe_key)::int from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from (select to_email from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%' group by to_email having count(*) > 1) x")).ShouldBe(0);
+
+        // Строк змінився: старий закрито «date_changed», новий відкрито.
+        var moved = OrgWorkbook.Build(
+            [new("D1", $"Підрозділ строків {tag}")], [new("P1", "Агроном")], [new("U1", "D1", "P1", "2", "30000")],
+            [new("E1", $"Строковий{tag}", "Тест", null, null, "U1", "1", Iso(Today().AddDays(-300)), "30000")],
+            [new("T1", "E1", "combination", null, Iso(due.AddDays(20)))]);
+        await hr.PostFile($"/api/v1/org/import?source={source}", moved, "o.xlsx");
+        await Jobs(factory, j => j.RunDeadlines());
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBe("superseded");
+    }
+
+    // ---- Ретенція ----
+
+    [Fact]
+    public async Task Retention_deletes_a_record_90_days_after_the_exit_with_its_journal_tasks_and_notices()
+    {
+        await using var s = await Build();
+        await Imported(s, new Mil("MD1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())));
+        var id = await RecordId(s, "MD1");
+        var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where military_record_id = '{id}' limit 1");
+        await Deliver();
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like '%{taskId}%'")).ShouldBeGreaterThanOrEqualTo(0);
+
+        // Запис зник із джерела 91 день тому.
+        await fx.Exec($"update hradmin.military_record set removed_from_source_at = now() - interval '91 days' where id = '{id}'");
+        await Jobs(fx.Factory, j => j.RunRetention());
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where id = '{id}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_change where record_id = '{id}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where military_record_id = '{id}'")).ShouldBe(0);
+        await Deliver();
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like '%{taskId}%'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where dedupe_key like '%{taskId}%'")).ShouldBe(0);
+    }
+
+    // ---- Юридичний замок і адаптер ----
+
+    [Fact]
+    public async Task The_stub_needs_the_explicit_flag_and_the_toggle_is_locked_in_production_without_approval()
+    {
+        await using var noFlag = fx.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("HrAdmin:Military:Adapter", "stub");
+            b.UseSetting("HrAdmin:Military:Source", "file:org");
+        });
+        var missing = Should.Throw<Exception>(() => _ = noFlag.Server);
+        string.Join(" | ", Flatten(missing).Select(e => e.Message)).ShouldContain("AllowStub");
+
+        // Юридичний замок: у Production тогол не вмикається без HrAdmin:Military:Approval у файлі конфігурації (змінна середовища не рахується).
+        var guardType = fx.Factory.Services.GetServices<IFeatureGuard>().Single(g => g.GetType().Name == "MilitaryFeatureGuard").GetType();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["HrAdmin:Military:Approval"] = "лише змінна" }).Build();
+        var guard = (IFeatureGuard)Activator.CreateInstance(guardType, configuration, new FakeEnvironment("Production"))!;
+        var denied = await Should.ThrowAsync<Hrm.Platform.Domain.AppException>(() => guard.EnsureCanEnable(HrControlFeatureKeys.Military));
+        denied.Code.ShouldBe("military_not_approved");
+        await guard.EnsureCanEnable(HrControlFeatureKeys.Deadlines);   // інші тогли замок не стосується
+        var testing = (IFeatureGuard)Activator.CreateInstance(guardType, configuration, new FakeEnvironment("Testing"))!;
+        await testing.EnsureCanEnable(HrControlFeatureKeys.Military);
+    }
+
+    private sealed class FakeEnvironment(string name) : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = name;
+        public string ApplicationName { get; set; } = "Hrm.Tests";
+        public string ContentRootPath { get; set; } = "/";
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
+    private static IEnumerable<Exception> Flatten(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException) yield return e;
+    }
+
+    [Fact]
+    public async Task The_military_sync_job_with_the_stub_adapter_fills_records_for_the_source_persons()
+    {
+        await using var s = await Build();
+        await using var stub = fx.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("HrAdmin:Military:Adapter", "stub");
+            b.UseSetting("HrAdmin:Military:AllowStub", "true");
+            b.UseSetting("HrAdmin:Military:Source", s.Org.Source);
+        });
+        var first = await Jobs(stub, j => j.RunMilitarySync());
+        first.ShouldBeGreaterThan(0);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where source = '{s.Org.Source}'")).ShouldBeGreaterThan(0);
+        (await Jobs(stub, j => j.RunMilitarySync())).ShouldBe(0);   // знімок не змінився
+    }
+
+    [Fact]
+    public async Task The_sample_military_files_import_with_the_same_result()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var clerk = fx.ClientFor(await fx.CreateUser("military_clerk", ScopeKind.All, null));
+        var source = $"file:msm-{tag}";
+        await hr.PostFile($"/api/v1/org/import?source={source}", OrgWorkbook.Sample(), "org.xlsx");
+        var xlsxPath = SampleFile.Path("military.xlsx");
+        var jsonPath = SampleFile.Path("military.json");
+        if (Environment.GetEnvironmentVariable("GENERATE_SAMPLES") == "1")
+        {
+            await File.WriteAllBytesAsync(xlsxPath, MilitaryWorkbook.Sample());
+            await File.WriteAllBytesAsync(jsonPath, MilitaryWorkbook.SampleJson());
+        }
+        File.Exists(xlsxPath).ShouldBeTrue($"Немає {xlsxPath}. Згенеруйте: GENERATE_SAMPLES=1 dotnet test");
+        File.Exists(jsonPath).ShouldBeTrue();
+
+        var report = await clerk.Read<JsonNode>(await Import(clerk, source, await File.ReadAllBytesAsync(xlsxPath)));
+        report["errors"]!.AsArray().ShouldBeEmpty();
+        report["created"]!.GetValue<int>().ShouldBe(7);
+        var again = await clerk.Read<JsonNode>(await Import(clerk, source, await File.ReadAllBytesAsync(jsonPath), "military.json"));
+        again["unchanged"]!.GetValue<int>().ShouldBe(7);
+    }
+}

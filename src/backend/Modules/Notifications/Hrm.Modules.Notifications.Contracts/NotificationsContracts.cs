@@ -59,6 +59,30 @@ public static class CareTemplateCodes
 }
 
 /// <summary>
+/// Шаблони військового обліку (<c>hr-military.*</c>): тексти без ПІБ, статусу, ТЦК і реквізитів; змінні лише <see cref="AllowedModelKeys"/>
+/// (інакше <see cref="ArgumentException"/>), як у <see cref="CareTemplateCodes"/>.
+/// </summary>
+public static class MilitaryTemplateCodes
+{
+    public const string Prefix = "hr-military.";
+    public const string Task = "hr-military.task";
+    public const string Repeat = "hr-military.repeat";
+    public const string Manager = "hr-military.manager";
+    public const string Lead = "hr-military.lead";
+    public const string Expired = "hr-military.expired";
+    public const string Event = "hr-military.event";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["department", "date", "days", "kind", "link"];
+
+    /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон військового обліку отримав змінну поза білим списком.</summary>
+    public static void EnsureModel(string templateCode, IEnumerable<string> keys)
+    {
+        if (templateCode.StartsWith(Prefix, StringComparison.Ordinal) && keys.Any(k => !AllowedModelKeys.Contains(k)))
+            throw new ArgumentException($"Шаблон {templateCode} приймає лише змінні {string.Join(", ", AllowedModelKeys)}.", nameof(keys));
+    }
+}
+
+/// <summary>
 /// Сповіщення користувачів за кодом шаблону (в застосунку й email): «сигнал без змісту» для модулів, які не можуть передавати
 /// зміст (Psychology). Модель — прості рядки; для шаблонів <c>care.*</c> дозволені лише <see cref="CareTemplateCodes.AllowedModelKeys"/>
 /// (інакше <see cref="ArgumentException"/>). Дедуплікація за (користувач, <c>dedupeKey</c>): повторний виклик нічого не додає, тож

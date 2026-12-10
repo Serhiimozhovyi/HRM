@@ -50,6 +50,7 @@ public sealed class OrgModule : ModuleBase
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
         services.AddScoped<IOrgOverview, OrgOverview>();
         services.AddScoped<IAbsenceOverview, AbsenceOverview>();
+        services.AddScoped<IEmploymentFacts, EmploymentFacts>();
         services.AddScoped<AbsenceBatchApplier>();
         services.AddScoped<IAbsenceJobs, AbsenceJobs>();
         // Заглушка реєструється лише за конфігурацією stub, а AbsenceAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.

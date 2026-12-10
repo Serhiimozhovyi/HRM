@@ -90,7 +90,21 @@ public interface IEmployeeDirectory
 
     /// <summary>Трудові відносини за id (null, якщо немає).</summary>
     Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default);
+
+    /// <summary>Особи джерела за зовнішнім ключем (<c>person.source</c>, <c>person.ext_ref</c>); відсутні в результаті пропускаються.</summary>
+    Task<IReadOnlyList<PersonRef>> FindPersonsByExtRef(string source, IReadOnlyCollection<string> extRefs, CancellationToken ct = default);
+
+    /// <summary>Картки осіб пакетом (ПІБ, чинне підприємство, підрозділ і посада; без чинних відносин — лише ПІБ). Відсутні особи пропускаються.</summary>
+    Task<IReadOnlyList<EmployeeCard>> GetCards(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
+
+    /// <summary>Особи джерела сторінками за id (keyset): для заглушок і звірок. Без ПІБ.</summary>
+    Task<IReadOnlyList<PersonRefWithId>> ListPersonRefs(string source, Guid? afterPersonId, int take, CancellationToken ct = default);
 }
+
+public sealed record PersonRefWithId(Guid PersonId, string ExtRef);
+
+/// <summary>Особа за зовнішнім ключем джерела.</summary>
+public sealed record PersonRef(string ExtRef, Guid PersonId);
 
 // ---- Огляд для кабінету керівника (TDD «Кабінет керівника, зріз 1»): без окладів, ФОП, РНОКПП, email і військового обліку ----
 
