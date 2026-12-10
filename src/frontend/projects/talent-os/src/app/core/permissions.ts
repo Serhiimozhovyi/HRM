@@ -52,6 +52,7 @@ export const PERMISSIONS = {
   psychStatsRead: 'psych.stats.read',
   managerCabinetRead: 'manager.cabinet.read',
   managerTeamRead: 'manager.team.read',
+  managerAbsenceRead: 'manager.absence.read',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
 } as const;

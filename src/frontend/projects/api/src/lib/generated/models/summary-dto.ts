@@ -3,6 +3,7 @@
 
 import { FreshnessDto } from '../models/freshness-dto';
 import { NewcomerTileDto } from '../models/newcomer-tile-dto';
+import { PresenceTileDto } from '../models/presence-tile-dto';
 import { StaffingTileDto } from '../models/staffing-tile-dto';
 import { TenureTileDto } from '../models/tenure-tile-dto';
 import { TurnoverTileDto } from '../models/turnover-tile-dto';
@@ -13,6 +14,7 @@ export interface SummaryDto {
   departmentId: (string | null);
   emptyStateMessage: (string | null);
   newcomers: (null | NewcomerTileDto);
+  presence?: (null | PresenceTileDto);
   scopeConfigured: boolean;
   staffing: (null | StaffingTileDto);
   tenure: (null | TenureTileDto);

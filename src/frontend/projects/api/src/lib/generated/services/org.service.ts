@@ -10,7 +10,10 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { AbsenceImportReport } from '../models/absence-import-report';
 import { DepartmentDto } from '../models/department-dto';
+import { importAbsences } from '../fn/org/import-absences';
+import { ImportAbsences$Params } from '../fn/org/import-absences';
 import { importOrg } from '../fn/org/import-org';
 import { ImportOrg$Params } from '../fn/org/import-org';
 import { ImportReport } from '../models/import-report';
@@ -104,6 +107,33 @@ export class OrgService extends BaseService {
     const resp = this.importOrg$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ImportReport>): ImportReport => r.body)
+    );
+  }
+
+  /** Path part for operation `importAbsences()` */
+  static readonly ImportAbsencesPath = '/api/v1/org/absences/import';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `importAbsences()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importAbsences$Response(params: ImportAbsences$Params, context?: HttpContext): Observable<StrictHttpResponse<AbsenceImportReport>> {
+    const obs = importAbsences(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `importAbsences$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importAbsences(params: ImportAbsences$Params, context?: HttpContext): Observable<AbsenceImportReport> {
+    const resp = this.importAbsences$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AbsenceImportReport>): AbsenceImportReport => r.body)
     );
   }
 

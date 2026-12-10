@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ImportReport, OrgService } from 'api';
 import { UiButton, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 
 @Component({
   selector: 'app-org-import',
-  imports: [TranslocoPipe, UiPageHeader, UiFormField, UiButton, UiStatusBadge],
+  imports: [RouterLink, RouterLinkActive, TranslocoPipe, UiPageHeader, UiFormField, UiButton, UiStatusBadge],
   templateUrl: './org-import.html',
   styleUrl: './org-import.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

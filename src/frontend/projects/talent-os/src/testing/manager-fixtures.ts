@@ -1,13 +1,15 @@
 import {
-  InboxDto, InboxItemDto, NewcomerRowDto, ScopeDto, StaffingDto, SummaryDto, TeamDto, VacanciesDto, VacancyRowDto,
+  AbsenceConflictDto, AbsenceFreshnessDto, AbsenceRowDto, AbsencesDto, DeadlineDto, DeadlinesDto, InboxDto, InboxItemDto, NewcomerRowDto, PresenceTileDto, ScopeDto, StaffingDto, SummaryDto, TeamDto, VacanciesDto, VacancyRowDto,
 } from 'api';
+
+export const absFresh = (over: Partial<AbsenceFreshnessDto> = {}): AbsenceFreshnessDto => ({ hasAnyImport: true, importedAt: '2026-12-10T05:00:00Z', stale: false, ...over });
 
 /** Вигадані дані (без реальних осіб) для специфікацій кабінету керівника. */
 export const scopeFx = (over: Partial<ScopeDto> = {}): ScopeDto => ({
   roots: [{ id: 'root-1', name: 'Полтавський кластер' }],
   defaultDepartmentId: 'root-1',
-  dataFreshness: { importedAt: '2026-12-09T08:30:00Z' },
-  sections: { vacancies: true, newcomers: true, team: true, turnover: false },
+  dataFreshness: { structure: { importedAt: '2026-12-09T08:30:00Z' }, absences: absFresh() },
+  sections: { vacancies: true, newcomers: true, team: true, turnover: false, absences: true },
   scopeConfigured: true,
   emptyStateMessage: null,
   ...over,
@@ -66,4 +68,36 @@ export const teamFx = (n: number, from = 0, over: Partial<TeamDto> = {}): TeamDt
   nextCursor: null,
   vacantSlots: [{ departmentId: 'd2', departmentName: 'Ферма-1', positionId: 'p9', positionName: 'Тракторист', vacantRate: 1 }],
   ...over,
+});
+
+export const presenceFx = (over: Partial<PresenceTileDto> = {}): PresenceTileDto => ({
+  asOf: '2026-12-10', headcount: 180, working: 168, absent: 12, byKind: { annual: 6, unpaid: 1, sick: 3, maternity: 2, other: 0 },
+  balanceWarn: { people: 9, warnDays: 28, asOf: '2026-12-09' }, freshness: absFresh(), ...over,
+});
+
+export const absenceRow = (over: Partial<AbsenceRowDto> = {}): AbsenceRowDto => ({
+  personId: 'p1', fullName: 'Тест Агроном Один', departmentId: 'd2', departmentName: 'Ферма-1', positionName: 'Агроном',
+  intervals: [{ kind: 'annual_leave', start: '2026-12-14', end: '2026-12-18', planned: false }], annualDaysLeft: 30, balanceWarn: true, ...over,
+});
+
+export const conflictFx = (over: Partial<AbsenceConflictDto> = {}): AbsenceConflictDto => ({
+  departmentId: 'd2', departmentName: 'Ферма-1', positionName: 'Агроном', from: '2026-12-15', to: '2026-12-17', peakAbsent: 3, groupSize: 5, ...over,
+});
+
+export const absencesFx = (over: Partial<AbsencesDto> = {}): AbsencesDto => ({
+  from: '2026-12-01', to: '2026-12-31', hasData: true, emptyStateMessage: null, freshness: absFresh(), peopleTotal: 3, truncated: false, balanceAsOf: '2026-12-09', balanceWarnDays: 28,
+  rows: [
+    absenceRow(),
+    absenceRow({ personId: 'p2', fullName: 'Тест Агроном Два', intervals: [{ kind: 'sick_leave', start: '2026-11-28', end: '2026-12-03', planned: false }, { kind: 'annual_leave', start: '2026-12-15', end: '2026-12-22', planned: true }], annualDaysLeft: 10, balanceWarn: false }),
+    absenceRow({ personId: 'p3', fullName: 'Тест Тракторист', positionName: 'Тракторист', intervals: [{ kind: 'maternity_leave', start: '2026-01-01', end: '2027-03-01', planned: false }], annualDaysLeft: null, balanceWarn: false }),
+  ],
+  conflicts: [conflictFx()], ...over,
+});
+
+export const deadlineFx = (over: Partial<DeadlineDto> = {}): DeadlineDto => ({
+  kind: 'probation_end', personId: 'p1', fullName: 'Тест Новачок', departmentName: 'Ферма-1', positionName: 'Агроном', date: '2026-12-20', ...over,
+});
+
+export const deadlinesFx = (items: DeadlineDto[] = [deadlineFx(), deadlineFx({ kind: 'contract_end', fullName: 'Тест Сезонник', date: '2026-12-25' }), deadlineFx({ kind: 'absence_return', fullName: 'Тест Повернення', date: '2026-12-28' })]): DeadlinesDto => ({
+  from: '2026-12-10', to: '2027-01-09', days: 30, truncated: false, items, dataFreshness: { structure: { importedAt: '2026-12-09T08:30:00Z' }, absences: absFresh() },
 });
