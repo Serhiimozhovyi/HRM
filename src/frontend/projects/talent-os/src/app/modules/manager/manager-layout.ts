@@ -38,7 +38,7 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
 
       <p class="meta" data-test="freshness">
         <span>{{ 'manager.asOf' | transloco: { date: (today | kyivDate) } }}</span> ·
-        @if (scope.scope()!.dataFreshness.importedAt; as at) {
+        @if (scope.scope()!.dataFreshness.structure.importedAt; as at) {
           <span>{{ 'manager.freshness' | transloco: { date: (at | kyivDate) } }}</span>
         } @else {
           <span>{{ 'manager.noImport' | transloco }}</span>
@@ -55,6 +55,8 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
           <a routerLink="/manager" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-test="tab-home">{{ 'manager.tabs.home' | transloco }}</a>
           <a routerLink="/manager/inbox" data-test="tab-inbox">{{ 'manager.tabs.inbox' | transloco }}@if (inbox.total()) { <span class="cnt">{{ inbox.total() }}</span> }</a>
           @if (scope.sections().team) { <a routerLink="/manager/team" routerLinkActive="on" data-test="tab-team">{{ 'manager.tabs.team' | transloco }}</a> }
+          @if (scope.sections().team) { <a routerLink="/manager/deadlines" routerLinkActive="on" data-test="tab-deadlines">{{ 'manager.tabs.deadlines' | transloco }}</a> }
+          @if (scope.sections().absences) { <a routerLink="/manager/absences" routerLinkActive="on" data-test="tab-absences">{{ 'manager.tabs.absences' | transloco }}</a> }
           @if (scope.sections().vacancies) { <a routerLink="/manager/vacancies" routerLinkActive="on" data-test="tab-vacancies">{{ 'manager.tabs.vacancies' | transloco }}</a> }
           @if (scope.sections().newcomers) { <a routerLink="/manager/newcomers" routerLinkActive="on" data-test="tab-newcomers">{{ 'manager.tabs.newcomers' | transloco }}</a> }
         </nav>

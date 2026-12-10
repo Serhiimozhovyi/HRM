@@ -10,7 +10,7 @@ internal sealed class OrgData : IAsyncDisposable
 {
     private readonly AsyncServiceScope _scope;
     private readonly OrgDbContext _db;
-    private readonly string _source = $"test-cab-{Guid.NewGuid():N}";
+    private string _source = $"test-cab-{Guid.NewGuid():N}";
     private Enterprise _enterprise = null!;
     private int _seq;
 
@@ -20,9 +20,11 @@ internal sealed class OrgData : IAsyncDisposable
         _db = scope.ServiceProvider.GetRequiredService<OrgDbContext>();
     }
 
-    public static async Task<OrgData> Create(HrmFixture fx)
+    /// <param name="fileSource">Джерело <c>file:cab-…</c>: лише такі приймає файловий імпорт відсутностей (POST /org/absences/import).</param>
+    public static async Task<OrgData> Create(HrmFixture fx, bool fileSource = false)
     {
         var data = new OrgData(fx.Factory.Services.CreateAsyncScope());
+        if (fileSource) data._source = $"file:cab-{Guid.NewGuid():N}"[..24];
         data._enterprise = new Enterprise(data._source, "E", "ТОВ «Демо Кластер»");
         data._db.Enterprises.Add(data._enterprise);
         await data._db.SaveChangesAsync();
@@ -75,6 +77,35 @@ internal sealed class OrgData : IAsyncDisposable
         _db.Employments.Add(e);
         await _db.SaveChangesAsync();
         return e;
+    }
+
+    /// <summary>Відсутність напряму в БД (як після імпорту): <paramref name="planned"/> = false — підтверджена.</summary>
+    public async Task<Absence> Absence(Employment employment, string kind, DateOnly start, DateOnly end, bool planned = false)
+    {
+        var a = new Absence(_source, $"A{++_seq}", employment.Id, employment.PersonId, kind, planned, start, end, Guid.CreateVersion7());
+        _db.Absences.Add(a);
+        await _db.SaveChangesAsync();
+        return a;
+    }
+
+    public async Task Balance(Employment employment, decimal days, DateOnly asOf)
+    {
+        _db.VacationBalances.Add(new VacationBalance(employment.Id, _source, asOf, days, Guid.CreateVersion7()));
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task Deadlines(Employment employment, DateOnly? probationEnd, DateOnly? contractEnd)
+    {
+        employment.SetDeadlines(probationEnd, contractEnd);
+        await _db.SaveChangesAsync();
+    }
+
+    /// <summary>Запис про імпорт набору даних (<c>structure</c> чи <c>absences</c>), завершений <paramref name="hoursAgo"/> годин тому.</summary>
+    public async Task ImportRun(string dataset, double hoursAgo = 1, int processed = 0, int failed = 0)
+    {
+        var finished = DateTimeOffset.UtcNow.AddHours(-hoursAgo);
+        _db.ImportRuns.Add(new ImportRun(Guid.CreateVersion7(), _source, finished.AddMinutes(-1), finished, processed, failed, dataset));
+        await _db.SaveChangesAsync();
     }
 
     public ValueTask DisposeAsync() => _scope.DisposeAsync();

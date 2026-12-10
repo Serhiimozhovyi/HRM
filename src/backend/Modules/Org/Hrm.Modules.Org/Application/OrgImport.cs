@@ -52,7 +52,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         using var disposeWorkbook = workbook;
 
         // Структуру файлу перевіряємо до першої зміни в БД: немає аркуша чи колонки — нічого не імпортуємо.
-        foreach (var (sheet, columns) in RequiredColumns) _ = Rows(workbook, sheet, columns).FirstOrDefault();
+        foreach (var (sheet, columns) in RequiredColumns) _ = XlsxSheets.Rows(workbook, sheet, columns).FirstOrDefault();
 
         // Увесь імпорт, включно з аудитом і outbox, — одна транзакція: збій посеред файлу нічого не залишає в БД.
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -103,7 +103,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     {
         int created = 0, updated = 0, failed = 0;
         var parents = new Dictionary<Department, string?>();
-        foreach (var row in Rows(wb, "departments", ["ext_ref", "name"]))
+        foreach (var row in XlsxSheets.Rows(wb, "departments", ["ext_ref", "name"]))
         {
             var extRef = row["ext_ref"];
             var name = row["name"];
@@ -169,7 +169,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     private async Task ImportPositions(XLWorkbook wb, string source, Dictionary<string, Position> positions, CancellationToken ct)
     {
         int created = 0, updated = 0, failed = 0;
-        foreach (var row in Rows(wb, "positions", ["ext_ref", "name"]))
+        foreach (var row in XlsxSheets.Rows(wb, "positions", ["ext_ref", "name"]))
         {
             if (row["ext_ref"].Length == 0 || row["name"].Length == 0) { Fail("positions", row, "Потрібні ext_ref і name.", ref failed); continue; }
             var category = row["category"].Length > 0 ? row["category"] : null;
@@ -190,7 +190,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         Dictionary<string, Position> positions, Dictionary<string, StaffingUnit> units, CancellationToken ct)
     {
         int created = 0, updated = 0, failed = 0;
-        foreach (var row in Rows(wb, "staffing_units", ["ext_ref", "department_ext_ref", "position_ext_ref"]))
+        foreach (var row in XlsxSheets.Rows(wb, "staffing_units", ["ext_ref", "department_ext_ref", "position_ext_ref"]))
         {
             if (row["ext_ref"].Length == 0) { Fail("staffing_units", row, "Потрібен ext_ref.", ref failed); continue; }
             if (!departments.TryGetValue(row["department_ext_ref"], out var department))
@@ -221,7 +221,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     {
         int created = 0, updated = 0, failed = 0;
         var managers = new Dictionary<Employment, string>();
-        foreach (var row in Rows(wb, "employees", ["ext_ref", "last_name", "first_name", "staffing_unit_ext_ref"]))
+        foreach (var row in XlsxSheets.Rows(wb, "employees", ["ext_ref", "last_name", "first_name", "staffing_unit_ext_ref"]))
         {
             var extRef = row["ext_ref"];
             if (extRef.Length == 0 || row["last_name"].Length == 0 || row["first_name"].Length == 0)
@@ -236,6 +236,12 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             { Fail("employees", row, "Дата прийому (hire_date) обов'язкова, формат РРРР-ММ-ДД або ДД.ММ.РРРР.", ref failed); continue; }
             if (!TryDate(row["end_date"], out var end))
             { Fail("employees", row, "Некоректна дата звільнення (end_date).", ref failed); continue; }
+            // Необов'язкові колонки: немає колонки — поле не змінюється, порожня клітинка — null.
+            DateOnly? probationEnd = null, contractEnd = null;
+            if (row.Has("probation_end") && !TryDate(row["probation_end"], out probationEnd))
+            { Fail("employees", row, "Некоректна дата кінця випробувального терміну (probation_end).", ref failed); continue; }
+            if (row.Has("contract_end") && !TryDate(row["contract_end"], out contractEnd))
+            { Fail("employees", row, "Некоректна дата кінця строкового договору (contract_end).", ref failed); continue; }
 
             var middle = row["middle_name"].Length > 0 ? row["middle_name"] : null;
             var email = row["email"].Length > 0 ? row["email"] : null;
@@ -251,11 +257,14 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             if (employments.TryGetValue(extRef, out var employment))
             {
                 employment.Update(person.Id, unit.Id, fte!.Value, start.Value, end, salary);
+                employment.SetDeadlines(row.Has("probation_end") ? probationEnd : employment.ProbationEndDate,
+                    row.Has("contract_end") ? contractEnd : employment.ContractEndDate);
                 updated++;
             }
             else
             {
                 employment = new Employment(source, extRef, person.Id, unit.Id, fte!.Value, start.Value, end, salary);
+                employment.SetDeadlines(probationEnd, contractEnd);
                 employments[extRef] = employment;
                 db.Employments.Add(employment);
                 created++;
@@ -273,7 +282,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             }
         }
 
-        foreach (var row in Rows(wb, "departments", ["ext_ref"]))
+        foreach (var row in XlsxSheets.Rows(wb, "departments", ["ext_ref"]))
         {
             if (row["head_ext_ref"].Length == 0 || !departments.TryGetValue(row["ext_ref"], out var department)) continue;
             if (people.TryGetValue(row["head_ext_ref"], out var head)) department.SetHead(head.Id);
@@ -293,51 +302,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         failed++;
     }
 
-    private static bool TryDecimal(string text, decimal? whenEmpty, out decimal? value)
-    {
-        if (text.Length == 0) { value = whenEmpty; return true; }
-        var ok = decimal.TryParse(text.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed);
-        value = ok ? parsed : null;
-        return ok;
-    }
+    private static bool TryDecimal(string text, decimal? whenEmpty, out decimal? value) => XlsxSheets.TryDecimal(text, whenEmpty, out value);
 
-    private static bool TryDate(string text, out DateOnly? value)
-    {
-        value = null;
-        if (text.Length == 0) return true;
-        string[] formats = ["yyyy-MM-dd", "dd.MM.yyyy", "yyyy-MM-ddTHH:mm:ss"];
-        if (!DateTime.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) return false;
-        value = DateOnly.FromDateTime(parsed);
-        return true;
-    }
-
-    /// <summary>Рядки аркуша як словник «заголовок → текст». Немає аркуша або обов'язкової колонки — помилка файлу.</summary>
-    private static IEnumerable<SheetRow> Rows(XLWorkbook wb, string sheet, string[] required)
-    {
-        if (!wb.TryGetWorksheet(sheet, out var ws))
-            throw new AppException("org_import_missing_sheet", $"У файлі немає аркуша «{sheet}».", 400);
-        if ((ws.LastRowUsed()?.RowNumber() ?? 0) > XlsxGuard.MaxRowsPerSheet + 1)
-            throw new AppException("org_import_too_many_rows",
-                $"Аркуш «{sheet}» містить понад {XlsxGuard.MaxRowsPerSheet:N0} рядків.".Replace(',', ' '), 400);
-        var headerRow = ws.Row(1);
-        var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var cell in headerRow.CellsUsed()) columns[cell.GetString().Trim()] = cell.Address.ColumnNumber;
-        var missing = required.Where(r => !columns.ContainsKey(r)).ToList();
-        if (missing.Count > 0)
-            throw new AppException("org_import_missing_column",
-                $"На аркуші «{sheet}» немає колонок: {string.Join(", ", missing)}.", 400);
-
-        foreach (var row in ws.RowsUsed().Where(r => r.RowNumber() > 1))
-        {
-            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (name, index) in columns) values[name] = row.Cell(index).GetFormattedString().Trim();
-            yield return new SheetRow(row.RowNumber(), values);
-        }
-    }
-
-    private sealed class SheetRow(int rowNumber, Dictionary<string, string> values)
-    {
-        public int RowNumber { get; } = rowNumber;
-        public string this[string column] => values.GetValueOrDefault(column, "");
-    }
+    private static bool TryDate(string text, out DateOnly? value) => XlsxSheets.TryDate(text, out value);
 }

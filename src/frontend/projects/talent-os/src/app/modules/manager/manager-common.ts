@@ -1,6 +1,6 @@
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { ManagerCabinetService, ScopeDto } from 'api';
+import { AbsenceFreshnessDto, ManagerCabinetService, ScopeDto } from 'api';
 import { firstValueFrom } from 'rxjs';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 
@@ -53,12 +53,15 @@ export class ManagerScope {
   /** Обраний підрозділ; `null` — уся область. */
   readonly departmentId = signal<string | null>(null);
 
-  readonly sections = computed(() => this.scope()?.sections ?? { vacancies: false, newcomers: false, team: false, turnover: false });
+  readonly sections = computed(() => this.scope()?.sections ?? { vacancies: false, newcomers: false, team: false, turnover: false, absences: false });
   readonly rootName = computed(() => {
     const s = this.scope();
     const id = this.departmentId();
     return s && id ? (s.roots.find((r) => r.id === id)?.name ?? null) : null;
   });
+
+  /** Давність відсутностей з `/scope` (окремо від оргструктури). */
+  readonly absenceFreshness = computed<AbsenceFreshnessDto | null>(() => this.scope()?.dataFreshness.absences ?? null);
 
   private pending: Promise<void> | null = null;
 
@@ -170,4 +173,18 @@ export const MANAGER_STYLES = `
   .funnel span { font-size: 11px; background: var(--ui-bg-3); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
   .funnel span.has { background: var(--ui-acc-2); color: var(--ui-acc); }
   .linkbtn { border: 0; background: none; color: var(--ui-acc); cursor: pointer; font: 500 12px var(--ui-sans); padding: 0; }
+`;
+
+/** Види відсутності (коди API) у порядку легенди; колір — змінна для CSS (`--abs-<код>`). */
+export const ABSENCE_KINDS = ['annual_leave', 'unpaid_leave', 'sick_leave', 'maternity_leave', 'other'] as const;
+export const absenceKind = (kind: string): string => ((ABSENCE_KINDS as readonly string[]).includes(kind) ? kind : 'other');
+
+/** Кольори видів відсутності й спільні стилі позначок (календар, легенда, «Команда»). */
+export const ABSENCE_STYLES = `
+  .k-annual_leave { --abs: #4f46e5; } .k-unpaid_leave { --abs: #b45309; } .k-sick_leave { --abs: #dc2626; }
+  .k-maternity_leave { --abs: #7c3aed; } .k-other { --abs: #71717a; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--abs); margin-right: 6px; vertical-align: -1px; }
+  .dot.planned { background: repeating-linear-gradient(45deg, var(--abs) 0 2px, #fff 2px 4px); outline: 1px solid var(--abs); outline-offset: -1px; }
+  .fresh { font-size: 12px; color: var(--ui-mute); margin: 0; }
+  .fresh.stale { color: var(--ui-warn); background: var(--ui-warn-2); border: 1px solid var(--ui-warn); border-radius: var(--ui-r); padding: 6px 10px; }
 `;

@@ -119,7 +119,10 @@ public class OrgImportTests(HrmFixture fx)
     {
         var path = SampleFile.Path();
         if (Environment.GetEnvironmentVariable("GENERATE_SAMPLES") == "1")
+        {
             await File.WriteAllBytesAsync(path, OrgWorkbook.Sample());
+            await File.WriteAllBytesAsync(SampleFile.Path("absence-import.xlsx"), AbsenceWorkbook.Sample());
+        }
 
         File.Exists(path).ShouldBeTrue($"Немає {path}. Згенеруйте: GENERATE_SAMPLES=1 dotnet test");
         var tag = Guid.NewGuid().ToString("N")[..6];
@@ -135,11 +138,11 @@ public class OrgImportTests(HrmFixture fx)
 
 internal static class SampleFile
 {
-    public static string Path()
+    public static string Path(string file = "org-import.xlsx")
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !Directory.Exists(System.IO.Path.Combine(dir.FullName, "deploy"))) dir = dir.Parent;
         return System.IO.Path.Combine(dir?.FullName ?? throw new DirectoryNotFoundException("Не знайдено корінь репозиторію"),
-            "deploy", "local", "samples", "org-import.xlsx");
+            "deploy", "local", "samples", file);
     }
 }

@@ -34,6 +34,8 @@ builder.Services.AddScoped<CareRetentionJob>();
 builder.Services.AddScoped<OnboardingDailyJob>();
 builder.Services.AddScoped<OnboardingRemindersJob>();
 builder.Services.AddScoped<OnboardingRetentionJob>();
+builder.Services.AddScoped<AbsenceSyncJob>();
+builder.Services.AddScoped<AbsenceRetentionJob>();
 builder.Services.AddHostedService<RecurringJobsRegistrar>();
 
 await builder.Build().RunAsync();

@@ -152,6 +152,12 @@ public sealed class Employment : ExternalEntity
     [Sensitive] public decimal? Salary { get; private set; }
     public Guid? ManagerPersonId { get; private set; }
 
+    /// <summary>Кінець випробувального терміну (з імпорту оргструктури; справа Onboarding має пріоритет у кабінеті).</summary>
+    public DateOnly? ProbationEndDate { get; private set; }
+
+    /// <summary>Кінець строкового договору; null — безстроковий або невідомо.</summary>
+    public DateOnly? ContractEndDate { get; private set; }
+
     private Employment() { }
 
     public Employment(string source, string extRef, Guid personId, Guid staffingUnitId, decimal fte,
@@ -173,4 +179,10 @@ public sealed class Employment : ExternalEntity
     }
 
     public void SetManager(Guid? managerPersonId) => ManagerPersonId = managerPersonId;
+
+    public void SetDeadlines(DateOnly? probationEnd, DateOnly? contractEnd)
+    {
+        ProbationEndDate = probationEnd;
+        ContractEndDate = contractEnd;
+    }
 }

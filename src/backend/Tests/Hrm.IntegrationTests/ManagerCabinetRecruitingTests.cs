@@ -188,7 +188,7 @@ public class ManagerCabinetRecruitingTests(HrmFixture fx)
     {
         var s = await Slice1Scenario.Create(fx);
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from org.import_run where source = '{s.Org.Source}'")).ShouldBeGreaterThanOrEqualTo(1);
-        var freshness = (await s.Manager.GetJson($"{Api}/scope"))["dataFreshness"]!;
+        var freshness = (await s.Manager.GetJson($"{Api}/scope"))["dataFreshness"]!["structure"]!;
         freshness["importedAt"].ShouldNotBeNull();
         freshness.AsObject().ContainsKey("source").ShouldBeFalse();   // назву джерела (файл, база 1С) кабінет не віддає
     }

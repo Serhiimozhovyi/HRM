@@ -40,6 +40,18 @@ internal static class ManagerEndpoints
             .WithName("getManagerNewcomers").RequireFeature(feature)
             .RequirePermission(ManagerCabinetPermissions.CabinetRead).RequirePermission(CabinetSections.CasePermission);
 
+        // Відсутності (зріз 2): окремий дозвіл (вид «лікарняний» стосується здоров'я) і окремий тогл секцій.
+        var absences = ManagerCabinetModule.AbsencesFeature.Key;
+        g.MapGet("/absences", (Guid? departmentId, DateOnly? from, DateOnly? to, IDispatcher d, CancellationToken ct) =>
+                d.Query(new GetAbsencesQuery(departmentId, from, to), ct))
+            .WithName("getManagerAbsences").RequireFeature(feature).RequireFeature(absences)
+            .RequirePermission(ManagerCabinetPermissions.CabinetRead).RequirePermission(ManagerCabinetPermissions.AbsenceRead);
+
+        g.MapGet("/deadlines", (Guid? departmentId, int? days, IDispatcher d, CancellationToken ct) =>
+                d.Query(new GetDeadlinesQuery(departmentId, days), ct))
+            .WithName("getManagerDeadlines").RequireFeature(feature).RequireFeature(absences)
+            .RequirePermission(ManagerCabinetPermissions.CabinetRead).RequirePermission(ManagerCabinetPermissions.TeamRead);
+
         // Вхідні потрібні не лише керівнику: лише автентифікація, а кожне джерело саме перевіряє дозволи й область.
         g.MapGet("/inbox", (string? module, IDispatcher d, CancellationToken ct) => d.Query(new GetInboxQuery(module), ct))
             .WithName("getManagerInbox").RequireFeature(feature).RequireAuthenticatedUser();

@@ -10,6 +10,12 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { AbsencesDto } from '../models/absences-dto';
+import { DeadlinesDto } from '../models/deadlines-dto';
+import { getManagerAbsences } from '../fn/manager-cabinet/get-manager-absences';
+import { GetManagerAbsences$Params } from '../fn/manager-cabinet/get-manager-absences';
+import { getManagerDeadlines } from '../fn/manager-cabinet/get-manager-deadlines';
+import { GetManagerDeadlines$Params } from '../fn/manager-cabinet/get-manager-deadlines';
 import { getManagerInbox } from '../fn/manager-cabinet/get-manager-inbox';
 import { GetManagerInbox$Params } from '../fn/manager-cabinet/get-manager-inbox';
 import { getManagerNewcomers } from '../fn/manager-cabinet/get-manager-newcomers';
@@ -197,6 +203,60 @@ export class ManagerCabinetService extends BaseService {
     const resp = this.getManagerNewcomers$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<NewcomersDto>): NewcomersDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getManagerAbsences()` */
+  static readonly GetManagerAbsencesPath = '/api/v1/manager/absences';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getManagerAbsences()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getManagerAbsences$Response(params?: GetManagerAbsences$Params, context?: HttpContext): Observable<StrictHttpResponse<AbsencesDto>> {
+    const obs = getManagerAbsences(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getManagerAbsences$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getManagerAbsences(params?: GetManagerAbsences$Params, context?: HttpContext): Observable<AbsencesDto> {
+    const resp = this.getManagerAbsences$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AbsencesDto>): AbsencesDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getManagerDeadlines()` */
+  static readonly GetManagerDeadlinesPath = '/api/v1/manager/deadlines';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getManagerDeadlines()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getManagerDeadlines$Response(params?: GetManagerDeadlines$Params, context?: HttpContext): Observable<StrictHttpResponse<DeadlinesDto>> {
+    const obs = getManagerDeadlines(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getManagerDeadlines$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getManagerDeadlines(params?: GetManagerDeadlines$Params, context?: HttpContext): Observable<DeadlinesDto> {
+    const resp = this.getManagerDeadlines$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DeadlinesDto>): DeadlinesDto => r.body)
     );
   }
 

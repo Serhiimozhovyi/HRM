@@ -10,6 +10,8 @@ using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Onboarding;
 using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Org;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
@@ -223,5 +225,34 @@ public sealed class OnboardingRetentionJob(IFeatureToggles toggles, IOnboardingJ
         if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingModule.RetentionFeature.Key, ct)) return;
         var count = await jobs.PurgeCancelled(ct);
         if (count > 0) log.LogInformation("Знеособлено справ адаптації: {Count}", count);
+    }
+}
+
+/// <summary>
+/// Кожні 2 години за Києвом: відсутності через порт <c>IAbsenceSource</c> (адаптер з <c>Org:Absences:Adapter</c>; у Local і CI — заглушка з
+/// вигаданими даними). Тогл <c>org.absence-sync</c>. Один запуск — одна транзакція й один <c>import_run</c>; помилка адаптера лишає попередні дані.
+/// </summary>
+public sealed class AbsenceSyncJob(IFeatureToggles toggles, IAbsenceJobs jobs, ILogger<AbsenceSyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OrgModule.AbsenceSyncFeature.Key, ct)) return;
+        var result = await jobs.Sync(ct);
+        if (result.Ran) log.LogInformation("Відсутності синхронізовано: створено {Created}, оновлено {Updated}, видалено {Deleted}, помилок {Failed}",
+            result.Created, result.Updated, result.Deleted, result.Failed);
+        else if (result.Skipped is { } reason) log.LogWarning("Синхронізацію відсутностей пропущено: {Reason}", reason);
+    }
+}
+
+/// <summary>Щодня о 03:50: відсутності, що закінчились раніше за <c>org.absence-retention-months</c> (24 міс), видаляються. Працює, коли ввімкнено імпорт чи синхронізацію.</summary>
+public sealed class AbsenceRetentionJob(IFeatureToggles toggles, IAbsenceJobs jobs, ILogger<AbsenceRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OrgModule.AbsenceImportFeature.Key, ct) && !await toggles.IsEnabled(OrgModule.AbsenceSyncFeature.Key, ct)) return;
+        var count = await jobs.PurgeExpired(ct);
+        if (count > 0) log.LogInformation("Видалено відсутностей за строком зберігання: {Count}", count);
     }
 }

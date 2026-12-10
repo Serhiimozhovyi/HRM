@@ -77,8 +77,8 @@ public class FeatureAndPermissionRules
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/manager/", StringComparison.Ordinal) == true).ToList();
         endpoints.Select(e => e.RoutePattern.RawText!).Order().ToList().ShouldBe(
-            ["/api/v1/manager/inbox", "/api/v1/manager/newcomers", "/api/v1/manager/scope", "/api/v1/manager/staffing", "/api/v1/manager/summary",
-             "/api/v1/manager/team", "/api/v1/manager/vacancies"]);
+            ["/api/v1/manager/absences", "/api/v1/manager/deadlines", "/api/v1/manager/inbox", "/api/v1/manager/newcomers", "/api/v1/manager/scope",
+             "/api/v1/manager/staffing", "/api/v1/manager/summary", "/api/v1/manager/team", "/api/v1/manager/vacancies"]);
         foreach (var endpoint in endpoints)
         {
             endpoint.Metadata.GetMetadata<RequireFeatureMetadata>().ShouldNotBeNull($"{endpoint.RoutePattern.RawText}: немає тоглу manager-cabinet");
@@ -88,10 +88,31 @@ public class FeatureAndPermissionRules
             parameters.ShouldContain("departmentId", $"{path}: list-ендпоінт без параметра підрозділу (області)");
         }
         // Секції з правом-джерелом перевіряють і дозвіл кабінету, і дозвіл джерела.
-        foreach (var (path, source) in new[] { ("/api/v1/manager/vacancies", "recruiting.vacancy.read"), ("/api/v1/manager/newcomers", "onboarding.case.read") })
+        foreach (var (path, source) in new[]
+                 {
+                     ("/api/v1/manager/vacancies", "recruiting.vacancy.read"), ("/api/v1/manager/newcomers", "onboarding.case.read"),
+                     ("/api/v1/manager/absences", "manager.absence.read"), ("/api/v1/manager/deadlines", "manager.team.read")
+                 })
         {
             var filters = endpoints.Single(e => e.RoutePattern.RawText == path).Metadata.GetOrderedMetadata<RequirePermissionMetadata>().Select(m => m.Permission).ToList();
             filters.ShouldBe(["manager.cabinet.read", source]);
+        }
+    }
+
+    [Fact]
+    public void Absence_import_is_behind_its_toggle_and_the_import_permission()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/api/v1/org/absences/import");
+        endpoint.Metadata.GetMetadata<RequireFeatureMetadata>()!.Key.ShouldBe("org.absence-import");
+        endpoint.Metadata.GetMetadata<RequirePermissionMetadata>()!.Permission.ShouldBe("org.import");
+        // Секції зрізу 2 вимагають і тогл кабінету, і власний тогл відсутностей.
+        foreach (var path in new[] { "/api/v1/manager/absences", "/api/v1/manager/deadlines" })
+        {
+            var keys = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+                .Single(e => e.RoutePattern.RawText == path).Metadata.GetOrderedMetadata<RequireFeatureMetadata>().Select(m => m.Key).ToList();
+            keys.ShouldBe(["manager-cabinet", "manager-cabinet.absences"]);
         }
     }
 

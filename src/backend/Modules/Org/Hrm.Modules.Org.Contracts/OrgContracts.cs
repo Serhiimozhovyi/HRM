@@ -114,7 +114,28 @@ public sealed record TurnoverStats(
 /// Давність даних оргструктури області: найстаріший з останніх завершених імпортів за джерелами підрозділів області (MIN із
 /// MAX за джерелом). null, якщо хоч для одного джерела області імпорту не було. Назву джерела (файл, база 1С) не віддаємо.
 /// </summary>
-public sealed record DataFreshness(DateTimeOffset? ImportedAt);
+public sealed record DataFreshness(DateTimeOffset? ImportedAt)
+{
+    /// <summary>Чи був хоч один імпорт набору для джерел області (порожній стан без жодного імпорту відрізняється від «давність невідома»).</summary>
+    public bool HasAnyImport { get; init; }
+}
+
+/// <summary>Набір даних копії 1С: давність показуємо окремо для кожного (структура рідше, відсутності щодня).</summary>
+public enum OrgDataset
+{
+    Structure = 0,
+    Absences = 1
+}
+
+public enum EmploymentDeadlineKind
+{
+    ProbationEnd,
+    ContractEnd
+}
+
+/// <summary>Строк трудових відносин: кінець випробувального терміну чи строкового договору (без причин і оплати).</summary>
+public sealed record EmploymentDeadline(
+    Guid PersonId, string FullName, string DepartmentName, string PositionName, EmploymentDeadlineKind Kind, DateOnly Date);
 
 /// <summary>Усе, що кабінет рахує за активними трудовими відносинами, за один прохід по них: укомплектованість, чисельність і стаж.</summary>
 public sealed record OrgOverviewSnapshot(IReadOnlyList<StaffingRow> Staffing, int Headcount, TenureStats Tenure);
@@ -157,6 +178,17 @@ public interface IOrgOverview
     Task<TurnoverStats> GetTurnover(
         IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, int earlyLeaveDays, CancellationToken ct = default);
 
-    /// <summary><paramref name="departmentIds"/> = null — усі підрозділи.</summary>
-    Task<DataFreshness> GetDataFreshness(IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct = default);
+    /// <summary>
+    /// <paramref name="departmentIds"/> = null — усі підрозділи. <paramref name="dataset"/> — набір даних, давність якого потрібна
+    /// (імпорт <c>org.import_run</c> з цим набором за джерелами підрозділів).
+    /// </summary>
+    Task<DataFreshness> GetDataFreshness(
+        IReadOnlyCollection<Guid>? departmentIds, OrgDataset dataset = OrgDataset.Structure, CancellationToken ct = default);
+
+    /// <summary>
+    /// Кінець випробувального терміну й строкового договору в [<paramref name="from"/>, <paramref name="to"/>] для активних на
+    /// <paramref name="from"/> трудових відносин підрозділів. Сортування за датою, ПІБ.
+    /// </summary>
+    Task<IReadOnlyList<EmploymentDeadline>> ListEmploymentDeadlines(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, CancellationToken ct = default);
 }

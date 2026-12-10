@@ -9,6 +9,7 @@ using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
 using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Modules.Org.Application;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Domain;
 using Hrm.Modules.Org.Infrastructure;
 using Hrm.Modules.Access.Contracts;
@@ -70,10 +71,23 @@ internal static class LocalSeeder
         // Шапка кабінету показує дату імпорту за джерелами підрозділів області: сід-джерела теж мають запис про імпорт.
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), SampleSource, sp.GetRequiredService<TimeProvider>(), ct);
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), PoltavaSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
+        await SeedAbsences(sp, ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
+    }
+
+    /// <summary>
+    /// Відсутності сід-людей: один раз застосовує пакет заглушки (<c>Org:Absences:Adapter=stub</c>, джерело <c>Org:Absences:Source</c>), тож
+    /// кабінет керівника має дані одразу; далі їх оновлює джоба AbsenceSyncJob. Вигадані дані, лише Local.
+    /// </summary>
+    private static async Task SeedAbsences(IServiceProvider sp, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<OrgDbContext>();
+        var source = sp.GetRequiredService<IConfiguration>()["Org:Absences:Source"];
+        if (string.IsNullOrEmpty(source) || await db.ImportRuns.AnyAsync(r => r.Source == source && r.Dataset == ImportRun.Datasets.Absences, ct)) return;
+        await sp.GetRequiredService<IAbsenceJobs>().Sync(ct);
     }
 
     /// <summary>Вакансії й адаптація «Полтавського кластера»: автор заявок і керівник справ — «Керівник Тестовий», погоджує «Кадровик Тестовий».</summary>
@@ -196,7 +210,8 @@ internal static class LocalSeeder
     /// </summary>
     private static async Task EnsureImportRun(OrgDbContext db, string source, TimeProvider time, CancellationToken ct)
     {
-        if (!await db.Departments.AnyAsync(d => d.Source == source, ct) || await db.ImportRuns.AnyAsync(r => r.Source == source, ct)) return;
+        if (!await db.Departments.AnyAsync(d => d.Source == source, ct)
+            || await db.ImportRuns.AnyAsync(r => r.Source == source && r.Dataset == ImportRun.Datasets.Structure, ct)) return;
         var now = time.GetUtcNow();
         db.ImportRuns.Add(new ImportRun(Guid.CreateVersion7(), source, now, now, 0, 0));
         await db.SaveChangesAsync(ct);
