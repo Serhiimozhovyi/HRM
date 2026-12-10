@@ -145,6 +145,7 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<ExitBuilder>();
         services.AddScoped<ExitViews>();
         services.AddScoped<ExitInterviewWriter>();
+        services.AddScoped<ExitCaseWorker>();
         services.AddScoped<IFileAccessPolicy, ExitTaskFileAccessPolicy>();
         services.AddScoped<ILeaverContactDirectory, LeaverContactDirectory>();
         services.AddScoped<NewcomerLinker>();

@@ -1,4 +1,3 @@
-using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Files.Contracts;
@@ -7,6 +6,7 @@ using Hrm.Modules.Onboarding.Domain;
 using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Onboarding.Application;
@@ -17,7 +17,7 @@ namespace Hrm.Modules.Onboarding.Application;
 /// </summary>
 internal sealed partial class OnboardingJobs(
     OnboardingDbContext db, ISettings settings, IFeatureToggles toggles, IFutureEmployeeLookup futureEmployees,
-    IFileStore files, TimeProvider time, ILogger<OnboardingJobs> logger, IUserAccountLifecycle accounts, IEmployeeDirectory employees) : IOnboardingJobs
+    IFileStore files, TimeProvider time, ILogger<OnboardingJobs> logger, IServiceScopeFactory scopes) : IOnboardingJobs
 {
     private const int Batch = 100;
 

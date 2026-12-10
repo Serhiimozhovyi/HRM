@@ -110,8 +110,10 @@ internal sealed class OnboardingActionSource(
     }
 
     /// <summary>
-    /// Кадровику (область <c>offboarding.case.manage</c>): дата закінчення в Org розходиться з останнім днем (тогл звірки), не оформлено наказ,
-    /// коли до останнього дня ≤ 3 днів, або після останнього дня не проведено розрахунок. HRM в Org не пише: кадровик правильно виправляє дату в 1С.
+    /// Кадровику (область <c>offboarding.case.manage</c>): дата закінчення в Org розходиться з останнім днем (тогл звірки); у справі немає
+    /// облікового запису працівника; після останнього дня доступ до HRM треба вимкнути вручну (немає облікового запису, тогл
+    /// <c>offboarding.deactivate-account</c> вимкнено чи запис не знайдено в Access); не оформлено наказ, коли до останнього дня ≤ 3 днів; після
+    /// останнього дня не проведено розрахунок. HRM в Org не пише: кадровик правильно виправляє дату в 1С.
     /// </summary>
     private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ExitHrAttention(Guid me, DateOnly today, int max, CancellationToken ct)
     {
@@ -119,20 +121,28 @@ internal sealed class OnboardingActionSource(
         var manageScope = await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct);
         var ids = manageScope.DepartmentIds.ToList();
         var reconcile = await toggles.IsEnabled(OnboardingFeatureKeys.OrgReconcile, ct);
+        var deactivate = await toggles.IsEnabled(OnboardingFeatureKeys.DeactivateAccount, ct);
         var soon = today.AddDays(3);
         var query = db.ExitCases.AsNoTracking().Where(c => (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated)
                 && (c.LeaverUserId == null || c.LeaverUserId != me) && (manageScope.Unrestricted || ids.Contains(c.DepartmentId))
                 && ((reconcile && c.OrgEndDate != null && c.OrgEndDate != c.LastDay)
+                    || c.LeaverUserId == null
+                    || (c.Status == ExitStatuses.Separated && c.AccountDeactivatedAt == null && (!deactivate || c.AccountIssue != null))
                     || (c.OrderAckAt == null && c.LastDay <= soon)
                     || (c.Status == ExitStatuses.Separated && c.SettlementAckAt == null)))
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.LastDay < today, ct);
         var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
-        return (rows.Select(x => Make(OnboardingActionKinds.ExitHrAttention, x.Id,
-                reconcile && x.OrgEndDate is { } org && org != x.LastDay ? "Дата звільнення в Org розходиться з останнім днем"
-                : x.OrderAckAt is null ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим",
-                x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}")), total, overdue);
+        return (rows.Select(x =>
+        {
+            var manual = x.Status == ExitStatuses.Separated && x.AccountDeactivatedAt is null && (x.LeaverUserId is null || !deactivate || x.AccountIssue is not null);
+            var title = reconcile && x.OrgEndDate is { } org && org != x.LastDay ? "Дата звільнення в Org розходиться з останнім днем"
+                : manual ? "Вимкніть доступ до HRM вручну"
+                : x.LeaverUserId is null ? "Вкажіть обліковий запис працівника, що звільняється"
+                : x.OrderAckAt is null ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим";
+            return Make(OnboardingActionKinds.ExitHrAttention, x.Id, title, x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}");
+        }), total, overdue);
     }
 
     private static readonly (IEnumerable<PendingAction> Items, int Total, int Overdue) None = ([], 0, 0);

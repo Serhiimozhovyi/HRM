@@ -51,6 +51,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0012](adr/0012-allowed-libraries.md) | Лише дозвільні ліцензії; без MediatR, AutoMapper, PDFsharp | accepted |
 | [0013](adr/0013-bff-auth-scoped-tokens.md) | BFF з cookie для SPA; токени агентів на одну задачу | accepted |
 | [0014](adr/0014-psychology-isolation-in-process.md) | Психологія ізольована в Hrm.Web/Worker окремою роллю БД і ключем | accepted |
+| [0015](adr/0015-account-lifecycle-contract.md) | Обліковий запис HRM вимикає модуль-власник процесу через контракт Access; окремі коміти й наздоганяння | accepted |
 
 ## Рішення з безпеки (SDR)
 

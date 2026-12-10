@@ -4,6 +4,7 @@
 export interface CreateExitCaseRequest {
   employmentId: string;
   lastDay: string;
+  leaverUserId: (string | null);
   managerUserId: (string | null);
   noticeDate: (string | null);
   reasonCategory: (string | null);

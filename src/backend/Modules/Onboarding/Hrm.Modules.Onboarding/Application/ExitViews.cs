@@ -29,7 +29,7 @@ internal sealed class ExitViews(OnboardingDbContext db, IAccessDirectory directo
         var today = Kyiv.Today(time);
         var tasks = await db.ExitTasks.AsNoTracking().Where(t => t.CaseId == c.Id).ToListAsync(ct);
         tasks = tasks.OrderBy(t => Array.IndexOf(ExitPhases.All.ToArray(), t.Phase)).ThenBy(t => t.SortOrder).ThenBy(t => t.Id).ToList();
-        var users = await UserNames.Load(directory, tasks.SelectMany(t => new[] { t.AssigneeUserId, t.DoneBy }).Concat([c.ManagerUserId]), ct);
+        var users = await UserNames.Load(directory, tasks.SelectMany(t => new[] { t.AssigneeUserId, t.DoneBy }).Concat([c.ManagerUserId, c.LeaverUserId]), ct);
         var counted = tasks.Where(CaseViews.Counts).ToList();
         var canReason = await access.CanReadReason(c, ct);
         // Рекомендацію щодо повторного найму бачить і керівник, що її дав.
@@ -44,7 +44,8 @@ internal sealed class ExitViews(OnboardingDbContext db, IAccessDirectory directo
             c.AccountDeactivatedAt, c.OrgEndDate, ExitRules.OrgDateDiffers(c.OrgEndDate, c.LastDay), c.TemplateId,
             counted.Count(t => t.Status == TaskStatuses.Done), counted.Count, Steps(c, tasks), tasks.Select(t => CaseViews.ToDto(t, today, users)).ToList(),
             interviews, VersionOf(db, c), c.ManagerUserId is null, canManage, await access.CanEditPlan(c, ct), await access.CanApprove(c, ct),
-            canReason, await access.CanReadInterview(c, ct), c.ClosedAt);
+            canReason, await access.CanReadInterview(c, ct), c.ClosedAt, c.LeaverUserId,
+            c.LeaverUserId is { } l && users.TryGetValue(l, out var leaver) ? leaver.Name : null, c.AccountIssue);
     }
 
     /// <summary>5 кроків процесу: заява, підтвердження керівника, наказ, обхідний лист, розрахунок.</summary>

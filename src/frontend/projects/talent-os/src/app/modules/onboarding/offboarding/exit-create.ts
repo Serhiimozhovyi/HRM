@@ -78,6 +78,7 @@ import { OffboardingFeatures } from './offboarding-features';
             </select>
           </ui-form-field>
           <app-person-picker [label]="'offboarding.edit.manager' | transloco" [hint]="'offboarding.create.managerHint' | transloco" [(userId)]="managerUserId" />
+          <app-person-picker [label]="'offboarding.edit.leaver' | transloco" [hint]="'offboarding.create.leaverHint' | transloco" [(userId)]="leaverUserId" />
           <div class="row">
             <button uiButton variant="primary" type="submit" [disabled]="saving()" data-test="create-submit">{{ 'offboarding.create.submit' | transloco }}</button>
             <a uiButton variant="ghost" routerLink="/offboarding">{{ 'app.cancel' | transloco }}</a>
@@ -117,6 +118,7 @@ export class ExitCreate implements OnInit {
   protected readonly employmentsLoaded = signal(false);
   protected readonly employmentId = signal<string | null>(null);
   protected readonly managerUserId = signal<string | null>(null);
+  protected readonly leaverUserId = signal<string | null>(null);
   protected readonly categories = signal<string[]>([]);
   protected readonly saving = signal(false);
   private readonly submitted = signal(false);
@@ -173,6 +175,7 @@ export class ExitCreate implements OnInit {
     this.api.createExitCase({
       body: {
         employmentId, lastDay: v.lastDay, noticeDate: v.noticeDate || null, reasonCategory: v.reasonCategory || null, managerUserId: this.managerUserId(),
+        leaverUserId: this.leaverUserId(),
       },
     }).subscribe({
       next: (c) => { this.toast.success(this.i18n.translate('offboarding.create.done')); void this.router.navigate(['/offboarding', c.id]); },

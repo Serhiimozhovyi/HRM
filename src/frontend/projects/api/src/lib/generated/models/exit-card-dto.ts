@@ -6,6 +6,7 @@ import { ProcessStepDto } from '../models/process-step-dto';
 import { TaskDto } from '../models/task-dto';
 export interface ExitCardDto {
   accountDeactivatedAt: (string | null);
+  accountIssue: (string | null);
   canApprove: boolean;
   canEditPlan: boolean;
   canManage: boolean;
@@ -18,6 +19,8 @@ export interface ExitCardDto {
   interviews: Array<ExitInterviewStatusDto>;
   lastDay: string;
   leaverName: string;
+  leaverUserId: (string | null);
+  leaverUserName: (string | null);
   legalBasis: (string | null);
   managerConfirmedAt: (string | null);
   managerMissing: boolean;

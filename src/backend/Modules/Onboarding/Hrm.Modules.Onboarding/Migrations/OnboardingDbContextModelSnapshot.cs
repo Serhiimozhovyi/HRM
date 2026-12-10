@@ -593,6 +593,11 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("account_deactivated_by_case");
 
+                    b.Property<string>("AccountIssue")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("account_issue");
+
                     b.Property<string>("CancelReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")

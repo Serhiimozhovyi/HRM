@@ -49,6 +49,12 @@ describe('ExitPage', () => {
     expect(el.querySelector('[data-test="plan-chip"]')?.textContent).toContain('0/1');
   });
 
+  it('без облікового запису працівника чи з незнайденим записом картка просить вимкнути доступ вручну', async () => {
+    const { el } = await setup(() => of(exitCard({ canManage: true, leaverUserId: null, leaverUserName: null, accountIssue: 'user_not_found' })), HR);
+    expect(el.querySelector('[data-test="account-missing"]')?.textContent).toContain('вимкніть доступ вручну');
+    expect(el.querySelector('[data-test="account-issue"]')?.textContent).toContain('не знайдено');
+  });
+
   it('керівник: категорія видима, код причини й коментар — ні; може підтвердити, але не оформлює наказ', async () => {
     const { el } = await setup(() => of(exitCard({ canApprove: true, canEditPlan: true, canReadReason: false, reasonCode: null, legalBasis: null, reasonComment: null })), MANAGER);
     expect(el.querySelector('[data-test="reason"]')?.textContent).toContain('За власним бажанням');

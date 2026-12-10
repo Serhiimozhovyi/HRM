@@ -11,7 +11,8 @@ public sealed record ExitInterviewStatusDto(string FormCode, string Respondent, 
 
 /// <summary>
 /// Картка справи звільнення. Категорія причини видна всім, хто бачить справу; код, підстава, коментар і рекомендація щодо повторного найму —
-/// лише з <c>offboarding.reason.read</c> (керівнику — його власна рекомендація).
+/// лише з <c>offboarding.reason.read</c> (керівнику — його власна рекомендація). <see cref="LeaverUserId"/> — обліковий запис HRM працівника
+/// (null — не знайдено, кадровик вибирає вручну); <see cref="AccountIssue"/> — чому автоматичне вимкнення неможливе.
 /// </summary>
 public sealed record ExitCardDto(
     Guid Id, string Source, Guid? OnboardingCaseId, Guid? PersonId, string LeaverName, string PositionName, Guid DepartmentId,
@@ -20,7 +21,7 @@ public sealed record ExitCardDto(
     DateTimeOffset? OrderAckAt, DateTimeOffset? SettlementAckAt, DateTimeOffset? AccountDeactivatedAt, DateOnly? OrgEndDate, bool OrgDateDiffers,
     Guid TemplateId, int TasksDone, int TasksTotal, IReadOnlyList<ProcessStepDto> Steps, IReadOnlyList<TaskDto> Tasks,
     IReadOnlyList<ExitInterviewStatusDto> Interviews, uint Version, bool ManagerMissing, bool CanManage, bool CanEditPlan, bool CanApprove,
-    bool CanReadReason, bool CanReadInterview, DateTimeOffset? ClosedAt);
+    bool CanReadReason, bool CanReadInterview, DateTimeOffset? ClosedAt, Guid? LeaverUserId, string? LeaverUserName, string? AccountIssue);
 
 public sealed record ExitReasonDto(string Code, string Category, string Title);
 public sealed record ExitLegalBasisDto(string Code, string Title);

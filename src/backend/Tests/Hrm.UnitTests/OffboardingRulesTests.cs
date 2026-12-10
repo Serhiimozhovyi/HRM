@@ -1,6 +1,5 @@
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
-using Hrm.Platform.Analytics;
 using Hrm.Platform.Domain;
 using Shouldly;
 
@@ -143,52 +142,5 @@ public class OffboardingRulesTests
         open.AssigneeUserId.ShouldBe(manager);
         done.AssigneeKind.ShouldBe(AssigneeKinds.Leaver);
         it.AssigneeKind.ShouldBe(AssigneeKinds.Role);
-    }
-
-    // ---- Малі групи: ті самі випадки, що в Psychology (вони тепер на спільному Platform-хелпері) ----
-
-    private static readonly DateOnly Q1 = new(2027, 1, 1);
-
-    private sealed record Row(Guid Subject, DateOnly Day, string Cell);
-
-    private static IEnumerable<Row> Subjects(int count, DateOnly day, string cell = "voluntary") =>
-        Enumerable.Range(0, count).Select(_ => new Row(Guid.NewGuid(), day, cell));
-
-    private static SmallCellSuppression<Row> Rule(string period, DateOnly start) => new(period, start, 5, r => r.Subject, r => r.Day);
-
-    [Fact]
-    public void A_single_hidden_cell_hides_the_next_smallest_one_too()
-    {
-        var rows = Subjects(8, Q1.AddDays(3), "voluntary").Concat(Subjects(6, Q1.AddDays(4), "involuntary")).Concat(Subjects(2, Q1.AddDays(5), "mutual")).ToList();
-        var cells = Rule("month", Q1).Cells(rows, r => r.Cell);
-        cells["mutual"].Suppressed.ShouldBeTrue();
-        cells["involuntary"].Suppressed.ShouldBeTrue();
-        cells["voluntary"].Value.ShouldBe(8);
-    }
-
-    [Fact]
-    public void Two_hidden_cells_need_no_extra_suppression_and_a_quarter_minus_visible_months_is_hidden()
-    {
-        var two = Subjects(8, Q1.AddDays(3), "a").Concat(Subjects(2, Q1.AddDays(4), "b")).Concat(Subjects(1, Q1.AddDays(5), "c")).ToList();
-        var cells = Rule("month", Q1).Cells(two, r => r.Cell);
-        cells["a"].Value.ShouldBe(8);
-        cells["b"].Suppressed.ShouldBeTrue();
-        cells["c"].Suppressed.ShouldBeTrue();
-
-        var leaky = Subjects(6, Q1.AddDays(2)).Concat(Subjects(2, Q1.AddMonths(1).AddDays(2))).Concat(Subjects(6, Q1.AddMonths(2).AddDays(2))).ToList();
-        Rule("quarter", Q1).Hidden(leaky).ShouldBeTrue();
-        Rule("quarter", Q1).Hidden(Subjects(6, Q1.AddDays(2)).Concat(Subjects(7, Q1.AddMonths(2).AddDays(2))).ToList()).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Threshold_counts_distinct_subjects_not_rows_and_periods_are_calendar_aligned()
-    {
-        var one = Guid.NewGuid();
-        var rows = Enumerable.Range(0, 9).Select(_ => new Row(one, Q1, "x")).ToList();
-        Rule("month", Q1).Hidden(rows).ShouldBeTrue();
-        SmallCellSuppression.Suppressed(4, 5).ShouldBeTrue();
-        SmallCellSuppression.Suppressed(5, 5).ShouldBeFalse();
-        SmallCellSuppression.Period("quarter", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 4, 1), new DateOnly(2027, 7, 1)));
-        Should.Throw<AppException>(() => SmallCellSuppression.Period("week", Q1));
     }
 }

@@ -335,10 +335,16 @@ public sealed record LeaverContact(
 
 public sealed record LeaverTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);
 
+/// <summary>Виконавець відкритого пункту: <see cref="Kind"/> — <c>role</c> (тоді <see cref="Role"/>), <c>manager</c> чи <c>leaver</c>.</summary>
+public sealed record LeaverTaskAssignee(string Kind, string? Role, Guid? UserId);
+
 public interface ILeaverContactDirectory
 {
     /// <summary>Без перевірки прав: викликає лише підписник подій (Notifications).</summary>
     Task<LeaverContact?> Get(Guid caseId, CancellationToken ct = default);
 
     Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default);
+
+    /// <summary>Хто має відкриті пункти справи (роль чи користувач): «завтра останній день» отримують лише вони.</summary>
+    Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct = default);
 }

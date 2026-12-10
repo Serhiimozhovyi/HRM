@@ -34,7 +34,12 @@ internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverCo
 
     public Task<LeaverContact?> Contact(Guid caseId, CancellationToken ct) => contacts.Get(caseId, ct);
     public Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct) => contacts.GetTask(taskId, ct);
+    public Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct) => contacts.OpenAssignees(caseId, ct);
     public OnboardingNotifier Inner => notifier;
+
+    /// <summary>Користувачі ролі в підрозділі справи без самого працівника: він не отримує сповіщень про власне звільнення як HR, ІТ чи АГВ.</summary>
+    public async Task<List<UserRef>> Role(string role, LeaverContact c, CancellationToken ct) =>
+        (await notifier.Role(role, c.DepartmentId, ct)).Where(u => c.LeaverUserId is null || u.UserId != c.LeaverUserId).ToList();
 
     public static Dictionary<string, string> Model(LeaverContact c, string link, params (string Key, string Value)[] extra)
     {
@@ -51,7 +56,7 @@ internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverCo
         LeaverContact c, string kind, string? role, Guid? userId, string code, IReadOnlyDictionary<string, string> model, string dedupe, CancellationToken ct)
     {
         if (kind == AssigneeKinds.Role && role is not null)
-            await notifier.Send(await notifier.Role(role, c.DepartmentId, ct), code, model, dedupe, ct);
+            await notifier.Send(await Role(role, c, ct), code, model, dedupe, ct);
         else if (userId is { } id)
             await notifier.Send(await notifier.Users([id], ct), code, model, dedupe, ct);
     }
@@ -64,14 +69,19 @@ internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverCo
     };
 }
 
+/// <summary>Справу створено: кадровик і HRBP підрозділу та керівник справи (TDD, «Події»); сам працівник — ні.</summary>
 internal sealed class OffboardingCaseCreatedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
     : IIntegrationEventHandler<OffboardingCaseCreated>
 {
     public async Task Handle(OffboardingCaseCreated evt, CancellationToken ct)
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
-            await notifier.Inner.Send(await notifier.Inner.Role("hr_admin", evt.DepartmentId, ct), OffboardingNoticeCodes.CaseCreated,
+        {
+            var recipients = (await notifier.Role("hr_admin", c, ct)).Concat(await notifier.Role("hrbp", c, ct))
+                .Concat((await notifier.Inner.Users([c.ManagerUserId], ct)).Where(u => u.UserId != c.LeaverUserId));
+            await notifier.Inner.Send(recipients, OffboardingNoticeCodes.CaseCreated,
                 OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"), $"{OffboardingNoticeCodes.CaseCreated}:{evt.CaseId}", ct);
+        }
         await InboxSaver.Save(db, realtime, ct);
     }
 }
@@ -99,7 +109,7 @@ internal sealed class OffboardingApprovalRequestedHandler(NotificationsDbContext
         {
             var recipients = evt.ManagerUserId is { } manager
                 ? await notifier.Inner.Users([manager], ct)
-                : (await notifier.Inner.Role("hr_admin", evt.DepartmentId, ct)).ToList();
+                : await notifier.Role("hr_admin", c, ct);
             await notifier.Inner.Send(recipients, OffboardingNoticeCodes.ApprovalRequested,
                 OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}", ("task", task.Title)),
                 $"{OffboardingNoticeCodes.ApprovalRequested}:{evt.TaskId}" + (evt.Reminder ? ":reminder" : ""), ct);
@@ -131,7 +141,7 @@ internal sealed class OffboardingTaskOverdueHandler(NotificationsDbContext db, O
         {
             var due = OnboardingNotifier.Date(evt.DueDate);
             if (evt.Escalate)
-                await notifier.Inner.Send(await notifier.Inner.Role("hrbp", evt.DepartmentId, ct), OffboardingNoticeCodes.TaskEscalated,
+                await notifier.Inner.Send(await notifier.Role("hrbp", c, ct), OffboardingNoticeCodes.TaskEscalated,
                     OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}", ("task", task.Title), ("due_date", due)),
                     $"{OffboardingNoticeCodes.TaskEscalated}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct, email: false);
             else
@@ -156,7 +166,10 @@ internal sealed class OffboardingInterviewInvitedHandler(NotificationsDbContext 
     }
 }
 
-/// <summary>Завтра останній день: ІТ й АГВ підрозділу (їм призначено пункти доступів і майна).</summary>
+/// <summary>
+/// Завтра останній день: лише виконавці з відкритими пунктами справи — ролі (ІТ, АГВ, кадровик…) у підрозділі й призначені користувачі (керівник);
+/// працівник не отримує цього сповіщення ні як виконавець, ні як учасник ролі.
+/// </summary>
 internal sealed class OffboardingLastDayTomorrowHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
     : IIntegrationEventHandler<OffboardingLastDayTomorrow>
 {
@@ -164,7 +177,12 @@ internal sealed class OffboardingLastDayTomorrowHandler(NotificationsDbContext d
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
         {
-            var recipients = (await notifier.Inner.Role("it_admin", evt.DepartmentId, ct)).Concat(await notifier.Inner.Role("facilities", evt.DepartmentId, ct));
+            var assignees = await notifier.OpenAssignees(evt.CaseId, ct);
+            var recipients = new List<UserRef>();
+            foreach (var role in assignees.Where(a => a.Kind == AssigneeKinds.Role && a.Role is not null).Select(a => a.Role!).Distinct())
+                recipients.AddRange(await notifier.Role(role, c, ct));
+            recipients.AddRange((await notifier.Inner.Users(assignees.Where(a => a.Kind != AssigneeKinds.Role).Select(a => a.UserId), ct))
+                .Where(u => u.UserId != c.LeaverUserId));
             await notifier.Inner.Send(recipients, OffboardingNoticeCodes.LastDayTomorrow, OffboardingNotifier.Model(c, "/onboarding/tasks"),
                 $"{OffboardingNoticeCodes.LastDayTomorrow}:{evt.CaseId}:{c.LastDay:yyyy-MM-dd}", ct);
         }
@@ -178,7 +196,7 @@ internal sealed class OffboardingSeparatedHandler(NotificationsDbContext db, Off
     public async Task Handle(OffboardingSeparated evt, CancellationToken ct)
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
-            await notifier.Inner.Send(await notifier.Inner.Role("hr_admin", evt.DepartmentId, ct), OffboardingNoticeCodes.Separated,
+            await notifier.Inner.Send(await notifier.Role("hr_admin", c, ct), OffboardingNoticeCodes.Separated,
                 OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}", ("open_tasks", evt.OpenTasks.ToString())),
                 $"{OffboardingNoticeCodes.Separated}:{evt.CaseId}", ct);
         await InboxSaver.Save(db, realtime, ct);
@@ -204,8 +222,8 @@ internal sealed class OffboardingCaseCancelledHandler(NotificationsDbContext db,
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
         {
-            var recipients = (await notifier.Inner.Users([c.ManagerUserId], ct)).Concat(await notifier.Inner.Role("it_admin", evt.DepartmentId, ct))
-                .Concat(await notifier.Inner.Role("facilities", evt.DepartmentId, ct));
+            var recipients = (await notifier.Inner.Users([c.ManagerUserId], ct)).Concat(await notifier.Role("it_admin", c, ct))
+                .Concat(await notifier.Role("facilities", c, ct));
             await notifier.Inner.Send(recipients, OffboardingNoticeCodes.CaseCancelled, OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"),
                 $"{OffboardingNoticeCodes.CaseCancelled}:{evt.CaseId}", ct, email: false);
         }

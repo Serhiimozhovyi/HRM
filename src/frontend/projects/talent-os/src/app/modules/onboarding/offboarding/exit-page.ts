@@ -100,7 +100,9 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
             </dd>
             <dt>{{ 'offboarding.case.account' | transloco }}</dt>
             <dd>@if (c.accountDeactivatedAt) { <ui-status-badge tone="neutral" data-test="account-off">{{ 'offboarding.case.accountOff' | transloco: { date: (c.accountDeactivatedAt | kyivDate) } }}</ui-status-badge> }
-              @else { <span class="ui-mute">{{ 'offboarding.case.accountOn' | transloco }}</span> }</dd>
+              @else { <span class="ui-mute">{{ 'offboarding.case.accountOn' | transloco }}</span> }
+              @if (!c.leaverUserId) { <ui-status-badge tone="warn" data-test="account-missing">{{ 'offboarding.case.accountMissing' | transloco }}</ui-status-badge> }
+              @if (c.accountIssue) { <ui-status-badge tone="warn" data-test="account-issue">{{ 'offboarding.case.accountIssue' | transloco }}</ui-status-badge> }</dd>
           </dl>
         </section>
 

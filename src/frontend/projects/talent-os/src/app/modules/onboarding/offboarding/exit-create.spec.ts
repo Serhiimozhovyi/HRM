@@ -52,7 +52,7 @@ describe('ExitCreate', () => {
     set('[data-test="create-category"]', 'voluntary', 'change');
     submit();
     await fixture.whenStable();
-    expect(create).toHaveBeenCalledWith({ body: { employmentId: 'emp-1', lastDay: '2026-12-30', noticeDate: null, reasonCategory: 'voluntary', managerUserId: null } });
+    expect(create).toHaveBeenCalledWith({ body: { employmentId: 'emp-1', lastDay: '2026-12-30', noticeDate: null, reasonCategory: 'voluntary', managerUserId: null, leaverUserId: null } });
     expect(nav).toHaveBeenCalledWith(['/offboarding', 'e-new']);
   });
 });

@@ -39,10 +39,15 @@ internal sealed class GetExitFormHandler(OnboardingDbContext db, IFeatureToggles
     }
 }
 
-/// <summary>Збереження анкети звільнення: перевірка відповідей за шаблоном, створення чи правка (одна анкета кожної форми на справу).</summary>
+/// <summary>
+/// Збереження анкети звільнення: перевірка відповідей за шаблоном, створення чи правка (одна анкета кожної форми на справу). Правка — лише тим, хто
+/// подав анкету (автор або HRBP, що вніс відповіді: <c>entered_by</c>), і лише до кінця останнього дня за Києвом; інакше 409
+/// <c>interview_exists</c>, як для анкет точок адаптації. Одночасні перші подання тієї самої анкети — теж 409, а не 500.
+/// </summary>
 internal sealed class ExitInterviewWriter(OnboardingDbContext db, TimeProvider time)
 {
-    public async Task Save(ExitCase c, string formCode, Guid? author, Guid? enteredBy, string mode, bool declined, JsonElement answers, string? comment, CancellationToken ct)
+    public async Task Save(
+        ExitCase c, string formCode, Guid actor, Guid? author, Guid? enteredBy, string mode, bool declined, JsonElement answers, string? comment, CancellationToken ct)
     {
         var form = await db.Forms.AsNoTracking().Where(f => f.Code == formCode && f.Active).OrderByDescending(f => f.Version).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("form_not_found", "Анкету не знайдено.");
@@ -58,11 +63,21 @@ internal sealed class ExitInterviewWriter(OnboardingDbContext db, TimeProvider t
         else
         {
             if (existing.AnswersPurgedAt is not null) throw new AppException("interview_purged", "Відповіді вже видалено за строком зберігання.", 409);
+            var editor = existing.EnteredByUserId ?? existing.AuthorUserId;
+            if (editor != actor || Kyiv.Today(time) > c.LastDay)
+                throw new AppException("interview_exists", "Анкету вже подано; правка можлива лише тим, хто її подав, і до кінця останнього робочого дня.", 409);
             existing.Replace(mode, declined, raw, comment, now);
         }
         // Історія: лише факт, форма й режим; ні відповідей, ні коментаря.
-        ExitLog.Add(db, c.Id, "interview_submitted", enteredBy ?? author, now, new { formCode, mode, declined });
-        await db.SaveChangesAsync(ct);
+        ExitLog.Add(db, c.Id, existing is null ? "interview_submitted" : "interview_edited", actor, now, new { formCode, mode, declined });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            throw new AppException("interview_exists", "Анкету вже подано.", 409);
+        }
     }
 }
 
@@ -96,7 +111,7 @@ internal sealed class SubmitExitInterviewHandler(
         {
             if (!access.IsManager(c)) throw ExitAccess.NotFound();
             if (command.Declined) throw new AppException("validation", "Керівник відмовитися від анкети не може.");
-            await writer.Save(c, command.FormCode, me, null, ExitInterviewModes.SelfFilled, false, command.Answers, command.Comment, ct);
+            await writer.Save(c, command.FormCode, me, me, null, ExitInterviewModes.SelfFilled, false, command.Answers, command.Comment, ct);
         }
         else
         {
@@ -104,7 +119,7 @@ internal sealed class SubmitExitInterviewHandler(
             var mode = command.Mode ?? "";
             if (mode is not (ExitInterviewModes.Conversation or ExitInterviewModes.Paper))
                 throw new AppException("interview_mode_invalid", "Режим: conversation (зі слів) або paper (на папері).");
-            await writer.Save(c, command.FormCode, c.LeaverUserId, me, mode, command.Declined, command.Answers, command.Comment, ct);
+            await writer.Save(c, command.FormCode, me, c.LeaverUserId, me, mode, command.Declined, command.Answers, command.Comment, ct);
         }
         return await views.InterviewStatuses(c.Id, ct);
     }
@@ -122,7 +137,7 @@ internal sealed class SubmitMyExitInterviewHandler(
         var me = user.UserId ?? throw new ForbiddenException();
         var c = await db.ExitCases.FirstOrDefaultAsync(x => x.LeaverUserId == me && x.Status == ExitStatuses.InProgress, ct)
             ?? throw new NotFoundException("exit_case_not_found", "Справи звільнення немає.");
-        await writer.Save(c, ExitFormCodes.Leaver, me, null, ExitInterviewModes.SelfFilled, command.Declined, command.Answers, command.Comment, ct);
+        await writer.Save(c, ExitFormCodes.Leaver, me, me, null, ExitInterviewModes.SelfFilled, command.Declined, command.Answers, command.Comment, ct);
         return await mine.Handle(new GetMyExitQuery(), ct);
     }
 }
@@ -155,7 +170,13 @@ internal sealed record ExitRow(Guid CaseId, DateOnly LastDay, string Category, s
 
 /// <summary>
 /// Агрегати причин і анкет (БВ-12): область <c>offboarding.analytics.read</c>, поріг малих груп із Settings (не менше 5), додаткове приховування
-/// й віднімання періодів — спільний алгоритм <see cref="SmallCellSuppression{TRow}"/> (той самий, що в Psychology). Суб'єкт групи — справа.
+/// й віднімання періодів — платформний <see cref="SmallCellSuppression{TRow}"/>. Суб'єкт групи — справа. Захист від віднімання:
+/// <list type="bullet">
+/// <item>фільтр за підрозділом: доповнення (область мінус піддерево) теж має бути видимим — інакше ховається весь зріз, а клітинка ховається,
+/// коли мала її пара в доповненні;</item>
+/// <item>причини — окремим розрізом у кожній категорії (сума категорії видима), «причину не вказано» не показується й рахується невідомою;</item>
+/// <item>середні шкали — лише коли відповідей на питання не менше за поріг.</item>
+/// </list>
 /// </summary>
 public sealed record GetExitAnalyticsQuery(string? Period, DateOnly? From, Guid? DepartmentId) : IQuery<ExitAnalyticsDto>;
 
@@ -163,6 +184,9 @@ internal sealed class GetExitAnalyticsHandler(
     OnboardingDbContext db, IDataScope scope, IOrgDirectory org, ISettings settings, IFeatureToggles toggles, IAccessLog log, ICurrentUser user,
     TimeProvider time) : IQueryHandler<GetExitAnalyticsQuery, ExitAnalyticsDto>
 {
+    private const string NoReason = "";
+    private static readonly IReadOnlySet<string> Undisclosed = new HashSet<string> { NoReason };
+
     public async Task<ExitAnalyticsDto> Handle(GetExitAnalyticsQuery query, CancellationToken ct)
     {
         await ExitInterviewGuard.Enabled(toggles, ct);
@@ -178,47 +202,64 @@ internal sealed class GetExitAnalyticsHandler(
             var ids = allowed.DepartmentIds.ToList();
             cases = cases.Where(c => ids.Contains(c.DepartmentId));
         }
+        var all = await cases.Select(c => new { Row = new ExitRow(c.Id, c.LastDay, c.ReasonCategory!, c.ReasonCode), c.DepartmentId }).ToListAsync(ct);
+        var rows = all.Select(x => x.Row).ToList();
+        List<ExitRow>? complement = null;
         if (query.DepartmentId is { } department)
         {
             if (!allowed.Allows(department)) throw new NotFoundException("department_not_found", "Підрозділ не знайдено.");
-            var subtree = (await org.GetSubtree(department, ct)).ToList();
-            cases = cases.Where(c => subtree.Contains(c.DepartmentId));
+            var subtree = (await org.GetSubtree(department, ct)).ToHashSet();
+            rows = all.Where(x => subtree.Contains(x.DepartmentId)).Select(x => x.Row).ToList();
+            complement = all.Where(x => !subtree.Contains(x.DepartmentId)).Select(x => x.Row).ToList();
             // Звуження до підрозділу — окремий розріз; факт запиту журналюється (захист від підбору підрозділів).
             await log.Record("exit_analytics", department, AccessActions.View, ct);
         }
 
-        var rows = await cases.Select(c => new ExitRow(c.Id, c.LastDay, c.ReasonCategory!, c.ReasonCode)).ToListAsync(ct);
         var rule = new SmallCellSuppression<ExitRow>(period, start, min, r => r.CaseId, r => r.LastDay);
-        if (rows.Count == 0 || rule.Hidden(rows))
+        if (rows.Count == 0 || rule.Hidden(rows, complement))
             return new ExitAnalyticsDto(period, start, end, min, rows.Count > 0, null, null, null, null, null);
 
         static ExitAnalyticsCell Cell(SuppressedCell c) => new(c.Value, c.Suppressed);
-        var byCategory = rule.Cells(rows, r => r.Category).ToDictionary(x => x.Key, x => Cell(x.Value));
-        var byReason = user.Has(OffboardingPermissions.ReasonRead)
-            ? rule.Cells(rows.Where(r => r.Reason != null).ToList(), r => r.Reason!).ToDictionary(x => x.Key, x => Cell(x.Value))
-            : null;
+        var byCategory = rule.Cells(rows, r => r.Category, complement).ToDictionary(x => x.Key, x => Cell(x.Value));
+        Dictionary<string, ExitAnalyticsCell>? byReason = null;
+        if (user.Has(OffboardingPermissions.ReasonRead))
+        {
+            // Сума категорії видима, тож додаткове приховування рахується всередині категорії, а не по всіх причинах разом.
+            byReason = [];
+            foreach (var group in rows.GroupBy(r => r.Category))
+            {
+                var outside = complement?.Where(r => r.Category == group.Key).ToList();
+                foreach (var (code, cell) in rule.Cells(group.ToList(), r => r.Reason ?? NoReason, outside, Undisclosed))
+                    byReason[code] = byCategory[group.Key].Suppressed ? new ExitAnalyticsCell(null, true) : Cell(cell);
+            }
+        }
 
-        // Анкети працівників (без відмов і стертих): окрема група зі своїм порогом.
-        var ids2 = rows.Select(r => r.CaseId).ToList();
+        // Анкети працівників (без відмов і стертих): окрема група зі своїм порогом і своїм доповненням.
+        var byId = all.ToDictionary(x => x.Row.CaseId, x => x.Row);
+        var scopeIds = byId.Keys.ToList();
         var interviews = await db.ExitInterviews.AsNoTracking()
-            .Where(i => ids2.Contains(i.CaseId) && i.FormCode == ExitFormCodes.Leaver && !i.Declined && i.AnswersPurgedAt == null)
-            .Select(i => new { i.CaseId, i.AnswersJson, i.FormVersion }).ToListAsync(ct);
-        var byCase = rows.ToDictionary(r => r.CaseId);
-        var interviewRows = interviews.Select(i => byCase[i.CaseId]).ToList();
+            .Where(i => scopeIds.Contains(i.CaseId) && i.FormCode == ExitFormCodes.Leaver && !i.Declined && i.AnswersPurgedAt == null)
+            .Select(i => new { i.CaseId, i.AnswersJson }).ToListAsync(ct);
+        var inSlice = rows.ToDictionary(r => r.CaseId);
+        var sliceInterviews = interviews.Where(i => inSlice.ContainsKey(i.CaseId)).ToList();
+        var outsideInterviews = complement is null ? null : interviews.Where(i => !inSlice.ContainsKey(i.CaseId)).Select(i => byId[i.CaseId]).ToList();
         ExitAnalyticsCell? interviewCell = null;
         List<ExitScoreDto>? scores = null;
-        if (interviews.Count > 0)
+        if (sliceInterviews.Count > 0)
         {
-            var hidden = rule.Hidden(interviewRows);
-            interviewCell = hidden ? new ExitAnalyticsCell(null, true) : new ExitAnalyticsCell(interviews.Count, false);
+            var hidden = rule.Hidden(sliceInterviews.Select(i => inSlice[i.CaseId]).ToList(), outsideInterviews);
+            interviewCell = hidden ? new ExitAnalyticsCell(null, true) : new ExitAnalyticsCell(sliceInterviews.Count, false);
             if (!hidden)
             {
                 var form = await db.Forms.AsNoTracking().Where(f => f.Code == ExitFormCodes.Leaver && f.Active).OrderByDescending(f => f.Version).FirstOrDefaultAsync(ct);
                 scores = [];
                 foreach (var q in form?.Questions().Where(q => q.Type == QuestionTypes.Scale5) ?? [])
                 {
-                    var values = interviews.Select(i => Score(i.AnswersJson, q.Key)).Where(v => v is not null).Select(v => v!.Value).ToList();
-                    scores.Add(values.Count == 0 ? new ExitScoreDto(q.Key, q.Text, null, true) : new ExitScoreDto(q.Key, q.Text, Math.Round((decimal)values.Average(), 1), false));
+                    var values = sliceInterviews.Select(i => Score(i.AnswersJson, q.Key)).Where(v => v is not null).Select(v => v!.Value).ToList();
+                    // Середнє з малої кількості відповідей розкриває окремі оцінки: поріг діє й на кожне питання.
+                    scores.Add(SmallCellSuppression.Suppressed(values.Count, min)
+                        ? new ExitScoreDto(q.Key, q.Text, null, true)
+                        : new ExitScoreDto(q.Key, q.Text, Math.Round((decimal)values.Average(), 1), false));
                 }
             }
         }

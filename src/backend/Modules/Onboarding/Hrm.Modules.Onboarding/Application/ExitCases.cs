@@ -9,6 +9,7 @@ using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Hrm.Modules.Onboarding.Application;
@@ -54,10 +55,27 @@ internal sealed class GetExitReferenceHandler(OnboardingDbContext db) : IQueryHa
 
 public sealed record SearchExitPeopleQuery(string Query) : IQuery<IReadOnlyList<ExitPersonHitDto>>;
 
-internal sealed class SearchExitPeopleHandler(IEmployeeDirectory employees) : IQueryHandler<SearchExitPeopleQuery, IReadOnlyList<ExitPersonHitDto>>
+/// <summary>
+/// Пошук працівника для нової справи: лише особи, у яких є трудові відносини в підрозділах області <c>offboarding.case.manage</c>
+/// (чужий підрозділ не розкриває навіть ПІБ). Org — лише через контракт <see cref="IEmployeeDirectory"/>.
+/// </summary>
+internal sealed class SearchExitPeopleHandler(IEmployeeDirectory employees, IDataScope scope) : IQueryHandler<SearchExitPeopleQuery, IReadOnlyList<ExitPersonHitDto>>
 {
-    public async Task<IReadOnlyList<ExitPersonHitDto>> Handle(SearchExitPeopleQuery query, CancellationToken ct) =>
-        (await employees.Search(query.Query, 20, ct)).Select(h => new ExitPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+    private const int Limit = 20;
+
+    public async Task<IReadOnlyList<ExitPersonHitDto>> Handle(SearchExitPeopleQuery query, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct);
+        var hits = await employees.Search(query.Query, allowed.Unrestricted ? Limit : 50, ct);
+        var result = new List<ExitPersonHitDto>();
+        foreach (var h in hits)
+        {
+            if (result.Count == Limit) break;
+            if (!allowed.Unrestricted && !(await employees.GetEmployments(h.PersonId, ct)).Any(e => allowed.Allows(e.DepartmentId))) continue;
+            result.Add(new ExitPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName));
+        }
+        return result;
+    }
 }
 
 public sealed record ListExitEmploymentsQuery(Guid PersonId) : IQuery<IReadOnlyList<ExitEmploymentDto>>;
@@ -138,7 +156,9 @@ internal sealed class GetExitHistoryHandler(OnboardingDbContext db, ExitAccess a
 
 // ---- Створення ----
 
-public sealed record CreateExitCaseCommand(Guid EmploymentId, DateOnly LastDay, DateOnly? NoticeDate, string? ReasonCategory, Guid? ManagerUserId)
+/// <summary><paramref name="LeaverUserId"/> — обліковий запис працівника, якщо його не знайдено за особою Org (Q-33); перевіряється в Access.</summary>
+public sealed record CreateExitCaseCommand(
+    Guid EmploymentId, DateOnly LastDay, DateOnly? NoticeDate, string? ReasonCategory, Guid? ManagerUserId, Guid? LeaverUserId = null)
     : ICommand<ExitCardDto>;
 
 internal sealed class CreateExitCaseValidator : AbstractValidator<CreateExitCaseCommand>
@@ -172,7 +192,11 @@ internal sealed class CreateExitCaseHandler(
     private async Task<ExitCardDto> Build(EmploymentInfo employment, CreateExitCaseCommand command, CancellationToken ct)
     {
         var info = await employees.GetCard(employment.PersonId, ct);
-        var leaverUser = await directory.FindUserByEmployee(employment.PersonId, ct);
+        var leaverUser = command.LeaverUserId ?? await directory.FindUserByEmployee(employment.PersonId, ct);
+        // Власна справа звільнення кадровику «не існує», як і в інших діях (самодії заборонені).
+        if (leaverUser is { } self && self == user.UserId) throw new NotFoundException("employment_not_found", "Трудові відносини не знайдено.");
+        if (command.LeaverUserId is { } explicitLeaver && (await directory.GetUsers([explicitLeaver], ct)).Count == 0)
+            throw new AppException("user_not_found", "Користувача не знайдено.");
         var manager = command.ManagerUserId;
         if (manager is { } given)
         {
@@ -214,13 +238,15 @@ internal sealed class CreateExitFromOnboardingHandler(
 {
     public async Task<ExitCardDto> Handle(CreateExitFromOnboardingCommand command, CancellationToken ct)
     {
+        // Потрібні обидва повноваження кадровика в підрозділі справи: звільнення й адаптації (ендпоінт перевіряє обидва дозволи).
         var allowed = await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct);
+        var onboardingAllowed = await scope.DepartmentIds(OnboardingPermissions.CaseManage, ct);
         var source = await db.Cases.FirstOrDefaultAsync(x => x.Id == command.OnboardingCaseId, ct);
-        if (source is null || !allowed.Allows(source.DepartmentId)) throw CaseAccess.NotFound();
+        if (source is null || !allowed.Allows(source.DepartmentId) || !onboardingAllowed.Allows(source.DepartmentId)) throw CaseAccess.NotFound();
         if (source.NewcomerUserId is { } newcomer && newcomer == user.UserId) throw CaseAccess.NotFound();
 
-        // Ідемпотентність: справа вже створена.
-        var existing = await db.ExitCases.FirstOrDefaultAsync(x => x.OnboardingCaseId == source.Id, ct);
+        // Ідемпотентність: справа вже створена (скасовану не враховуємо — після скасування можна завести нову).
+        var existing = await db.ExitCases.FirstOrDefaultAsync(x => x.OnboardingCaseId == source.Id && x.Status != ExitStatuses.Cancelled, ct);
         if (existing is not null) return await views.Card(existing, ct);
 
         var decision = await Decisions.Latest(db, source.Id, ct);
@@ -256,11 +282,18 @@ internal sealed class CreateExitFromOnboardingHandler(
 
 // ---- Правка: останній день, повідомлення, керівник ----
 
-public sealed record UpdateExitCaseCommand(Guid Id, uint Version, DateOnly LastDay, DateOnly? NoticeDate, Guid? ManagerUserId) : ICommand<ExitCardDto>;
+/// <summary><paramref name="LeaverUserId"/>: null — не змінювати; інакше обліковий запис працівника (перевіряється в Access).</summary>
+public sealed record UpdateExitCaseCommand(Guid Id, uint Version, DateOnly LastDay, DateOnly? NoticeDate, Guid? ManagerUserId, Guid? LeaverUserId = null)
+    : ICommand<ExitCardDto>;
 
+/// <summary>
+/// Правка справи. Повернення в роботу після «звільнено» — два збереження: спершу справа (з перевіркою xmin), потім <c>Reactivate</c> в Access і
+/// окремим збереженням зняття позначки. Збій після першого збереження лишає справу «в роботі» з позначкою вимкнення, і джоба
+/// <c>offboarding-daily</c> довершує повернення; обліковий запис не буває ввімкненим, поки справа каже «вимкнено», лише навпаки й до наступного запуску.
+/// </summary>
 internal sealed class UpdateExitCaseHandler(
     OnboardingDbContext db, ExitAccess access, ExitViews views, IAccessDirectory directory, IUserAccountLifecycle accounts, ICurrentUser user,
-    ISettings settings, TimeProvider time) : ICommandHandler<UpdateExitCaseCommand, ExitCardDto>
+    ISettings settings, TimeProvider time, ILogger<UpdateExitCaseHandler> logger) : ICommandHandler<UpdateExitCaseCommand, ExitCardDto>
 {
     public async Task<ExitCardDto> Handle(UpdateExitCaseCommand command, CancellationToken ct)
     {
@@ -273,37 +306,65 @@ internal sealed class UpdateExitCaseHandler(
         if (command.ManagerUserId != c.ManagerUserId && command.ManagerUserId is { } manager)
         {
             if ((await directory.GetUsers([manager], ct)).Count == 0) throw new AppException("user_not_found", "Користувача не знайдено.");
-            if (manager == c.LeaverUserId) throw new AppException("manager_is_leaver", "Керівником справи не може бути сам працівник.");
+            if (manager == (command.LeaverUserId ?? c.LeaverUserId)) throw new AppException("manager_is_leaver", "Керівником справи не може бути сам працівник.");
+        }
+        var leaverChanged = command.LeaverUserId is { } newLeaver && newLeaver != c.LeaverUserId;
+        if (leaverChanged)
+        {
+            var leaver = command.LeaverUserId!.Value;
+            if (leaver == access.Me) throw new AppException("leaver_is_self", "Не можна вказати власний обліковий запис працівником, що звільняється.");
+            if ((await directory.GetUsers([leaver], ct)).Count == 0) throw new AppException("user_not_found", "Користувача не знайдено.");
+            if (leaver == command.ManagerUserId) throw new AppException("manager_is_leaver", "Керівником справи не може бути сам працівник.");
+            if (c.AccountDeactivatedAt is not null)
+                throw new AppException("exit_account_deactivated", "Обліковий запис цієї справи вже вимкнено: інший обліковий запис вказати не можна.", 409);
         }
 
         var lastDayChanged = c.SetLastDay(command.LastDay);
         var managerChanged = command.ManagerUserId != c.ManagerUserId;
         c.SetNoticeDate(command.NoticeDate);
         c.SetManager(command.ManagerUserId);
+        if (leaverChanged) c.SetLeaverUser(command.LeaverUserId);
         var tasks = await db.ExitTasks.Where(t => t.CaseId == c.Id).ToListAsync(ct);
         if (lastDayChanged)
             foreach (var task in tasks.Where(t => t.IsUnfinished)) task.Recalculate(c);
         if (managerChanged)
             foreach (var task in tasks.Where(t => t.IsUnfinished && t.AssigneeKind == AssigneeKinds.Manager)) task.SyncAssignee(c);
+        if (leaverChanged)
+            foreach (var task in tasks.Where(t => t.IsUnfinished && t.AssigneeKind == AssigneeKinds.Leaver)) task.SyncAssignee(c);
 
         // Останній день перенесли на майбутнє після переходу в «звільнено» — справа знову в роботі, а обліковий запис, вимкнений саме цією
         // справою, вмикається назад (чужий вимкнений обліковий запис не чіпаємо).
+        var reopened = false;
         if (c.Status == ExitStatuses.Separated)
         {
             var at = await OffboardingSettings.ReadDeactivateAt(settings, ct);
             if (!ExitRules.SeparationDue(c.LastDay, at, now, Kyiv.Zone) && c.Reopen())
             {
-                if (c.AccountDeactivatedByCase && c.LeaverUserId is { } leaver)
-                {
-                    var result = await accounts.Reactivate(leaver, ExitRulesHelper.AccountModule, c.Id.ToString(), ct);
-                    if (result is AccountLifecycleResult.Reactivated or AccountLifecycleResult.AlreadyActive) c.ClearAccountDeactivation();
-                }
-                else c.ClearAccountDeactivation();
+                reopened = true;
                 ExitLog.Add(db, c.Id, "reopened", user.UserId, now);
             }
         }
-        ExitLog.Add(db, c.Id, "updated", user.UserId, now, new { lastDay = c.LastDay, lastDayChanged, managerChanged });
+        ExitLog.Add(db, c.Id, "updated", user.UserId, now, new { lastDay = c.LastDay, lastDayChanged, managerChanged, leaverChanged });
         await db.SaveChangesAsync(ct);
+
+        if (reopened && c.AccountDeactivatedAt is not null)
+        {
+            try
+            {
+                if (c.AccountDeactivatedByCase && c.LeaverUserId is { } leaver)
+                    await accounts.Reactivate(leaver, ExitRulesHelper.AccountModule, c.Id.ToString(), ct);
+                c.ClearAccountDeactivation();
+                ExitLog.Add(db, c.Id, "account_reactivated", user.UserId, now);
+                await db.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Справу вже повернуто в роботу; обліковий запис увімкне (чи зніме позначку) наступний запуск offboarding-daily.
+                logger.LogWarning(ex, "Обліковий запис справи {CaseId} не ввімкнено одразу; довершить джоба", c.Id);
+                db.ChangeTracker.Clear();
+                c = await db.ExitCases.FirstAsync(x => x.Id == c.Id, ct);
+            }
+        }
         return await views.Card(c, ct);
     }
 }

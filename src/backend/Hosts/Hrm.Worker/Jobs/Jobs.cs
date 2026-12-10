@@ -205,8 +205,9 @@ public sealed class OnboardingDailyJob(IFeatureToggles toggles, IOnboardingJobs 
 }
 
 /// <summary>
-/// Щодня о 00:15 за Києвом: звільнення. Наступного дня після останнього робочого дня справа стає «звільнено», відкриті пункти працівника
-/// переходять до керівника, обліковий запис HRM вимикається (тогл offboarding.deactivate-account), знімок дати Org для звірки.
+/// Щогодини о :15 за Києвом: звільнення. З першим запуском не раніше (останній день + 1) о <c>offboarding.deactivate-at</c> (00:15) справа стає
+/// «звільнено», відкриті пункти працівника переходять до керівника, обліковий запис HRM вимикається (тогл offboarding.deactivate-account), знімок
+/// дати Org для звірки. Кожна справа — окремий скоуп; невдале вимкнення повторюється на наступному запуску.
 /// </summary>
 public sealed class OffboardingDailyJob(IFeatureToggles toggles, IOnboardingJobs jobs, ILogger<OffboardingDailyJob> log)
 {

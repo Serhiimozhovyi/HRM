@@ -28,7 +28,7 @@ export function exitCard(over: Partial<ExitCardDto> = {}): ExitCardDto {
       { number: 1, status: 'unknown', title: 'Заява працівника' }, { number: 2, status: 'pending', title: 'Підтвердження керівника' },
       { number: 3, status: 'pending', title: 'Наказ про звільнення' }, { number: 4, status: 'pending', title: 'Обхідний лист' }, { number: 5, status: 'pending', title: 'Розрахунок' },
     ], tasks: [exitTask()], interviews: interviews(), version: 1, managerMissing: false, canManage: false, canEditPlan: false, canApprove: false,
-    canReadReason: false, canReadInterview: false, closedAt: null, ...over,
+    canReadReason: false, canReadInterview: false, closedAt: null, leaverUserId: 'u-l', leaverUserName: 'Тестова Звільнена', accountIssue: null, ...over,
   } as ExitCardDto;
 }
 

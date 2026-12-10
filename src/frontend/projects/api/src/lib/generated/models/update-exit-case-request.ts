@@ -3,6 +3,7 @@
 
 export interface UpdateExitCaseRequest {
   lastDay: string;
+  leaverUserId: (string | null);
   managerUserId: (string | null);
   noticeDate: (string | null);
   version: (number | string);

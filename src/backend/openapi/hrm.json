@@ -9369,7 +9369,8 @@
           "lastDay",
           "noticeDate",
           "reasonCategory",
-          "managerUserId"
+          "managerUserId",
+          "leaverUserId"
         ],
         "type": "object",
         "properties": {
@@ -9395,6 +9396,13 @@
             ]
           },
           "managerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverUserId": {
             "type": [
               "null",
               "string"
@@ -10282,7 +10290,10 @@
           "canApprove",
           "canReadReason",
           "canReadInterview",
-          "closedAt"
+          "closedAt",
+          "leaverUserId",
+          "leaverUserName",
+          "accountIssue"
         ],
         "type": "object",
         "properties": {
@@ -10491,6 +10502,25 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "leaverUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "accountIssue": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17073,7 +17103,8 @@
           "version",
           "lastDay",
           "noticeDate",
-          "managerUserId"
+          "managerUserId",
+          "leaverUserId"
         ],
         "type": "object",
         "properties": {
@@ -17097,6 +17128,13 @@
             "format": "date"
           },
           "managerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverUserId": {
             "type": [
               "null",
               "string"

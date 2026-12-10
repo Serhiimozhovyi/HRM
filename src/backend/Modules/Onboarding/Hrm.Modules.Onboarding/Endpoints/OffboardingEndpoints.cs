@@ -6,8 +6,10 @@ using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Onboarding.Endpoints;
 
-public sealed record CreateExitCaseRequest(Guid EmploymentId, DateOnly LastDay, DateOnly? NoticeDate, string? ReasonCategory, Guid? ManagerUserId);
-public sealed record UpdateExitCaseRequest(uint Version, DateOnly LastDay, DateOnly? NoticeDate, Guid? ManagerUserId);
+/// <summary><c>leaverUserId</c> — обліковий запис працівника, якщо його не знайдено за особою Org (Q-33).</summary>
+public sealed record CreateExitCaseRequest(Guid EmploymentId, DateOnly LastDay, DateOnly? NoticeDate, string? ReasonCategory, Guid? ManagerUserId, Guid? LeaverUserId);
+/// <summary><c>leaverUserId</c>: null — не змінювати.</summary>
+public sealed record UpdateExitCaseRequest(uint Version, DateOnly LastDay, DateOnly? NoticeDate, Guid? ManagerUserId, Guid? LeaverUserId);
 public sealed record SetExitReasonRequest(string Category, string? Code, string? LegalBasis, string? Comment);
 public sealed record ConfirmExitRequest(string Rehire, string? Comment);
 public sealed record ExitAckRequest(Guid? FileId);
@@ -33,7 +35,7 @@ internal static class OffboardingEndpoints
 
         g.MapPost("/cases", async (CreateExitCaseRequest body, IDispatcher d, CancellationToken ct) =>
             {
-                var result = await d.Send(new CreateExitCaseCommand(body.EmploymentId, body.LastDay, body.NoticeDate, body.ReasonCategory, body.ManagerUserId), ct);
+                var result = await d.Send(new CreateExitCaseCommand(body.EmploymentId, body.LastDay, body.NoticeDate, body.ReasonCategory, body.ManagerUserId, body.LeaverUserId), ct);
                 return TypedResults.Created($"/api/v1/offboarding/cases/{result.Id}", result);
             })
             .WithName("createExitCase").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);
@@ -43,13 +45,14 @@ internal static class OffboardingEndpoints
                 var result = await d.Send(new CreateExitFromOnboardingCommand(onboardingCaseId), ct);
                 return TypedResults.Created($"/api/v1/offboarding/cases/{result.Id}", result);
             })
-            .WithName("createExitCaseFromOnboarding").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);
+            .WithName("createExitCaseFromOnboarding").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage)
+            .RequirePermission(OnboardingPermissions.CaseManage);
 
         g.MapGet("/cases/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetExitCaseQuery(id), ct))
             .WithName("getExitCase").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseRead);
 
         g.MapPut("/cases/{id:guid}", (Guid id, UpdateExitCaseRequest body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new UpdateExitCaseCommand(id, body.Version, body.LastDay, body.NoticeDate, body.ManagerUserId), ct))
+                d.Send(new UpdateExitCaseCommand(id, body.Version, body.LastDay, body.NoticeDate, body.ManagerUserId, body.LeaverUserId), ct))
             .WithName("updateExitCase").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);
 
         g.MapPut("/cases/{id:guid}/reason", (Guid id, SetExitReasonRequest body, IDispatcher d, CancellationToken ct) =>

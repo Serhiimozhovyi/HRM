@@ -219,7 +219,7 @@ public class ModuleGraphRules
     [Fact]
     public void Small_cell_suppression_lives_in_platform()
     {
-        // Спільний алгоритм порогу малих груп — у Platform: Psychology і Onboarding беруть його звідти, а не одне в одного.
+        // Спільний алгоритм порогу малих груп — у Platform: Onboarding бере його звідти, а не з Psychology (Psychology переходить окремим PR).
         typeof(Hrm.Platform.Analytics.SmallCellSuppression).Assembly.GetName().Name.ShouldBe("Hrm.Platform");
         Modules.All.Single(m => m.Name == "Onboarding").Implementation.GetTypes()
             .Where(t => t.Name.Contains("SmallCell", StringComparison.Ordinal) && t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true)

@@ -47,17 +47,37 @@ public sealed class SmallCellSuppression<TRow>(string period, DateOnly start, in
         return LeaksSubPeriod(rows);
     }
 
-    /// <summary>Клітинки розрізу з додатковим приховуванням: одна прихована клітинка тягне за собою наступну найменшу.</summary>
-    public Dictionary<string, SuppressedCell> Cells(IReadOnlyCollection<TRow> rows, Func<TRow, string> key)
+    /// <summary>
+    /// Те саме з доповненням: <paramref name="complement"/> — рядки тієї самої області поза показаним зрізом (напр. область мінус піддерево
+    /// вибраного підрозділу). Якщо доповнення непорожнє й приховане, зріз теж ховається: інакше доповнення = «без фільтра» − «з фільтром».
+    /// </summary>
+    public bool Hidden(IReadOnlyCollection<TRow> rows, IReadOnlyCollection<TRow>? complement) =>
+        Hidden(rows) || (rows.Count > 0 && complement is { Count: > 0 } && Hidden(complement));
+
+    /// <summary>
+    /// Клітинки розрізу з додатковим приховуванням: одна прихована клітинка тягне за собою наступну найменшу.
+    /// <paramref name="complement"/> — рядки поза зрізом (див. <see cref="Hidden(IReadOnlyCollection{TRow}, IReadOnlyCollection{TRow}?)"/>):
+    /// клітинка ховається й тоді, коли її пара в доповненні непорожня й прихована. <paramref name="undisclosed"/> — ключі, які ніколи не
+    /// показуються (напр. «причину не вказано»): їх немає у відповіді, а непорожня така група вже є другою невідомою, тож додаткове приховування
+    /// для однієї прихованої клітинки не потрібне.
+    /// </summary>
+    public Dictionary<string, SuppressedCell> Cells(
+        IReadOnlyCollection<TRow> rows, Func<TRow, string> key, IReadOnlyCollection<TRow>? complement = null, IReadOnlySet<string>? undisclosed = null)
     {
         var groups = rows.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList());
-        var hidden = groups.Where(g => Hidden(g.Value)).Select(g => g.Key).ToHashSet();
-        if (hidden.Count == 1 && groups.Count > 1)
+        var outside = complement?.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList()) ?? [];
+        bool Undisclosed(string k) => undisclosed?.Contains(k) == true;
+        var hidden = groups.Where(g => !Undisclosed(g.Key) && (Hidden(g.Value) || (outside.TryGetValue(g.Key, out var o) && Hidden(o))))
+            .Select(g => g.Key).ToHashSet();
+        var concealed = hidden.Count + groups.Keys.Count(Undisclosed);
+        var candidates = groups.Where(g => !hidden.Contains(g.Key) && !Undisclosed(g.Key)).ToList();
+        if (hidden.Count == 1 && concealed == 1 && candidates.Count > 0)
         {
-            var next = groups.Where(g => !hidden.Contains(g.Key)).OrderBy(g => g.Value.Select(subject).Distinct().Count()).ThenBy(g => g.Value.Count).First();
+            var next = candidates.OrderBy(g => g.Value.Select(subject).Distinct().Count()).ThenBy(g => g.Value.Count).First();
             hidden.Add(next.Key);
         }
-        return groups.ToDictionary(g => g.Key, g => hidden.Contains(g.Key) ? new SuppressedCell(null, true) : new SuppressedCell(g.Value.Count, false));
+        return groups.Where(g => !Undisclosed(g.Key))
+            .ToDictionary(g => g.Key, g => hidden.Contains(g.Key) ? new SuppressedCell(null, true) : new SuppressedCell(g.Value.Count, false));
     }
 
     private bool Small(IEnumerable<TRow> rows) => SmallCellSuppression.Suppressed(rows.Select(subject).Distinct().Count(), min);

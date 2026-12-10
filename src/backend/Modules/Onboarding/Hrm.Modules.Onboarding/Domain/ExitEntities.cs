@@ -12,6 +12,13 @@ public static class ExitSources
     public static readonly IReadOnlyList<string> All = [Manual, Probation];
 }
 
+/// <summary>Чому обліковий запис HRM не вимкнено автоматично: кадровик отримує вхідну дію «вимкніть доступ вручну».</summary>
+public static class ExitAccountIssues
+{
+    /// <summary>Обліковий запис, вказаний у справі, в Access не знайдено.</summary>
+    public const string UserNotFound = "user_not_found";
+}
+
 public static class ExitRehire
 {
     public const string Yes = "yes";
@@ -112,6 +119,9 @@ public sealed class ExitCase : Entity, ITaskCase
     public DateTimeOffset? AccountDeactivatedAt { get; private set; }
     public bool AccountDeactivatedByCase { get; private set; }
 
+    /// <summary>Автоматичне вимкнення неможливе (<see cref="ExitAccountIssues"/>); скидається, коли кадровик вказує інший обліковий запис.</summary>
+    public string? AccountIssue { get; private set; }
+
     /// <summary>Знімок <c>org.employment.end_date</c> для звірки; HRM в Org не пише (ADR-0008).</summary>
     public DateOnly? OrgEndDate { get; private set; }
 
@@ -168,7 +178,13 @@ public sealed class ExitCase : Entity, ITaskCase
 
     public void SetNoticeDate(DateOnly? date) => NoticeDate = date;
     public void SetManager(Guid? userId) => ManagerUserId = userId;
-    public void SetLeaverUser(Guid? userId) => LeaverUserId = userId;
+    /// <summary>Інший обліковий запис працівника: попередня проблема вимкнення вже не стосується справи.</summary>
+    public void SetLeaverUser(Guid? userId)
+    {
+        if (userId == LeaverUserId) return;
+        LeaverUserId = userId;
+        AccountIssue = null;
+    }
     public void SetTemplate(Guid templateId) => TemplateId = templateId;
 
     public void SetReason(string category, string? code, string? legalBasis, string? comment)
@@ -254,7 +270,10 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         AccountDeactivatedAt = now;
         AccountDeactivatedByCase = byCase;
+        AccountIssue = null;
     }
+
+    public void MarkAccountIssue(string issue) => AccountIssue = issue;
 
     public void ClearAccountDeactivation()
     {

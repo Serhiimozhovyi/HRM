@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Org.Domain;
 using Hrm.Platform.Security;
@@ -58,10 +59,10 @@ public partial class OnboardingTests
         };
     }
 
-    private async Task<ExitLeaver> NewExitLeaver(ExitWorld w, DateOnly? orgEnd = null)
+    private async Task<ExitLeaver> NewExitLeaver(ExitWorld w, DateOnly? orgEnd = null, StaffingUnit? unit = null)
     {
         var person = await w.Org.Person($"Звільненко{Guid.NewGuid():N}"[..14], "Тест");
-        var employment = await w.Org.Employ(person, w.Unit, Today().AddDays(-800), orgEnd);
+        var employment = await w.Org.Employ(person, unit ?? w.Unit, Today().AddDays(-800), orgEnd);
         var user = await fx.CreateUser("employee", ScopeKind.Own, null);
         await fx.Exec($"update access.\"user\" set employee_id = '{person.Id}' where id = '{user.Id}'");
         return new ExitLeaver(person, employment, user, fx.ClientFor(user));
@@ -94,14 +95,34 @@ public partial class OnboardingTests
         return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
     }
 
-    private async Task<int> ExitJob(DateTimeOffset? at = null)
+    /// <summary>Access, що падає для одного облікового запису (вигаданий збій мережі чи БД): решта викликів — справжні.</summary>
+    private sealed class FailingLifecycle(IUserAccountLifecycle inner, Guid failFor) : IUserAccountLifecycle
     {
-        var factory = at is null
+        public Task<AccountLifecycleResult> Deactivate(Guid userId, string module, string reference, CancellationToken ct = default) =>
+            userId == failFor ? throw new InvalidOperationException("Вигаданий збій Access") : inner.Deactivate(userId, module, reference, ct);
+
+        public Task<AccountLifecycleResult> Reactivate(Guid userId, string module, string reference, CancellationToken ct = default) =>
+            userId == failFor ? throw new InvalidOperationException("Вигаданий збій Access") : inner.Reactivate(userId, module, reference, ct);
+    }
+
+    private async Task<int> ExitJob(DateTimeOffset? at = null, Guid? failFor = null)
+    {
+        var factory = at is null && failFor is null
             ? fx.Factory
             : fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
             {
-                services.RemoveAll<TimeProvider>();
-                services.AddSingleton<TimeProvider>(new FixedTime(at.Value));
+                if (at is { } now)
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton<TimeProvider>(new FixedTime(now));
+                }
+                if (failFor is { } broken)
+                {
+                    var real = services.Last(d => d.ServiceType == typeof(IUserAccountLifecycle)).ImplementationType!;
+                    services.RemoveAll<IUserAccountLifecycle>();
+                    services.AddScoped(real);
+                    services.AddScoped<IUserAccountLifecycle>(sp => new FailingLifecycle((IUserAccountLifecycle)sp.GetRequiredService(real), broken));
+                }
             }));
         await using var scope = factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IOnboardingJobs>().RunOffboardingDaily();
@@ -427,7 +448,8 @@ public partial class OnboardingTests
         (await Count($"onboard.exit_case where id = '{id}' and status = 'separated' and account_deactivated_by_case")).ShouldBe(1);
         (await Count($"access.\"user\" where id = '{l.User.Id}' and not is_active and deactivated_by_module = 'Offboarding' and deactivation_ref = '{id}'")).ShouldBe(1);
         (await Count($"onboard.exit_case_event where case_id = '{id}' and kind = 'account_deactivated'")).ShouldBe(1);
-        (await l.Client.Get($"{ExitApi}/my")).IsSuccessStatusCode.ShouldBeFalse();
+        // Без облікового запису — без прав (тестова схема заголовків); справжню cookie-сесію (401) перевіряє окремий тест.
+        (await l.Client.Get($"{ExitApi}/my")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         // Другий запуск у ту ж добу нічого не змінює.
         (await ExitJob(KyivAt(last.AddDays(1), 8, 0))).ShouldBe(0);
@@ -681,6 +703,15 @@ public partial class OnboardingTests
         var again = await h.S.Hr.Read<JsonNode>(await h.S.Hr.Post($"{ExitApi}/cases/from-onboarding/{id}", new { }));
         again["id"]!.GetValue<Guid>().ShouldBe(created["id"]!.GetValue<Guid>());
         (await Count($"onboard.exit_case where onboarding_case_id = '{id}'")).ShouldBe(1);
+
+        // Скасовану справу ідемпотентність не повертає: після скасування заводиться нова.
+        (await h.S.Hr.Post($"{ExitApi}/cases/{created["id"]!.GetValue<Guid>()}/cancel", new { reason = "Вигадано: помилка" })).EnsureSuccessStatusCode();
+        var renewed = await h.S.Hr.Post($"{ExitApi}/cases/from-onboarding/{id}", new { });
+        renewed.StatusCode.ShouldBe(HttpStatusCode.Created, await renewed.Content.ReadAsStringAsync());
+        var renewedId = (await h.S.Hr.Read<JsonNode>(renewed))["id"]!.GetValue<Guid>();
+        renewedId.ShouldNotBe(created["id"]!.GetValue<Guid>());
+        (await h.S.Hr.Read<JsonNode>(await h.S.Hr.Post($"{ExitApi}/cases/from-onboarding/{id}", new { })))["id"]!.GetValue<Guid>().ShouldBe(renewedId);
+        (await Count($"onboard.exit_case where onboarding_case_id = '{id}' and status <> 'cancelled'")).ShouldBe(1);
     }
 
     // ---- Ретенція ----
@@ -701,7 +732,8 @@ public partial class OnboardingTests
         var cancelledId = cancelled["id"]!.GetValue<Guid>();
         (await w.Hr.Post($"{ExitApi}/cases/{cancelledId}/cancel", new { reason = "Вигадано" })).EnsureSuccessStatusCode();
 
-        await fx.Exec($"update onboard.exit_interview set submitted_at = now() - interval '2000 days' where case_id = '{keptId}'");
+        // Строк зберігання відповідей рахується від останнього дня, а не від подання анкети.
+        await fx.Exec($"update onboard.exit_case set last_day = last_day - 2000 where id = '{keptId}'");
         await fx.Exec($"update onboard.exit_case set cancelled_at = now() - interval '400 days' where id = '{cancelledId}'");
         await using (var scope = fx.Factory.Services.CreateAsyncScope())
             (await scope.ServiceProvider.GetRequiredService<IOnboardingJobs>().PurgeCancelled()).ShouldBeGreaterThanOrEqualTo(2);
