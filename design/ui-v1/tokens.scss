@@ -1,0 +1,49 @@
+// Токени v2 AgriChain HRM (прототип design/ui-v1). Джерело для src/frontend/projects/ui/src/styles/_tokens.scss.
+// Контраст перевірено: текст на фоні ≥ 4.5:1, межі контролів ≥ 3:1 (див. NOTES.md).
+:root{
+  /* нейтральні */
+  --ui-bg:#ffffff; --ui-bg-2:#fafafa; --ui-bg-3:#f4f4f5; --ui-bg-hover:#f4f4f5; --ui-bg-selected:#eef2ff;
+  --ui-line:#e4e4e7; --ui-line-2:#d4d4d8; --ui-line-control:#909099;
+  --ui-ink:#18181b; --ui-ink-2:#3f3f46; --ui-mute:#71717a; --ui-mute-2:#a1a1aa;
+  /* бренд і ШІ */
+  --ui-acc:#4f46e5; --ui-acc-hover:#4338ca; --ui-acc-2:#eef2ff; --ui-acc-3:#c7d2fe; --ui-acc-ink:#4338ca;
+  --ui-ai:#6d28d9; --ui-ai-2:#f5f3ff; --ui-ai-3:#ddd6fe;
+  /* статуси: *-ink — текст на *-2 (контраст ≥ 4.5:1) */
+  --ui-ok:#059669; --ui-ok-2:#ecfdf5; --ui-ok-ink:#047857;
+  --ui-warn:#d97706; --ui-warn-2:#fffbeb; --ui-warn-ink:#b45309;
+  --ui-bad:#dc2626; --ui-bad-2:#fef2f2; --ui-bad-ink:#b91c1c;
+  --ui-info:#0284c7; --ui-info-2:#f0f9ff; --ui-info-ink:#0369a1;
+  /* типографіка: розмір/рядок */
+  --ui-sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --ui-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --ui-fs-xs:12px; --ui-lh-xs:16px;
+  --ui-fs-sm:13px; --ui-lh-sm:20px;
+  --ui-fs-md:14px; --ui-lh-md:20px;
+  --ui-fs-lg:16px; --ui-lh-lg:24px;
+  --ui-fs-xl:20px; --ui-lh-xl:28px;
+  --ui-fs-2xl:24px; --ui-lh-2xl:32px;
+  --ui-fs-3xl:30px; --ui-lh-3xl:36px;
+  /* відступи (шкала 4) */
+  --ui-s-1:4px; --ui-s-2:8px; --ui-s-3:12px; --ui-s-4:16px; --ui-s-5:20px; --ui-s-6:24px; --ui-s-8:32px; --ui-s-10:40px; --ui-s-12:48px; --ui-s-16:64px;
+  /* контроли */
+  --ui-h-sm:28px; --ui-h-md:32px; --ui-h-lg:36px;
+  --ui-row-compact:36px; --ui-row:48px;
+  /* радіуси */
+  --ui-r-xs:4px; --ui-r-sm:6px; --ui-r:8px; --ui-r-lg:12px; --ui-r-full:999px;
+  /* підйоми */
+  --ui-shadow-1:0 1px 2px rgba(16,24,40,.06);
+  --ui-shadow-2:0 4px 12px rgba(16,24,40,.10), 0 1px 2px rgba(16,24,40,.06);
+  --ui-shadow-3:0 16px 40px rgba(16,24,40,.18), 0 2px 6px rgba(16,24,40,.08);
+  --ui-scrim:rgba(24,24,27,.32);
+  --ui-focus:0 0 0 2px var(--ui-bg), 0 0 0 4px var(--ui-acc);
+  /* рух */
+  --ui-dur-1:120ms; --ui-dur-2:180ms; --ui-dur-3:240ms; --ui-ease:cubic-bezier(.2,0,0,1);
+  /* шари */
+  --ui-z-sticky:100; --ui-z-pop:1000; --ui-z-drawer:1100; --ui-z-modal:1200; --ui-z-toast:1300;
+  /* макет */
+  --ui-nav-w:240px; --ui-nav-w-collapsed:56px; --ui-top-h:52px; --ui-page-px:24px;
+  --ui-form-max:880px; --ui-drawer-sm:480px; --ui-drawer-md:640px; --ui-drawer-lg:800px;
+  --ui-modal-sm:400px; --ui-modal-md:560px; --ui-modal-lg:720px;
+}
+@media (min-width:1600px){ :root{ --ui-page-px:32px; } }
+@media (prefers-reduced-motion:reduce){ :root{ --ui-dur-1:0ms; --ui-dur-2:0ms; --ui-dur-3:0ms; } }
