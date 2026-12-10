@@ -48,6 +48,11 @@ namespace Hrm.Modules.Audit.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("ai_task_id");
 
+                    b.Property<string>("Details")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("details");
+
                     b.Property<Guid>("EntityId")
                         .HasColumnType("uuid")
                         .HasColumnName("entity_id");

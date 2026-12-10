@@ -31,7 +31,7 @@ export function safeLink(link: string | null | undefined): string | null {
           <tr data-test="inbox-item" [attr.data-kind]="it.kind">
             <td>
               <strong>{{ kindLabel(it) }}</strong>
-              <div class="mute small">{{ 'manager.module.' + it.module.toLowerCase() | transloco }}</div>
+              <div class="mute small">{{ 'manager.module.' + moduleKey(it) | transloco }}</div>
             </td>
             <td>{{ it.subject }}</td>
             <td>{{ it.departmentName ?? '—' }}</td>
@@ -54,6 +54,9 @@ export class InboxItems {
   readonly items = input.required<readonly InboxItemDto[]>();
   protected readonly link = (it: InboxItemDto) => safeLink(it.link);
   private readonly i18n = inject(TranslocoService);
+  /** Кадрові строки, помилки даних і військовий облік мають власні назви: модуль HrAdmin у вхідних один, а вид дії різний. */
+  protected readonly moduleKey = (it: InboxItemDto) =>
+    it.kind.startsWith('hr-military.') ? 'militaryrecords' : it.kind.startsWith('hr-deadlines.') || it.kind.startsWith('hr-data.') ? 'hrcontrol' : it.module.toLowerCase();
   protected readonly kindLabel = (it: InboxItemDto) => (KIND_LABELS.has(it.kind) ? this.i18n.translate(`manager.kind.${it.kind}`) : it.title);
 }
 

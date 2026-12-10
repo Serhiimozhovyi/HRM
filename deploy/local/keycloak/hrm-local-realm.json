@@ -230,6 +230,38 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "username": "military",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Військовий облік",
+      "lastName": "Тестовий",
+      "email": "military@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "military-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "username": "militarylead",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Відповідальний ВО",
+      "lastName": "Тестовий",
+      "email": "militarylead@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "militarylead-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

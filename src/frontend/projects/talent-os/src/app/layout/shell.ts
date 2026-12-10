@@ -7,9 +7,11 @@ import { UiAppShell, UiIcon, UiNavGroup, UiNavItem } from 'ui';
 import { AuthService } from '../core/auth/auth.service';
 import { AiAvailability } from '../core/ai/ai-availability.service';
 import { PERMISSIONS } from '../core/permissions';
+import { CONTROL_PERMISSIONS } from '../modules/hr-control/control-common';
 import { RealtimeService } from '../core/realtime/realtime.service';
 import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
+import { ControlFeatures } from '../modules/hr-control/control-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
 import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboarding-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
@@ -45,6 +47,7 @@ export class Shell {
   private readonly onboarding = inject(OnboardingFeatures);
   private readonly offboarding = inject(OffboardingFeatures);
   private readonly hrRequests = inject(HrRequestsFeatures);
+  private readonly control = inject(ControlFeatures);
   protected readonly psych = inject(PsychFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
@@ -56,6 +59,7 @@ export class Shell {
     void this.onboarding.load();
     void this.offboarding.load();
     void this.hrRequests.load();
+    void this.control.load();
     void this.psych.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
     // Лічильник «Вхідні» оновлюється при зміні маршруту, без опитування.
@@ -105,7 +109,11 @@ export class Shell {
           ...slice('log-out', 'offboarding', '/offboarding', PERMISSIONS.offboardingCaseRead),
           ...(this.offboarding.hasMyExit() ? slice('log-out', 'myExit', '/my-exit', PERMISSIONS.offboardingMyExit) : []),
         ] : []),
-        off('file-text', 'events'), off('shield', 'military'),
+        off('file-text', 'events'),
+        ...(this.control.moduleOn() && CONTROL_PERMISSIONS.some((p) => this.auth.hasPermission(p))
+          ? [{ label: t('nav.items.hrControl'), icon: 'calendar' as const, link: '/hr-control' }] : []),
+        // Військовий облік бачать лише військово-облікові ролі.
+        ...slice('shield', 'military', '/military', PERMISSIONS.militaryRead),
       ]),
       g('people', [
         ...(this.manager.off() ? [] : slice('network', 'manager', '/manager', PERMISSIONS.managerCabinetRead)),

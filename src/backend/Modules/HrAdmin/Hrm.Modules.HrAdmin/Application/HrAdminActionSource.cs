@@ -23,6 +23,15 @@ public static class HrAdminActionKinds
 
     /// <summary>Запит на погодженні без жодного кандидата, що може його вирішити: потрібне призначення (HR-адміністратору).</summary>
     public const string Unrouted = "hr-requests.unrouted";
+
+    /// <summary>Строк трудових відносин, що закінчується (задача кадровику).</summary>
+    public const string DeadlineTask = "hr-deadlines.task";
+
+    /// <summary>Знахідка нічної перевірки даних (задача за дозволом правила).</summary>
+    public const string DataIssue = "hr-data.issue";
+
+    /// <summary>Задача військового обліку: назва нейтральна, без статусу, ПІБ і реквізитів.</summary>
+    public const string MilitaryTask = "hr-military.task";
 }
 
 /// <summary>
@@ -30,7 +39,8 @@ public static class HrAdminActionKinds
 /// номер, вид і підрозділ. Крок погодження ручного рушія показує Processes (<c>processes.approval</c>), тут його немає.
 /// </summary>
 internal sealed class HrAdminActionSource(
-    HrAdminDbContext db, RequestAccess access, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IAccessDirectory directory, TimeProvider time)
+    HrAdminDbContext db, RequestAccess access, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IAccessDirectory directory, TimeProvider time,
+    ControlAccess control, Hrm.Modules.Org.Contracts.IEmploymentFacts facts)
     : IPendingActionSource
 {
     private const int UnroutedCheckLimit = 50;
@@ -40,10 +50,16 @@ internal sealed class HrAdminActionSource(
     public async Task<PendingActionPage> ForCurrentUser(int max, CancellationToken ct)
     {
         if (user.UserId is not { } me || max <= 0) return PendingActionPage.Empty;
-        if (!await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) return PendingActionPage.Empty;
-        var s = await access.Scopes(ct);
         var today = Kyiv.Today(time);
         var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
+        if (await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) await RequestParts(parts, me, today, max, ct);
+        await ControlParts(parts, me, today, max, ct);
+        return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    private async Task RequestParts(List<(IEnumerable<PendingAction> Items, int Total, int Overdue)> parts, Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        var s = await access.Scopes(ct);
 
         // Запити, які користувач сам надіслав і від яких чекають відповіді.
         var mine = db.Requests.AsNoTracking().Where(r => r.InitiatorUserId == me && r.Awaiting == RequestAwaiting.Initiator
@@ -64,7 +80,64 @@ internal sealed class HrAdminActionSource(
         parts.Add(await Part(reply, HrAdminActionKinds.Reply, "Є відповідь на питання", s, today, max, ct));
 
         if (user.Has(HrAdminPermissionCodes.RequestHandle) && (s.Handle.Unrestricted || s.Handle.DepartmentIds.Count > 0)) parts.Add(await Unrouted(s, today, max, ct));
-        return PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>
+    /// Задачі зрізу «строки, військовий облік і перевірка даних» (TDD «Вхідні й задачі»): ті самі правила видимості, що й у списках задач. Лише назви
+    /// й підрозділ: ні ПІБ, ні статусу військового обліку. Взяту задачу бачить лише виконавець.
+    /// </summary>
+    private async Task ControlParts(List<(IEnumerable<PendingAction> Items, int Total, int Overdue)> parts, Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        var s = await control.Scopes(ct);
+        if (!s.Features.Deadlines && !s.Features.DataCheck && !s.Features.Military) return;
+        var fixDays = Math.Clamp(await settings.Get(HrControlSettings.FixDays, HrControlSettings.DefaultFixDays, ct), 1, 365);
+        var fixBefore = today.AddDays(-fixDays);
+
+        if (s.Features.Deadlines)
+        {
+            var q = control.HrTasks(s).AsNoTracking().Where(t => t.Area == ControlAreas.Deadline && t.Status == ControlTaskStatuses.Open && (t.AssigneeUserId == null || t.AssigneeUserId == me));
+            parts.Add(await ControlPart(q, HrAdminActionKinds.DeadlineTask, today, max, fixDays, fixBefore, ct));
+        }
+        if (s.Features.DataCheck)
+        {
+            var q = control.HrTasks(s).AsNoTracking().Where(t => t.Area == ControlAreas.Data && t.Status == ControlTaskStatuses.Open && (t.AssigneeUserId == null || t.AssigneeUserId == me));
+            parts.Add(await ControlPart(q, HrAdminActionKinds.DataIssue, today, max, fixDays, fixBefore, ct));
+        }
+        if (s.Features.Military)
+        {
+            var q = control.MilitaryTasks(s).AsNoTracking().Where(t => t.Status == ControlTaskStatuses.Open && (t.AssigneeUserId == null || t.AssigneeUserId == me));
+            parts.Add(await ControlPart(q, HrAdminActionKinds.MilitaryTask, today, max, fixDays, fixBefore, ct));
+        }
+    }
+
+    private async Task<(IEnumerable<PendingAction>, int, int)> ControlPart(
+        IQueryable<ControlTask> query, string kind, DateOnly today, int max, int fixDays, DateOnly fixBefore, CancellationToken ct)
+    {
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(t => t.DueOn != null ? t.DueOn < today : t.FirstSeenOn < fixBefore, ct);
+        var rows = await query.OrderBy(t => t.DueOn ?? t.FirstSeenOn).ThenBy(t => t.Id).Take(max)
+            .Select(t => new { t.Id, t.Kind, t.DepartmentId, t.DueOn, t.FirstSeenOn }).ToListAsync(ct);
+        var departments = await facts.GetDepartmentNames(rows.Where(r => r.DepartmentId != null).Select(r => r.DepartmentId!.Value).Distinct().ToList(), ct);
+        var items = rows.Select(r =>
+        {
+            var due = r.DueOn ?? r.FirstSeenOn.AddDays(fixDays);
+            var name = ControlTaskKinds.Name(r.Kind);
+            var (title, subject) = kind switch
+            {
+                HrAdminActionKinds.DeadlineTask => (DeadlineTitle(name, due, today), name),
+                HrAdminActionKinds.MilitaryTask => ($"Військовий облік: {ControlTaskKinds.NeutralMilitaryName(r.Kind)}", "Військовий облік"),
+                _ => ($"Дані 1С: {name}", name)
+            };
+            var link = kind == HrAdminActionKinds.MilitaryTask ? $"/military/tasks/{r.Id}" : $"/hr-control/tasks/{r.Id}";
+            return new PendingAction($"{kind}:{r.Id}", "HrAdmin", kind, title, subject, r.DepartmentId is { } d ? departments.GetValueOrDefault(d) : null, due, due < today, link);
+        });
+        return (items, total, overdue);
+    }
+
+    private static string DeadlineTitle(string kindName, DateOnly due, DateOnly today)
+    {
+        var days = due.DayNumber - today.DayNumber;
+        return days >= 0 ? $"Закінчується {kindName} · {days} дн" : $"Строк минув: {kindName} · {-days} дн";
     }
 
     private async Task<(IEnumerable<PendingAction>, int, int)> Part(

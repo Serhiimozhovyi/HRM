@@ -27,7 +27,7 @@ internal static partial class OrgEndpoints
             .WithName("listStaffingUnits")
             .RequirePermission(OrgPermissions.StaffingUnitRead);
 
-        g.MapPost("/import", async (IFormFile? file, string? source, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/import", async (IFormFile? file, string? source, bool? confirmDeletes, IDispatcher d, CancellationToken ct) =>
             {
                 if (file is null || file.Length == 0)
                     throw new AppException("org_import_no_file", "Додайте файл у полі «file».", 400);
@@ -39,7 +39,7 @@ internal static partial class OrgEndpoints
                 if (!SourcePattern().IsMatch(source))
                     throw new AppException("org_import_bad_source", "Джерело має вигляд file:<код> (латиниця, цифри, дефіс).", 400);
                 await using var stream = file.OpenReadStream();
-                return await d.Send(new ImportOrgCommand(stream, source), ct);
+                return await d.Send(new ImportOrgCommand(stream, source, confirmDeletes == true), ct);
             })
             .WithName("importOrg")
             .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxImportBytes })

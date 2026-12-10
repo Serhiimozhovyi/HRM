@@ -120,8 +120,10 @@ public class OrgImportTests(HrmFixture fx)
         var path = SampleFile.Path();
         if (Environment.GetEnvironmentVariable("GENERATE_SAMPLES") == "1")
         {
-            await File.WriteAllBytesAsync(path, OrgWorkbook.Sample());
+            await File.WriteAllBytesAsync(path, OrgWorkbook.Sample(forDeploy: true));
             await File.WriteAllBytesAsync(SampleFile.Path("absence-import.xlsx"), AbsenceWorkbook.Sample());
+            await File.WriteAllBytesAsync(SampleFile.Path("military.xlsx"), MilitaryWorkbook.Sample());
+            await File.WriteAllBytesAsync(SampleFile.Path("military.json"), MilitaryWorkbook.SampleJson());
         }
 
         File.Exists(path).ShouldBeTrue($"Немає {path}. Згенеруйте: GENERATE_SAMPLES=1 dotnet test");
@@ -130,9 +132,10 @@ public class OrgImportTests(HrmFixture fx)
 
         var report = await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source=file:sample-{tag}", await File.ReadAllBytesAsync(path), "org-import.xlsx"));
 
-        report["errors"]!.AsArray().ShouldBeEmpty();
-        report["sheets"]!.AsArray().Select(s => s!["sheet"]!.GetValue<string>()).ShouldBe(["departments", "positions", "staffing_units", "employees"]);
-        report["processed"]!.GetValue<int>().ShouldBe(6 + 5 + 9 + 7);
+        // Двоє працівників без дати прийому відхиляються навмисно: це зразок для правила «Немає дати прийому».
+        report["errors"]!.AsArray().Count.ShouldBe(2);
+        report["sheets"]!.AsArray().Select(s => s!["sheet"]!.GetValue<string>()).ShouldBe(["departments", "positions", "staffing_units", "employees", "employment_terms"]);
+        report["processed"]!.GetValue<int>().ShouldBe(6 + 5 + 9 + 7 + 4);
     }
 }
 

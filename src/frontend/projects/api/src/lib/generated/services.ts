@@ -15,6 +15,8 @@ export { RecruitingService } from './services/recruiting.service';
 export { PortalService } from './services/portal.service';
 export { PsychologyService } from './services/psychology.service';
 export { HrRequestsService } from './services/hr-requests.service';
+export { HrControlService } from './services/hr-control.service';
+export { MilitaryService } from './services/military.service';
 export { OffboardingService } from './services/offboarding.service';
 export { ManagerCabinetService } from './services/manager-cabinet.service';
 export { AgentService } from './services/agent.service';

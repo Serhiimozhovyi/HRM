@@ -186,6 +186,9 @@ public class HrRequestReviewTests(HrmFixture fixture) : HrRequestHarness(fixture
         public async Task<IReadOnlyList<UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default) =>
             (await inner.FindUsersByPermission(permission, departmentId, ct)).Where(u => allowed.Contains(u.UserId)).ToList();
 
+        public async Task<IReadOnlyList<UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default) =>
+            (await inner.FindUsersByPermissionInAllScope(permission, ct)).Where(u => allowed.Contains(u.UserId)).ToList();
+
         public Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) => inner.GetUsers(userIds, ct);
         public Task<IReadOnlyList<UserRef>> SearchUsers(string query, int take, CancellationToken ct = default) => inner.SearchUsers(query, take, ct);
         public Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) => inner.GetCreatedAt(userId, ct);

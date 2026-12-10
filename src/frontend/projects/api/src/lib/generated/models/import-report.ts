@@ -10,4 +10,5 @@ export interface ImportReport {
   processed?: (number | string);
   sheets: Array<SheetReport>;
   source: string;
+  termsDeleted?: (number | string);
 }

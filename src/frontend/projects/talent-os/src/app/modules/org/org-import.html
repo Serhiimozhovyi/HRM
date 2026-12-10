@@ -10,8 +10,17 @@
     <input [id]="f.controlId" type="file"
            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="pick($event)" />
   </ui-form-field>
+  <p class="ui-mute" data-test="terms-hint">{{ 'orgImport.termsHint' | transloco }}</p>
+  @if (needsConfirm()) {
+    <section class="confirm" role="alert" data-test="org-confirm">
+      <h2>{{ 'orgImport.confirmTitle' | transloco }}</h2>
+      <p>{{ 'orgImport.confirmText' | transloco }}</p>
+      <label class="check"><input type="checkbox" [checked]="confirmed()" (change)="toggleConfirm($event)" data-test="org-confirm-check" />
+        {{ 'orgImport.confirmCheck' | transloco }}</label>
+    </section>
+  }
   <div>
-    <button uiButton variant="primary" type="submit" [disabled]="uploading()">
+    <button uiButton variant="primary" type="submit" [disabled]="uploading() || (needsConfirm() && !confirmed())" data-test="org-upload">
       {{ (uploading() ? 'orgImport.uploading' : 'orgImport.upload') | transloco }}
     </button>
   </div>
@@ -23,6 +32,9 @@
     <div class="counts">
       <ui-status-badge tone="ok">{{ 'orgImport.created' | transloco }}: {{ created() }}</ui-status-badge>
       <ui-status-badge tone="accent">{{ 'orgImport.updated' | transloco }}: {{ updated() }}</ui-status-badge>
+      @if (termsDeleted() > 0) {
+        <ui-status-badge tone="neutral" data-test="terms-deleted">{{ 'orgImport.termsDeleted' | transloco }}: {{ termsDeleted() }}</ui-status-badge>
+      }
       <ui-status-badge [tone]="r.errors.length ? 'bad' : 'neutral'">
         {{ 'orgImport.errorsTitle' | transloco }}: {{ r.errors.length }}
       </ui-status-badge>

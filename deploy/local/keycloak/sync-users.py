@@ -2,11 +2,11 @@
 """Оновлює користувачів realm `hrm-local` у вже запущеному локальному Keycloak з keycloak/hrm-local-realm.json.
 
 Keycloak імпортує realm (`--import-realm`) лише при першому старті контейнера: користувачі, додані у файл пізніше
-(наприклад mentor, it, facilities, newcomer для адаптації, hrbp для кабінету керівника), у старому контейнері не з'являються. Скрипт робить
+(наприклад mentor, it, facilities, newcomer для адаптації, hrbp для кабінету керівника, military і militarylead для військового обліку), у старому контейнері не з'являються. Скрипт робить
 partial import з OVERWRITE: користувачі з файлу перестворюються з тими самими id, решта не чіпається.
 
 Лише для локального стенду: адмінка `admin` / `admin-local-dev` (див. deploy/local/README.md).
-Запуск: python3 deploy/local/keycloak/sync-users.py [--only mentor,it,facilities,newcomer,hrbp]
+Запуск: python3 deploy/local/keycloak/sync-users.py [--only mentor,it,facilities,newcomer,hrbp,military,militarylead]
 """
 import argparse
 import json

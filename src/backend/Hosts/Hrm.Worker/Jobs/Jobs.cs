@@ -313,3 +313,47 @@ public sealed class ProcessSyncJob(IProcessJobs jobs, ILogger<ProcessSyncJob> lo
         if (count > 0) log.LogInformation("Запусків оброблено (BPMS, ретенція): {Count}", count);
     }
 }
+
+/// <summary>Кожні 6 годин за Києвом: знімок військового обліку через адаптер з конфігурації (тогли hr-military і hr-military.sync; без адаптера — нічого).</summary>
+public sealed class HrMilitarySyncJob(IHrControlJobs jobs, ILogger<HrMilitarySyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1200)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunMilitarySync(ct);
+        if (count > 0) log.LogInformation("Змін у військовому обліку: {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 03:15 за Києвом: нічна перевірка даних (тогол hr-data-check перевіряє сама джоба).</summary>
+public sealed class HrDataCheckNightlyJob(IHrControlJobs jobs, ILogger<HrDataCheckNightlyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunDataCheck(false, ct);
+        if (count > 0) log.LogInformation("Нічна перевірка даних: змінено задач {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 06:30 за Києвом: кадрові строки, строки бронювання, військові події й ранковий дайджест.</summary>
+public sealed class HrDeadlinesDailyJob(IHrControlJobs jobs, ILogger<HrDeadlinesDailyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunDeadlines(ct);
+        if (count > 0) log.LogInformation("Строки й задачі: змін {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 04:10 за Києвом: ретенція задач, строків, військового обліку й журналів (працює й з вимкненими тоглами).</summary>
+public sealed class HrControlRetentionJob(IHrControlJobs jobs, ILogger<HrControlRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunRetention(ct);
+        if (count > 0) log.LogInformation("Ретенція контролю: видалено {Count}", count);
+    }
+}

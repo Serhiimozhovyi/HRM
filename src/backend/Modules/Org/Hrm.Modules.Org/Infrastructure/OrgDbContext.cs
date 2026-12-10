@@ -16,13 +16,16 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
     public DbSet<ImportRun> ImportRuns => Set<ImportRun>();
     public DbSet<Absence> Absences => Set<Absence>();
     public DbSet<VacationBalance> VacationBalances => Set<VacationBalance>();
+    public DbSet<EmploymentTerm> EmploymentTerms => Set<EmploymentTerm>();
+    public DbSet<ImportRejection> ImportRejections => Set<ImportRejection>();
 
     /// <summary>
     /// Відсутності й залишки замінюються пакетами (до 100 тис. рядків) і стосуються здоров'я (лікарняні): рядкового журналу змін
-    /// немає, підсумок імпорту (кількості, помилки без даних) пише <c>AbsenceBatchApplier</c>.
+    /// немає, підсумок імпорту (кількості, помилки без даних) пише <c>AbsenceBatchApplier</c>. Строкові умови й відмови імпорту (без сум і
+    /// значень полів) теж оновлюються пакетом файлу оргструктури: їхній підсумок — у звіті й журналі імпорту, а не в <c>change_log</c>.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (Absence or VacationBalance);
+        entry.Entity is not (Absence or VacationBalance or EmploymentTerm or ImportRejection);
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -100,6 +103,27 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.HasIndex(x => x.Source);
         });
 
+        modelBuilder.Entity<EmploymentTerm>(b =>
+        {
+            b.ToTable("employment_term");
+            b.Property(x => x.Kind).HasMaxLength(32);
+            b.HasOne<Employment>().WithMany().HasForeignKey(x => x.EmploymentId);
+            b.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId);
+            b.HasIndex(x => x.EmploymentId);
+            b.HasIndex(x => x.EndDate);
+        });
+        modelBuilder.Entity<ImportRejection>(b =>
+        {
+            b.ToTable("import_rejection");
+            b.Property(x => x.Source).HasMaxLength(200);
+            b.Property(x => x.Dataset).HasMaxLength(20);
+            b.Property(x => x.Sheet).HasMaxLength(40);
+            b.Property(x => x.ExtRef).HasMaxLength(100);
+            b.Property(x => x.StaffingUnitExtRef).HasMaxLength(100);
+            b.Property(x => x.Code).HasMaxLength(32);
+            b.HasIndex(x => new { x.Source, x.Dataset });
+        });
+
         modelBuilder.Entity<ImportRun>(b =>
         {
             b.ToTable("import_run");
@@ -108,7 +132,7 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.HasIndex(x => x.FinishedAt);
         });
 
-        foreach (var type in new[] { typeof(Enterprise), typeof(Department), typeof(Position), typeof(StaffingUnit), typeof(Person), typeof(Employment), typeof(Absence) })
+        foreach (var type in new[] { typeof(Enterprise), typeof(Department), typeof(Position), typeof(StaffingUnit), typeof(Person), typeof(Employment), typeof(Absence), typeof(EmploymentTerm) })
         {
             var b = modelBuilder.Entity(type);
             b.Property(nameof(ExternalEntity.Source)).HasMaxLength(200);

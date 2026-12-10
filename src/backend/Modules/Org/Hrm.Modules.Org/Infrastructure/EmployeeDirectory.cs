@@ -51,6 +51,46 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
     public async Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default) =>
         await Employments(e => e.Id == employmentId).FirstOrDefaultAsync(ct);
 
+    public async Task<IReadOnlyList<PersonRef>> FindPersonsByExtRef(string source, IReadOnlyCollection<string> extRefs, CancellationToken ct = default)
+    {
+        var refs = extRefs.Where(r => r.Length > 0).Distinct().ToList();
+        if (refs.Count == 0) return [];
+        return await db.People.AsNoTracking().Where(p => p.Source == source && refs.Contains(p.ExtRef))
+            .Select(p => new PersonRef(p.ExtRef, p.Id)).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<PersonRefWithId>> ListPersonRefs(string source, Guid? afterPersonId, int take, CancellationToken ct = default)
+    {
+        var query = db.People.AsNoTracking().Where(p => p.Source == source);
+        if (afterPersonId is { } after) query = query.Where(p => p.Id.CompareTo(after) > 0);
+        return await query.OrderBy(p => p.Id).Take(take).Select(p => new PersonRefWithId(p.Id, p.ExtRef)).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<EmployeeCard>> GetCards(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default)
+    {
+        var ids = personIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var people = await db.People.AsNoTracking().Where(p => ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.LastName, p.FirstName, p.MiddleName }).ToListAsync(ct);
+        var placements = (await (
+            from e in db.Employments.AsNoTracking()
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            join d in db.Departments on s.DepartmentId equals d.Id
+            join en in db.Enterprises on d.EnterpriseId equals en.Id
+            join pos in db.Positions on s.PositionId equals pos.Id
+            where ids.Contains(e.PersonId) && (e.EndDate == null || e.EndDate >= today)
+            select new { e.PersonId, e.StartDate, EnterpriseId = en.Id, Enterprise = en.Name, Department = d.Name, Position = pos.Name }).ToListAsync(ct))
+            .GroupBy(x => x.PersonId).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.StartDate).First());
+        return people.Select(p =>
+        {
+            var name = string.Join(' ', new[] { p.LastName, p.FirstName, p.MiddleName }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            return placements.TryGetValue(p.Id, out var org)
+                ? new EmployeeCard(p.Id, name, org.EnterpriseId, org.Enterprise, org.Department, org.Position)
+                : new EmployeeCard(p.Id, name, null, null, null, null);
+        }).ToList();
+    }
+
     private IQueryable<EmploymentInfo> Employments(System.Linq.Expressions.Expression<Func<Hrm.Modules.Org.Domain.Employment, bool>> filter) =>
         from e in db.Employments.AsNoTracking().Where(filter)
         join s in db.StaffingUnits on e.StaffingUnitId equals s.Id

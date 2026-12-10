@@ -4,7 +4,9 @@ using ClosedXML.Excel;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Domain;
 using Hrm.Modules.Org.Infrastructure;
+using Hrm.Modules.Org.Application.Absences;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Persistence;
 using Hrm.Platform.Security;
@@ -12,19 +14,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Org.Application;
 
-public sealed record ImportError(string Sheet, int Row, string Message);
+/// <summary>Помилка рядка імпорту. <see cref="Code"/> — код причини відхилення (<see cref="RejectionCodes"/>), якщо рядок відхилено; текст не змінюється.</summary>
+public sealed record ImportError(string Sheet, int Row, string Message)
+{
+    public string? Code { get; init; }
+}
 
 public sealed record SheetReport(string Sheet, int Created, int Updated, int Failed);
 
-public sealed record ImportReport(Guid ImportId, string Source, IReadOnlyList<SheetReport> Sheets, IReadOnlyList<ImportError> Errors)
+public sealed record ImportReport(Guid ImportId, string Source, IReadOnlyList<SheetReport> Sheets, IReadOnlyList<ImportError> Errors, int TermsDeleted = 0)
 {
     public int Processed => Sheets.Sum(s => s.Created + s.Updated);
     public int Failed => Errors.Count;
 }
 
-public sealed record ImportOrgCommand(Stream File, string Source) : ICommand<ImportReport>;
+public sealed record ImportOrgCommand(Stream File, string Source, bool ConfirmDeletes = false) : ICommand<ImportReport>;
 
-internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurrentUser user, ICorrelation correlation)
+internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurrentUser user, ICorrelation correlation, ISettings settings)
     : ICommandHandler<ImportOrgCommand, ImportReport>
 {
     private const string DefaultEnterprise = "Основне підприємство";
@@ -39,6 +45,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
 
     private readonly List<ImportError> _errors = [];
     private readonly List<SheetReport> _sheets = [];
+    private readonly List<ImportRejection> _rejections = [];
+    private Guid _importId;
 
     public async Task<ImportReport> Handle(ImportOrgCommand command, CancellationToken ct)
     {
@@ -59,10 +67,13 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         {
             _errors.Clear();
             _sheets.Clear();
+            _rejections.Clear();
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var source = command.Source;
+            _source = source;
             var importId = Guid.CreateVersion7();
+            _importId = importId;
             var startedAt = time.GetUtcNow();
 
             var enterprises = await db.Enterprises.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
@@ -76,8 +87,12 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             await ImportPositions(workbook, source, positions, ct);
             await ImportUnits(workbook, source, departments, positions, units, ct);
             await ImportEmployees(workbook, source, units, people, employments, departments, ct);
+            var termsDeleted = workbook.TryGetWorksheet("employment_terms", out var termsSheet)
+                ? await ImportTerms(termsSheet, source, employments, command.ConfirmDeletes, ct)
+                : 0;
+            await ReplaceRejections(source, ct);
 
-            var report = new ImportReport(importId, source, _sheets, _errors);
+            var report = new ImportReport(importId, source, _sheets, _errors, termsDeleted);
             db.ImportRuns.Add(new ImportRun(importId, source, startedAt, time.GetUtcNow(), report.Processed, report.Failed));
             db.AuditEntries.Add(new AuditEntry
             {
@@ -86,7 +101,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
                 EntityType = "OrgImport",
                 EntityId = importId,
                 Action = "import",
-                Changes = JsonSerializer.Serialize(new { report.Source, report.Sheets, report.Errors }),
+                Changes = JsonSerializer.Serialize(new { report.Source, report.Sheets, report.Errors, report.TermsDeleted }),
                 UserId = user.UserId?.ToString() ?? "system",
                 OccurredAt = time.GetUtcNow(),
                 CorrelationId = correlation.Id
@@ -194,9 +209,9 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         {
             if (row["ext_ref"].Length == 0) { Fail("staffing_units", row, "Потрібен ext_ref.", ref failed); continue; }
             if (!departments.TryGetValue(row["department_ext_ref"], out var department))
-            { Fail("staffing_units", row, $"Підрозділ {row["department_ext_ref"]} не знайдено.", ref failed); continue; }
+            { Fail("staffing_units", row, $"Підрозділ {row["department_ext_ref"]} не знайдено.", ref failed, RejectionCodes.Other); continue; }
             if (!positions.TryGetValue(row["position_ext_ref"], out var position))
-            { Fail("staffing_units", row, $"Посаду {row["position_ext_ref"]} не знайдено.", ref failed); continue; }
+            { Fail("staffing_units", row, $"Посаду {row["position_ext_ref"]} не знайдено.", ref failed, RejectionCodes.Other); continue; }
             if (!TryDecimal(row["rate"], 1m, out var rate) || rate <= 0)
             { Fail("staffing_units", row, "Кількість ставок (rate) має бути додатним числом.", ref failed); continue; }
             if (!TryDecimal(row["salary"], null, out var salary) || salary < 0)
@@ -225,23 +240,24 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         {
             var extRef = row["ext_ref"];
             if (extRef.Length == 0 || row["last_name"].Length == 0 || row["first_name"].Length == 0)
-            { Fail("employees", row, "Потрібні ext_ref, last_name і first_name.", ref failed); continue; }
+            { Fail("employees", row, "Потрібні ext_ref, last_name і first_name.", ref failed, RejectionCodes.MissingName); continue; }
             if (!units.TryGetValue(row["staffing_unit_ext_ref"], out var unit))
-            { Fail("employees", row, $"Штатну одиницю {row["staffing_unit_ext_ref"]} не знайдено.", ref failed); continue; }
+            { Fail("employees", row, $"Штатну одиницю {row["staffing_unit_ext_ref"]} не знайдено.", ref failed, RejectionCodes.UnitNotFound); continue; }
             if (!TryDecimal(row["fte"], 1m, out var fte) || fte <= 0 || fte > 1)
-            { Fail("employees", row, "FTE має бути числом від 0 до 1.", ref failed); continue; }
+            { Fail("employees", row, "FTE має бути числом від 0 до 1.", ref failed, RejectionCodes.BadFte); continue; }
             if (!TryDecimal(row["salary"], null, out var salary) || salary < 0)
-            { Fail("employees", row, "Оклад (salary) має бути невід'ємним числом.", ref failed); continue; }
+            { Fail("employees", row, "Оклад (salary) має бути невід'ємним числом.", ref failed, RejectionCodes.Other); continue; }
             if (!TryDate(row["hire_date"], out var start) || start is null)
-            { Fail("employees", row, "Дата прийому (hire_date) обов'язкова, формат РРРР-ММ-ДД або ДД.ММ.РРРР.", ref failed); continue; }
+            { Fail("employees", row, "Дата прийому (hire_date) обов'язкова, формат РРРР-ММ-ДД або ДД.ММ.РРРР.", ref failed,
+                    row["hire_date"].Length == 0 ? RejectionCodes.MissingHireDate : RejectionCodes.BadDate); continue; }
             if (!TryDate(row["end_date"], out var end))
-            { Fail("employees", row, "Некоректна дата звільнення (end_date).", ref failed); continue; }
+            { Fail("employees", row, "Некоректна дата звільнення (end_date).", ref failed, RejectionCodes.BadDate); continue; }
             // Необов'язкові колонки: немає колонки — поле не змінюється, порожня клітинка — null.
             DateOnly? probationEnd = null, contractEnd = null;
             if (row.Has("probation_end") && !TryDate(row["probation_end"], out probationEnd))
-            { Fail("employees", row, "Некоректна дата кінця випробувального терміну (probation_end).", ref failed); continue; }
+            { Fail("employees", row, "Некоректна дата кінця випробувального терміну (probation_end).", ref failed, RejectionCodes.BadDate); continue; }
             if (row.Has("contract_end") && !TryDate(row["contract_end"], out contractEnd))
-            { Fail("employees", row, "Некоректна дата кінця строкового договору (contract_end).", ref failed); continue; }
+            { Fail("employees", row, "Некоректна дата кінця строкового договору (contract_end).", ref failed, RejectionCodes.BadDate); continue; }
 
             var middle = row["middle_name"].Length > 0 ? row["middle_name"] : null;
             var email = row["email"].Length > 0 ? row["email"] : null;
@@ -277,7 +293,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             if (people.TryGetValue(managerRef, out var manager)) employment.SetManager(manager.Id);
             else
             {
-                _errors.Add(new ImportError("employees", 0, $"Працівник {employment.ExtRef}: керівника {managerRef} не знайдено."));
+                _errors.Add(new ImportError("employees", 0, $"Працівник {employment.ExtRef}: керівника {managerRef} не знайдено.") { Code = RejectionCodes.ManagerNotFound });
+                _rejections.Add(new ImportRejection(source, _importId, "employees", 0, employment.ExtRef, null, RejectionCodes.ManagerNotFound));
                 failed++;
             }
         }
@@ -296,10 +313,73 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         await db.SaveChangesAsync(ct);
     }
 
-    private void Fail(string sheet, SheetRow row, string message, ref int failed)
+    private void Fail(string sheet, SheetRow row, string message, ref int failed, string code = RejectionCodes.Other)
     {
-        _errors.Add(new ImportError(sheet, row.RowNumber, message));
+        _errors.Add(new ImportError(sheet, row.RowNumber, message) { Code = code });
+        _rejections.Add(new ImportRejection(_source, _importId, sheet, row.RowNumber, row["ext_ref"], row["staffing_unit_ext_ref"] is { Length: > 0 } unit ? unit : null, code));
         failed++;
+    }
+
+    private string _source = "";
+
+    /// <summary>
+    /// Відхилені рядки цього імпорту замінюють усі відхилені рядки джерела (коди причин без значень полів): з них нічна перевірка
+    /// даних ставить задачі. Рядок без ext_ref теж зберігається (ключ — аркуш і номер).
+    /// </summary>
+    private async Task ReplaceRejections(string source, CancellationToken ct)
+    {
+        db.ImportRejections.RemoveRange(await db.ImportRejections.Where(r => r.Source == source).ToListAsync(ct));
+        db.ImportRejections.AddRange(_rejections);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Аркуш <c>employment_terms</c> повністю замінює строкові умови джерела: суми, відсотки й підстави не читаються. Рядок із помилкою не
+    /// видаляє наявну умову. Масове видалення — понад <c>org.term-delete-max-rows</c> чи <c>org.term-delete-max-percent</c> % — без
+    /// підтвердження дає 409 і нічого не змінює (транзакція відкочується).
+    /// </summary>
+    private async Task<int> ImportTerms(IXLWorksheet sheet, string source, Dictionary<string, Employment> employments, bool confirmDeletes, CancellationToken ct)
+    {
+        var maxRows = Math.Clamp(await settings.Get(OrgTermSettings.DeleteMaxRows, OrgTermSettings.DefaultDeleteMaxRows, ct), 0, 1_000_000);
+        var maxPercent = Math.Clamp(await settings.Get(OrgTermSettings.DeleteMaxPercent, OrgTermSettings.DefaultDeleteMaxPercent, ct), 0, 100);
+        var existing = await db.EmploymentTerms.Where(t => t.Source == source).ToDictionaryAsync(t => t.ExtRef, ct);
+        var keep = new HashSet<string>(StringComparer.Ordinal);
+        int created = 0, updated = 0, failed = 0;
+        foreach (var row in XlsxSheets.Rows(sheet, "employment_terms", ["ext_ref", "employment_ext_ref", "kind", "end_date"]))
+        {
+            var extRef = row["ext_ref"];
+            if (extRef.Length > 0) keep.Add(extRef);
+            void Bad(string message) { _errors.Add(new ImportError("employment_terms", row.RowNumber, message) { Code = RejectionCodes.Other }); failed++; }
+            if (extRef.Length == 0) { Bad("Потрібен ext_ref."); continue; }
+            if (!employments.TryGetValue(row["employment_ext_ref"], out var employment)) { Bad($"Строкова умова {extRef}: трудові відносини {row["employment_ext_ref"]} не знайдено."); continue; }
+            var kind = row["kind"].Trim().ToLowerInvariant();
+            if (!EmploymentTermKinds.All.Contains(kind)) { Bad($"Строкова умова {extRef}: невідомий вид (kind)."); continue; }
+            if (!TryDate(row["end_date"], out var end) || end is null) { Bad($"Строкова умова {extRef}: end_date обов'язкова, формат РРРР-ММ-ДД або ДД.ММ.РРРР."); continue; }
+            DateOnly? start = null;
+            if (row.Has("start_date") && !TryDate(row["start_date"], out start)) { Bad($"Строкова умова {extRef}: некоректна start_date."); continue; }
+            if (start is { } s && end < s) { Bad($"Строкова умова {extRef}: end_date раніше за start_date."); continue; }
+            if (existing.TryGetValue(extRef, out var term))
+            {
+                if (term.Differs(employment.Id, kind, start, end.Value)) { term.Update(employment.Id, employment.PersonId, kind, start, end.Value, _importId); updated++; }
+            }
+            else
+            {
+                term = new EmploymentTerm(source, extRef, employment.Id, employment.PersonId, kind, start, end.Value, _importId);
+                existing[extRef] = term;
+                db.EmploymentTerms.Add(term);
+                created++;
+            }
+        }
+
+        var stale = existing.Where(x => !keep.Contains(x.Key) && db.Entry(x.Value).State != EntityState.Added).Select(x => x.Value).ToList();
+        var total = existing.Count(x => db.Entry(x.Value).State != EntityState.Added);
+        if (OrgAbsenceSettings.ExceedsMassDelete(stale.Count, total, maxRows, maxPercent) && !confirmDeletes)
+            throw new AppException("employment_term_mass_delete",
+                $"Файл видалить {stale.Count} з {total} строкових умов: це більше за дозволене ({maxRows} рядків або {maxPercent} %). Перевірте файл або підтвердіть видалення.", 409);
+        db.EmploymentTerms.RemoveRange(stale);
+        _sheets.Add(new SheetReport("employment_terms", created, updated, failed));
+        await db.SaveChangesAsync(ct);
+        return stale.Count;
     }
 
     private static bool TryDecimal(string text, decimal? whenEmpty, out decimal? value) => XlsxSheets.TryDecimal(text, whenEmpty, out value);

@@ -1,0 +1,93 @@
+[
+  {
+    "extRef": "M-001",
+    "personExtRef": "E-001",
+    "registrationStatus": "liable",
+    "serviceStatus": "none",
+    "reserved": true,
+    "reservedFrom": "2026-05-24",
+    "reservedUntil": "2027-02-08",
+    "mobilizedOn": null,
+    "demobilizedOn": null,
+    "tcc": "Вигаданий ТЦК № 1",
+    "reservationRef": "БР-0001"
+  },
+  {
+    "extRef": "M-002",
+    "personExtRef": "E-002",
+    "registrationStatus": "liable",
+    "serviceStatus": "none",
+    "reserved": true,
+    "reservedFrom": "2026-07-13",
+    "reservedUntil": "2027-01-09",
+    "mobilizedOn": null,
+    "demobilizedOn": null,
+    "tcc": "Вигаданий ТЦК № 1",
+    "reservationRef": "БР-0002"
+  },
+  {
+    "extRef": "M-003",
+    "personExtRef": "E-003",
+    "registrationStatus": "reservist",
+    "serviceStatus": "none",
+    "reserved": true,
+    "reservedFrom": "2026-09-01",
+    "reservedUntil": "2026-12-24",
+    "mobilizedOn": null,
+    "demobilizedOn": null,
+    "tcc": "Вигаданий ТЦК № 2",
+    "reservationRef": "БР-0003"
+  },
+  {
+    "extRef": "M-004",
+    "personExtRef": "E-004",
+    "registrationStatus": "liable",
+    "serviceStatus": "none",
+    "reserved": true,
+    "reservedFrom": "2026-09-11",
+    "reservedUntil": "2026-12-17",
+    "mobilizedOn": null,
+    "demobilizedOn": null,
+    "tcc": "Вигаданий ТЦК № 2",
+    "reservationRef": "БР-0004"
+  },
+  {
+    "extRef": "M-005",
+    "personExtRef": "E-005",
+    "registrationStatus": "conscript",
+    "serviceStatus": "none",
+    "reserved": false,
+    "reservedFrom": null,
+    "reservedUntil": null,
+    "mobilizedOn": null,
+    "demobilizedOn": null,
+    "tcc": "Вигаданий ТЦК № 3",
+    "reservationRef": null
+  },
+  {
+    "extRef": "M-006",
+    "personExtRef": "E-006",
+    "registrationStatus": "liable",
+    "serviceStatus": "mobilized",
+    "reserved": false,
+    "reservedFrom": null,
+    "reservedUntil": null,
+    "mobilizedOn": "2026-11-20",
+    "demobilizedOn": null,
+    "tcc": "Вигаданий ТЦК № 3",
+    "reservationRef": null
+  },
+  {
+    "extRef": "M-007",
+    "personExtRef": "E-007",
+    "registrationStatus": "not_registered",
+    "serviceStatus": "none",
+    "reserved": false,
+    "reservedFrom": null,
+    "reservedUntil": null,
+    "mobilizedOn": null,
+    "demobilizedOn": null,
+    "tcc": null,
+    "reservationRef": null
+  }
+]

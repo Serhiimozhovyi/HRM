@@ -62,6 +62,16 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/hr-requests/hr-requests.routes').then((m) => m.HR_REQUEST_ROUTES),
       },
       {
+        // Кожен маршрут модуля має власний дозвіл (екран, задача, повідомлення керівника).
+        path: 'hr-control',
+        loadChildren: () => import('./modules/hr-control/hr-control.routes').then((m) => m.HR_CONTROL_ROUTES),
+      },
+      {
+        path: 'military',
+        canActivate: [permissionGuard(PERMISSIONS.militaryRead)],
+        loadChildren: () => import('./modules/military/military.routes').then((m) => m.MILITARY_ROUTES),
+      },
+      {
         path: 'admin/processes',
         canActivate: [permissionGuard(PERMISSIONS.processRunManage)],
         loadComponent: () => import('./modules/hr-requests/process-runs').then((m) => m.ProcessRuns),
