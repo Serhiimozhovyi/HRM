@@ -9,7 +9,10 @@ export interface PresenceTileDto {
   asOf: string;
   balanceWarn: BalanceWarnDto;
   byKind: PresenceKindsDto;
+  coveredDepartments?: (number | string);
   freshness: AbsenceFreshnessDto;
   headcount: (number | string);
+  partial?: boolean;
+  totalDepartments?: (number | string);
   working: (number | string);
 }

@@ -4,6 +4,7 @@ using Hrm.Modules.Org.Domain;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Shouldly;
 
 namespace Hrm.UnitTests;
@@ -20,7 +21,7 @@ public class AbsenceMetricsTests
         Enumerable.Range(0, size).Select(_ => new GroupMember(Guid.NewGuid(), D(start), end is null ? null : D(end))).ToList();
 
     private static AbsenceSpan Leave(GroupMember m, string start, string end, string kind = AbsenceKinds.AnnualLeave, bool planned = true) =>
-        new(m.PersonId, kind, planned, D(start), D(end));
+        new(m.MemberId, kind, planned, D(start), D(end));
 
     [Fact]
     public void Kind_priority_is_maternity_sick_annual_unpaid_other()
@@ -186,7 +187,7 @@ public class StubAbsenceTests
         var position = Guid.NewGuid();
         var batch = StubAbsenceData.Generate(People(5, dept, position), Today, Today.AddDays(-31), Today.AddDays(366));
         var members = Enumerable.Range(1, 5).Select(i => new GroupMember(Guid.NewGuid(), Today.AddDays(-500), null)).ToList();
-        var byRef = Enumerable.Range(1, 5).ToDictionary(i => $"M{i:D3}", i => members[i - 1].PersonId);
+        var byRef = Enumerable.Range(1, 5).ToDictionary(i => $"M{i:D3}", i => members[i - 1].MemberId);
         var spans = batch.Absences.Select(r => new AbsenceSpan(byRef[r.EmploymentExtRef], r.KindCode, r.Planned, r.Start, r.End)).ToList();
 
         AbsenceMetrics.Overlaps(members, spans, Today, Today.AddDays(120), new AbsenceOverlapRule(3, 30)).ShouldNotBeEmpty();
@@ -203,8 +204,15 @@ public class StubAbsenceTests
     [InlineData("Local")]
     [InlineData("CI")]
     [InlineData("Testing")]
-    public void Stub_is_allowed_in_local_ci_and_testing(string environment) =>
-        Should.NotThrow(() => AbsenceAdapters.Validate("stub", environment, syncEnabled: true));
+    public void Stub_is_allowed_in_local_ci_and_testing_with_the_explicit_flag(string environment) =>
+        Should.NotThrow(() => AbsenceAdapters.Validate("stub", environment, syncEnabled: true, allowStubFlag: true));
+
+    [Theory]
+    [InlineData("Local")]
+    [InlineData("CI")]
+    [InlineData("Testing")]
+    public void Stub_is_refused_without_the_AllowStub_flag_even_in_an_allowed_environment(string environment) =>
+        Should.Throw<InvalidOperationException>(() => AbsenceAdapters.Validate("stub", environment, syncEnabled: true)).Message.ShouldContain("AllowStub");
 
     [Theory]
     [InlineData("Production")]
@@ -213,7 +221,7 @@ public class StubAbsenceTests
     [InlineData("Development")]
     [InlineData("")]
     public void Stub_is_refused_elsewhere(string environment) =>
-        Should.Throw<InvalidOperationException>(() => AbsenceAdapters.Validate("stub", environment, syncEnabled: false)).Message.ShouldContain("stub");
+        Should.Throw<InvalidOperationException>(() => AbsenceAdapters.Validate("stub", environment, syncEnabled: false, allowStubFlag: true)).Message.ShouldContain("stub");
 
     [Fact]
     public void Onec_adapter_is_refused_only_while_the_sync_toggle_is_on_and_unknown_adapters_always()
@@ -228,9 +236,10 @@ public class StubAbsenceTests
     [Fact]
     public async Task Startup_check_stops_the_host_with_the_stub_outside_allowed_environments()
     {
-        static AbsenceAdapterStartupCheck Check(string environment, string? adapter)
+        static AbsenceAdapterStartupCheck Check(string environment, string? adapter, bool allowStub = true)
         {
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Org:Absences:Adapter"] = adapter }).Build();
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Org:Absences:Adapter"] = adapter, ["Org:Absences:AllowStub"] = allowStub ? "true" : null }).Build();
             var env = Substitute.For<IHostEnvironment>();
             env.EnvironmentName.Returns(environment);
             return new AbsenceAdapterStartupCheck(config, env, Substitute.For<IServiceProvider>());
@@ -238,6 +247,31 @@ public class StubAbsenceTests
 
         await Should.ThrowAsync<InvalidOperationException>(() => Check("Astarta_Prod", "stub").StartAsync(CancellationToken.None));
         await Check("Local", "stub").StartAsync(CancellationToken.None);
+        await Should.ThrowAsync<InvalidOperationException>(() => Check("Local", "stub", allowStub: false).StartAsync(CancellationToken.None));
         await Check("Astarta_Prod", null).StartAsync(CancellationToken.None);
     }
+
+    [Fact]
+    public async Task Startup_check_does_not_fail_the_host_when_the_database_is_down_for_the_onec_adapter()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Org:Absences:Adapter"] = "onec" }).Build();
+        var env = Substitute.For<IHostEnvironment>();
+        env.EnvironmentName.Returns("Astarta_Prod");
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory)).Throws(new InvalidOperationException("database is down"));
+
+        // Хост стартує (помилка йде в журнал); перевірку повторить запуск джоби.
+        await new AbsenceAdapterStartupCheck(config, env, services).StartAsync(CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(5, 10, false)]      // мало видалень: відсотковий поріг не діє
+    [InlineData(10, 20, false)]
+    [InlineData(11, 50, true)]      // понад 20 % і понад мінімум
+    [InlineData(11, 100, false)]    // 11 % — нижче порога
+    [InlineData(201, 5000, true)]   // понад абсолютний ліміт
+    [InlineData(200, 5000, false)]
+    [InlineData(0, 0, false)]
+    public void Mass_delete_threshold_is_rows_or_percent(int deleted, int existing, bool exceeds) =>
+        OrgAbsenceSettings.ExceedsMassDelete(deleted, existing, maxRows: 200, maxPercent: 20).ShouldBe(exceeds);
 }

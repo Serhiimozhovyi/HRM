@@ -51,18 +51,20 @@ internal sealed class GetAbsencesHandler(
         if (to.DayNumber - from.DayNumber + 1 > max)
             throw new AppException("absence_range_too_long", $"Діапазон календаря не більший за {max} днів.", StatusCodes.Status400BadRequest);
 
-        // Перегляд даних про відсутності (зокрема лікарняні) лишає слід: один запис на запит, без людей. Без вказаного підрозділу —
-        // єдиний корінь області, а для кількох коренів — порожній ідентифікатор («вся область»).
-        await accessLog.Record(AccessEntityType, area.SelectedId ?? (area.Roots.Count == 1 ? area.Roots[0].Id : Guid.Empty), "view", ct);
+        // Перегляд даних про відсутності (зокрема лікарняні) лишає слід без переліку людей: один запис на кожен переглянутий корінь
+        // (підрозділ, якщо його вибрано явно; інакше кожен корінь області, у піддереві якого є підрозділи області дозволу).
+        foreach (var rootId in ViewedRoots(area, source))
+            await accessLog.Record(AccessEntityType, rootId, "view", ct);
 
         var warnDays = await AbsenceConfig.BalanceWarnDays(settings, ct);
-        var (freshness, _) = await sections.AbsenceFreshness(source.Ids, ct);
+        var (freshness, covered) = await sections.AbsenceFreshness(source.Ids, ct);
         if (!freshness.HasAnyImport || source.Ids.Count == 0)
             return new AbsencesDto(from, to, false, ManagerCabinetSettings.NoAbsencesMessage, freshness, [], 0, false, null, warnDays, []);
 
-        var calendar = await absences.ListAbsences(source.Ids, from, to, 500, ct);
+        // Лише підрозділи, чиє джерело має імпорт відсутностей; решта — partial у freshness.
+        var calendar = await absences.ListAbsences(covered, from, to, 500, ct);
         var rule = await AbsenceConfig.OverlapRule(settings, ct);
-        var overlaps = await absences.GetOverlaps(source.Ids, from, to, rule, ct);
+        var overlaps = await absences.GetOverlaps(covered, from, to, rule, ct);
 
         var rows = calendar.Rows.Select(r => new AbsenceRowDto(r.PersonId, r.FullName, r.DepartmentId, r.DepartmentName, r.PositionName,
             r.Intervals.Select(i => new AbsenceIntervalDto(i.Kind, i.Start, i.End, i.Planned)).ToList(), r.AnnualDaysLeft,
@@ -71,9 +73,23 @@ internal sealed class GetAbsencesHandler(
             overlaps.Select(o => new AbsenceConflictDto(o.DepartmentId, o.DepartmentName, o.PositionName, o.From, o.To, o.PeakAbsent, o.GroupSize)).ToList());
     }
 
-    /// <summary>За замовчуванням поточний місяць (за Києвом); одна з меж — решта місяця цієї дати.</summary>
+    /// <summary>Підрозділи для запису в журнал доступу: явно вибраний або корені області, що мають підрозділи в області дозволу.</summary>
+    private static IReadOnlyList<Guid> ViewedRoots(CabinetArea area, SourceScope source)
+    {
+        if (area.SelectedId is { } id) return [id];
+        return area.Roots.Where(root => area.Tree.Any(d => source.Ids.Contains(d.Id) && d.Path.StartsWith(root.Path, StringComparison.Ordinal)))
+            .Select(root => root.Id).ToList();
+    }
+
+    public const int MinYear = 2000;
+    public const int MaxYear = 2100;
+
+    /// <summary>За замовчуванням поточний місяць (за Києвом); одна з меж — решта місяця цієї дати. Роки — 2000…2100, інакше 400.</summary>
     private static (DateOnly From, DateOnly To) Range(GetAbsencesQuery query, DateOnly today)
     {
+        foreach (var date in new[] { query.From, query.To })
+            if (date is { } d && (d.Year < MinYear || d.Year > MaxYear))
+                throw new AppException("absence_bad_range", $"Дата діапазону має бути між {MinYear} і {MaxYear} роками.", StatusCodes.Status400BadRequest);
         static DateOnly MonthStart(DateOnly d) => new(d.Year, d.Month, 1);
         static DateOnly MonthEnd(DateOnly d) => MonthStart(d).AddMonths(1).AddDays(-1);
         var from = query.From ?? MonthStart(query.To ?? today);
@@ -130,12 +146,14 @@ internal sealed class GetDeadlinesHandler(
         }
 
         // Виходи з довгих відсутностей: імена показуємо лише там, де вони й так доступні (команда), а відсутності — лише в області дозволу.
-        AbsenceFreshnessDto absenceFreshness;
+        AbsenceFreshnessDto? absenceFreshness = null;
         if (await sections.AbsencesAvailable(ct))
         {
             var absenceSource = await resolver.Source(area, CabinetSections.AbsencePermission, ct);
             var ids = absenceSource.Ids.Where(team.Ids.Contains).ToHashSet();
-            (absenceFreshness, _) = await sections.AbsenceFreshness(ids, ct);
+            IReadOnlyList<Guid> covered;
+            (absenceFreshness, covered) = await sections.AbsenceFreshness(ids, ct);
+            ids = covered.ToHashSet();
             if (ids.Count > 0 && absenceFreshness.HasAnyImport)
             {
                 var minDays = CabinetMetrics.InRange(
@@ -145,8 +163,6 @@ internal sealed class GetDeadlinesHandler(
                     items.Add(new DeadlineDto(DeadlineKinds.AbsenceReturn, r.PersonId, r.FullName, r.DepartmentName, r.PositionName, r.ReturnOn));
             }
         }
-        else
-            absenceFreshness = new AbsenceFreshnessDto(null, false, false);
 
         var ordered = items.OrderBy(i => i.Date).ThenBy(i => i.Kind, StringComparer.Ordinal).ThenBy(i => i.FullName, StringComparer.Ordinal)
             .ThenBy(i => i.PersonId).ToList();

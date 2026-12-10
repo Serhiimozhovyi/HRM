@@ -101,10 +101,10 @@ internal sealed class OrgData : IAsyncDisposable
     }
 
     /// <summary>Запис про імпорт набору даних (<c>structure</c> чи <c>absences</c>), завершений <paramref name="hoursAgo"/> годин тому.</summary>
-    public async Task ImportRun(string dataset, double hoursAgo = 1)
+    public async Task ImportRun(string dataset, double hoursAgo = 1, int processed = 0, int failed = 0)
     {
         var finished = DateTimeOffset.UtcNow.AddHours(-hoursAgo);
-        _db.ImportRuns.Add(new ImportRun(Guid.CreateVersion7(), _source, finished.AddMinutes(-1), finished, 0, 0, dataset));
+        _db.ImportRuns.Add(new ImportRun(Guid.CreateVersion7(), _source, finished.AddMinutes(-1), finished, processed, failed, dataset));
         await _db.SaveChangesAsync();
     }
 

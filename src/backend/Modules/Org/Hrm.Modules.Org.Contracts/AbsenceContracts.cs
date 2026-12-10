@@ -61,6 +61,18 @@ public sealed record AbsenceOverlapRule(int MinGroupSize, int Percent)
 public sealed record OverlapPeriod(
     Guid DepartmentId, string DepartmentName, string PositionName, DateOnly From, DateOnly To, int PeakAbsent, int GroupSize);
 
+/// <summary>
+/// Охоплення імпортом відсутностей: <see cref="CoveredDepartmentIds"/> — підрозділи, чиє джерело має імпорт; <see cref="TotalDepartments"/> —
+/// усього підрозділів запиту; <see cref="ImportedAt"/> — найстаріший з останніх імпортів покритих джерел (null, якщо покритих немає).
+/// </summary>
+public sealed record AbsenceCoverage(IReadOnlyList<Guid> CoveredDepartmentIds, int TotalDepartments, DateTimeOffset? ImportedAt)
+{
+    public bool HasAnyImport => CoveredDepartmentIds.Count > 0;
+
+    /// <summary>Імпорт є не для всіх підрозділів запиту: цифри неповні.</summary>
+    public bool Partial => CoveredDepartmentIds.Count < TotalDepartments;
+}
+
 /// <summary>Поточна підтверджена відсутність особи: вид і останній день (включно).</summary>
 public sealed record CurrentAbsence(Guid PersonId, string Kind, DateOnly Until);
 
@@ -86,8 +98,18 @@ public interface IAbsenceOverview
     Task<IReadOnlyList<OverlapPeriod>> GetOverlaps(
         IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, AbsenceOverlapRule rule, CancellationToken ct = default);
 
-    /// <summary>Поточні підтверджені відсутності осіб на день (лише для осіб сторінки «Команди»).</summary>
-    Task<IReadOnlyList<CurrentAbsence>> CurrentAbsences(IReadOnlyCollection<Guid> personIds, DateOnly date, CancellationToken ct = default);
+    /// <summary>
+    /// Поточні підтверджені відсутності осіб на день (лише для осіб сторінки «Команди»), лише за трудовими відносинами в
+    /// <paramref name="departmentIds"/>: відсутність за сумісництвом у чужому підрозділі не показується.
+    /// </summary>
+    Task<IReadOnlyList<CurrentAbsence>> CurrentAbsences(
+        IReadOnlyCollection<Guid> personIds, IReadOnlyCollection<Guid> departmentIds, DateOnly date, CancellationToken ct = default);
+
+    /// <summary>
+    /// Для яких підрозділів є імпорт відсутностей: джерело підрозділу має завершений імпорт набору <c>absences</c>, окрім запуску, де
+    /// нічого не оброблено й були лише помилки. Метрики відсутностей рахуються лише за покритими підрозділами.
+    /// </summary>
+    Task<AbsenceCoverage> GetCoverage(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
 
     /// <summary>Виходи з підтверджених відсутностей тривалістю від <paramref name="minDays"/> днів, якщо день виходу в [from, to].</summary>
     Task<IReadOnlyList<AbsenceReturn>> ListReturns(

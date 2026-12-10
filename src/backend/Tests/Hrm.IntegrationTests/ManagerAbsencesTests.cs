@@ -300,9 +300,10 @@ public class ManagerAbsencesTests(HrmFixture fx)
         // У журналі лише підрозділ і дія: жодної особи й жодного виду відсутності.
         (await fx.Sql<int>($"select count(*)::int from audit.access_log where user_id = '{user.Id}' and entity_id = '{s.Agronomists[0].PersonId}'")).ShouldBe(0);
 
-        var noPermission = fx.ClientFor(await fx.CreateUser(await fx.CreateRole("manager.cabinet.read", "manager.team.read"), ScopeKind.Subtree, s.Root.Id));
+        var noPermissionUser = await fx.CreateUser(await fx.CreateRole("manager.cabinet.read", "manager.team.read"), ScopeKind.Subtree, s.Root.Id);
+        var noPermission = fx.ClientFor(noPermissionUser);
         (await noPermission.Get($"{Api}/absences")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await AccessRows($"and user_id = '{(await fx.Sql<string>("select 'x'"))}'")).ShouldBe(0);
+        (await AccessRows($"and user_id = '{noPermissionUser.Id}'")).ShouldBe(0);
     }
 
     // ---- Права й області ----
@@ -448,7 +449,10 @@ public class ManagerAbsencesTests(HrmFixture fx)
         var again = (await manager.GetJson($"{Api}/scope"))["dataFreshness"]!;
         again["structure"]!["importedAt"]!.GetValue<DateTimeOffset>().ShouldBe(structure);
         (DateTimeOffset.UtcNow - again["absences"]!["importedAt"]!.GetValue<DateTimeOffset>()).TotalHours.ShouldBeLessThan(1);
-        (await manager.GetJson($"{Api}/summary"))["dataFreshness"]!["importedAt"]!.GetValue<DateTimeOffset>().ShouldBe(structure);
+        // /summary має ту саму форму dataFreshness, що й /scope: { structure, absences }.
+        var summaryFreshness = (await manager.GetJson($"{Api}/summary"))["dataFreshness"]!;
+        summaryFreshness["structure"]!["importedAt"]!.GetValue<DateTimeOffset>().ShouldBe(structure);
+        summaryFreshness["absences"]!["importedAt"]!.GetValue<DateTimeOffset>().ShouldBe(again["absences"]!["importedAt"]!.GetValue<DateTimeOffset>());
 
         // Лише структура без відсутностей: структура відома, відсутності — порожній стан.
         await using var onlyStructure = await Build(importRuns: false);
@@ -622,6 +626,151 @@ public class ManagerAbsencesTests(HrmFixture fx)
         }
     }
 
+    // ---- Після рев'ю: кілька джерел, сумісництво, діапазон, журнал доступу ----
+
+    [Fact]
+    public async Task Presence_over_several_sources_counts_only_departments_with_an_absence_import_and_is_partial()
+    {
+        await using var s = await Build();
+        // Другий підрозділ області — з іншого джерела (інша база 1С) і без імпорту відсутностей.
+        await using var second = await OrgData.Create(fx);
+        var dept = await second.Dept("Інша база Абсент", s.Root);
+        var unit = await second.Unit(dept, await second.Position("Бухгалтер Абсент"), 2m);
+        var accountants = new List<Employment>();
+        for (var i = 1; i <= 2; i++) accountants.Add(await second.Employ(await second.Person($"Бухгалтеренко{i}", "Тест"), unit, Day(-400)));
+        await second.ImportRun("structure", 10);
+        await second.Absence(accountants[0], AbsenceKinds.SickLeave, Day(-1), Day(3));
+        var manager = await Manager(s);
+
+        var summary = await manager.GetJson($"{Api}/summary");
+        var presence = summary["presence"]!;
+        presence["partial"]!.GetValue<bool>().ShouldBeTrue();
+        presence["coveredDepartments"]!.GetValue<int>().ShouldBe(3);   // Кластер, Центр, Схід
+        presence["totalDepartments"]!.GetValue<int>().ShouldBe(4);
+        presence["headcount"]!.GetValue<int>().ShouldBe(8);            // без працівників другої бази
+        presence["absent"]!.GetValue<int>().ShouldBe(0);               // її лікарняний без імпорту не рахується
+        summary["dataFreshness"]!["absences"]!["partial"]!.GetValue<bool>().ShouldBeTrue();
+        var calendar = await manager.GetJson($"{Api}/absences");
+        calendar["freshness"]!["partial"]!.GetValue<bool>().ShouldBeTrue();
+        calendar["rows"]!.AsArray().ShouldBeEmpty();
+
+        // Після імпорту відсутностей другої бази цифри повні.
+        await second.ImportRun("absences", 1, processed: 1);
+        var full = (await manager.GetJson($"{Api}/summary"))["presence"]!;
+        full["partial"]!.GetValue<bool>().ShouldBeFalse();
+        full["headcount"]!.GetValue<int>().ShouldBe(10);
+        full["absent"]!.GetValue<int>().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task An_import_where_nothing_was_processed_and_everything_failed_does_not_count_as_an_import()
+    {
+        await using var s = await Build(importRuns: false);
+        await s.Org.ImportRun("structure", 5);
+        await s.Org.ImportRun("absences", 1, processed: 0, failed: 4);
+        await s.Org.Absence(s.Agronomists[0], AbsenceKinds.SickLeave, Day(-1), Day(1));
+        var manager = await Manager(s);
+
+        (await manager.GetJson($"{Api}/summary"))["presence"].ShouldBeNull();
+        var calendar = await manager.GetJson($"{Api}/absences");
+        calendar["hasData"]!.GetValue<bool>().ShouldBeFalse();
+        calendar["freshness"]!["hasAnyImport"]!.GetValue<bool>().ShouldBeFalse();
+
+        // Попередній успішний імпорт лишається чинним, а невдалий пізніший давність не псує.
+        await s.Org.ImportRun("absences", 30, processed: 5);
+        var summary = await manager.GetJson($"{Api}/summary");
+        summary["presence"].ShouldNotBeNull();
+        (DateTimeOffset.UtcNow - summary["dataFreshness"]!["absences"]!["importedAt"]!.GetValue<DateTimeOffset>()).TotalHours.ShouldBeInRange(29, 31);
+    }
+
+    [Fact]
+    public async Task With_two_jobs_an_absence_in_one_does_not_mark_the_person_in_the_other_and_does_not_create_a_conflict_there()
+    {
+        await using var s = await Build();
+        var centerTwo = await s.Org.Dept("Центр-2 Абсент", s.Root);
+        var unitTwo = await s.Org.Unit(centerTwo, s.AgroPosition, 1m);
+        var unitOneId = await fx.Sql<Guid>($"select staffing_unit_id from org.employment where id = '{s.Agronomists[0].Id}'");
+        var twoJobs = await s.Org.Person("Сумісниченко", "Тест");
+        var first = await s.Org.Employ(twoJobs, unitOneId, Day(-300));
+        var second = await s.Org.Employ(twoJobs, unitTwo, Day(-300));
+        // Відпустка лише за другими відносинами (Центр-2) і одна відпустка в Центрі в ті самі дні.
+        await s.Org.Absence(second, AbsenceKinds.AnnualLeave, Day(-1), Day(2));
+        await s.Org.Absence(s.Agronomists[0], AbsenceKinds.AnnualLeave, Day(5), Day(8), planned: true);
+        await s.Org.Absence(second, AbsenceKinds.AnnualLeave, Day(5), Day(8), planned: true);
+
+        await using var services = fx.Factory.Services.CreateAsyncScope();
+        var absences = services.ServiceProvider.GetRequiredService<IAbsenceOverview>();
+        (await absences.CurrentAbsences([twoJobs.Id], [s.Center.Id], Day(0))).ShouldBeEmpty();
+        (await absences.CurrentAbsences([twoJobs.Id], [centerTwo.Id], Day(0))).Select(a => a.PersonId).ShouldBe([twoJobs.Id]);
+        (await absences.CurrentAbsences([twoJobs.Id], [], Day(0))).ShouldBeEmpty();
+
+        // Група «Центр» (6 відносин, поріг 2): відсутня лише одна людина — конфлікту немає, хоч та сама особа у відпустці за іншими відносинами.
+        var rule = new AbsenceOverlapRule(3, 30);
+        (await absences.GetOverlaps([s.Center.Id, centerTwo.Id], Day(0), Day(10), rule)).ShouldBeEmpty();
+
+        // Для керівника, що бачить лише Центр, в «Команді» відпустку за відносинами Центр-2 не показано.
+        var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, s.Center.Id));
+        var team = (await manager.GetJson($"{Api}/team"))["people"]!.AsArray()
+            .Single(p => p!["personId"]!.GetValue<Guid>() == twoJobs.Id)!;
+        team["absence"].ShouldBeNull();
+        first.PersonId.ShouldBe(twoJobs.Id);
+    }
+
+    [Theory]
+    [InlineData("from=9999-12-01")]
+    [InlineData("to=0001-01-31")]
+    [InlineData("from=1999-12-01&to=1999-12-31")]
+    [InlineData("from=2100-12-01&to=2101-01-10")]
+    [InlineData("from=0001-01-01&to=0001-01-31")]
+    public async Task Extreme_dates_are_a_400_not_a_500_and_leave_no_access_log_row(string query)
+    {
+        await using var s = await Build();
+        var user = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, s.Root.Id);
+        var manager = fx.ClientFor(user);
+
+        var response = await manager.Get($"{Api}/absences?{query}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("absence_bad_range");
+        (await AccessRows($"and user_id = '{user.Id}'")).ShouldBe(0);
+        (await manager.Get($"{Api}/absences?from=2000-01-01&to=2000-01-31")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.Get($"{Api}/absences?from=2100-12-01&to=2100-12-31")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_calendar_view_of_several_roots_writes_one_access_log_row_per_root()
+    {
+        await using var s = await Build();
+        var user = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, s.Root.Id);
+        await fx.Grant(user, "hiring_manager", ScopeKind.Subtree, s.Foreign.Id);
+        var manager = fx.ClientFor(user);
+        var where = $"and user_id = '{user.Id}' and action = 'view'";
+
+        (await manager.Get($"{Api}/absences")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await AccessRows(where)).ShouldBe(2);
+        (await AccessRows($"{where} and entity_id = '{s.Root.Id}'")).ShouldBe(1);
+        (await AccessRows($"{where} and entity_id = '{s.Foreign.Id}'")).ShouldBe(1);
+
+        // Явно вибраний підрозділ — один запис.
+        (await manager.Get($"{Api}/absences?departmentId={s.Center.Id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await AccessRows(where)).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Without_the_absence_permission_scope_and_summary_carry_no_absence_freshness()
+    {
+        await using var s = await Build();
+        var client = fx.ClientFor(await fx.CreateUser(await fx.CreateRole("manager.cabinet.read", "manager.team.read"), ScopeKind.Subtree, s.Root.Id));
+
+        foreach (var path in new[] { "scope", "summary", "deadlines" })
+        {
+            var freshness = (await client.GetJson($"{Api}/{path}"))["dataFreshness"]!;
+            freshness["structure"]!["importedAt"].ShouldNotBeNull();
+            freshness["absences"].ShouldBeNull();
+        }
+    }
+
     // ---- Персональні дані ----
 
     [Fact]
@@ -640,7 +789,7 @@ public class ManagerAbsencesTests(HrmFixture fx)
             foreach (var path in new[] { "scope", "summary", "absences", "deadlines", "team", "staffing" })
             {
                 var response = await client.Get($"{Api}/{path}?departmentId={s.Root.Id}");
-                if (response.StatusCode != HttpStatusCode.OK) continue;
+                response.StatusCode.ShouldBe(HttpStatusCode.OK, path);
                 var text = await response.Content.ReadAsStringAsync();
                 CollectNames(JsonNode.Parse(text)!, names);
                 text.ShouldNotContain("777.77");

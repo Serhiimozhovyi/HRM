@@ -4,9 +4,12 @@
 import { ImportError } from '../models/import-error';
 export interface AbsenceImportReport {
   balancesAsOf: (string | null);
+  balancesDeleted?: (number | string);
   balancesLoaded: (number | string);
+  confirmationRequired?: boolean;
   created: (number | string);
   deleted: (number | string);
+  dryRun?: boolean;
   errors: Array<ImportError>;
   failed?: (number | string);
   from: string;

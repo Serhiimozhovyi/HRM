@@ -30,8 +30,10 @@ internal static class XlsxAbsenceReader
         var errors = new List<ImportError>();
         var protectedRefs = new HashSet<string>(StringComparer.Ordinal);
         var absences = new List<AbsenceRecord>();
+        var dataRows = 0;
         foreach (var row in XlsxSheets.Rows(wb, "absences", ["ext_ref", "employee_ext_ref", "kind", "start_date", "end_date", "planned"]))
         {
+            dataRows++;
             var extRef = row["ext_ref"];
             if (extRef.Length > 0) protectedRefs.Add(extRef);
             if (!XlsxSheets.TryDate(row["start_date"], out var start) || start is null
@@ -72,7 +74,13 @@ internal static class XlsxAbsenceReader
             }
         }
 
-        return new ParsedAbsenceFile(new AbsenceBatch(from.Value, to.Value, absences, asOf, balances), errors, protectedRefs);
+        // Порожній аркуш — це майже напевно помилка файлу, а не «усі відпустки скасовано»: інакше вікно заміни стерло б їх усі.
+        if (dataRows == 0)
+            throw new AppException("org_absence_empty",
+                "Аркуш «absences» без жодного рядка даних: файл не застосовано (інакше було б видалено всі відсутності періоду).", 400);
+
+        return new ParsedAbsenceFile(new AbsenceBatch(from.Value, to.Value, absences, asOf, balances),
+            errors, protectedRefs);
     }
 
     /// <summary>Ключ у <see cref="ParsedAbsenceFile.ProtectedRefs"/> для залишку: рядок із помилкою не повинен стерти наявний залишок.</summary>

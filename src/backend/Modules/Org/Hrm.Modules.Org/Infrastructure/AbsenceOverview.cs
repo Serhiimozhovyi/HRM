@@ -35,6 +35,19 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
         return new PresenceStats(headcount, Math.Max(0, headcount - perPerson.Count), perPerson.Count, AbsenceMetrics.ByKind(perPerson));
     }
 
+    public async Task<AbsenceCoverage> GetCoverage(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default)
+    {
+        var ids = departmentIds.ToList();
+        var departments = await db.Departments.AsNoTracking().Where(d => ids.Contains(d.Id)).Select(d => new { d.Id, d.Source }).ToListAsync(ct);
+        var sources = departments.Select(d => d.Source).Distinct().ToList();
+        var latest = (await db.ImportRuns.AsNoTracking()
+            .Where(r => r.FinishedAt != null && r.Dataset == ImportRun.Datasets.Absences && sources.Contains(r.Source) && !(r.Processed == 0 && r.Failed > 0))
+            .GroupBy(r => r.Source).Select(g => new { Source = g.Key, At = g.Max(r => r.FinishedAt) }).ToListAsync(ct))
+            .ToDictionary(x => x.Source, x => x.At);
+        var covered = departments.Where(d => latest.ContainsKey(d.Source)).Select(d => d.Id).ToList();
+        return new AbsenceCoverage(covered, departments.Count, latest.Count == 0 ? null : latest.Values.Min());
+    }
+
     private sealed record CalendarRow(
         Guid PersonId, string LastName, string FirstName, string? MiddleName, Guid DepartmentId, string DepartmentName, string Path, string PositionName,
         Guid EmploymentId, DateOnly EmploymentStart, string Kind, bool Planned, DateOnly Start, DateOnly End);
@@ -89,7 +102,7 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
     }
 
     private sealed record GroupRow(
-        Guid PersonId, Guid DepartmentId, string DepartmentName, string Path, Guid PositionId, string PositionName, DateOnly Start, DateOnly? End);
+        Guid EmploymentId, Guid DepartmentId, string DepartmentName, string Path, Guid PositionId, string PositionName, DateOnly Start, DateOnly? End);
 
     public async Task<IReadOnlyList<OverlapPeriod>> GetOverlaps(
         IReadOnlyCollection<Guid> departmentIds, DateOnly rangeFrom, DateOnly to, AbsenceOverlapRule rule, CancellationToken ct = default)
@@ -102,23 +115,24 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
             join d in db.Departments on s.DepartmentId equals d.Id
             join p in db.Positions on s.PositionId equals p.Id
             where ids.Contains(s.DepartmentId) && e.StartDate <= to && (e.EndDate == null || e.EndDate >= rangeFrom)
-            select new GroupRow(e.PersonId, d.Id, d.Name, d.Path, p.Id, p.Name, e.StartDate, e.EndDate)).ToListAsync(ct);
+            select new GroupRow(e.Id, d.Id, d.Name, d.Path, p.Id, p.Name, e.StartDate, e.EndDate)).ToListAsync(ct);
         if (members.Count == 0) return [];
 
-        // Відсутності осіб цих підрозділів (планові й підтверджені): декрет виключає особу з групи, решта види — відсутність.
+        // Відсутності трудових відносин цих підрозділів (планові й підтверджені): декрет виключає їх із групи, решта види — відсутність.
+        // Ключ — трудові відносини: при сумісництві відсутність в одному підрозділі не робить відсутнім працівника в іншому.
         var absences = (await (
             from a in db.Absences.AsNoTracking()
             join e in db.Employments on a.EmploymentId equals e.Id
             join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
             where ids.Contains(s.DepartmentId) && a.StartDate <= to && a.EndDate >= rangeFrom
-            select new AbsenceSpan(a.PersonId, a.Kind, a.Planned, a.StartDate, a.EndDate)).ToListAsync(ct)).ToLookup(a => a.PersonId);
+            select new AbsenceSpan(a.EmploymentId, a.Kind, a.Planned, a.StartDate, a.EndDate)).ToListAsync(ct)).ToLookup(a => a.MemberId);
 
         var result = new List<(string Path, OverlapPeriod Period)>();
         foreach (var group in members.GroupBy(m => (m.DepartmentId, m.PositionId)))
         {
             var first = group.First();
-            var spans = group.Select(m => new GroupMember(m.PersonId, m.Start, m.End)).ToList();
-            var groupAbsences = group.Select(m => m.PersonId).Distinct().SelectMany(p => absences[p]).Distinct().ToList();
+            var spans = group.Select(m => new GroupMember(m.EmploymentId, m.Start, m.End)).ToList();
+            var groupAbsences = group.Select(m => m.EmploymentId).Distinct().SelectMany(id => absences[id]).Distinct().ToList();
             foreach (var run in AbsenceMetrics.Overlaps(spans, groupAbsences, rangeFrom, to, rule))
                 result.Add((first.Path, new OverlapPeriod(first.DepartmentId, first.DepartmentName, first.PositionName, run.From, run.To, run.PeakAbsent, run.GroupSize)));
         }
@@ -126,13 +140,19 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
             .ThenBy(x => x.Period.From).Select(x => x.Period).ToList();
     }
 
-    public async Task<IReadOnlyList<CurrentAbsence>> CurrentAbsences(IReadOnlyCollection<Guid> personIds, DateOnly date, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CurrentAbsence>> CurrentAbsences(
+        IReadOnlyCollection<Guid> personIds, IReadOnlyCollection<Guid> departmentIds, DateOnly date, CancellationToken ct = default)
     {
-        if (personIds.Count == 0) return [];
+        if (personIds.Count == 0 || departmentIds.Count == 0) return [];
         var people = personIds.ToList();
-        var rows = await db.Absences.AsNoTracking()
-            .Where(a => !a.Planned && a.StartDate <= date && a.EndDate >= date && people.Contains(a.PersonId))
-            .Select(a => new { a.PersonId, a.Kind, a.EndDate }).ToListAsync(ct);
+        var ids = departmentIds.ToList();
+        // Лише відсутності трудових відносин у підрозділах області дозволу: відсутність у чужому підрозділі (сумісництво) не показуємо.
+        var rows = await (
+            from a in db.Absences.AsNoTracking()
+            join e in db.Employments on a.EmploymentId equals e.Id
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            where !a.Planned && a.StartDate <= date && a.EndDate >= date && people.Contains(a.PersonId) && ids.Contains(s.DepartmentId)
+            select new { a.PersonId, a.Kind, a.EndDate }).ToListAsync(ct);
         return rows.GroupBy(r => r.PersonId).Select(g =>
         {
             var kind = AbsenceMetrics.TopKind(g.Select(r => r.Kind))!;

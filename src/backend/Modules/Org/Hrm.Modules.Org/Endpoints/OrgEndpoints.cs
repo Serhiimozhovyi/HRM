@@ -49,7 +49,7 @@ internal static partial class OrgEndpoints
             .RequirePermission(OrgPermissions.Import);
 
         // Ручний адаптер порту відсутностей (є на всіх середовищах): source — джерело трудових відносин Org, до яких належать записи.
-        g.MapPost("/absences/import", async (IFormFile? file, string? source, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/absences/import", async (IFormFile? file, string? source, bool? dryRun, bool? confirmDeletes, IDispatcher d, CancellationToken ct) =>
             {
                 if (file is null || file.Length == 0)
                     throw new AppException("org_import_no_file", "Додайте файл у полі «file».", 400);
@@ -59,7 +59,7 @@ internal static partial class OrgEndpoints
                 if (!SourcePattern().IsMatch(source))
                     throw new AppException("org_import_bad_source", "Джерело має вигляд file:<код> (латиниця, цифри, дефіс).", 400);
                 await using var stream = file.OpenReadStream();
-                return await d.Send(new ImportAbsencesCommand(stream, source), ct);
+                return await d.Send(new ImportAbsencesCommand(stream, source, dryRun == true, confirmDeletes == true), ct);
             })
             .WithName("importAbsences")
             .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxImportBytes })

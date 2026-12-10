@@ -2,11 +2,14 @@ using Hrm.Modules.Org.Contracts;
 
 namespace Hrm.Modules.Org.Domain;
 
-/// <summary>Трудові відносини особи в групі (підрозділ, посада) для розрахунку конфліктів.</summary>
-public sealed record GroupMember(Guid PersonId, DateOnly Start, DateOnly? End);
+/// <summary>
+/// Трудові відносини в групі (підрозділ, посада) для розрахунку конфліктів. <see cref="MemberId"/> — id трудових відносин, а не особи:
+/// у людини з двома відносинами (сумісництво) відсутність одних не робить відсутніми інші.
+/// </summary>
+public sealed record GroupMember(Guid MemberId, DateOnly Start, DateOnly? End);
 
-/// <summary>Відсутність особи (планова чи підтверджена) для розрахунку.</summary>
-public sealed record AbsenceSpan(Guid PersonId, string Kind, bool Planned, DateOnly Start, DateOnly End);
+/// <summary>Відсутність (планова чи підтверджена) для розрахунку; <see cref="MemberId"/> — id трудових відносин відсутності.</summary>
+public sealed record AbsenceSpan(Guid MemberId, string Kind, bool Planned, DateOnly Start, DateOnly End);
 
 /// <summary>Період конфлікту групи; <see cref="GroupSize"/> — працівників групи (не в декреті) в найгостріший день.</summary>
 public sealed record OverlapRun(DateOnly From, DateOnly To, int PeakAbsent, int GroupSize);
@@ -48,8 +51,8 @@ public static class AbsenceMetrics
     {
         var runs = new List<OverlapRun>();
         if (members.Count < rule.MinGroupSize || to < from) return runs;
-        var byPerson = absences.ToLookup(a => a.PersonId);
-        var spans = members.ToLookup(m => m.PersonId);
+        var byPerson = absences.ToLookup(a => a.MemberId);
+        var spans = members.ToLookup(m => m.MemberId);
         var persons = spans.Select(g => g.Key).ToList();
 
         DateOnly? runStart = null, last = null;

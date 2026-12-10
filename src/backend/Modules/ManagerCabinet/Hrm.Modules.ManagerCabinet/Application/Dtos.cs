@@ -7,12 +7,18 @@ public sealed record FreshnessDto(DateTimeOffset? ImportedAt);
 
 /// <summary>
 /// Давність відсутностей з імпорту: <see cref="HasAnyImport"/> = false — імпорту не було (порожній стан, не нулі); <see cref="Stale"/> — дані
-/// старші за <c>manager-cabinet.absence-stale-hours</c> (48 год) або давність невідома.
+/// старші за <c>manager-cabinet.absence-stale-hours</c> (48 год) або давність невідома. Область може мати кілька джерел (баз 1С):
+/// <see cref="Partial"/> = true — імпорт є лише для <see cref="CoveredDepartments"/> з <see cref="TotalDepartments"/> підрозділів, цифри
+/// відсутностей неповні («дані не для всіх підрозділів»); <see cref="ImportedAt"/> — найстаріший імпорт покритих джерел.
 /// </summary>
-public sealed record AbsenceFreshnessDto(DateTimeOffset? ImportedAt, bool HasAnyImport, bool Stale);
+public sealed record AbsenceFreshnessDto(
+    DateTimeOffset? ImportedAt, bool HasAnyImport, bool Stale, bool Partial = false, int CoveredDepartments = 0, int TotalDepartments = 0);
 
-/// <summary>Давність за наборами даних: оргструктура й відсутності (різний ритм оновлення).</summary>
-public sealed record DataFreshnessDto(FreshnessDto Structure, AbsenceFreshnessDto Absences);
+/// <summary>
+/// Давність за наборами даних: оргструктура й відсутності (різний ритм оновлення). Така сама форма в <c>/scope</c>, <c>/summary</c> і
+/// <c>/deadlines</c>; <see cref="Absences"/> = null без <c>manager.absence.read</c> (чи з вимкненим тоглом секцій).
+/// </summary>
+public sealed record DataFreshnessDto(FreshnessDto Structure, AbsenceFreshnessDto? Absences);
 
 public sealed record RootDepartmentDto(Guid Id, string Name);
 
@@ -46,14 +52,15 @@ public sealed record BalanceWarnDto(int? People, DateOnly? AsOf, int WarnDays);
 
 /// <summary>«Стан працівників» на день: фактично працюють і відсутні за видами (лише підтверджені відсутності).</summary>
 public sealed record PresenceTileDto(
-    DateOnly AsOf, int Headcount, int Working, int Absent, PresenceKindsDto ByKind, BalanceWarnDto BalanceWarn, AbsenceFreshnessDto Freshness);
+    DateOnly AsOf, int Headcount, int Working, int Absent, PresenceKindsDto ByKind, BalanceWarnDto BalanceWarn, AbsenceFreshnessDto Freshness,
+    bool Partial = false, int CoveredDepartments = 0, int TotalDepartments = 0);
 
 /// <summary>
 /// Плитки головної. Секція без права-джерела (чи з вимкненим тоглом) — <c>null</c>; <see cref="Presence"/> — також без жодного імпорту
-/// відсутностей (порожній стан замість нулів).
+/// відсутностей (порожній стан замість нулів). <see cref="DataFreshness"/> — як у <c>/scope</c>: <c>{ structure, absences }</c>.
 /// </summary>
 public sealed record SummaryDto(
-    DateOnly AsOf, Guid? DepartmentId, FreshnessDto DataFreshness, bool ScopeConfigured, string? EmptyStateMessage,
+    DateOnly AsOf, Guid? DepartmentId, DataFreshnessDto DataFreshness, bool ScopeConfigured, string? EmptyStateMessage,
     StaffingTileDto? Staffing, TenureTileDto? Tenure, VacancyTileDto? Vacancies, NewcomerTileDto? Newcomers, TurnoverTileDto? Turnover,
     PresenceTileDto? Presence = null);
 

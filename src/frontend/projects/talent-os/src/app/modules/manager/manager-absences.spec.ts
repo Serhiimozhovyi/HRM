@@ -57,6 +57,15 @@ describe('Головна: «Стан працівників»', () => {
     expect(text(q(el, '[data-test="balance-asof"]'))).toBe('станом на 09.12.2026');
   });
 
+  it('partial: плитка показує «дані не для всіх підрозділів» з охопленням', async () => {
+    const partial = presenceFx({ partial: true, coveredDepartments: 2, totalDepartments: 5, freshness: absFresh({ partial: true, coveredDepartments: 2, totalDepartments: 5 }) });
+    const { el } = await mount(ManagerHome, api(summaryFx({ presence: partial })));
+    expect(text(q(el, '[data-test="absence-coverage"]'))).toBe('Дані не для всіх підрозділів: відсутності завантажено для 2 з 5. Цифри неповні');
+    TestBed.resetTestingModule();
+    const full = await mount(ManagerHome, api());
+    expect(q(full.el, '[data-test="absence-coverage"]')).toBeNull();
+  });
+
   it('presence = null: плитка прихована, без порожнього стану, якщо імпорт був (немає дозволу чи тогл вимкнено)', async () => {
     const { el } = await mount(ManagerHome, api(summaryFx({ presence: null })));
     expect(q(el, '[data-test="tile-presence"]')).toBeNull();
@@ -136,6 +145,22 @@ describe('ManagerAbsences', () => {
     const rows = qa(el, '[data-test="absence-row"]');
     expect(rows[0].querySelectorAll('.cell[data-conflict="true"]').length).toBe(3);
     expect(rows[2].querySelectorAll('.cell[data-conflict="true"]').length).toBe(0); // тракторист — інша група
+  });
+
+  it('конфлікт: клітинки підсвічені лише в дні, коли людина справді відсутня; шапка — усі дні конфлікту', async () => {
+    const data = absencesFx({
+      rows: [
+        absenceRow({ personId: 'a', fullName: 'Усі дні', intervals: [{ kind: 'annual_leave', start: '2026-12-14', end: '2026-12-18', planned: false }] }),
+        absenceRow({ personId: 'b', fullName: 'Один день', intervals: [{ kind: 'annual_leave', start: '2026-12-16', end: '2026-12-16', planned: true }] }),
+        absenceRow({ personId: 'c', fullName: 'Поза конфліктом', intervals: [{ kind: 'annual_leave', start: '2026-12-21', end: '2026-12-22', planned: false }] }),
+        absenceRow({ personId: 'd', fullName: 'Декрет', intervals: [{ kind: 'maternity_leave', start: '2026-12-01', end: '2027-03-01', planned: false }] }),
+      ],
+      conflicts: [conflictFx()],
+    });
+    const { el } = await mount(ManagerAbsences, api(data));
+    expect(qa(el, '[data-test="day-head"][data-conflict="true"]').map((h) => text(h))).toEqual(['15', '16', '17']);
+    const rows = qa(el, '[data-test="absence-row"]');
+    expect(rows.map((r) => r.querySelectorAll('.cell[data-conflict="true"]').length)).toEqual([3, 1, 0, 0]);
   });
 
   it('залишок: значення, сигнал «невикористана», кількість і дата, «—» без залишку', async () => {
@@ -241,45 +266,93 @@ describe('ManagerTeam: «відсутній до …»', () => {
 
 describe('AbsenceImport (org.import)', () => {
   const report = (over: Record<string, unknown> = {}) => ({
-    importId: 'i1', source: 'local', from: '2026-11-09', to: '2027-12-11', created: 12, updated: 3, deleted: 1, unchanged: 40, balancesLoaded: 8, balancesAsOf: '2026-12-10',
+    importId: 'i1', source: 'local', from: '2026-11-09', to: '2027-12-11', created: 12, updated: 3, deleted: 1, unchanged: 40, balancesLoaded: 8, balancesDeleted: 0,
+    balancesAsOf: '2026-12-10', dryRun: false, confirmationRequired: false,
     errors: [{ sheet: 'absences', row: 5, message: 'Невідомий код виду «xyz»' }, { sheet: 'absences', row: 9, message: 'Кінець раніше за початок' }], ...over,
   });
-  const org = (r: unknown) => ({ provide: OrgService, useValue: { importAbsences: vi.fn(() => of(r)) } });
-
-  it('без файлу — помилка поля, запит не йде; зі звітом — кількості й помилки рядків', async () => {
-    const o = org(report());
-    const { fixture, el } = await mount(AbsenceImport, {}, ['org.import'], [o]);
-    (q(el, '[data-test="absence-upload"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect((o.useValue as { importAbsences: ReturnType<typeof vi.fn> }).importAbsences).not.toHaveBeenCalled();
-    expect(text(el)).toContain('Оберіть файл .xlsx');
-
+  const org = (fn: (arg: { dryRun?: boolean; confirmDeletes?: boolean }) => unknown) => ({ provide: OrgService, useValue: { importAbsences: vi.fn(fn) } });
+  const spy = (o: { useValue: unknown }) => (o.useValue as { importAbsences: ReturnType<typeof vi.fn> }).importAbsences;
+  const pickFile = (el: HTMLElement) => {
     const input = q(el, '[data-test="absence-file"]') as HTMLInputElement;
     const file = new File(['x'], 'a.xlsx');
     Object.defineProperty(input, 'files', { value: { item: () => file, length: 1 } });
     input.dispatchEvent(new Event('change'));
-    (q(el, '[data-test="absence-upload"]') as HTMLButtonElement).click();
+    return file;
+  };
+  const click = async (fixture: { detectChanges(): void; whenStable(): Promise<unknown> }, el: HTMLElement, test: string) => {
+    (q(el, `[data-test="${test}"]`) as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect((o.useValue as { importAbsences: ReturnType<typeof vi.fn> }).importAbsences).toHaveBeenCalledWith({ body: { file } });
-    expect(text(q(el, '[data-test="cnt-created"]'))).toBe('12');
-    expect(text(q(el, '[data-test="cnt-deleted"]'))).toBe('1');
-    expect(text(q(el, '[data-test="cnt-errors"]'))).toBe('2');
-    const rows = qa(el, '[data-test="absence-error"]');
+  };
+
+  it('без файлу — помилка поля, запит не йде; «Застосувати» неактивна до перевірки', async () => {
+    const o = org(() => of(report()));
+    const { fixture, el } = await mount(AbsenceImport, {}, ['org.import'], [o]);
+    expect((q(el, '[data-test="absence-apply"]') as HTMLButtonElement).disabled).toBe(true);
+    await click(fixture, el, 'absence-check');
+    expect(spy(o)).not.toHaveBeenCalled();
+    expect(text(el)).toContain('Оберіть файл .xlsx');
+  });
+
+  it('спершу пробний запуск (dryRun), потім застосування; звіти з кількостями й помилками рядків', async () => {
+    const o = org((a) => of(report({ dryRun: a.dryRun === true })));
+    const { fixture, el } = await mount(AbsenceImport, {}, ['org.import'], [o]);
+    const file = pickFile(el);
+
+    await click(fixture, el, 'absence-check');
+    expect(spy(o)).toHaveBeenLastCalledWith({ body: { file }, dryRun: true });
+    expect(text(q(el, '[data-test="absence-dry-note"]'))).toContain('пробний запуск');
+    expect(text(q(el, '[data-test="absence-check-report"] [data-test="cnt-created"]'))).toBe('12');
+    expect(q(el, '[data-test="absence-report"]')).toBeNull();
+    expect(q(el, '[data-test="absence-confirm"]')).toBeNull();
+    expect((q(el, '[data-test="absence-apply"]') as HTMLButtonElement).disabled).toBe(false);
+
+    await click(fixture, el, 'absence-apply');
+    expect(spy(o)).toHaveBeenLastCalledWith({ body: { file } });
+    expect(text(q(el, '[data-test="absence-report"] [data-test="cnt-deleted"]'))).toBe('1');
+    expect(text(q(el, '[data-test="absence-report"] [data-test="cnt-errors"]'))).toBe('2');
+    const rows = qa(el, '[data-test="absence-report"] [data-test="absence-error"]');
     expect(rows.length).toBe(2);
     expect(text(rows[0])).toContain('Невідомий код виду');
-    expect(text(rows[0])).toContain('5');
+    expect(q(el, '[data-test="absence-check-report"]')).toBeNull();
+  });
+
+  it('масове видалення: потрібне підтвердження (confirmDeletes) перед застосуванням', async () => {
+    const o = org((a) => of(report({ dryRun: a.dryRun === true, confirmationRequired: a.dryRun === true, deleted: 250, balancesDeleted: 4 })));
+    const { fixture, el } = await mount(AbsenceImport, {}, ['org.import'], [o]);
+    const file = pickFile(el);
+    await click(fixture, el, 'absence-check');
+    expect(text(q(el, '[data-test="absence-confirm-text"]'))).toContain('відсутностей: 250, залишків: 4');
+    expect((q(el, '[data-test="absence-apply"]') as HTMLButtonElement).disabled).toBe(true);
+
+    const box = q(el, '[data-test="absence-confirm-check"]') as HTMLInputElement;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect((q(el, '[data-test="absence-apply"]') as HTMLButtonElement).disabled).toBe(false);
+    await click(fixture, el, 'absence-apply');
+    expect(spy(o)).toHaveBeenLastCalledWith({ body: { file }, confirmDeletes: true });
+    expect(q(el, '[data-test="absence-report"]')).not.toBeNull();
+    expect(q(el, '[data-test="absence-confirm"]')).toBeNull();
+  });
+
+  it('відповідь 409 absence_mass_delete після перевірки без прапорця відкриває крок підтвердження', async () => {
+    const conflict = new HttpErrorResponse({ status: 409, error: { code: 'absence_mass_delete', title: 'Масове видалення' } });
+    const o = org((a) => (a.dryRun ? of(report({ dryRun: true })) : throwError(() => conflict)));
+    const { fixture, el } = await mount(AbsenceImport, {}, ['org.import'], [o]);
+    pickFile(el);
+    await click(fixture, el, 'absence-check');
+    expect(q(el, '[data-test="absence-confirm"]')).toBeNull();
+    await click(fixture, el, 'absence-apply');
+    expect(q(el, '[data-test="absence-confirm"]')).not.toBeNull();
+    expect((q(el, '[data-test="absence-apply"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('звіт без помилок', async () => {
-    const o = org(report({ errors: [] }));
+    const o = org(() => of(report({ errors: [] })));
     const { fixture, el } = await mount(AbsenceImport, {}, ['org.import'], [o]);
-    const input = q(el, '[data-test="absence-file"]') as HTMLInputElement;
-    Object.defineProperty(input, 'files', { value: { item: () => new File(['x'], 'a.xlsx'), length: 1 } });
-    input.dispatchEvent(new Event('change'));
-    (q(el, '[data-test="absence-upload"]') as HTMLButtonElement).click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    pickFile(el);
+    await click(fixture, el, 'absence-check');
     expect(q(el, '[data-test="absence-errors"]')).toBeNull();
     expect(text(el)).toContain('Помилок немає');
   });

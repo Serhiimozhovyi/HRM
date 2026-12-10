@@ -178,7 +178,8 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
         if (sources.Count == 0) return new DataFreshness(null);
         // Набір даних «відсутності» живе в джерелі трудових відносин (як і підрозділи області), але має власні імпорти: давність окрема.
         var name = dataset == OrgDataset.Absences ? ImportRun.Datasets.Absences : ImportRun.Datasets.Structure;
-        var latest = await db.ImportRuns.AsNoTracking().Where(r => r.FinishedAt != null && r.Dataset == name && sources.Contains(r.Source))
+        var latest = await db.ImportRuns.AsNoTracking().Where(r => r.FinishedAt != null && r.Dataset == name && sources.Contains(r.Source)
+                && (dataset != OrgDataset.Absences || !(r.Processed == 0 && r.Failed > 0)))
             .GroupBy(r => r.Source).Select(g => new { Source = g.Key, At = g.Max(r => r.FinishedAt) }).ToListAsync(ct);
         // Джерело області без жодного імпорту: давність невідома, дату не показуємо.
         return new DataFreshness(latest.Count < sources.Count ? null : latest.Min(x => x.At)) { HasAnyImport = latest.Count > 0 };

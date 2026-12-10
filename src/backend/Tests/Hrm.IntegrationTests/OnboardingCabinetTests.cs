@@ -71,8 +71,10 @@ public partial class OnboardingTests
         var managerId = (await Card(h.S.Hr, h.Case))["managerUserId"]!.GetValue<Guid>();
         managerId.ShouldBe(h.S.ManagerUser.Id);
 
-        var approvalTask = await fx.Sql<Guid>($"select id as \"Value\" from onboard.case_task where case_id = '{h.Case}' and status = 'open' order by id limit 1");
-        var ownTask = await fx.Sql<Guid>($"select id as \"Value\" from onboard.case_task where case_id = '{h.Case}' and status = 'open' and id <> '{approvalTask}' order by id limit 1");
+        // Задачі беремо не «першу за id» (UUIDv7 однієї мілісекунди не впорядковані): категорія «обліковий запис» потребує робочого email
+        // при завершенні, тож її виключаємо; решта задач шаблону закривається без додаткових даних.
+        var approvalTask = await fx.Sql<Guid>($"select id as \"Value\" from onboard.case_task where case_id = '{h.Case}' and status = 'open' and category <> 'account' and not requires_approval order by sort_order, title limit 1");
+        var ownTask = await fx.Sql<Guid>($"select id as \"Value\" from onboard.case_task where case_id = '{h.Case}' and status = 'open' and category <> 'account' and not requires_approval and id <> '{approvalTask}' order by sort_order desc, title limit 1");
         await fx.Exec($"update onboard.case_task set status = 'pending_approval' where id = '{approvalTask}'");
         await fx.Exec($"update onboard.case_task set assignee_user_id = '{managerId}' where id = '{ownTask}'");
         var approvalKey = $"onboarding.task-approval:{approvalTask}";

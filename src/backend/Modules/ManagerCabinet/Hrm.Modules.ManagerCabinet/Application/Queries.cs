@@ -26,12 +26,18 @@ internal sealed class GetScopeHandler(
         var area = await resolver.Resolve(null, ct);
         var treeIds = area.Tree.Select(d => d.Id).ToList();
         var freshness = await org.GetDataFreshness(treeIds, OrgDataset.Structure, ct);
-        var absences = await sections.AbsenceFreshness(treeIds, ct);
+        // Давність відсутностей — лише з manager.absence.read (і тоглом секцій), за областю цього дозволу; інакше null.
+        AbsenceFreshnessDto? absences = null;
+        if (await sections.AbsencesAvailable(ct))
+        {
+            var absenceSource = await resolver.Source(area, CabinetSections.AbsencePermission, ct);
+            absences = (await sections.AbsenceFreshness(absenceSource.Ids, ct)).Dto;
+        }
         var roots = area.Roots.Select(r => new RootDepartmentDto(r.Id, r.Name)).ToList();
         var flags = new SectionFlagsDto(
             await sections.VacanciesAvailable(ct), await sections.NewcomersAvailable(ct), user.Has(ManagerCabinetModule.TeamRead),
             await toggles.IsEnabled(ManagerCabinetModule.TurnoverFeature.Key, ct), await sections.AbsencesAvailable(ct));
-        return new ScopeDto(roots, roots.Count == 1 ? roots[0].Id : null, new DataFreshnessDto(new FreshnessDto(freshness.ImportedAt), absences.Dto), flags,
+        return new ScopeDto(roots, roots.Count == 1 ? roots[0].Id : null, new DataFreshnessDto(new FreshnessDto(freshness.ImportedAt), absences), flags,
             area.Configured, area.Configured ? null : ManagerCabinetSettings.EmptyScopeMessage);
     }
 }
@@ -51,7 +57,7 @@ internal sealed class GetSummaryHandler(
         var freshness = await org.GetDataFreshness(area.Selected.ToList(), OrgDataset.Structure, ct);
         var freshnessDto = new FreshnessDto(freshness.ImportedAt);
         if (!area.Configured)
-            return new SummaryDto(today, query.DepartmentId, freshnessDto, false, ManagerCabinetSettings.EmptyScopeMessage, null, null, null, null, null);
+            return new SummaryDto(today, query.DepartmentId, new DataFreshnessDto(freshnessDto, null), false, ManagerCabinetSettings.EmptyScopeMessage, null, null, null, null, null);
 
         // Активні трудові відносини читаємо один раз: укомплектованість, чисельність і стаж — з одного знімка.
         var snapshot = await org.GetSnapshot(area.Selected, today, ct);
@@ -64,34 +70,38 @@ internal sealed class GetSummaryHandler(
         var newcomers = await sections.Newcomers(area, false, ct);
         var turnover = await toggles.IsEnabled(ManagerCabinetModule.TurnoverFeature.Key, ct) ? await TurnoverTile(area, today, ct) : null;
 
-        return new SummaryDto(today, query.DepartmentId, freshnessDto, true, null,
+        var (presence, absenceFreshness) = await PresenceTile(area, today, ct);
+        return new SummaryDto(today, query.DepartmentId, new DataFreshnessDto(freshnessDto, absenceFreshness), true, null,
             new StaffingTileDto(planned, filled, CabinetMetrics.Deviation(planned, filled), CabinetMetrics.FillPercent(planned, filled), people),
             new TenureTileDto(tenure.CompanyYears, tenure.PositionYears), vacancyTile,
             newcomers is null ? null : new NewcomerTileDto(newcomers.Count, newcomers.Count(n => n.TasksOverdue > 0 || n.MissedCheckpoints > 0)),
-            turnover, await PresenceTile(area, today, ct));
+            turnover, presence);
     }
 
     /// <summary>
-    /// «Стан працівників»: лише з <c>manager.absence.read</c>, увімкненим тоглом і хоч одним імпортом відсутностей (інакше <c>null</c>: порожній
-    /// стан, а не нулі). Область — перетин області кабінету й дозволу; підрозділ поза нею — <c>null</c>, не 404 (як інші плитки).
+    /// «Стан працівників»: лише з <c>manager.absence.read</c>, увімкненим тоглом і хоч одним імпортом відсутностей (інакше плитка <c>null</c>:
+    /// порожній стан, а не нулі). Область — перетин області кабінету й дозволу; підрозділ поза нею — <c>null</c>, не 404 (як інші плитки).
+    /// Рахується лише за підрозділами, чиє джерело має імпорт відсутностей; решта — <c>partial</c> із кількостями охоплення.
+    /// Друге значення — давність відсутностей для <c>dataFreshness.absences</c> (<c>null</c> без права чи тоглу).
     /// </summary>
-    private async Task<PresenceTileDto?> PresenceTile(CabinetArea area, DateOnly today, CancellationToken ct)
+    private async Task<(PresenceTileDto? Tile, AbsenceFreshnessDto? Freshness)> PresenceTile(CabinetArea area, DateOnly today, CancellationToken ct)
     {
-        if (!await sections.AbsencesAvailable(ct)) return null;
+        if (!await sections.AbsencesAvailable(ct)) return (null, null);
         var source = await resolver.Source(area, CabinetSections.AbsencePermission, ct);
-        if (!source.VisibleFor(area, false) || source.Ids.Count == 0) return null;
-        var (freshness, _) = await sections.AbsenceFreshness(source.Ids, ct);
-        if (!freshness.HasAnyImport) return null;
+        if (!source.VisibleFor(area, false)) return (null, null);
+        var (freshness, covered) = await sections.AbsenceFreshness(source.Ids, ct);
+        if (!freshness.HasAnyImport) return (null, freshness);
 
         var warnDays = CabinetMetrics.InRange(
             await settings.Get(ManagerCabinetSettings.VacationBalanceWarnDays, ManagerCabinetSettings.DefaultVacationBalanceWarnDays, ct),
             1, 366, ManagerCabinetSettings.DefaultVacationBalanceWarnDays);
-        var stats = await absences.GetPresence(source.Ids, today, ct);
-        var balance = await absences.CountBalanceAbove(source.Ids, warnDays, today, ct);
+        var stats = await absences.GetPresence(covered, today, ct);
+        var balance = await absences.CountBalanceAbove(covered, warnDays, today, ct);
         var k = stats.ByKind;
-        return new PresenceTileDto(today, stats.Headcount, stats.Working, stats.Absent,
+        return (new PresenceTileDto(today, stats.Headcount, stats.Working, stats.Absent,
             new PresenceKindsDto(k.Annual, k.Unpaid, k.Sick, k.Maternity, k.Other),
-            new BalanceWarnDto(balance.AsOf is null ? null : balance.People, balance.AsOf, warnDays), freshness);
+            new BalanceWarnDto(balance.AsOf is null ? null : balance.People, balance.AsOf, warnDays), freshness,
+            freshness.Partial, freshness.CoveredDepartments, freshness.TotalDepartments), freshness);
     }
 
     private async Task<VacancyTileDto?> VacancyTile(CabinetArea area, decimal planned, decimal filled, DateOnly today, CancellationToken ct)

@@ -15,7 +15,7 @@ internal sealed record VacancySection(IReadOnlyList<VacancyOverview> Items, Sour
 /// </summary>
 internal sealed class CabinetSections(
     CabinetAreaResolver resolver, ICurrentUser user, IFeatureToggles toggles, IRecruitingOverview recruiting, IOnboardingOverview onboarding,
-    IAbsenceOverview absences, IOrgOverview org, ISettings settings, TimeProvider time)
+    IAbsenceOverview absences, ISettings settings, TimeProvider time)
 {
     public const string VacancyPermission = "recruiting.vacancy.read";
     public const string CasePermission = "onboarding.case.read";
@@ -25,14 +25,18 @@ internal sealed class CabinetSections(
     public async Task<bool> AbsencesAvailable(CancellationToken ct) =>
         user.Has(AbsencePermission) && await toggles.IsEnabled(ManagerCabinetModule.AbsencesFeature.Key, ct);
 
-    /// <summary>Давність відсутностей області за джерелами підрозділів; <c>Stale</c> — старші за налаштований поріг (48 год) чи давність невідома.</summary>
-    public async Task<(AbsenceFreshnessDto Dto, DataFreshness Raw)> AbsenceFreshness(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct)
+    /// <summary>
+    /// Давність і охоплення відсутностей області за джерелами підрозділів: <c>Stale</c> — старші за налаштований поріг (48 год) чи давність
+    /// невідома; <c>CoveredIds</c> — підрозділи, для яких є імпорт (метрики відсутностей рахуються лише за ними).
+    /// </summary>
+    public async Task<(AbsenceFreshnessDto Dto, IReadOnlyList<Guid> CoveredIds)> AbsenceFreshness(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct)
     {
-        var raw = await org.GetDataFreshness(departmentIds, OrgDataset.Absences, ct);
+        var coverage = await absences.GetCoverage(departmentIds, ct);
         var hours = CabinetMetrics.InRange(await settings.Get(ManagerCabinetSettings.AbsenceStaleHours, ManagerCabinetSettings.DefaultAbsenceStaleHours, ct),
             1, 24 * 365, ManagerCabinetSettings.DefaultAbsenceStaleHours);
-        var stale = raw.HasAnyImport && (raw.ImportedAt is not { } at || time.GetUtcNow() - at > TimeSpan.FromHours(hours));
-        return (new AbsenceFreshnessDto(raw.ImportedAt, raw.HasAnyImport, stale), raw);
+        var stale = coverage.HasAnyImport && (coverage.ImportedAt is not { } at || time.GetUtcNow() - at > TimeSpan.FromHours(hours));
+        return (new AbsenceFreshnessDto(coverage.ImportedAt, coverage.HasAnyImport, stale, coverage.HasAnyImport && coverage.Partial,
+            coverage.CoveredDepartmentIds.Count, coverage.TotalDepartments), coverage.CoveredDepartmentIds);
     }
 
     /// <summary>
@@ -46,7 +50,7 @@ internal sealed class CabinetSections(
         var source = await resolver.Source(area, AbsencePermission, ct);
         if (source.Ids.Count == 0) return new Dictionary<Guid, TeamAbsenceMarkDto>();
         var visible = people.Where(p => source.Ids.Contains(p.DepartmentId)).Select(p => p.PersonId).Distinct().ToList();
-        return (await absences.CurrentAbsences(visible, today, ct)).ToDictionary(a => a.PersonId, a => new TeamAbsenceMarkDto(a.Kind, a.Until));
+        return (await absences.CurrentAbsences(visible, source.Ids, today, ct)).ToDictionary(a => a.PersonId, a => new TeamAbsenceMarkDto(a.Kind, a.Until));
     }
 
     public async Task<bool> VacanciesAvailable(CancellationToken ct) =>

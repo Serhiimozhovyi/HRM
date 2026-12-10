@@ -347,6 +347,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "confirmDeletes",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -5737,6 +5751,28 @@
           },
           "stale": {
             "type": "boolean"
+          },
+          "partial": {
+            "type": "boolean",
+            "default": false
+          },
+          "coveredDepartments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "totalDepartments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -5823,6 +5859,23 @@
             "items": {
               "$ref": "#/components/schemas/ImportError"
             }
+          },
+          "balancesDeleted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": false
+          },
+          "confirmationRequired": {
+            "type": "boolean",
+            "default": false
           },
           "processed": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -8538,7 +8591,14 @@
             "$ref": "#/components/schemas/FreshnessDto"
           },
           "absences": {
-            "$ref": "#/components/schemas/AbsenceFreshnessDto"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AbsenceFreshnessDto"
+              }
+            ]
           }
         }
       },
@@ -11163,6 +11223,28 @@
           },
           "freshness": {
             "$ref": "#/components/schemas/AbsenceFreshnessDto"
+          },
+          "partial": {
+            "type": "boolean",
+            "default": false
+          },
+          "coveredDepartments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "totalDepartments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -13870,7 +13952,7 @@
             "format": "uuid"
           },
           "dataFreshness": {
-            "$ref": "#/components/schemas/FreshnessDto"
+            "$ref": "#/components/schemas/DataFreshnessDto"
           },
           "scopeConfigured": {
             "type": "boolean"

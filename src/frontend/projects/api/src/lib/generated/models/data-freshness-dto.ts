@@ -4,6 +4,6 @@
 import { AbsenceFreshnessDto } from '../models/absence-freshness-dto';
 import { FreshnessDto } from '../models/freshness-dto';
 export interface DataFreshnessDto {
-  absences: AbsenceFreshnessDto;
+  absences: (null | AbsenceFreshnessDto);
   structure: FreshnessDto;
 }

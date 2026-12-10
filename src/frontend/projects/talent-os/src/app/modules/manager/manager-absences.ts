@@ -263,8 +263,14 @@ export class ManagerAbsences {
           };
         });
       const mine = d.conflicts.filter((c) => c.departmentId === row.departmentId && c.positionName === row.positionName);
+      // Клітинки рядка підсвічуємо лише в дні, коли ця людина справді відсутня (планово чи підтверджено; декрет з групи виключено сервером);
+      // у шапці підсвічено всі дні конфлікту.
+      const absentOn = (i: number): boolean =>
+        row.intervals.some((iv) => iv.kind !== 'maternity_leave' && dayIndex(d.from, iv.start) <= i && dayIndex(d.from, iv.end) >= i);
       const conflictDays = new Set<number>();
-      for (const c of mine) for (let i = Math.max(0, dayIndex(d.from, c.from)); i <= Math.min(n - 1, dayIndex(d.from, c.to)); i++) conflictDays.add(i);
+      for (const c of mine) {
+        for (let i = Math.max(0, dayIndex(d.from, c.from)); i <= Math.min(n - 1, dayIndex(d.from, c.to)); i++) if (absentOn(i)) conflictDays.add(i);
+      }
       const first = row.departmentId !== prevDept;
       prevDept = row.departmentId;
       return { row, bars, conflictDays, conflictTip: mine.map((c) => this.conflictTip(c)).join('\n'), firstInDepartment: first };

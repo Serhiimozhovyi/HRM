@@ -40,6 +40,9 @@ public class AbsenceImportTests(HrmFixture fx)
         return new Setup(org, a, b, c, hr);
     }
 
+    /// <summary>Аркуш absences без рядків відхиляється (захист від стирання всього); у тестах про залишки й права він містить один рядок.</summary>
+    private static Row Filler(Setup s) => new("FILL", s.A.ExtRef, "annual_leave", Iso(Today.AddDays(60)), Iso(Today.AddDays(61)), "так");
+
     private static byte[] File(string from, string to, IEnumerable<Row> rows, string? asOf = null, IEnumerable<(string, string)>? balances = null) =>
         AbsenceWorkbook.Build(from, to, rows, asOf, balances);
 
@@ -215,18 +218,18 @@ public class AbsenceImportTests(HrmFixture fx)
         var from = Iso(Today.AddDays(-30));
         var to = Iso(Today.AddDays(100));
         var asOf = Iso(Today.AddDays(-1));
-        var first = await Upload(s, File(from, to, [], asOf, [(s.A.ExtRef, "12,5"), (s.B.ExtRef, "30"), (s.C.ExtRef, "4")]));
+        var first = await Upload(s, File(from, to, [Filler(s)], asOf, [(s.A.ExtRef, "12,5"), (s.B.ExtRef, "30"), (s.C.ExtRef, "4")]));
         first["balancesLoaded"]!.GetValue<int>().ShouldBe(3);
         first["balancesAsOf"]!.GetValue<string>().ShouldBe(asOf);
         (await Count($"org.vacation_balance where source = '{s.Org.Source}'")).ShouldBe(3);
         (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{s.A.Id}'")).ShouldBe(12.5m);
 
         // Файл без аркуша залишків: залишки не чіпаємо.
-        await Upload(s, File(from, to, []));
+        await Upload(s, File(from, to, [Filler(s)]));
         (await Count($"org.vacation_balance where source = '{s.Org.Source}'")).ShouldBe(3);
 
         // Новий знімок з двох рядків (один з помилкою): залишок C зник, залишок B лишився оновленим, A не змінюється через помилку значення.
-        var second = await Upload(s, File(from, to, [], Iso(Today), [(s.A.ExtRef, "багато"), (s.B.ExtRef, "7"), ("НЕМАЄ", "3")]));
+        var second = await Upload(s, File(from, to, [Filler(s)], Iso(Today), [(s.A.ExtRef, "багато"), (s.B.ExtRef, "7"), ("НЕМАЄ", "3")]));
         second["errors"]!.AsArray().Count.ShouldBe(2);
         (await Count($"org.vacation_balance where source = '{s.Org.Source}'")).ShouldBe(2);
         (await Count($"org.vacation_balance where employment_id = '{s.C.Id}'")).ShouldBe(0);
@@ -261,11 +264,18 @@ public class AbsenceImportTests(HrmFixture fx)
         var old = await s.Org.Absence(s.A, AbsenceKinds.SickLeave, Today.AddMonths(-26), Today.AddMonths(-25));
         var borderline = await s.Org.Absence(s.A, AbsenceKinds.SickLeave, Today.AddMonths(-23), Today.AddMonths(-23).AddDays(5));
 
-        // Імпорт чистить застарілі рядки джерела й не приймає нові з минулого за межею зберігання.
-        var report = await Upload(s, File(Iso(Today.AddMonths(-27)), Iso(Today.AddMonths(-24)),
-        [
-            new Row("OLD1", s.B.ExtRef, "annual_leave", Iso(Today.AddMonths(-26)), Iso(Today.AddMonths(-25)))
-        ]));
+        // Імпорт чистить застарілі рядки джерела й не приймає нові з минулого за межею зберігання. Вікно так далеко в минуле дозволяє лише
+        // піднятий ліміт org.absence-window-max-back-days (за замовчуванням 400 днів).
+        await fx.Exec("update settings.setting set value = '1500' where key = 'org.absence-window-max-back-days'");
+        JsonNode report;
+        try
+        {
+            report = await Upload(s, File(Iso(Today.AddMonths(-27)), Iso(Today.AddMonths(-24)),
+            [
+                new Row("OLD1", s.B.ExtRef, "annual_leave", Iso(Today.AddMonths(-26)), Iso(Today.AddMonths(-25)))
+            ]));
+        }
+        finally { await fx.Exec("update settings.setting set value = '400' where key = 'org.absence-window-max-back-days'"); }
         report["errors"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldContain("строк зберігання");
         (await Count($"org.absence where id = '{old.Id}'")).ShouldBe(0);
         (await Count($"org.absence where id = '{borderline.Id}'")).ShouldBe(1);
@@ -363,7 +373,7 @@ public class AbsenceImportTests(HrmFixture fx)
     public async Task Import_needs_the_import_permission_and_is_404_when_its_toggle_is_off()
     {
         var s = await Prepare();
-        var file = File(Iso(Today.AddDays(-5)), Iso(Today.AddDays(5)), []);
+        var file = File(Iso(Today.AddDays(-5)), Iso(Today.AddDays(5)), [Filler(s) with { Start = Iso(Today.AddDays(1)), End = Iso(Today.AddDays(2)) }]);
         (await fx.Anonymous().Http.PostAsync(Import, new MultipartFormDataContent())).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.All, null));
         (await manager.PostFile(Import, file, "x.xlsx")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -384,7 +394,11 @@ public class AbsenceImportTests(HrmFixture fx)
         var source = $"file:abs-{tag}";
         await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source={source}", await System.IO.File.ReadAllBytesAsync(SampleFile.Path()), "org-import.xlsx"));
 
-        var report = await hr.Read<JsonNode>(await hr.PostFile($"{Import}?source={source}", await System.IO.File.ReadAllBytesAsync(path), "absence-import.xlsx"));
+        // Зразок має фіксовані дати: з часом вони виходять за ліміт «вікно не раніше 400 днів тому», тож тест його піднімає.
+        await fx.Exec("update settings.setting set value = '3650' where key = 'org.absence-window-max-back-days'");
+        JsonNode report;
+        try { report = await hr.Read<JsonNode>(await hr.PostFile($"{Import}?source={source}", await System.IO.File.ReadAllBytesAsync(path), "absence-import.xlsx")); }
+        finally { await fx.Exec("update settings.setting set value = '400' where key = 'org.absence-window-max-back-days'"); }
 
         report["errors"]!.AsArray().ShouldBeEmpty();
         report["created"]!.GetValue<int>().ShouldBe(7);
@@ -428,6 +442,7 @@ public class AbsenceImportTests(HrmFixture fx)
         await Task.FromResult(fx.Factory.WithWebHostBuilder(b =>
         {
             b.UseSetting("Org:Absences:Adapter", "stub");
+            b.UseSetting("Org:Absences:AllowStub", "true");
             b.UseSetting("Org:Absences:Source", source);
         }));
 
@@ -496,6 +511,215 @@ public class AbsenceImportTests(HrmFixture fx)
         second.Deleted.ShouldBe(0);
     }
 
+    // ---- Захист від масового видалення й помилкових файлів (TDD «Зміни після рев'ю») ----
+
+    private async Task<HttpResponseMessage> UploadRaw(Setup s, byte[] file, string query = "") =>
+        await s.Hr.PostFile($"{Import}?source={s.Org.Source}{query}", file, "absences.xlsx");
+
+    private async Task SetSetting(string key, string value) =>
+        await fx.Exec($"update settings.setting set value = '{value}' where key = '{key}'");
+
+    private Row Leave(string extRef, Employment e, int start, int end) =>
+        new(extRef, e.ExtRef, "annual_leave", Iso(Today.AddDays(start)), Iso(Today.AddDays(end)), "так");
+
+    [Fact]
+    public async Task An_absences_sheet_without_data_rows_is_refused_and_nothing_is_deleted()
+    {
+        var s = await Prepare();
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(300));
+        await Upload(s, File(from, to, [Leave("E1", s.A, 10, 20), Leave("E2", s.B, 30, 40), Leave("E3", s.C, 50, 60)]));
+
+        var response = await UploadRaw(s, File(from, to, []));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("org_absence_empty");
+        (await Count($"org.absence where source = '{s.Org.Source}'")).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task A_window_may_not_start_earlier_than_the_configured_number_of_days_back()
+    {
+        var s = await Prepare();
+        var row = Leave("W1", s.A, 10, 20);
+
+        var tooOld = await UploadRaw(s, File(Iso(Today.AddDays(-401)), Iso(Today.AddDays(100)), [row]));
+        tooOld.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await tooOld.Content.ReadAsStringAsync()).ShouldContain("org_absence_window_too_old");
+        (await Count($"org.absence where source = '{s.Org.Source}'")).ShouldBe(0);
+
+        (await UploadRaw(s, File(Iso(Today.AddDays(-400)), Iso(Today.AddDays(100)), [row]))).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Mass_deletion_needs_confirmation_and_the_dry_run_previews_it_without_changing_anything()
+    {
+        var s = await Prepare();
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(300));
+        var all = new[] { Leave("M1", s.A, 10, 20), Leave("M2", s.B, 30, 40), Leave("M3", s.C, 50, 60) };
+        await Upload(s, File(from, to, all));
+        var runsBefore = await Count($"org.import_run where source = '{s.Org.Source}' and dataset = 'absences'");
+
+        await SetSetting("org.absence-delete-max-rows", "1");
+        try
+        {
+            // Файл без двох із трьох відпусток: видалення 2 > 1 — відмова 409, нічого не змінено.
+            var onlyFirst = File(from, to, [all[0]]);
+            var refused = await UploadRaw(s, onlyFirst);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await refused.Content.ReadAsStringAsync()).ShouldContain("absence_mass_delete");
+            (await Count($"org.absence where source = '{s.Org.Source}'")).ShouldBe(3);
+
+            // Пробний запуск: звіт є, підтвердження потрібне, у БД нічого (ні рядків, ні import_run).
+            var dry = await s.Hr.Read<JsonNode>(await UploadRaw(s, onlyFirst, "&dryRun=true"));
+            dry["dryRun"]!.GetValue<bool>().ShouldBeTrue();
+            dry["confirmationRequired"]!.GetValue<bool>().ShouldBeTrue();
+            dry["deleted"]!.GetValue<int>().ShouldBe(2);
+            (await Count($"org.absence where source = '{s.Org.Source}'")).ShouldBe(3);
+            (await Count($"org.import_run where source = '{s.Org.Source}' and dataset = 'absences'")).ShouldBe(runsBefore);
+            (await Count($"audit.change_log where entity_type = 'AbsenceImport' and entity_id = '{dry["importId"]!.GetValue<Guid>()}'")).ShouldBe(0);
+
+            // Підтверджене видалення виконується й дає той самий звіт, що й пробний запуск.
+            var applied = await s.Hr.Read<JsonNode>(await UploadRaw(s, onlyFirst, "&confirmDeletes=true"));
+            applied["dryRun"]!.GetValue<bool>().ShouldBeFalse();
+            applied["deleted"]!.GetValue<int>().ShouldBe(dry["deleted"]!.GetValue<int>());
+            (await Count($"org.absence where source = '{s.Org.Source}'")).ShouldBe(1);
+        }
+        finally { await SetSetting("org.absence-delete-max-rows", "200"); }
+    }
+
+    [Fact]
+    public async Task A_dry_run_of_a_normal_file_reports_the_same_counts_and_writes_nothing()
+    {
+        var s = await Prepare();
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(300));
+        var dry = await s.Hr.Read<JsonNode>(await UploadRaw(s, File(from, to, [Leave("D1", s.A, 10, 20), Leave("D2", s.B, 30, 40)]), "&dryRun=true"));
+        dry["created"]!.GetValue<int>().ShouldBe(2);
+        dry["confirmationRequired"]!.GetValue<bool>().ShouldBeFalse();
+        (await Count($"org.absence where source = '{s.Org.Source}'")).ShouldBe(0);
+        (await Count($"org.import_run where source = '{s.Org.Source}'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_file_deletes_only_inside_the_departments_of_the_uploaders_import_scope()
+    {
+        var org = await OrgData.Create(fx, fileSource: true);
+        var mine = await org.Dept("Мій підрозділ");
+        var other = await org.Dept("Чужий підрозділ");
+        var position = await org.Position("Агроном");
+        var myEmployment = await org.Employ(await org.Person("Мій", "Працівник"), await org.Unit(mine, position, 1m), CabinetExtensions.Ago(900));
+        var otherEmployment = await org.Employ(await org.Person("Чужий", "Працівник"), await org.Unit(other, position, 1m), CabinetExtensions.Ago(900));
+        var mineOld = await org.Absence(myEmployment, AbsenceKinds.AnnualLeave, Today.AddDays(5), Today.AddDays(9));
+        var otherOld = await org.Absence(otherEmployment, AbsenceKinds.AnnualLeave, Today.AddDays(5), Today.AddDays(9));
+        var scoped = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, mine.Id));
+        var all = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(300));
+        var file = File(from, to, [new Row("N1", myEmployment.ExtRef, "annual_leave", Iso(Today.AddDays(60)), Iso(Today.AddDays(61)), "так")]);
+
+        // Файл не згадує обидві старі відпустки, але зачепить лише ту, що в підрозділі завантажувача.
+        var report = await all.Read<JsonNode>(await scoped.PostFile($"{Import}?source={org.Source}", file, "absences.xlsx"));
+        report["deleted"]!.GetValue<int>().ShouldBe(1);
+        (await Count($"org.absence where id = '{mineOld.Id}'")).ShouldBe(0);
+        (await Count($"org.absence where id = '{otherOld.Id}'")).ShouldBe(1);
+
+        // Користувач із областю «все» прибирає й чужу.
+        var wide = await all.Read<JsonNode>(await all.PostFile($"{Import}?source={org.Source}", file, "absences.xlsx"));
+        wide["deleted"]!.GetValue<int>().ShouldBe(1);
+        (await Count($"org.absence where id = '{otherOld.Id}'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_scoped_uploader_cannot_create_update_or_replace_balances_outside_their_import_scope()
+    {
+        var org = await OrgData.Create(fx, fileSource: true);
+        var mine = await org.Dept("Мій підрозділ");
+        var other = await org.Dept("Чужий підрозділ");
+        var position = await org.Position("Агроном");
+        var myEmployment = await org.Employ(await org.Person("Мій", "Працівник"), await org.Unit(mine, position, 1m), CabinetExtensions.Ago(900));
+        var otherEmployment = await org.Employ(await org.Person("Чужий", "Працівник"), await org.Unit(other, position, 1m), CabinetExtensions.Ago(900));
+        var otherAbsence = await org.Absence(otherEmployment, AbsenceKinds.AnnualLeave, Today.AddDays(5), Today.AddDays(9));
+        await org.Balance(otherEmployment, 7m, Today.AddDays(-5));
+        var scoped = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, mine.Id));
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(300));
+        var rows = new[]
+        {
+            new Row("IN1", myEmployment.ExtRef, "annual_leave", Iso(Today.AddDays(60)), Iso(Today.AddDays(61)), "так"),
+            new Row("OUT1", otherEmployment.ExtRef, "annual_leave", Iso(Today.AddDays(70)), Iso(Today.AddDays(71)), "так"),
+            new Row(otherAbsence.ExtRef, otherEmployment.ExtRef, "annual_leave", Iso(Today.AddDays(20)), Iso(Today.AddDays(25)), "так")
+        };
+        var file = File(from, to, rows, Iso(Today), [(myEmployment.ExtRef, "11"), (otherEmployment.ExtRef, "99")]);
+
+        var report = await scoped.Read<JsonNode>(await scoped.PostFile($"{Import}?source={org.Source}", file, "absences.xlsx"));
+
+        report["created"]!.GetValue<int>().ShouldBe(1);
+        report["updated"]!.GetValue<int>().ShouldBe(0);
+        report["balancesLoaded"]!.GetValue<int>().ShouldBe(1);
+        var errors = report["errors"]!.AsArray();
+        errors.Count.ShouldBe(3);
+        errors.ShouldAllBe(e => e!["message"]!.GetValue<string>().Contains("поза вашою областю"));
+        errors.ShouldAllBe(e => !e!["message"]!.GetValue<string>().Contains("annual_leave"));
+        (await Count($"org.absence where ext_ref = 'IN1'")).ShouldBe(1);
+        (await Count($"org.absence where ext_ref = 'OUT1'")).ShouldBe(0);
+        (await Count($"org.absence where id = '{otherAbsence.Id}' and start_date = '{Iso(Today.AddDays(5))}'")).ShouldBe(1);
+        (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{otherEmployment.Id}'")).ShouldBe(7m);
+        (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{myEmployment.Id}'")).ShouldBe(11m);
+    }
+
+    [Fact]
+    public async Task A_balance_value_error_keeps_the_existing_balance_negatives_down_to_minus_60_are_allowed_and_a_missing_row_is_removed()
+    {
+        var s = await Prepare();
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(100));
+        await Upload(s, File(from, to, [Filler(s)], Iso(Today.AddDays(-2)), [(s.A.ExtRef, "12"), (s.B.ExtRef, "5"), (s.C.ExtRef, "3")]));
+
+        // A: поза межами (-61) — залишок лишається; B: -10 — прийнято (відпустка авансом); C немає у файлі — видалено.
+        var report = await Upload(s, File(from, to, [Filler(s)], Iso(Today), [(s.A.ExtRef, "-61"), (s.B.ExtRef, "-10")]));
+        var errors = report["errors"]!.AsArray();
+        errors.Count.ShouldBe(1);
+        errors[0]!["message"]!.GetValue<string>().ShouldContain("-60");
+        (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{s.A.Id}'")).ShouldBe(12m);
+        (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{s.B.Id}'")).ShouldBe(-10m);
+        (await Count($"org.vacation_balance where employment_id = '{s.C.Id}'")).ShouldBe(0);
+
+        // Верхня межа так само не стирає: 10000 > 9999,99.
+        await Upload(s, File(from, to, [Filler(s)], Iso(Today), [(s.A.ExtRef, "10000"), (s.B.ExtRef, "-60")]));
+        (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{s.A.Id}'")).ShouldBe(12m);
+        (await fx.Sql<decimal>($"select annual_days_left from org.vacation_balance where employment_id = '{s.B.Id}'")).ShouldBe(-60m);
+    }
+
+    [Fact]
+    public async Task Replacing_balances_is_guarded_by_the_same_mass_delete_confirmation_and_dry_run()
+    {
+        var s = await Prepare();
+        var from = Iso(Today.AddDays(-30));
+        var to = Iso(Today.AddDays(100));
+        await Upload(s, File(from, to, [Filler(s)], Iso(Today.AddDays(-2)), [(s.A.ExtRef, "12"), (s.B.ExtRef, "5"), (s.C.ExtRef, "3")]));
+        var shrunk = File(from, to, [Filler(s)], Iso(Today), [(s.A.ExtRef, "12")]);
+
+        await SetSetting("org.absence-delete-max-rows", "1");
+        try
+        {
+            var refused = await UploadRaw(s, shrunk);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await refused.Content.ReadAsStringAsync()).ShouldContain("absence_mass_delete");
+            (await Count($"org.vacation_balance where source = '{s.Org.Source}'")).ShouldBe(3);
+
+            var dry = await s.Hr.Read<JsonNode>(await UploadRaw(s, shrunk, "&dryRun=true"));
+            dry["balancesDeleted"]!.GetValue<int>().ShouldBe(2);
+            dry["confirmationRequired"]!.GetValue<bool>().ShouldBeTrue();
+            (await Count($"org.vacation_balance where source = '{s.Org.Source}'")).ShouldBe(3);
+
+            (await UploadRaw(s, shrunk, "&confirmDeletes=true")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Count($"org.vacation_balance where source = '{s.Org.Source}'")).ShouldBe(1);
+        }
+        finally { await SetSetting("org.absence-delete-max-rows", "200"); }
+    }
+
     [Fact]
     public async Task The_job_skips_without_an_adapter_and_the_default_test_host_has_no_stub_registered()
     {
@@ -516,11 +740,24 @@ public class AbsenceImportTests(HrmFixture fx)
         {
             b.UseEnvironment("Production");
             b.UseSetting("Org:Absences:Adapter", "stub");
+            b.UseSetting("Org:Absences:AllowStub", "true");   // прапорець без дозволеного середовища не допомагає
             b.UseSetting("Org:Absences:Source", "seed:poltava");
         });
         var ex = Should.Throw<Exception>(() => _ = production.Server);
         var text = string.Join(" | ", Flatten(ex).Select(e => e.Message));
         text.ShouldContain("Org:Absences:Adapter=stub");
+    }
+
+    [Fact]
+    public async Task The_stub_is_refused_even_in_testing_without_the_explicit_AllowStub_flag()
+    {
+        await using var noFlag = fx.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Org:Absences:Adapter", "stub");
+            b.UseSetting("Org:Absences:Source", "seed:poltava");
+        });
+        var ex = Should.Throw<Exception>(() => _ = noFlag.Server);
+        string.Join(" | ", Flatten(ex).Select(e => e.Message)).ShouldContain("AllowStub");
     }
 
     private static IEnumerable<Exception> Flatten(Exception ex)

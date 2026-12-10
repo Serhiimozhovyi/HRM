@@ -12,6 +12,8 @@ import { IFormFile } from '../../models/i-form-file';
 
 export interface ImportAbsences$Params {
   source?: string;
+  dryRun?: boolean;
+  confirmDeletes?: boolean;
       body: {
 'file'?: IFormFile;
 }
@@ -21,6 +23,8 @@ export function importAbsences(http: HttpClient, rootUrl: string, params: Import
   const rb = new RequestBuilder(rootUrl, importAbsences.PATH, 'post');
   if (params) {
     rb.query('source', params.source, {});
+    rb.query('dryRun', params.dryRun, {});
+    rb.query('confirmDeletes', params.confirmDeletes, {});
     rb.body(params.body, 'multipart/form-data');
   }
 

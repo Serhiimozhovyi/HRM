@@ -13,6 +13,11 @@ import { ABSENCE_STYLES } from './manager-common';
   imports: [TranslocoPipe, KyivDatePipe],
   template: `
     @if (freshness(); as f) {
+      @if (f.partial) {
+        <p class="fresh stale" data-stale="true" data-test="absence-coverage">
+          {{ 'manager.absenceFresh.coverage' | transloco: { covered: f.coveredDepartments ?? 0, total: f.totalDepartments ?? 0 } }}
+        </p>
+      }
       @if (f.hasAnyImport && f.importedAt) {
         <p class="fresh" [class.stale]="f.stale" [attr.data-stale]="f.stale" data-test="absence-freshness">
           {{ (f.stale ? 'manager.absenceFresh.stale' : 'manager.absenceFresh.at') | transloco: { date: (f.importedAt | kyivDate: true) } }}

@@ -23,7 +23,7 @@ internal sealed class AbsenceJobs(
         var adapterName = configuration["Org:Absences:Adapter"]?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(adapterName)) return Skipped("adapter-not-configured");
         // Захист у глибину: перевірка старту вже заборонила заглушку поза Local/CI/Testing, але джобу можна викликати й напряму.
-        AbsenceAdapters.Validate(adapterName, environment.EnvironmentName, syncEnabled: true);
+        AbsenceAdapters.Validate(adapterName, environment.EnvironmentName, syncEnabled: true, AbsenceAdapters.AllowStubFlag(configuration));
         var adapter = sources.FirstOrDefault(s => s.Name == adapterName) ?? throw new InvalidOperationException($"Адаптер відсутностей «{adapterName}» не зареєстровано.");
 
         var today = Kyiv.Today(time);
@@ -85,10 +85,13 @@ internal sealed class AbsenceJobs(
 }
 
 /// <summary>
-/// Перевірка старту (Web і Worker): заглушка відсутностей дозволена лише в Local/CI/Testing, <c>onec</c> поки не реалізовано. Застосунок не
-/// стартує з такою конфігурацією — вигадані дані не потраплять на PredProd/Prod.
+/// Перевірка старту (Web і Worker): заглушка відсутностей дозволена лише в Local/CI/Testing і з <c>Org:Absences:AllowStub=true</c>, <c>onec</c>
+/// поки не реалізовано. Застосунок не стартує з такою конфігурацією — вигадані дані не потраплять на PredProd/Prod. Помилка конфігурації
+/// зупиняє хост; недоступна БД (для читання тоглу <c>org.absence-sync</c> при <c>onec</c>) — ні: хост стартує, помилка пишеться в журнал, а
+/// перевірку повторює кожен запуск джоби (<see cref="AbsenceJobs.Sync"/> викликає її сам).
 /// </summary>
-public sealed class AbsenceAdapterStartupCheck(IConfiguration configuration, IHostEnvironment environment, IServiceProvider services) : IHostedService
+public sealed class AbsenceAdapterStartupCheck(
+    IConfiguration configuration, IHostEnvironment environment, IServiceProvider services, ILogger<AbsenceAdapterStartupCheck>? logger = null) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -96,10 +99,20 @@ public sealed class AbsenceAdapterStartupCheck(IConfiguration configuration, IHo
         var syncEnabled = false;
         if (string.Equals(adapter?.Trim(), AbsenceAdapters.OneC, StringComparison.OrdinalIgnoreCase))
         {
-            await using var scope = services.CreateAsyncScope();
-            syncEnabled = await scope.ServiceProvider.GetRequiredService<IFeatureToggles>().IsEnabled(OrgModule.AbsenceSyncFeature.Key, cancellationToken);
+            try
+            {
+                await using var scope = services.CreateAsyncScope();
+                syncEnabled = await scope.ServiceProvider.GetRequiredService<IFeatureToggles>().IsEnabled(OrgModule.AbsenceSyncFeature.Key, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // БД недоступна під час старту: не валимо хост, перевірка повториться на запуску джоби.
+                logger?.LogError(ex, "Не вдалося прочитати тогол {Toggle} під час старту: перевірку адаптера відсутностей «onec» відкладено до запуску джоби",
+                    OrgModule.AbsenceSyncFeature.Key);
+                return;
+            }
         }
-        AbsenceAdapters.Validate(adapter, environment.EnvironmentName, syncEnabled);
+        AbsenceAdapters.Validate(adapter, environment.EnvironmentName, syncEnabled, AbsenceAdapters.AllowStubFlag(configuration));
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

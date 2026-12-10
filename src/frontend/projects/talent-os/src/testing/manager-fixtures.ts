@@ -16,7 +16,7 @@ export const scopeFx = (over: Partial<ScopeDto> = {}): ScopeDto => ({
 });
 
 export const summaryFx = (over: Partial<SummaryDto> = {}): SummaryDto => ({
-  asOf: '2026-12-10', departmentId: 'root-1', dataFreshness: { importedAt: '2026-12-09T08:30:00Z' },
+  asOf: '2026-12-10', departmentId: 'root-1', dataFreshness: { structure: { importedAt: '2026-12-09T08:30:00Z' }, absences: absFresh() },
   scopeConfigured: true, emptyStateMessage: null,
   staffing: { plannedRate: 192, filledFte: 178, deviation: -14, fillPercent: 92.7, people: 180 },
   vacancies: { open: 6, ratesToClose: 8, uncoveredVacantRates: 2, averageAgeDays: 41.5, averageClosingDays: 31, closedInPeriod: 4, closingMonths: 12, olderThan: [{ days: 60, count: 2 }, { days: 90, count: 1 }] },
