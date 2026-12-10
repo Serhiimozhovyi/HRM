@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { UiAppShell, UiIcon, UiNavGroup, UiNavItem } from 'ui';
 import { AuthService } from '../core/auth/auth.service';
 import { AiAvailability } from '../core/ai/ai-availability.service';
 import { PERMISSIONS } from '../core/permissions';
 import { RealtimeService } from '../core/realtime/realtime.service';
+import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
 import { NotificationBell } from './notification-bell';
@@ -39,6 +42,8 @@ export class Shell {
   private readonly i18n = inject(TranslocoService);
   private readonly onboarding = inject(OnboardingFeatures);
   protected readonly psych = inject(PsychFeatures);
+  private readonly manager = inject(ManagerScope);
+  private readonly inbox = inject(ManagerInbox);
 
   constructor() {
     // SignalR після входу (cookie-сесія) і стан доступності AI-типів для кнопок
@@ -46,6 +51,11 @@ export class Shell {
     void inject(AiAvailability).load();
     void this.onboarding.load();
     void this.psych.load();
+    if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
+    // Лічильник «Вхідні» оновлюється при зміні маршруту, без опитування.
+    const router = inject(Router);
+    router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => void this.inbox.refresh());
+    void this.inbox.refresh();
   }
 
   /**
@@ -62,7 +72,10 @@ export class Shell {
     const g = (key: string, items: UiNavItem[]): UiNavGroup => ({ label: t(`nav.groups.${key}`), items });
 
     return [
-      g('work', [{ label: t('nav.items.home'), icon: 'home', link: '/' }, off('bell', 'inbox')]),
+      g('work', [
+        { label: t('nav.items.home'), icon: 'home', link: '/' },
+        this.inbox.off() ? off('bell', 'inbox') : { label: t('nav.items.inbox'), icon: 'bell', link: '/manager/inbox', badge: this.inbox.total() },
+      ]),
       g('recruiting', [
         ...slice('file-text', 'requisitions', '/recruiting/requisitions', PERMISSIONS.requisitionRead),
         ...slice('briefcase', 'vacancies', '/recruiting/vacancies', PERMISSIONS.vacancyRead),
@@ -85,7 +98,8 @@ export class Shell {
         off('log-out', 'offboarding'), off('file-text', 'events'), off('shield', 'military'),
       ]),
       g('people', [
-        off('network', 'manager'), off('graduation', 'development'),
+        ...(this.manager.off() ? [] : slice('network', 'manager', '/manager', PERMISSIONS.managerCabinetRead)),
+        off('graduation', 'development'),
         // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
         ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),

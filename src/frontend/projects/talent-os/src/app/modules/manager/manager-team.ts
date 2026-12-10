@@ -1,0 +1,173 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { ManagerCabinetService, ManagerTeamMemberDto, TeamDepartmentDto, VacantSlotDto } from 'api';
+import { UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField } from 'ui';
+import { KyivDatePipe } from '../../core/format/format.pipes';
+import { MANAGER_STYLES, ManagerScope, rate, years } from './manager-common';
+
+interface TreeRow { d: TeamDepartmentDto; depth: number }
+
+/**
+ * «Команда»: ліворуч дерево підрозділів, праворуч люди (ПІБ, посада, підрозділ, дата прийому, стаж, «на адаптації»)
+ * з пошуком за ПІБ і keyset-пагінацією («Показати ще»), нижче вакантні ставки.
+ */
+@Component({
+  selector: 'app-manager-team',
+  imports: [TranslocoPipe, UiDataTable, UiCell, UiFormField, UiEmptyState, KyivDatePipe],
+  template: `
+    <div class="layout">
+      <aside class="card tree" data-test="team-tree" [attr.aria-label]="'manager.team.tree' | transloco">
+        <h2>{{ 'manager.team.tree' | transloco }}</h2>
+        <button type="button" class="node" [class.on]="nodeId() === null" (click)="selectNode(null)" data-test="tree-all">{{ 'manager.team.wholeArea' | transloco }}</button>
+        @for (r of tree(); track r.d.id) {
+          <button type="button" class="node" [class.on]="nodeId() === r.d.id" [style.padding-left.px]="8 + (r.depth + 1) * 14" (click)="selectNode(r.d.id)" data-test="tree-node">
+            {{ r.d.name }}
+            @if (r.d.headName) { <span class="mute small">{{ r.d.headName }}</span> }
+          </button>
+        }
+      </aside>
+
+      <div class="stack">
+        <div class="filters">
+          <ui-form-field #q [label]="'manager.team.search' | transloco">
+            <input [id]="q.controlId" type="search" [value]="query()" [placeholder]="'manager.team.searchPlaceholder' | transloco"
+                   (input)="onSearch($any($event.target).value)" data-test="team-search" />
+          </ui-form-field>
+        </div>
+
+        <ui-data-table
+          [caption]="'manager.team.people' | transloco" [columns]="columns" [rows]="people()" [hasMore]="nextCursor() !== null"
+          [loading]="loading()" [emptyTitle]="'manager.team.empty' | transloco" [emptyDescription]="'manager.team.emptyText' | transloco"
+          [loadMoreLabel]="'manager.team.more' | transloco" [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)">
+          <ng-template uiCell="fullName" let-row>
+            <strong data-test="person-name">{{ $any(row).fullName }}</strong>
+            @if ($any(row).onAdaptation) { <span class="chip warn" data-test="on-adaptation">{{ 'manager.team.onAdaptation' | transloco }}</span> }
+          </ng-template>
+          <ng-template uiCell="startDate" let-row>{{ $any(row).startDate | kyivDate }}</ng-template>
+          <ng-template uiCell="tenureYears" let-row>{{ years($any(row).tenureYears) }}</ng-template>
+        </ui-data-table>
+
+        @if (vacant().length > 0) {
+          <section class="card" data-test="vacant-slots">
+            <h2>{{ 'manager.team.vacant' | transloco }}</h2>
+            <table class="t">
+              <thead>
+                <tr>
+                  <th scope="col">{{ 'manager.team.columns.position' | transloco }}</th>
+                  <th scope="col">{{ 'manager.team.columns.department' | transloco }}</th>
+                  <th scope="col" class="num">{{ 'manager.team.columns.vacantRate' | transloco }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (v of vacant(); track v.departmentId + v.positionId) {
+                  <tr data-test="vacant-row"><td>{{ v.positionName }}</td><td>{{ v.departmentName }}</td><td class="num">{{ rate(v.vacantRate) }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </section>
+        }
+        @if (failed()) { <ui-empty-state icon="alert" [title]="'manager.failed.title' | transloco" data-test="team-failed" /> }
+      </div>
+    </div>
+  `,
+  styles: `${MANAGER_STYLES}
+    .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .tree { gap: 2px; }
+    .tree h2 { margin-bottom: 6px; }
+    .node { display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 6px; font: 500 13px var(--ui-sans); color: var(--ui-ink-2); cursor: pointer; }
+    .node:hover { background: var(--ui-bg-3); }
+    .node.on { background: var(--ui-acc-2); color: var(--ui-ink); }
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ManagerTeam {
+  private readonly api = inject(ManagerCabinetService);
+  private readonly i18n = inject(TranslocoService);
+  private readonly scope = inject(ManagerScope);
+  protected readonly years = years;
+  protected readonly rate = rate;
+
+  protected readonly people = signal<ManagerTeamMemberDto[]>([]);
+  protected readonly vacant = signal<VacantSlotDto[]>([]);
+  protected readonly departments = signal<TeamDepartmentDto[]>([]);
+  protected readonly nextCursor = signal<string | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly failed = signal(false);
+  protected readonly query = signal('');
+  protected readonly nodeId = signal<string | null>(null);
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private seq = 0;
+
+  protected readonly columns: UiColumn[] = (() => {
+    const t = (k: string) => this.i18n.translate(`manager.team.columns.${k}`);
+    return [
+      { key: 'fullName', header: t('name') },
+      { key: 'positionName', header: t('position') },
+      { key: 'departmentName', header: t('department') },
+      { key: 'startDate', header: t('start'), mono: true },
+      { key: 'tenureYears', header: t('tenure'), mono: true },
+    ];
+  })();
+
+  protected readonly tree = computed<TreeRow[]>(() => {
+    const all = this.departments();
+    const ids = new Set(all.map((d) => d.id));
+    const byParent = new Map<string | null, TeamDepartmentDto[]>();
+    for (const d of all) {
+      const key = d.parentId && ids.has(d.parentId) ? d.parentId : null;
+      byParent.set(key, [...(byParent.get(key) ?? []), d]);
+    }
+    const out: TreeRow[] = [];
+    const walk = (parent: string | null, depth: number) => {
+      for (const d of [...(byParent.get(parent) ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'uk'))) {
+        out.push({ d, depth });
+        walk(d.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  });
+
+  constructor() {
+    effect(() => {
+      this.scope.departmentId();
+      untracked(() => { this.nodeId.set(null); this.load(true); });
+    });
+  }
+
+  protected selectNode(id: string | null): void {
+    this.nodeId.set(id);
+    this.load(true);
+  }
+
+  protected onSearch(v: string): void {
+    this.query.set(v);
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.load(true), 300);
+  }
+
+  /** Keyset: `reset` — з першої сторінки (змінено підрозділ чи пошук); інакше — наступна за курсором. */
+  protected load(reset: boolean): void {
+    if (!reset && (this.loading() || this.nextCursor() === null)) return;
+    const seq = ++this.seq;
+    this.loading.set(true);
+    this.failed.set(false);
+    const node = this.nodeId();
+    const q = this.query().trim();
+    this.api.getManagerTeam({
+      departmentId: node ?? this.scope.departmentId() ?? undefined,
+      q: q || undefined,
+      cursor: reset ? undefined : (this.nextCursor() ?? undefined),
+    }).subscribe({
+      next: (t) => {
+        if (seq !== this.seq) return; // застаріла відповідь (швидка зміна пошуку)
+        this.people.update((p) => (reset ? t.people : [...p, ...t.people]));
+        this.nextCursor.set(t.nextCursor ?? null);
+        if (reset) this.vacant.set(t.vacantSlots);
+        if (reset && node === null) this.departments.set(t.departments); // дерево лишається повним, поки обрано вузол
+        this.loading.set(false);
+      },
+      error: () => { if (seq === this.seq) { this.loading.set(false); this.failed.set(true); } },
+    });
+  }
+}

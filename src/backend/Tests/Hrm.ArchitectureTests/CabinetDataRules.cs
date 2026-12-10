@@ -117,6 +117,16 @@ public class CabinetDataRules
         properties.Where(IsForbidden).Distinct().ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Openapi_has_real_manager_team_schema_not_a_same_named_dto_of_another_module()
+    {
+        var root = JsonNode.Parse(File.ReadAllText(FindOpenApi()))!;
+        var schemas = root["components"]!["schemas"]!.AsObject();
+        var props = schemas["ManagerTeamMemberDto"]!["properties"]!.AsObject().Select(p => p.Key).ToList();
+        props.ShouldContain("fullName");
+        props.ShouldContain("onAdaptation");
+    }
+
     private static string FindOpenApi()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

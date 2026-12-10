@@ -12,6 +12,8 @@ export interface UiNavItem {
   disabled?: boolean;
   /** Підказка для неактивного пункту. */
   disabledHint?: string;
+  /** Лічильник праворуч (наприклад, кількість вхідних); 0 і порожнє не показуються. */
+  badge?: number | null;
 }
 
 export interface UiNavGroup {

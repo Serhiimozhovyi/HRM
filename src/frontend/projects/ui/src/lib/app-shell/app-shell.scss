@@ -13,6 +13,7 @@
 .item { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
 a.item:hover { background: rgba(0, 0, 0, 0.04); }
 .item.on { background: var(--ui-bg); color: var(--ui-ink); font-weight: 600; box-shadow: var(--ui-shadow-1); }
+.item .cnt { margin-left: auto; font: 11px var(--ui-mono); color: var(--ui-mute); }
 .item.off { color: var(--ui-mute-2); cursor: not-allowed; }
 .panel { background: var(--ui-bg); margin: 8px 8px 8px 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .topbar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-bottom: 1px solid var(--ui-line); flex: none; }

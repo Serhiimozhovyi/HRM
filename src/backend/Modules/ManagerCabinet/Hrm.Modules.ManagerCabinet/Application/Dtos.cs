@@ -46,14 +46,14 @@ public sealed record StaffingDto(DateOnly AsOf, decimal ThresholdPercent, IReadO
 
 public sealed record TeamDepartmentDto(Guid Id, Guid? ParentId, string Name, string? HeadName);
 
-public sealed record TeamMemberDto(
+public sealed record ManagerTeamMemberDto(
     Guid PersonId, string FullName, Guid DepartmentId, string DepartmentName, string PositionName, DateOnly StartDate, decimal? TenureYears,
     bool OnAdaptation);
 
 public sealed record VacantSlotDto(Guid DepartmentId, string DepartmentName, Guid PositionId, string PositionName, decimal VacantRate);
 
 public sealed record TeamDto(
-    IReadOnlyList<TeamDepartmentDto> Departments, IReadOnlyList<TeamMemberDto> People, string? NextCursor, IReadOnlyList<VacantSlotDto> VacantSlots);
+    IReadOnlyList<TeamDepartmentDto> Departments, IReadOnlyList<ManagerTeamMemberDto> People, string? NextCursor, IReadOnlyList<VacantSlotDto> VacantSlots);
 
 public sealed record FunnelStageDto(string Code, string Name, int SortOrder, int Count);
 

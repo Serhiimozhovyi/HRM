@@ -9313,6 +9313,54 @@
           }
         }
       },
+      "ManagerTeamMemberDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentId",
+          "departmentName",
+          "positionName",
+          "startDate",
+          "tenureYears",
+          "onAdaptation"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "tenureYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "onAdaptation": {
+            "type": "boolean"
+          }
+        }
+      },
       "ManualClientRequest": {
         "required": [
           "fullName",
@@ -13412,7 +13460,7 @@
           "people": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TeamMemberDto"
+              "$ref": "#/components/schemas/ManagerTeamMemberDto"
             }
           },
           "nextCursor": {

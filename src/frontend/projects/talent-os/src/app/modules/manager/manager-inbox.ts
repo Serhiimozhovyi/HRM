@@ -1,0 +1,106 @@
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
+import { InboxDto, InboxItemDto, ManagerCabinetService } from 'api';
+import { HttpErrorResponse } from '@angular/common/http';
+import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
+import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
+import { PERMISSIONS } from '../../core/permissions';
+import { InboxItems } from './manager-tables';
+import { MANAGER_STYLES, ManagerInbox, addDays, kyivToday, num, quiet } from './manager-common';
+
+export type InboxGroupKey = 'overdue' | 'week' | 'later';
+
+/** Групи вхідних: прострочено / цього тижня (до неділі) / пізніше й без строку. Порядок усередині групи — як від сервера. */
+export function groupInbox(items: readonly InboxItemDto[], today: string): { key: InboxGroupKey; items: InboxItemDto[] }[] {
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay() || 7; // пн = 1 … нд = 7
+  const weekEnd = addDays(today, 7 - dow);
+  const groups: Record<InboxGroupKey, InboxItemDto[]> = { overdue: [], week: [], later: [] };
+  for (const it of items) {
+    if (it.overdue || (it.dueOn && it.dueOn < today)) groups.overdue.push(it);
+    else if (it.dueOn && it.dueOn <= weekEnd) groups.week.push(it);
+    else groups.later.push(it);
+  }
+  return (['overdue', 'week', 'later'] as const).filter((k) => groups[k].length > 0).map((key) => ({ key, items: groups[key] }));
+}
+
+/**
+ * «Вхідні»: дії поточного користувача з усіх модулів (рішення по кандидату, погодження, задачі, анкета точки, рішення по ВТ).
+ * Кожна дія веде на наявний екран, де її виконують; після виконання зникає з переліку (сервер рахує на льоту).
+ */
+@Component({
+  selector: 'app-manager-inbox-page',
+  imports: [UiPageHeader, UiFormField, UiEmptyState, InboxItems, RouterLink, TranslocoPipe, HasPermissionDirective],
+  template: `
+    <ui-page-header [title]="'manager.inbox.title' | transloco" [subtitle]="'manager.inbox.subtitle' | transloco">
+      <a *hasPermission="perms.managerCabinetRead" routerLink="/manager" data-test="to-cabinet">{{ 'manager.title' | transloco }}</a>
+    </ui-page-header>
+
+    @if (off()) {
+      <ui-empty-state icon="info" [title]="'manager.off.title' | transloco" [description]="'manager.off.text' | transloco" data-test="inbox-off" />
+    } @else if (failed()) {
+      <ui-empty-state icon="alert" [title]="'manager.failed.title' | transloco" data-test="inbox-failed" />
+    } @else if (data(); as d) {
+      @if (d.modules.length > 1 || module()) {
+        <div class="filters">
+          <ui-form-field #m [label]="'manager.inbox.module' | transloco">
+            <select [id]="m.controlId" (change)="setModule($any($event.target).value)" data-test="inbox-module">
+              <option value="">{{ 'manager.inbox.allModules' | transloco }}</option>
+              @for (x of modules(); track x.module) { <option [value]="x.module" [selected]="module() === x.module">{{ 'manager.module.' + x.module.toLowerCase() | transloco }} ({{ num(x.count) }})</option> }
+            </select>
+          </ui-form-field>
+        </div>
+      }
+      @if (d.items.length === 0) {
+        <ui-empty-state icon="bell" [title]="'manager.inbox.empty' | transloco" [description]="'manager.inbox.emptyText' | transloco" data-test="inbox-empty" />
+      } @else {
+        <div class="stack">
+          @for (g of groups(); track g.key) {
+            <section class="card" [attr.data-test]="'group-' + g.key">
+              <h2>{{ 'manager.inbox.groups.' + g.key | transloco }} <span class="chip" [class.bad]="g.key === 'overdue'">{{ g.items.length }}</span></h2>
+              <app-inbox-items [items]="g.items" />
+            </section>
+          }
+        </div>
+      }
+    }
+  `,
+  styles: MANAGER_STYLES,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ManagerInboxPage implements OnInit {
+  private readonly api = inject(ManagerCabinetService);
+  private readonly counter = inject(ManagerInbox);
+  protected readonly perms = PERMISSIONS;
+  protected readonly num = num;
+
+  protected readonly data = signal<InboxDto | null>(null);
+  protected readonly off = signal(false);
+  protected readonly failed = signal(false);
+  protected readonly module = signal('');
+  /** Перелік модулів для фільтра береться з відповіді без фільтра (з фільтром лишився б один модуль). */
+  protected readonly modules = signal<InboxDto['modules']>([]);
+  protected readonly groups = computed(() => groupInbox(this.data()?.items ?? [], kyivToday()));
+
+  ngOnInit(): void { this.load(); }
+
+  protected setModule(m: string): void {
+    this.module.set(m);
+    this.load();
+  }
+
+  private load(): void {
+    const module = this.module() || undefined;
+    this.api.getManagerInbox({ module }, quiet()).subscribe({
+      next: (r) => {
+        this.data.set(r);
+        if (!module) { this.modules.set(r.modules); this.counter.total.set(num(r.total)); this.counter.overdue.set(num(r.overdueTotal)); }
+      },
+      error: (e) => {
+        const notFound = e instanceof HttpErrorResponse && e.status === 404;
+        this.off.set(notFound);
+        this.failed.set(!notFound);
+      },
+    });
+  }
+}

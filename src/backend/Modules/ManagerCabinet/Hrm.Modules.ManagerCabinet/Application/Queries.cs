@@ -159,7 +159,7 @@ internal sealed class GetTeamHandler(
         if (await sections.NewcomersAvailable(ct) && await sections.Newcomers(area, false, ct) is { } newcomers)
             onAdaptation = newcomers.Where(n => n.PersonId is not null).Select(n => n.PersonId!.Value).ToHashSet();
 
-        var people = page.Items.Select(e => new TeamMemberDto(e.PersonId, e.FullName, e.DepartmentId, e.DepartmentName, e.PositionName, e.StartDate,
+        var people = page.Items.Select(e => new ManagerTeamMemberDto(e.PersonId, e.FullName, e.DepartmentId, e.DepartmentName, e.PositionName, e.StartDate,
             CabinetMetrics.Years(e.CompanyStartDate, today), onAdaptation.Contains(e.PersonId))).ToList();
 
         // Вакантні ставки (план − факт) віддаємо разом із першою сторінкою.
