@@ -1,0 +1,1 @@
+[assembly: Hrm.IntegrationTests.RetireTestUsers]

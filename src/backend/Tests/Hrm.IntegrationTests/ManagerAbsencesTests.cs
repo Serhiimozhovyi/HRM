@@ -188,18 +188,22 @@ public class ManagerAbsencesTests(HrmFixture fx)
         json["hasData"]!.GetValue<bool>().ShouldBeTrue();
         json["from"]!.GetValue<string>().ShouldBe(Iso(Day(-3)));
         var rows = json["rows"]!.AsArray();
-        rows.Select(r => r!["fullName"]!.GetValue<string>()).ShouldBe(["Агрономенко1 Тест", "Агрономенко2 Тест", "Водійко1 Тест"]);
+        // Рядки впорядковано за шляхом підрозділу (із UUIDv7, створені в одну мілісекунду можуть іти в будь-якому порядку), потім за ПІБ.
+        var centerFirst = string.CompareOrdinal(s.Center.Path, s.East.Path) <= 0;
+        string[] agro = ["Агрономенко1 Тест", "Агрономенко2 Тест"];
+        rows.Select(r => r!["fullName"]!.GetValue<string>()).ShouldBe(centerFirst ? [.. agro, "Водійко1 Тест"] : ["Водійко1 Тест", .. agro]);
         json["peopleTotal"]!.GetValue<int>().ShouldBe(3);
         json["truncated"]!.GetValue<bool>().ShouldBeFalse();
-        var first = rows[0]!;
+        var a0 = centerFirst ? 0 : 1;
+        var first = rows[a0]!;
         first["departmentName"]!.GetValue<string>().ShouldBe("Центр Абсент");
         first["positionName"]!.GetValue<string>().ShouldBe("Агроном Абсент");
         first["annualDaysLeft"]!.GetValue<decimal>().ShouldBe(30m);
         first["balanceWarn"]!.GetValue<bool>().ShouldBeTrue();
         var intervals = first["intervals"]!.AsArray().Select(i => (i!["kind"]!.GetValue<string>(), i["planned"]!.GetValue<bool>())).ToList();
         intervals.ShouldBe([("sick_leave", false), ("annual_leave", true)]);
-        rows[1]!["balanceWarn"]!.GetValue<bool>().ShouldBeFalse();
-        rows[2]!["annualDaysLeft"].ShouldBeNull();
+        rows[a0 + 1]!["balanceWarn"]!.GetValue<bool>().ShouldBeFalse();
+        rows[centerFirst ? 2 : 0]!["annualDaysLeft"].ShouldBeNull();
         json["balanceAsOf"]!.GetValue<string>().ShouldBe(Iso(Day(-1)));
         json["balanceWarnDays"]!.GetValue<int>().ShouldBe(28);
 

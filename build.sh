@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
-# Talent OS: збірка й перевірка. Використання: ./build.sh verify | backend | frontend | up
+# Talent OS: збірка й перевірка. Використання: ./build.sh verify | backend | backend-build | backend-unit | backend-integration | frontend | up
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND="$ROOT/src/backend"
 FRONTEND="$ROOT/src/frontend"
 
+# Бекенд розбито на кроки, щоб CI запускав їх паралельними джобами; `backend` робить усе разом, як і раніше.
+backend_build() {
+  (cd "$BACKEND" && dotnet restore Hrm.slnx && dotnet build Hrm.slnx --no-restore -warnaserror)
+}
+
+# Юніт- й архітектурні тести (без Docker). Потребує попередньої збірки (backend_build).
+backend_unit() {
+  (cd "$BACKEND" && dotnet test --project Tests/Hrm.UnitTests --no-build \
+    && dotnet test --project Tests/Hrm.ArchitectureTests --no-build)
+}
+
+# Інтеграційні тести (потрібен Docker: Testcontainers). Потребує попередньої збірки (backend_build).
+backend_integration() {
+  (cd "$BACKEND" && dotnet test --project Tests/Hrm.IntegrationTests --no-build)
+}
+
 backend() {
-  (cd "$BACKEND" && dotnet restore Hrm.slnx && dotnet build Hrm.slnx --no-restore -warnaserror \
-    && dotnet test --solution Hrm.slnx --no-build)
+  backend_build
+  (cd "$BACKEND" && dotnet test --solution Hrm.slnx --no-build)
 }
 
 frontend() {
@@ -39,7 +55,10 @@ up() {
 case "${1:-}" in
   verify) backend; frontend ;;
   backend) backend ;;
+  backend-build) backend_build ;;
+  backend-unit) backend_unit ;;
+  backend-integration) backend_integration ;;
   frontend) frontend ;;
   up) up ;;
-  *) echo "Використання: $0 verify|backend|frontend|up" >&2; exit 2 ;;
+  *) echo "Використання: $0 verify|backend|backend-build|backend-unit|backend-integration|frontend|up" >&2; exit 2 ;;
 esac
