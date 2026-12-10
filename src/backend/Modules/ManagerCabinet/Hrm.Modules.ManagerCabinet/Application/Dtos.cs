@@ -2,7 +2,8 @@ namespace Hrm.Modules.ManagerCabinet.Application;
 
 // DTO кабінету керівника: жодних окладів, ФОП, РНОКПП, email, військового обліку й психологічних даних (рефлексійний тест).
 
-public sealed record FreshnessDto(DateTimeOffset? ImportedAt, string? Source);
+/// <summary>Давність оргструктури області (найстаріший з останніх імпортів за її джерелами); назви джерела немає навмисно.</summary>
+public sealed record FreshnessDto(DateTimeOffset? ImportedAt);
 
 public sealed record RootDepartmentDto(Guid Id, string Name);
 
@@ -20,7 +21,7 @@ public sealed record TenureTileDto(decimal? CompanyYears, decimal? PositionYears
 public sealed record AgeBucketDto(int Days, int Count);
 
 public sealed record VacancyTileDto(
-    int Open, decimal RatesToClose, decimal UncoveredVacantRates, decimal? AverageAgeDays, IReadOnlyList<AgeBucketDto> OlderThan,
+    int Open, decimal RatesToClose, decimal? UncoveredVacantRates, decimal? AverageAgeDays, IReadOnlyList<AgeBucketDto> OlderThan,
     int ClosedInPeriod, decimal? AverageClosingDays, int ClosingMonths);
 
 public sealed record NewcomerTileDto(int Count, int Overdue);
@@ -75,5 +76,8 @@ public sealed record InboxItemDto(
 
 public sealed record InboxModuleDto(string Module, int Count);
 
-/// <summary><see cref="Total"/> — усі дії користувача (для лічильника в меню), незалежно від фільтра модуля.</summary>
-public sealed record InboxDto(int Total, int OverdueTotal, IReadOnlyList<InboxModuleDto> Modules, IReadOnlyList<InboxItemDto> Items);
+/// <summary>
+/// <see cref="Total"/> — справжня кількість усіх дій користувача (для лічильника в меню), незалежно від фільтра модуля й ліміту списку;
+/// <see cref="Truncated"/> — у <see cref="Items"/> показано не всі дії (ліміт на джерело).
+/// </summary>
+public sealed record InboxDto(int Total, int OverdueTotal, bool Truncated, IReadOnlyList<InboxModuleDto> Modules, IReadOnlyList<InboxItemDto> Items);

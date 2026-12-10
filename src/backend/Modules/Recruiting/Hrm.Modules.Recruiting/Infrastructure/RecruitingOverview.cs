@@ -59,7 +59,8 @@ internal sealed class RecruitingOverview(RecruitingDbContext db, ISettings setti
             .Where(v => v.Status == VacancyStatus.Closed && v.ClosedAt != null && v.ClosedAt >= from && v.ClosedAt <= to && ids.Contains(v.DepartmentId))
             .Select(v => new { v.OpenedAt, ClosedAt = v.ClosedAt!.Value }).ToListAsync(ct);
         if (closed.Count == 0) return new VacancyStats(0, null);
-        var average = closed.Average(v => (v.ClosedAt - v.OpenedAt).TotalDays);
+        // Київські календарні дні, як вік вакансії (D − opened_at): закрита в день відкриття = 0, а не частка доби.
+        var average = closed.Average(v => (double)(KyivCalendar.DateOf(v.ClosedAt).DayNumber - KyivCalendar.DateOf(v.OpenedAt).DayNumber));
         return new VacancyStats(closed.Count, Math.Round((decimal)average, 1, MidpointRounding.AwayFromZero));
     }
 

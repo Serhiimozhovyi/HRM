@@ -49,6 +49,63 @@ public class OrgMetricsTests
     }
 
     [Fact]
+    public void Cohort_window_follows_the_early_leave_days_and_spans_twelve_months()
+    {
+        var (from, to) = OrgMetrics.CohortWindow(D("2026-12-10"), 183);
+        to.ShouldBe(D("2026-06-10"));
+        from.ShouldBe(D("2025-06-10"));
+        OrgMetrics.CohortWindow(D("2026-12-10"), 90).To.ShouldBe(D("2026-09-11"));
+        OrgMetrics.IsValidEarlyLeaveDays(0).ShouldBeFalse();
+        OrgMetrics.IsValidEarlyLeaveDays(366).ShouldBeFalse();
+        OrgMetrics.IsValidEarlyLeaveDays(183).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Early_cohort_counts_real_hires_by_person_not_transfers_or_second_part_time_employments()
+    {
+        var from = D("2026-01-01");
+        var to = D("2026-06-30");
+        var other = Guid.NewGuid();
+        var hire = Guid.NewGuid();         // справжній прийом, вибув через 40 днів
+        var transferred = Guid.NewGuid();  // перейшов у підрозділ з іншого: не прийом
+        var parttime = Guid.NewGuid();     // два сумісництва підряд: одна особа, прийом лише перший
+        var rehired = Guid.NewGuid();      // повернувся після розриву: прийом
+
+        EmploymentSpan[] all =
+        [
+            Span(hire, "2026-02-01", "2026-03-12"),
+            Span(transferred, "2020-01-01", "2026-02-28", unit: other), Span(transferred, "2026-03-01", "2026-04-10"),
+            Span(parttime, "2026-02-10"), Span(parttime, "2026-02-20", "2026-03-01"),
+            Span(rehired, "2024-01-01", "2025-01-01"), Span(rehired, "2026-05-01")
+        ];
+        var inScope = all.Where(e => e.StaffingUnitId == Unit).ToList();   // підрозділ-джерело: усе, крім старого місця переведеного
+        var hires = OrgMetrics.RealHires(inScope, all.ToLookup(e => e.PersonId), from, to);
+
+        hires.Keys.ShouldBe([hire, parttime, rehired], ignoreOrder: true);
+        hires[parttime].ShouldBe(D("2026-02-10"));
+
+        var (cohort, early) = OrgMetrics.EarlyTurnover(inScope, all.ToLookup(e => e.PersonId), from, to, 183);
+        cohort.ShouldBe(3);
+        early.ShouldBe(1);   // лише hire: parttime ще працює, rehired теж
+    }
+
+    [Fact]
+    public void Tenure_is_averaged_per_person_and_current_position_is_the_latest_active_employment()
+    {
+        var asOf = D("2026-12-10");
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        EmploymentSpan[] active = [Span(a, "2023-12-10"), Span(a, "2026-06-10", unit: Guid.NewGuid()), Span(b, "2025-12-10")];
+        var earliest = new Dictionary<Guid, DateOnly> { [a] = D("2020-12-10"), [b] = D("2025-12-10") };
+        var t = OrgMetrics.TenureDays(active, earliest, asOf)!.Value;
+        t.People.ShouldBe(2);
+        t.CompanyDays.ShouldBe(((D("2026-12-10").DayNumber - D("2020-12-10").DayNumber) + 365) / 2.0);
+        // На особу: a — від 2026-06-10 (поточні відносини), b — від 2025-12-10; не середнє з трьох відносин.
+        t.PositionDays.ShouldBe(((asOf.DayNumber - D("2026-06-10").DayNumber) + (asOf.DayNumber - D("2025-12-10").DayNumber)) / 2.0);
+        OrgMetrics.TenureDays([], earliest, asOf).ShouldBeNull();
+    }
+
+    [Fact]
     public void Month_ends_inside_a_twelve_month_window_are_exactly_twelve()
     {
         foreach (var today in new[] { "2026-12-09", "2026-12-31", "2028-02-29", "2027-03-01" })
@@ -129,6 +186,22 @@ public class CabinetMetricsTests
     }
 
     [Fact]
+    public void Uncovered_vacant_rates_are_unknown_when_staffing_and_vacancy_scopes_differ()
+    {
+        CabinetMetrics.UncoveredVacantRates(10m, 6m, 3m, sameScope: true).ShouldBe(1m);
+        CabinetMetrics.UncoveredVacantRates(10m, 6m, 3m, sameScope: false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Settings_outside_the_allowed_range_fall_back_to_the_default()
+    {
+        CabinetMetrics.InRange(183, 1, 365, 183).ShouldBe(183);
+        CabinetMetrics.InRange(30, 1, 365, 183).ShouldBe(30);
+        CabinetMetrics.InRange(0, 1, 365, 183).ShouldBe(183);
+        CabinetMetrics.InRange(9999, 1, 365, 183).ShouldBe(183);
+    }
+
+    [Fact]
     public void Vacancy_age_is_counted_in_kyiv_calendar_days_and_buckets_use_thresholds()
     {
         var today = new DateOnly(2026, 12, 9);
@@ -169,5 +242,26 @@ public class InboxOrderTests
             Action("a:2", "Recruiting", "2026-12-11", false)
         ]);
         merged.Select(a => a.Key).ShouldBe(["c:1", "a:1", "a:2", "a:3", "b:1"]);
+    }
+}
+
+public class PendingActionPageTests
+{
+    private static PendingAction Action(string key, string? due, bool overdue) =>
+        new(key, "M", key.Split(':')[0], "t", "s", "d", due is null ? null : DateOnly.Parse(due), overdue, "/x");
+
+    [Fact]
+    public void Limit_applies_once_after_merging_kinds_and_totals_stay_real()
+    {
+        var page = PendingActionOrder.Merge(
+        [
+            ([Action("a:1", "2026-12-12", false), Action("a:2", "2026-12-13", false)], 7, 1),
+            ([Action("b:1", "2026-12-01", true), Action("b:2", "2026-12-20", false)], 5, 2)
+        ], 3);
+        page.Items.Select(a => a.Key).ShouldBe(["b:1", "a:1", "a:2"]);   // не 2 + 2 по видах, а 3 після об'єднання
+        page.Total.ShouldBe(12);
+        page.OverdueTotal.ShouldBe(3);
+        page.Truncated.ShouldBeTrue();
+        PendingActionOrder.Merge([([Action("a:1", null, false)], 1, 0)], 5).Truncated.ShouldBeFalse();
     }
 }

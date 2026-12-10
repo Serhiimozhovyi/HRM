@@ -171,7 +171,9 @@ public class ManagerCabinetRecruitingTests(HrmFixture fx)
         var client = fx.ClientFor(user);
         foreach (var path in new[] { "scope", "summary", "staffing", "team", "vacancies", "newcomers", "inbox" })
         {
-            var text = await (await client.Get($"{Api}/{path}")).Content.ReadAsStringAsync();
+            var response = await client.Get($"{Api}/{path}");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, path);   // без 200 перевірка «немає окладів» порожня
+            var text = await response.Content.ReadAsStringAsync();
             text.ShouldNotContain("98765", Case.Insensitive, path);
             text.ShouldNotContain("87654", Case.Insensitive, path);
             text.ShouldNotContain("secret.person", Case.Insensitive, path);
@@ -188,6 +190,24 @@ public class ManagerCabinetRecruitingTests(HrmFixture fx)
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from org.import_run where source = '{s.Org.Source}'")).ShouldBeGreaterThanOrEqualTo(1);
         var freshness = (await s.Manager.GetJson($"{Api}/scope"))["dataFreshness"]!;
         freshness["importedAt"].ShouldNotBeNull();
-        freshness["source"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+        freshness.AsObject().ContainsKey("source").ShouldBeFalse();   // назву джерела (файл, база 1С) кабінет не віддає
+    }
+
+    [Fact]
+    public async Task Closing_time_counts_kyiv_calendar_days_like_vacancy_age()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var late = await s.OpenVacancy();
+        var sameDay = await s.OpenVacancy();
+        var kyivDay = "(now() at time zone 'Europe/Kyiv')::date";
+        // 23:30 за Києвом одного дня → 00:30 наступного: година за годинником, але один календарний день.
+        await fx.Exec($"update recruit.vacancy set status = 'closed', opened_at = ({kyivDay} - 10 + time '23:30') at time zone 'Europe/Kyiv', " +
+                      $"closed_at = ({kyivDay} - 9 + time '00:30') at time zone 'Europe/Kyiv' where id = '{late}'");
+        await fx.Exec($"update recruit.vacancy set status = 'closed', opened_at = ({kyivDay} - 20 + time '10:00') at time zone 'Europe/Kyiv', " +
+                      $"closed_at = ({kyivDay} - 20 + time '15:00') at time zone 'Europe/Kyiv' where id = '{sameDay}'");
+
+        var tile = (await s.Manager.GetJson($"{Api}/summary"))["vacancies"]!;
+        tile["closedInPeriod"]!.GetValue<int>().ShouldBe(2);
+        Dec(tile["averageClosingDays"]).ShouldBe(0.5m);   // (1 + 0) / 2; за TotalDays було б 0,1
     }
 }

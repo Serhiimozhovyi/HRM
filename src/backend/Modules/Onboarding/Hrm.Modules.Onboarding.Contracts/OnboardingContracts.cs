@@ -175,7 +175,8 @@ public static class OnboardingFeatureKeys
 /// Новачок на адаптації (справа в статусі preboarding, probation чи extended). План: <see cref="TasksDone"/> з <see cref="TasksTotal"/>
 /// (відкриті, на погодженні й виконані задачі); <see cref="TasksOverdue"/> — незавершені задачі після строку;
 /// <see cref="NextCheckpointDay"/> / <see cref="NextCheckpointDue"/> — найближча точка (scheduled чи due), <see cref="MissedCheckpoints"/> —
-/// пропущені точки; <see cref="DecisionDue"/> — до кінця ВТ лишилося не більше найбільшого порогу нагадування, а рішення ще немає.
+/// пропущені точки; <see cref="DecisionDue"/> — до кінця ВТ лишилося не більше найбільшого порогу нагадування, а чинного остаточного
+/// рішення немає (те саме визначення, що й у вхідній дії «Рішення по випробувальному терміну»).
 /// Відповіді анкет, оцінки й коментарі видно лише в картці справи за правами Onboarding.
 /// </summary>
 public sealed record NewcomerOverview(
@@ -196,4 +197,11 @@ public interface IOnboardingOverview
 {
     Task<IReadOnlyList<NewcomerOverview>> ListActiveCases(
         IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Лише id осіб Org, що зараз на адаптації (активні справи в підрозділах; <paramref name="managerUserId"/> — лише справи цього
+    /// керівника), серед <paramref name="personIds"/>. Для позначки «на адаптації» в «Команді», без плану, задач і точок справ.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListAdaptationPersonIds(
+        IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
 }

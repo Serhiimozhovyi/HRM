@@ -30,6 +30,15 @@ internal sealed record SourceScope(bool Has, bool Unrestricted, bool Own, IReadO
 
 internal sealed class CabinetAreaResolver(ICurrentUser user, IDataScope scope, IOrgOverview org)
 {
+    // Область дозволу рахується один раз на запит (scoped): раніше кожна секція перераховувала піддерево знову.
+    private readonly Dictionary<string, Task<DepartmentScope>> _scopes = [];
+
+    private Task<DepartmentScope> ScopeOf(string permission, CancellationToken ct)
+    {
+        if (!_scopes.TryGetValue(permission, out var task)) _scopes[permission] = task = scope.DepartmentIds(permission, ct);
+        return task;
+    }
+
     public const string CabinetPermission = "manager.cabinet.read";
 
     public static NotFoundException DepartmentNotFound() => new("department_not_found", "Підрозділ не знайдено.");
@@ -39,7 +48,7 @@ internal sealed class CabinetAreaResolver(ICurrentUser user, IDataScope scope, I
     /// </summary>
     public async Task<CabinetArea> Resolve(Guid? departmentId, CancellationToken ct)
     {
-        var allowed = user.Has(CabinetPermission) ? await scope.DepartmentIds(CabinetPermission, ct) : DepartmentScope.None;
+        var allowed = user.Has(CabinetPermission) ? await ScopeOf(CabinetPermission, ct) : DepartmentScope.None;
         IReadOnlyList<DepartmentNode> tree = allowed.Unrestricted
             ? await org.GetDepartmentTree(null, ct)
             : allowed.DepartmentIds.Count == 0 ? [] : await org.GetDepartmentTree(allowed.DepartmentIds, ct);
@@ -58,7 +67,7 @@ internal sealed class CabinetAreaResolver(ICurrentUser user, IDataScope scope, I
     public async Task<SourceScope> Source(CabinetArea area, string permission, CancellationToken ct)
     {
         if (!user.Has(permission)) return SourceScope.None;
-        var allowed = await scope.DepartmentIds(permission, ct);
+        var allowed = await ScopeOf(permission, ct);
         var ids = allowed.Unrestricted ? area.Selected : area.Selected.Where(allowed.DepartmentIds.Contains).ToHashSet();
         return new SourceScope(true, allowed.Unrestricted, allowed.Own, ids);
     }

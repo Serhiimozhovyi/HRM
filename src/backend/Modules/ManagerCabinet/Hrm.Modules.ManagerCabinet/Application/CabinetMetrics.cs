@@ -48,6 +48,16 @@ public static class CabinetMetrics
     public static decimal UncoveredVacantRates(decimal planned, decimal filled, decimal ratesToClose) =>
         Math.Max(0m, (planned - filled) - ratesToClose);
 
+    /// <summary>
+    /// Те саме, але лише коли штат і вакансії взято з однієї області (<paramref name="sameScope"/>): інакше (область вакансій вужча чи
+    /// ширша за область кабінету) вакантні ставки й вакансії не порівнянні, і показник — <c>null</c>.
+    /// </summary>
+    public static decimal? UncoveredVacantRates(decimal planned, decimal filled, decimal ratesToClose, bool sameScope) =>
+        sameScope ? UncoveredVacantRates(planned, filled, ratesToClose) : null;
+
+    /// <summary>Значення налаштування в допустимих межах, інакше значення за замовчуванням (сміття в Settings не ламає кабінет).</summary>
+    public static int InRange(int value, int min, int max, int fallback) => value >= min && value <= max ? value : fallback;
+
     /// <summary>Ставок до закриття: Σ (openings − hired), не менше нуля для кожної вакансії.</summary>
     public static decimal RatesToClose(IEnumerable<(int Openings, int Hired)> vacancies) =>
         vacancies.Sum(v => (decimal)Math.Max(0, v.Openings - v.Hired));

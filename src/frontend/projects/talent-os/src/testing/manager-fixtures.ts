@@ -6,7 +6,7 @@ import {
 export const scopeFx = (over: Partial<ScopeDto> = {}): ScopeDto => ({
   roots: [{ id: 'root-1', name: 'Полтавський кластер' }],
   defaultDepartmentId: 'root-1',
-  dataFreshness: { importedAt: '2026-12-09T08:30:00Z', source: 'file' },
+  dataFreshness: { importedAt: '2026-12-09T08:30:00Z' },
   sections: { vacancies: true, newcomers: true, team: true, turnover: false },
   scopeConfigured: true,
   emptyStateMessage: null,
@@ -14,7 +14,7 @@ export const scopeFx = (over: Partial<ScopeDto> = {}): ScopeDto => ({
 });
 
 export const summaryFx = (over: Partial<SummaryDto> = {}): SummaryDto => ({
-  asOf: '2026-12-10', departmentId: 'root-1', dataFreshness: { importedAt: '2026-12-09T08:30:00Z', source: 'file' },
+  asOf: '2026-12-10', departmentId: 'root-1', dataFreshness: { importedAt: '2026-12-09T08:30:00Z' },
   scopeConfigured: true, emptyStateMessage: null,
   staffing: { plannedRate: 192, filledFte: 178, deviation: -14, fillPercent: 92.7, people: 180 },
   vacancies: { open: 6, ratesToClose: 8, uncoveredVacantRates: 2, averageAgeDays: 41.5, averageClosingDays: 31, closedInPeriod: 4, closingMonths: 12, olderThan: [{ days: 60, count: 2 }, { days: 90, count: 1 }] },
@@ -31,7 +31,7 @@ export const inboxItem = (over: Partial<InboxItemDto> = {}): InboxItemDto => ({
 
 export const inboxFx = (items: InboxItemDto[]): InboxDto => {
   const modules = [...new Set(items.map((i) => i.module))].map((m) => ({ module: m, count: items.filter((i) => i.module === m).length }));
-  return { items, modules, total: items.length, overdueTotal: items.filter((i) => i.overdue).length };
+  return { items, modules, total: items.length, overdueTotal: items.filter((i) => i.overdue).length, truncated: false };
 };
 
 export const vacancyRow = (over: Partial<VacancyRowDto> = {}): VacancyRowDto => ({

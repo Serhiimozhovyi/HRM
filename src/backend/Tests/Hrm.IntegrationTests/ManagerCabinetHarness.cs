@@ -63,9 +63,15 @@ internal sealed class OrgData : IAsyncDisposable
         return p;
     }
 
-    public async Task<Employment> Employ(Person person, StaffingUnit unit, DateOnly start, DateOnly? end = null, decimal fte = 1m, decimal? salary = null)
+    public string Source => _source;
+
+    public Task<Employment> Employ(Person person, StaffingUnit unit, DateOnly start, DateOnly? end = null, decimal fte = 1m, decimal? salary = null) =>
+        Employ(person, unit.Id, start, end, fte, salary);
+
+    /// <summary>Працевлаштування на наявну штатну одиницю (наприклад, з імпортованого зразка).</summary>
+    public async Task<Employment> Employ(Person person, Guid staffingUnitId, DateOnly start, DateOnly? end = null, decimal fte = 1m, decimal? salary = null)
     {
-        var e = new Employment(_source, $"M{++_seq}", person.Id, unit.Id, fte, start, end, salary);
+        var e = new Employment(_source, $"M{++_seq}", person.Id, staffingUnitId, fte, start, end, salary);
         _db.Employments.Add(e);
         await _db.SaveChangesAsync();
         return e;

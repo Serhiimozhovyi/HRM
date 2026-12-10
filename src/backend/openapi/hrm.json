@@ -8684,8 +8684,7 @@
       },
       "FreshnessDto": {
         "required": [
-          "importedAt",
-          "source"
+          "importedAt"
         ],
         "type": "object",
         "properties": {
@@ -8695,12 +8694,6 @@
               "string"
             ],
             "format": "date-time"
-          },
-          "source": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -9006,6 +8999,7 @@
         "required": [
           "total",
           "overdueTotal",
+          "truncated",
           "modules",
           "items"
         ],
@@ -9026,6 +9020,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "truncated": {
+            "type": "boolean"
           },
           "modules": {
             "type": "array",
@@ -14652,6 +14649,7 @@
           "uncoveredVacantRates": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
+              "null",
               "number",
               "string"
             ],

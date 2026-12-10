@@ -8,4 +8,5 @@ export interface InboxDto {
   modules: Array<InboxModuleDto>;
   overdueTotal: (number | string);
   total: (number | string);
+  truncated: boolean;
 }

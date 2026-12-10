@@ -111,6 +111,16 @@ describe('ManagerHome', () => {
     expect(q(el, '[data-test="tile-turnover"]')).toBeNull();
   });
 
+  it('непокриті вакантні ставки: число лише для однієї області штату й вакансій; null (області різні) — без вигаданого значення', async () => {
+    const vacancies = summaryFx().vacancies!;
+    const known = await mount(ManagerHome, api(summaryFx({ vacancies: { ...vacancies, uncoveredVacantRates: 2 } })));
+    expect(q(known.el, '[data-test="uncovered"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const unknown = await mount(ManagerHome, api(summaryFx({ vacancies: { ...vacancies, uncoveredVacantRates: null } })));
+    expect(q(unknown.el, '[data-test="tile-vacancies"]')).not.toBeNull();
+    expect(q(unknown.el, '[data-test="uncovered"]')).toBeNull();
+  });
+
   it('плитки з null ховаються; з тоглом плинності — показуються', async () => {
     const { el } = await mount(ManagerHome, api(summaryFx({ staffing: null, vacancies: null, newcomers: null, tenure: null })));
     expect(el.querySelectorAll('.tile').length).toBe(0);
@@ -192,6 +202,20 @@ describe('ManagerInboxPage', () => {
     fixture.detectChanges();
     expect(getManagerInbox).toHaveBeenLastCalledWith({ module: 'Onboarding' }, expect.anything());
     expect(all(el, '[data-test="inbox-item"]').length).toBe(4);
+  });
+
+  it('обрізаний список: примітка зі справжньою кількістю, лічильник у меню — total, а не довжина списку', async () => {
+    const shown = items.slice(0, 2);
+    const { el } = await mount(ManagerInboxPage, { getManagerInbox: () => of({ ...inboxFx(shown), total: 137, overdueTotal: 5, truncated: true }) });
+    expect(text(q(el, '[data-test="inbox-truncated"]'))).toContain('Показано перші 2');
+    expect(text(q(el, '[data-test="inbox-truncated"]'))).toContain('137');
+    expect(TestBed.inject(ManagerInbox).total()).toBe(137);
+    expect(TestBed.inject(ManagerInbox).overdue()).toBe(5);
+  });
+
+  it('повний список: примітки про обрізання немає', async () => {
+    const { el } = await mount(ManagerInboxPage, { getManagerInbox: () => of(inboxFx(items)) });
+    expect(q(el, '[data-test="inbox-truncated"]')).toBeNull();
   });
 
   it('порожні вхідні — порожній стан; після виконання дія зникає, лічильник оновлюється', async () => {

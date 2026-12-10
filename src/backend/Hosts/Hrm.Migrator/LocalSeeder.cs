@@ -9,6 +9,7 @@ using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
 using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Modules.Org.Application;
+using Hrm.Modules.Org.Domain;
 using Hrm.Modules.Org.Infrastructure;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Psychology.Domain;
@@ -41,7 +42,9 @@ internal static class LocalSeeder
         new("66666666-6666-4666-8666-666666666666", "ІТ Тестовий", [("it_admin", ScopeKind.Subtree)]),
         new("77777777-7777-4777-8777-777777777777", "АГС Тестова", [("facilities", ScopeKind.Subtree)]),
         new("88888888-8888-4888-8888-888888888888", "Новачок Вигаданий", [("employee", ScopeKind.Own)]),
-        new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)])
+        new(EmployeeSubject, "Працівник Тестовий", [("employee", ScopeKind.Own)]),
+        // HRBP кабінету керівника: область — лише «Полтавський кластер» (див. SeedUsers), не зразок оргструктури.
+        new(HrbpSubject, "HRBP Тестовий", [("hrbp", ScopeKind.Subtree)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
@@ -49,6 +52,7 @@ internal static class LocalSeeder
     private const string HrSubject = "33333333-3333-4333-8333-333333333333";
     private const string MentorSubject = "55555555-5555-4555-8555-555555555555";
     private const string EmployeeSubject = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private const string HrbpSubject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -63,6 +67,9 @@ internal static class LocalSeeder
             .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
         var poltava = await PoltavaSeed.SeedOrg(sp.GetRequiredService<OrgDbContext>(), sp.GetRequiredService<TimeProvider>(), ct);
+        // Шапка кабінету показує дату імпорту за джерелами підрозділів області: сід-джерела теж мають запис про імпорт.
+        await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), SampleSource, sp.GetRequiredService<TimeProvider>(), ct);
+        await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), PoltavaSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
@@ -183,6 +190,18 @@ internal static class LocalSeeder
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Імпорт зразка (<c>ImportOrgCommand</c>) уже пише <c>org.import_run</c>; сід «Полтавського кластера» не імпортує, а стенд, піднятий до
+    /// появи таблиці, має підрозділи без запису. Якщо підрозділи джерела є, а запису про імпорт немає, додаємо його.
+    /// </summary>
+    private static async Task EnsureImportRun(OrgDbContext db, string source, TimeProvider time, CancellationToken ct)
+    {
+        if (!await db.Departments.AnyAsync(d => d.Source == source, ct) || await db.ImportRuns.AnyAsync(r => r.Source == source, ct)) return;
+        var now = time.GetUtcNow();
+        db.ImportRuns.Add(new ImportRun(Guid.CreateVersion7(), source, now, now, 0, 0));
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Підрозділи потрібні для областей ролей, тож зразок оргструктури імпортується до видачі ролей.</summary>
     private static async Task ImportSample(IServiceProvider sp, CancellationToken ct)
     {
@@ -247,6 +266,9 @@ internal static class LocalSeeder
                 .Where(r => r.Scope != ScopeKind.Subtree || salesRoot is not null)
                 .Select(r => (RoleId: roles[r.Role], r.Scope, Root: r.Scope == ScopeKind.Subtree ? salesRoot : null))
                 .ToList();
+            // HRBP: лише піддерево Полтавського кластера (а не зразок), щоб перемикач і погодження перевірялися на сід-даних кластера.
+            if (seed.Subject == HrbpSubject)
+                wanted = poltavaRoot is { } hrbpRoot ? [(roles["hrbp"], ScopeKind.Subtree, (Guid?)hrbpRoot)] : [];
             // «Керівник Тестовий» бачить у кабінеті два корені: зразок (продажі) і Полтавський кластер.
             if (seed.Subject == ManagerSubject && poltavaRoot is { } poltava)
                 wanted.Add((roles["hiring_manager"], ScopeKind.Subtree, (Guid?)poltava));

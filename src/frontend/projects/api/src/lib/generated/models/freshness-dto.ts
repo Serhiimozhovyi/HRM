@@ -3,5 +3,4 @@
 
 export interface FreshnessDto {
   importedAt: (string | null);
-  source: (string | null);
 }

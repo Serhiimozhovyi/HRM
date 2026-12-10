@@ -1,6 +1,7 @@
 using System.Text;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Domain;
+using Hrm.Platform.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Org.Infrastructure;
@@ -11,6 +12,11 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
     public async Task<IReadOnlyList<StaffingRow>> GetStaffing(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default)
     {
         var ids = departmentIds.ToList();
+        return await Staffing(ids, await ActiveSpans(ids, asOf, ct), ct);
+    }
+
+    private async Task<IReadOnlyList<StaffingRow>> Staffing(List<Guid> ids, List<EmploymentSpan> active, CancellationToken ct)
+    {
         var units = await (
             from u in db.StaffingUnits.AsNoTracking()
             join d in db.Departments on u.DepartmentId equals d.Id
@@ -18,7 +24,6 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
             where ids.Contains(u.DepartmentId)
             select new { UnitId = u.Id, DepartmentId = d.Id, DepartmentName = d.Name, d.Path, PositionId = p.Id, PositionName = p.Name, u.Rate })
             .ToListAsync(ct);
-        var active = await ActiveSpans(ids, asOf, ct);
         var byUnit = active.ToLookup(e => e.StaffingUnitId);
 
         return units
@@ -37,6 +42,13 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
 
     public async Task<int> GetHeadcount(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default) =>
         (await ActiveSpans(departmentIds.ToList(), asOf, ct)).Select(e => e.PersonId).Distinct().Count();
+
+    public async Task<OrgOverviewSnapshot> GetSnapshot(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default)
+    {
+        var ids = departmentIds.ToList();
+        var active = await ActiveSpans(ids, asOf, ct);
+        return new OrgOverviewSnapshot(await Staffing(ids, active, ct), active.Select(e => e.PersonId).Distinct().Count(), await Tenure(active, asOf, ct));
+    }
 
     public async Task<IReadOnlyList<DepartmentNode>> GetDepartmentTree(IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct = default)
     {
@@ -57,79 +69,90 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
             r.LastName is null ? null : Join(r.LastName, r.FirstName, r.MiddleName))).ToList();
     }
 
-    private sealed record Candidate(Guid PersonId, string FullName, Guid DepartmentId, string DepartmentName, string Path, string PositionName, DateOnly Start);
+    /// <summary>Рядок «одна особа — одні чинні відносини» з ключем сортування для keyset.</summary>
+    private sealed record EmployeeKeyRow(
+        Guid PersonId, string LastName, string FirstName, string MiddleName, Guid DepartmentId, string DepartmentName, string Path,
+        string PositionName, DateOnly StartDate);
 
     public async Task<EmployeePage> ListEmployees(
         IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, string? query, string? cursor, int take, CancellationToken ct = default)
     {
         take = Math.Clamp(take, 1, 200);
-        var ids = departmentIds.ToList();
-        var rows = db.Employments.AsNoTracking()
-            .Where(e => e.StartDate <= asOf && (e.EndDate == null || e.EndDate >= asOf));
-        var q = from e in rows
-                join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
-                join d in db.Departments on s.DepartmentId equals d.Id
-                join p in db.Positions on s.PositionId equals p.Id
-                join person in db.People on e.PersonId equals person.Id
-                where ids.Contains(s.DepartmentId)
-                select new { e.PersonId, person.LastName, person.FirstName, person.MiddleName, DepartmentId = d.Id, DepartmentName = d.Name, d.Path, PositionName = p.Name, e.StartDate };
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            var pattern = $"%{query.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-            q = q.Where(x => EF.Functions.ILike(x.LastName + " " + x.FirstName + " " + (x.MiddleName ?? ""), pattern));
-        }
-        var candidates = (await q.ToListAsync(ct))
-            .Select(x => new Candidate(x.PersonId, Join(x.LastName, x.FirstName, x.MiddleName), x.DepartmentId, x.DepartmentName, x.Path, x.PositionName, x.StartDate))
-            // Одна особа — один рядок: чинні відносини з найпізнішим початком.
-            .GroupBy(x => x.PersonId)
-            .Select(g => g.OrderByDescending(x => x.Start).ThenBy(x => x.Path, StringComparer.Ordinal).First())
-            .OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.FullName, StringComparer.Ordinal).ThenBy(x => x.PersonId)
-            .ToList();
+        var ids = departmentIds.ToArray();
+        var pattern = string.IsNullOrWhiteSpace(query)
+            ? null
+            : $"%{query.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+        var hasCursor = cursor is not null;
+        var (cPath, cLast, cFirst, cMiddle, cPerson) = hasCursor ? DecodeCursor(cursor!) : ("", "", "", "", Guid.Empty);
 
-        if (TryDecode(cursor, out var after))
-            candidates = candidates.Where(x => Compare(x, after) > 0).ToList();
-        var page = candidates.Take(take + 1).ToList();
-        var items = page.Take(take).ToList();
+        // Один запит: одна особа — одні чинні відносини (найпізніший початок), далі keyset і ліміт у БД. Параметризовано.
+        var rows = await db.Database.SqlQuery<EmployeeKeyRow>($"""
+            select * from (
+                select distinct on (e.person_id)
+                       e.person_id as person_id, (pr.last_name collate "C") as last_name, (pr.first_name collate "C") as first_name,
+                       (coalesce(pr.middle_name, '') collate "C") as middle_name, d.id as department_id, d.name as department_name,
+                       (d.path collate "C") as path, p.name as position_name, e.start_date as start_date
+                from org.employment e
+                join org.staffing_unit s on s.id = e.staffing_unit_id
+                join org.department d on d.id = s.department_id
+                join org.position p on p.id = s.position_id
+                join org.person pr on pr.id = e.person_id
+                where e.start_date <= {asOf} and (e.end_date is null or e.end_date >= {asOf})
+                  and s.department_id = any({ids})
+                  and ({pattern}::text is null
+                       or (pr.last_name || ' ' || pr.first_name || ' ' || coalesce(pr.middle_name, '')) ilike {pattern}::text)
+                order by e.person_id, e.start_date desc, d.path, e.id
+            ) c
+            where {hasCursor} = false
+               or (c.path, c.last_name, c.first_name, c.middle_name, c.person_id)
+                  > ({cPath}::text collate "C", {cLast}::text collate "C", {cFirst}::text collate "C", {cMiddle}::text collate "C", {cPerson}::uuid)
+            order by c.path, c.last_name, c.first_name, c.middle_name, c.person_id
+            limit {take + 1}
+            """).ToListAsync(ct);
 
+        var items = rows.Take(take).ToList();
         var personIds = items.Select(x => x.PersonId).ToList();
         var earliest = personIds.Count == 0
             ? new Dictionary<Guid, DateOnly>()
-            : (await db.Employments.AsNoTracking().Where(e => personIds.Contains(e.PersonId) && e.StartDate <= asOf)
-                .GroupBy(e => e.PersonId).Select(g => new { g.Key, Start = g.Min(e => e.StartDate) }).ToListAsync(ct))
-                .ToDictionary(x => x.Key, x => x.Start);
-        var result = items.Select(x => new EmployeeRow(x.PersonId, x.FullName, x.DepartmentId, x.DepartmentName, x.PositionName, x.Start,
-            earliest.GetValueOrDefault(x.PersonId, x.Start))).ToList();
-        return new EmployeePage(result, page.Count > take ? Encode(items[^1]) : null);
+            : await EarliestStarts(personIds, asOf, ct);
+        var result = items.Select(x => new EmployeeRow(x.PersonId, Join(x.LastName, x.FirstName, x.MiddleName), x.DepartmentId, x.DepartmentName,
+            x.PositionName, x.StartDate, earliest.GetValueOrDefault(x.PersonId, x.StartDate))).ToList();
+        return new EmployeePage(result, rows.Count > take ? EncodeCursor(items[^1]) : null);
     }
 
-    public async Task<TenureStats> GetTenure(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default)
+    public async Task<TenureStats> GetTenure(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default) =>
+        await Tenure(await ActiveSpans(departmentIds.ToList(), asOf, ct), asOf, ct);
+
+    private async Task<TenureStats> Tenure(List<EmploymentSpan> active, DateOnly asOf, CancellationToken ct)
     {
-        var active = await ActiveSpans(departmentIds.ToList(), asOf, ct);
         if (active.Count == 0) return new TenureStats(null, null, 0);
-        var personIds = active.Select(e => e.PersonId).Distinct().ToList();
-        // Стаж у компанії: від найранішого початку трудових відносин особи, без розривів (Q-56).
-        var earliest = (await db.Employments.AsNoTracking().Where(e => personIds.Contains(e.PersonId) && e.StartDate <= asOf)
-                .GroupBy(e => e.PersonId).Select(g => new { g.Key, Start = g.Min(e => e.StartDate) }).ToListAsync(ct))
-            .ToDictionary(x => x.Key, x => x.Start);
-        var company = personIds.Average(p => (double)(asOf.DayNumber - earliest[p].DayNumber));
-        // Стаж на посаді: за кожними поточними трудовими відносинами.
-        var position = active.Average(e => (double)(asOf.DayNumber - e.Start.DayNumber));
-        return new TenureStats(OrgMetrics.Years(company), OrgMetrics.Years(position), personIds.Count);
+        var earliest = await EarliestStarts(active.Select(e => e.PersonId).Distinct().ToList(), asOf, ct);
+        var days = OrgMetrics.TenureDays(active, earliest, asOf)!.Value;
+        return new TenureStats(OrgMetrics.Years(days.CompanyDays), OrgMetrics.Years(days.PositionDays), days.People);
     }
+
+    /// <summary>Найраніший початок трудових відносин осіб (будь-який підрозділ), без розривів (Q-56).</summary>
+    private async Task<Dictionary<Guid, DateOnly>> EarliestStarts(List<Guid> personIds, DateOnly asOf, CancellationToken ct) =>
+        (await db.Employments.AsNoTracking().Where(e => personIds.Contains(e.PersonId) && e.StartDate <= asOf)
+            .GroupBy(e => e.PersonId).Select(g => new { g.Key, Start = g.Min(e => e.StartDate) }).ToListAsync(ct))
+        .ToDictionary(x => x.Key, x => x.Start);
 
     public async Task<TurnoverStats> GetTurnover(
         IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, int earlyLeaveDays, CancellationToken ct = default)
     {
+        if (!OrgMetrics.IsValidEarlyLeaveDays(earlyLeaveDays))
+            throw new ArgumentOutOfRangeException(nameof(earlyLeaveDays), earlyLeaveDays,
+                $"Поріг ранньої плинності: від {OrgMetrics.MinEarlyLeaveDays} до {OrgMetrics.MaxEarlyLeaveDays} днів.");
         var ids = departmentIds.ToList();
-        var spans = await Spans(ids, ct);
-        var cohortFrom = to.AddMonths(-18);
-        var cohortTo = to.AddMonths(-6);
+        var (cohortFrom, cohortTo) = OrgMetrics.CohortWindow(to, earlyLeaveDays);
+        // Лише відносини, що перетинають [найраніша межа, to]: і період плинності, і когорта лежать у ньому.
+        var spans = await Spans(ids, from < cohortFrom ? from : cohortFrom, to, ct);
 
         var ended = spans.Where(e => e.End is { } end && end >= from && end <= to).ToList();
-        var cohort = spans.Where(e => e.Start >= cohortFrom && e.Start <= cohortTo).ToList();
+        var cohortCandidates = spans.Where(e => e.Start >= cohortFrom && e.Start <= cohortTo).ToList();
 
-        // Відносини тих самих осіб в інших підрозділах: без них переведення виглядало б звільненням.
-        var personIds = ended.Concat(cohort).Select(e => e.PersonId).Distinct().ToList();
+        // Відносини тих самих осіб в інших підрозділах: без них переведення виглядало б звільненням, а переведення в підрозділ — прийомом.
+        var personIds = ended.Concat(cohortCandidates).Select(e => e.PersonId).Distinct().ToList();
         var all = personIds.Count == 0 ? [] : await db.Employments.AsNoTracking().Where(e => personIds.Contains(e.PersonId))
             .Join(db.StaffingUnits, e => e.StaffingUnitId, s => s.Id, (e, s) => new EmploymentSpan(e.PersonId, e.StaffingUnitId, s.DepartmentId, e.Fte, e.StartDate, e.EndDate))
             .ToListAsync(ct);
@@ -137,62 +160,54 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
 
         var left = ended.Where(e => OrgMetrics.IsLeaving(e, byPerson[e.PersonId])).Select(e => e.PersonId).Distinct().Count();
         var average = OrgMetrics.AverageHeadcount(spans, from, to);
-        var earlyLeft = cohort.Count(e => e.End is { } end && end.DayNumber - e.Start.DayNumber <= earlyLeaveDays
-            && OrgMetrics.IsLeaving(e, byPerson[e.PersonId]));
-        return new TurnoverStats(left, Math.Round(average, 2), cohort.Count, earlyLeft,
-            OrgMetrics.Percent(left, average), OrgMetrics.Percent(earlyLeft, cohort.Count));
+        var (cohort, earlyLeft) = OrgMetrics.EarlyTurnover(cohortCandidates, byPerson, cohortFrom, cohortTo, earlyLeaveDays);
+        return new TurnoverStats(left, Math.Round(average, 2), cohort, earlyLeft,
+            OrgMetrics.Percent(left, average), OrgMetrics.Percent(earlyLeft, cohort));
     }
 
-    public async Task<DataFreshness> GetDataFreshness(CancellationToken ct = default)
+    public async Task<DataFreshness> GetDataFreshness(IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct = default)
     {
-        var last = await db.ImportRuns.AsNoTracking().Where(r => r.FinishedAt != null)
-            .OrderByDescending(r => r.FinishedAt).Select(r => new { r.FinishedAt, r.Source }).FirstOrDefaultAsync(ct);
-        return new DataFreshness(last?.FinishedAt, last?.Source);
+        var departments = db.Departments.AsNoTracking().AsQueryable();
+        if (departmentIds is not null)
+        {
+            var ids = departmentIds.ToList();
+            departments = departments.Where(d => ids.Contains(d.Id));
+        }
+        var sources = await departments.Select(d => d.Source).Distinct().ToListAsync(ct);
+        if (sources.Count == 0) return new DataFreshness(null);
+        var latest = await db.ImportRuns.AsNoTracking().Where(r => r.FinishedAt != null && sources.Contains(r.Source))
+            .GroupBy(r => r.Source).Select(g => new { Source = g.Key, At = g.Max(r => r.FinishedAt) }).ToListAsync(ct);
+        // Джерело області без жодного імпорту: давність невідома, дату не показуємо.
+        return new DataFreshness(latest.Count < sources.Count ? null : latest.Min(x => x.At));
     }
 
-    /// <summary>Усі трудові відносини в підрозділах (для періодів і когорт).</summary>
-    private async Task<List<EmploymentSpan>> Spans(List<Guid> departmentIds, CancellationToken ct) =>
+    /// <summary>Відносини підрозділів, що перетинають [since, until] (початок ≤ until, кінець порожній або ≥ since): фільтр у SQL.</summary>
+    private async Task<List<EmploymentSpan>> Spans(List<Guid> departmentIds, DateOnly since, DateOnly until, CancellationToken ct) =>
         await (from e in db.Employments.AsNoTracking()
          join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
-         where departmentIds.Contains(s.DepartmentId)
+         where departmentIds.Contains(s.DepartmentId) && e.StartDate <= until && (e.EndDate == null || e.EndDate >= since)
          select new EmploymentSpan(e.PersonId, e.StaffingUnitId, s.DepartmentId, e.Fte, e.StartDate, e.EndDate)).ToListAsync(ct);
 
-    private async Task<List<EmploymentSpan>> ActiveSpans(List<Guid> departmentIds, DateOnly asOf, CancellationToken ct) =>
-        await (from e in db.Employments.AsNoTracking()
-         join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
-         where e.StartDate <= asOf && (e.EndDate == null || e.EndDate >= asOf) && departmentIds.Contains(s.DepartmentId)
-         select new EmploymentSpan(e.PersonId, e.StaffingUnitId, s.DepartmentId, e.Fte, e.StartDate, e.EndDate)).ToListAsync(ct);
+    private Task<List<EmploymentSpan>> ActiveSpans(List<Guid> departmentIds, DateOnly asOf, CancellationToken ct) =>
+        Spans(departmentIds, asOf, asOf, ct);
 
     private static string Join(string last, string first, string? middle) =>
         string.Join(' ', new[] { last, first, middle }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
-    private static int Compare(Candidate x, (string Path, string Name, Guid Person) key)
-    {
-        var c = string.CompareOrdinal(x.Path, key.Path);
-        if (c != 0) return c;
-        c = string.CompareOrdinal(x.FullName, key.Name);
-        return c != 0 ? c : x.PersonId.CompareTo(key.Person);
-    }
+    private static string EncodeCursor(EmployeeKeyRow x) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes($"{x.Path}\n{x.LastName}\n{x.FirstName}\n{x.MiddleName}\n{x.PersonId}"))
+            .Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
-    private static string Encode(Candidate x) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes($"{x.Path}\n{x.FullName}\n{x.PersonId}")).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-
-    private static bool TryDecode(string? cursor, out (string Path, string Name, Guid Person) key)
+    private static (string Path, string Last, string First, string Middle, Guid Person) DecodeCursor(string cursor)
     {
-        key = default;
-        if (string.IsNullOrWhiteSpace(cursor)) return false;
         try
         {
             var padded = cursor.Replace('-', '+').Replace('_', '/');
             padded = padded.PadRight(padded.Length + (4 - padded.Length % 4) % 4, '=');
             var parts = Encoding.UTF8.GetString(Convert.FromBase64String(padded)).Split('\n');
-            if (parts.Length != 3 || !Guid.TryParse(parts[2], out var person)) return false;
-            key = (parts[0], parts[1], person);
-            return true;
+            if (parts.Length == 5 && Guid.TryParse(parts[4], out var person)) return (parts[0], parts[1], parts[2], parts[3], person);
         }
-        catch (FormatException)
-        {
-            return false;
-        }
+        catch (FormatException) { }
+        throw new AppException("invalid_cursor", "Некоректний курсор сторінки.", 400);
     }
 }

@@ -51,6 +51,9 @@ export function groupInbox(items: readonly InboxItemDto[], today: string): { key
           </ui-form-field>
         </div>
       }
+      @if (d.truncated) {
+        <p class="notice" data-test="inbox-truncated">{{ 'manager.inbox.truncated' | transloco: { shown: d.items.length, total: num(d.total) } }}</p>
+      }
       @if (d.items.length === 0) {
         <ui-empty-state icon="bell" [title]="'manager.inbox.empty' | transloco" [description]="'manager.inbox.emptyText' | transloco" data-test="inbox-empty" />
       } @else {

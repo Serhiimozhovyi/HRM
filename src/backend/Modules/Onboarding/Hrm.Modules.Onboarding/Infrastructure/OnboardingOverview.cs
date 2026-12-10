@@ -32,30 +32,35 @@ internal sealed class OnboardingOverview(OnboardingDbContext db, ISettings setti
         var checkpoints = (await db.Checkpoints.AsNoTracking().Where(x => caseIds.Contains(x.CaseId))
                 .Select(x => new { x.CaseId, x.Day, x.DueDate, x.Status }).ToListAsync(ct))
             .ToLookup(x => x.CaseId);
-        // Чинне рішення: останнє, не скинуте. Продовження не закриває наступного рішення (новий кінець — нове рішення).
-        var finalDecided = (await db.Decisions.AsNoTracking().Where(d => caseIds.Contains(d.CaseId) && d.RevokedAt == null)
-                .Select(d => new { d.CaseId, d.Id, d.Decision }).ToListAsync(ct))
-            .GroupBy(d => d.CaseId).Where(g => g.OrderByDescending(d => d.Id).First().Decision != ProbationDecisions.Extended)
-            .Select(g => g.Key).ToHashSet();
-        var remind = OnboardingSettings.ParseDays(
-            await settings.Get(OnboardingSettings.DecisionRemindDays, OnboardingSettings.DefaultDecisionRemindDays, ct), OnboardingSettings.DefaultDecisionRemindDays);
-        var maxRemind = remind.Max();
+        // «Настав час рішення» — те саме визначення, що й у вхідних діях (ProbationDecisionRule).
+        var horizon = await ProbationDecisionRule.Horizon(settings, today, ct);
+        var decisionDue = (await db.Cases.AsNoTracking().Where(c => caseIds.Contains(c.Id)).DecisionDue(db, horizon).Select(c => c.Id).ToListAsync(ct))
+            .ToHashSet();
 
         return rows.Select(c =>
         {
             var own = tasks[c.Id].ToList();
             var next = checkpoints[c.Id].Where(x => x.Status is CheckpointStatuses.Scheduled or CheckpointStatuses.Due)
                 .OrderBy(x => x.DueDate).ThenBy(x => x.Day).FirstOrDefault();
-            var decisionDue = c.Status is CaseStatuses.Probation or CaseStatuses.Extended
-                              && c.ProbationEndDate is { } end && end.DayNumber - today.DayNumber <= maxRemind
-                              && !finalDecided.Contains(c.Id);
             return new NewcomerOverview(c.Id, c.NewcomerName, c.PositionName, c.DepartmentId, c.DepartmentName, c.Status, c.StartDate,
                 c.ProbationEndDate, c.MentorUserId, own.Count(t => t.Status == TaskStatuses.Done), own.Count,
                 own.Count(t => t.Status != TaskStatuses.Done && t.DueDate is { } due && due < today),
-                next?.Day, next?.DueDate, checkpoints[c.Id].Count(x => x.Status == CheckpointStatuses.Missed), decisionDue)
+                next?.Day, next?.DueDate, checkpoints[c.Id].Count(x => x.Status == CheckpointStatuses.Missed), decisionDue.Contains(c.Id))
             {
                 PersonId = c.PersonId
             };
         }).ToList();
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListAdaptationPersonIds(
+        IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, IReadOnlyCollection<Guid> personIds, CancellationToken ct = default)
+    {
+        if (personIds.Count == 0) return [];
+        var ids = departmentIds.ToList();
+        var people = personIds.ToList();
+        var cases = db.Cases.AsNoTracking().Where(c => CaseStatuses.Active.Contains(c.Status) && ids.Contains(c.DepartmentId)
+                                                      && c.PersonId != null && people.Contains(c.PersonId.Value));
+        if (managerUserId is { } manager) cases = cases.Where(c => c.ManagerUserId == manager);
+        return await cases.Select(c => c.PersonId!.Value).Distinct().ToListAsync(ct);
     }
 }

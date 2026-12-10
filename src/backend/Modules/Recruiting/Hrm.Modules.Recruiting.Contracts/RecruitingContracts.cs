@@ -129,7 +129,7 @@ public sealed record VacancyOverview(
     Guid VacancyId, string Title, Guid DepartmentId, string DepartmentName, int Openings, int Hired, DateTimeOffset OpenedAt,
     Guid? RequisitionCreatedBy, IReadOnlyList<VacancyStageCount> Stages, int Applications, int Finalists, int SlaOverdue);
 
-/// <summary>Закриті вакансії за період: кількість і середній час закриття в днях (один знак), null без закритих.</summary>
+/// <summary>Закриті вакансії за період: кількість і середній час закриття (різниця київських календарних дат закриття й відкриття, як вік вакансії) у днях, один знак; null без закритих.</summary>
 public sealed record VacancyStats(int Closed, decimal? AverageClosingDays);
 
 /// <summary>

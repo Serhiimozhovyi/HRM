@@ -10,5 +10,5 @@ export interface VacancyTileDto {
   olderThan: Array<AgeBucketDto>;
   open: (number | string);
   ratesToClose: (number | string);
-  uncoveredVacantRates: (number | string);
+  uncoveredVacantRates: (number | string | null);
 }
