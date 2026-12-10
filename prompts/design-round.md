@@ -5,14 +5,14 @@
 
 > Виконай поточне коло дизайну з `prompts/design-round.md` за правилами `AGENTS.md`.
 
-## Зараз: коло 1 — чекає ChatGPT
+## Зараз: коло 2 — чекає ChatGPT
 
 | | |
 |---|---|
-| Промпт | [`prompts/chatgpt-design-v3.md`](chatgpt-design-v3.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
-| Що дивитися | `design/ui-v2/` (прототип, скриншоти, токени, нотатки), `design/ui-v0-before/` |
-| Куди писати | `prompts/ui-ux/01-design-v3.md`, гілка `docs/hrm-design-round-1`, PR у `main` |
-| Далі | Claude забирає файл, верстає `design/ui-v3/`, готує коло 2 |
+| Промпт | [`prompts/chatgpt-design-v4.md`](chatgpt-design-v4.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
+| Що дивитися | `design/ui-v3/` (прототип, `src/`, скриншоти, токени, нотатки, перевірки), `prompts/ui-ux/01-design-v3.md` з «Рішенням Claude» |
+| Куди писати | `prompts/ui-ux/02-design-v4.md`, гілка `docs/hrm-design-round-2`, PR у `main` |
+| Далі | Claude забирає файл, верстає `design/ui-v4/`, після нього — перенесення в Angular |
 
 ## Як іде коло
 
@@ -29,4 +29,5 @@
 | Коло | Вхід | Відповідь ChatGPT | Результат Claude |
 |---|---|---|---|
 | 0 | — | — | `design/ui-v1`, `design/ui-v2` (Claude за скілом ui-ux-design) |
-| 1 | `design/ui-v2` | очікується `prompts/ui-ux/01-design-v3.md` | — |
+| 1 | `design/ui-v2` | `prompts/ui-ux/01-design-v3.md` (PR 20) | `design/ui-v3`: 31 маршрут з ID, 6 ролей, 1000 кандидатів, «Новий кандидат», звіти; рішення — у кінці файлу відповіді |
+| 2 | `design/ui-v3` | очікується `prompts/ui-ux/02-design-v4.md` | — |
