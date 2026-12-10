@@ -91,6 +91,9 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
     public async Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) =>
         await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
 
+    public async Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default) =>
+        await db.Users.AsNoTracking().Where(u => u.EmployeeId == employeeId).OrderBy(u => u.CreatedAt).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+
     public async Task<IReadOnlyList<UserRef>> SearchUsers(string query, int take, CancellationToken ct = default)
     {
         var q = query.Trim().ToLowerInvariant();
@@ -147,4 +150,34 @@ internal sealed class ModuleRoleAssignments(AccessDbContext db, IAccessResolver 
 
     public async Task<Guid> EnsureUser(string subject, string displayName, CancellationToken ct = default) =>
         (await resolver.Resolve(subject, displayName, null, ct)).UserId;
+}
+
+/// <summary>
+/// Вимкнення облікового запису HRM модулем (звільнення): ролі не чіпаємо, дані лишаються, чинну сесію скидає перевірка <c>IsActive</c>.
+/// Ввімкнути запис може лише той, хто його вимкнув (модуль + reference); запис, вимкнений адміністратором, модуль не вмикає.
+/// Зміна йде через DbContext, тож пишеться в <c>audit.change_log</c> із module і reference.
+/// </summary>
+internal sealed class UserAccountLifecycle(AccessDbContext db, TimeProvider time) : IUserAccountLifecycle
+{
+    public async Task<AccountLifecycleResult> Deactivate(Guid userId, string module, string reference, CancellationToken ct = default)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null) return AccountLifecycleResult.NotFound;
+        if (user.IsDeactivatedBy(module, reference)) return AccountLifecycleResult.AlreadyDeactivatedBySame;
+        if (!user.IsActive) return AccountLifecycleResult.AlreadyInactiveByOther;
+        user.DeactivateBy(module, reference, time.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return AccountLifecycleResult.Deactivated;
+    }
+
+    public async Task<AccountLifecycleResult> Reactivate(Guid userId, string module, string reference, CancellationToken ct = default)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null) return AccountLifecycleResult.NotFound;
+        if (user.IsActive) return AccountLifecycleResult.AlreadyActive;
+        if (!user.IsDeactivatedBy(module, reference)) return AccountLifecycleResult.NotOwner;
+        user.Activate();
+        await db.SaveChangesAsync(ct);
+        return AccountLifecycleResult.Reactivated;
+    }
 }

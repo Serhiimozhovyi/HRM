@@ -100,6 +100,16 @@ public class FeatureAndPermissionRules
     }
 
     [Fact]
+    public void An_exit_case_from_an_onboarding_case_needs_the_hr_permissions_of_both_processes()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
+        factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/api/v1/offboarding/cases/from-onboarding/{onboardingCaseId:guid}")
+            .Metadata.GetOrderedMetadata<RequirePermissionMetadata>().Select(m => m.Permission).ToList()
+            .ShouldBe(["offboarding.case.manage", "onboarding.case.manage"]);
+    }
+
+    [Fact]
     public void Absence_import_is_behind_its_toggle_and_the_import_permission()
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));

@@ -76,6 +76,39 @@ internal static class LocalSeeder
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
+        if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
+    }
+
+    /// <summary>
+    /// Дві вигадані справи звільнення за шаблоном «за замовчуванням»: одна в роботі (останній день за тиждень), друга після останнього дня
+    /// («звільнено», відкриті пункти). Без реальних людей і причин: лише категорія. Ідемпотентно (за ПІБ справи).
+    /// </summary>
+    private static async Task SeedOffboarding(
+        OnboardingDbContext db, AccessDbContext access, OrgDbContext org, Guid department, TimeProvider time, CancellationToken ct)
+    {
+        const string InProgressName = "Звільненко Тест Вигаданий";
+        const string SeparatedName = "Відійшов Тест Вигаданий";
+        if (await db.ExitCases.AnyAsync(c => c.LeaverName == InProgressName, ct)) return;
+        var templateId = await db.Templates.AsNoTracking().Where(t => t.IsDefault && t.Active && t.Process == TemplateProcesses.Offboarding)
+            .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+        if (templateId is null) return;
+        var items = await db.Items.AsNoTracking().Where(i => i.TemplateId == templateId && i.Process == TemplateProcesses.Offboarding)
+            .OrderBy(i => i.SortOrder).ToListAsync(ct);
+        var departmentName = await org.Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstAsync(ct);
+        var manager = await access.Users.AsNoTracking().Where(u => u.KeycloakId == ManagerSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+        foreach (var (name, lastDay, separated) in new[] { (InProgressName, today.AddDays(7), false), (SeparatedName, today.AddDays(-1), true) })
+        {
+            var c = ExitCase.Create(ExitSources.Manual, null, null, null, name, null, department, departmentName, null, "Агроном", manager, templateId.Value,
+                lastDay, lastDay.AddDays(-14), ExitReasonCategories.Voluntary);
+            db.ExitCases.Add(c);
+            foreach (var item in items)
+                db.ExitTasks.Add(ExitTask.Create(c, item.Id, item.Phase, item.Category, item.Title, item.Description, item.AssigneeKind, item.AssigneeRole,
+                    item.OffsetDays, null, false, item.RequiresApproval, item.SortOrder, item.ProcessStep, today));
+            if (separated) c.Separate(items.Count);
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

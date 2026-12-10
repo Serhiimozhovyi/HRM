@@ -179,4 +179,50 @@ public class ModuleGraphRules
             .Where(x => x.Types.Any()).Select(x => x.Name).Order().ToList();
         implementors.ShouldBe(["Onboarding", "Recruiting"]);
     }
+
+    private static IReadOnlyList<string> UserStrings(System.Reflection.Assembly assembly)
+    {
+        using var stream = File.OpenRead(assembly.Location);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        var strings = new List<string>();
+        var handle = System.Reflection.Metadata.Ecma335.MetadataTokens.UserStringHandle(1);
+        while (!handle.IsNil)
+        {
+            strings.Add(reader.GetUserString(handle));
+            handle = System.Reflection.Metadata.Ecma335.MetadataReaderExtensions.GetNextHandle(reader, handle);
+        }
+        return strings;
+    }
+
+    [Fact]
+    public void Onboarding_assembly_has_no_psychology_types_or_strings()
+    {
+        // Звільнення живе в Onboarding, але психології не знає: ні типів, ні рядків (малі групи — у Platform, а не через Psychology).
+        var assembly = Modules.All.Single(m => m.Name == "Onboarding").Implementation;
+        assembly.GetTypes().Select(t => t.FullName!).Where(n => n.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+        var strings = UserStrings(assembly);
+        strings.ShouldNotBeEmpty();
+        strings.Where(x => x.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty("рядки з psych у збірці Onboarding");
+    }
+
+    [Fact]
+    public void Onboarding_and_psychology_do_not_depend_on_each_other()
+    {
+        var onboarding = Modules.All.Single(m => m.Name == "Onboarding");
+        var psychology = Modules.All.Single(m => m.Name == "Psychology");
+        foreach (var (a, b) in new[] { (onboarding, "Psychology"), (psychology, "Onboarding") })
+            a.Implementation.GetReferencedAssemblies().Concat(a.Contracts.GetReferencedAssemblies()).Select(x => x.Name!)
+                .Where(n => n.StartsWith($"Hrm.Modules.{b}", StringComparison.Ordinal)).ShouldBeEmpty($"{a.Name} посилається на {b}");
+    }
+
+    [Fact]
+    public void Small_cell_suppression_lives_in_platform()
+    {
+        // Спільний алгоритм порогу малих груп — у Platform: Onboarding бере його звідти, а не з Psychology (Psychology переходить окремим PR).
+        typeof(Hrm.Platform.Analytics.SmallCellSuppression).Assembly.GetName().Name.ShouldBe("Hrm.Platform");
+        Modules.All.Single(m => m.Name == "Onboarding").Implementation.GetTypes()
+            .Where(t => t.Name.Contains("SmallCell", StringComparison.Ordinal) && t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true)
+            .ShouldBeEmpty();
+    }
 }

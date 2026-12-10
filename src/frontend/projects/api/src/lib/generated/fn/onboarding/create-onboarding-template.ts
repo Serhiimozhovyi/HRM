@@ -11,12 +11,14 @@ import { SaveTemplateRequest } from '../../models/save-template-request';
 import { TemplateDto } from '../../models/template-dto';
 
 export interface CreateOnboardingTemplate$Params {
+  process?: string;
       body: SaveTemplateRequest
 }
 
 export function createOnboardingTemplate(http: HttpClient, rootUrl: string, params: CreateOnboardingTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateDto>> {
   const rb = new RequestBuilder(rootUrl, createOnboardingTemplate.PATH, 'post');
   if (params) {
+    rb.query('process', params.process, {});
     rb.body(params.body, 'application/json');
   }
 

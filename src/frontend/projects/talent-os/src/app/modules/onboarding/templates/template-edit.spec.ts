@@ -1,9 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { OnboardingService, OrgService } from 'api';
+import { OffboardingService, OnboardingService, OrgService } from 'api';
 import { of } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { reference } from '../../../../testing/onboarding-fixtures';
+import { exitReference } from '../../../../testing/offboarding-fixtures';
 import { TemplateEdit } from './template-edit';
 
 const template = {
@@ -20,6 +21,7 @@ describe('TemplateEdit', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
         { provide: OnboardingService, useValue: { getOnboardingReference: () => of(reference()), getOnboardingTemplate: () => of(template), updateOnboardingTemplate: update, createOnboardingTemplate: create } },
+        { provide: OffboardingService, useValue: { getExitReference: () => of(exitReference()) } },
         { provide: OrgService, useValue: { listDepartments: () => of([]), listStaffingUnits: () => of([{ id: 's1', positionId: 'p1', positionName: 'Агроном' }]) } }],
     });
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -45,6 +47,38 @@ describe('TemplateEdit', () => {
     expect(body.body.positionId).toBe('p1');
     expect(body.body.items.map((i) => i.title)).toEqual(['Обліковий запис і пошта', 'Спецодяг']);
     expect(body.body.items[0].assigneeRole).toBe('it_admin');
+  });
+
+  it('шаблон звільнення: фази, категорії й виконавці звільнення; зберігається з процесом і кроком процесу', async () => {
+    const exitTemplate = {
+      ...template, id: 'tpl-exit', name: 'Обхідний лист', positionId: null, positionName: null, process: 'offboarding',
+      items: [{ id: 'i1', phase: 'last_day', category: 'access_revoke', title: 'Вимкнути обліковий запис', description: null, assigneeKind: 'role', assigneeRole: 'it_admin', offsetDays: 0, requiresApproval: false, sortOrder: 1, processStep: 5 }],
+    };
+    update.mockClear();
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(['onboarding.template.read', 'onboarding.template.manage']),
+        { provide: OnboardingService, useValue: { getOnboardingReference: () => of(reference()), getOnboardingTemplate: () => of(exitTemplate), updateOnboardingTemplate: update, createOnboardingTemplate: create } },
+        { provide: OffboardingService, useValue: { getExitReference: () => of(exitReference()) } },
+        { provide: OrgService, useValue: { listDepartments: () => of([]), listStaffingUnits: () => of([]) } }],
+    });
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(TemplateEdit);
+    fixture.componentRef.setInput('id', 'tpl-exit');
+    await fixture.whenStable();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-test="template-process-note"]')).not.toBeNull();
+    const text = el.textContent ?? '';
+    expect(text).toContain('В останній день');
+    expect(text).toContain('Відкликання доступів');
+    expect(text).toContain('HRBP');
+    expect(text).toContain('Працівник, що звільняється');
+    expect(text).not.toContain('Перший день');
+    (el.querySelector('[data-test="template-save"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const call = (update.mock.calls[0] as unknown as [{ body: { process: string; items: { processStep: number | null; phase: string }[] } }])[0];
+    expect(call.body.process).toBe('offboarding');
+    expect(call.body.items[0]).toEqual(expect.objectContaining({ phase: 'last_day', processStep: 5 }));
   });
 
   it('новий шаблон без назви не зберігається', async () => {

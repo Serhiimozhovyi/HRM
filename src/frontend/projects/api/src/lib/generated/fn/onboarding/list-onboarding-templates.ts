@@ -11,12 +11,14 @@ import { TemplateDto } from '../../models/template-dto';
 
 export interface ListOnboardingTemplates$Params {
   includeArchived?: boolean;
+  process?: string;
 }
 
 export function listOnboardingTemplates(http: HttpClient, rootUrl: string, params?: ListOnboardingTemplates$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<TemplateDto>>> {
   const rb = new RequestBuilder(rootUrl, listOnboardingTemplates.PATH, 'get');
   if (params) {
     rb.query('includeArchived', params.includeArchived, {});
+    rb.query('process', params.process, {});
   }
 
   return http.request(

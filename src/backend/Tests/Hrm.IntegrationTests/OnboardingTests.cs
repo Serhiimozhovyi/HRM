@@ -19,7 +19,7 @@ public partial class OnboardingTests(HrmFixture fx) : IAsyncLifetime
     /// Кожна справа сповіщає всіх кадровиків і ІТ області (в тестах їх сотні, бо кожен сценарій створює свого):
     /// без прибирання черга листів заважає тестам, що чекають свої листи.
     /// </summary>
-    public async ValueTask DisposeAsync() => await fx.Exec("delete from notify.email_outbox where dedupe_key like 'onboarding.%'");
+    public async ValueTask DisposeAsync() => await fx.Exec("delete from notify.email_outbox where dedupe_key like 'onboarding.%' or dedupe_key like 'offboarding.%'");
 
     private const string Api = "/api/v1/onboarding";
 

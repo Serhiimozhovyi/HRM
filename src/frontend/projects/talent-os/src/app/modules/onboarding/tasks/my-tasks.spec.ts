@@ -53,4 +53,25 @@ describe('MyTasks', () => {
     await fixture.whenStable();
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'mine', status: 'done', cursor: undefined }));
   });
+
+  it('задачі звільнення в тій самій черзі: позначка процесу й останній день замість дати виходу', async () => {
+    list.mockReset();
+    list.mockReturnValue(of({ items: [
+      queueTask(),
+      queueTask({ taskId: 'q3', title: 'Вимкнути обліковий запис і пошту', category: 'access_revoke', process: 'offboarding', startDate: null, lastDay: '2026-12-30', workEmail: null, newcomerName: 'Тестова Звільнена' }),
+    ], nextCursor: null }));
+    TestBed.configureTestingModule({
+      providers: [provideTestI18n(), provideFakeAuth(['onboarding.task.execute', 'onboarding.task.complete']),
+        { provide: OnboardingService, useValue: { listOnboardingTasks: list, completeOnboardingTask: complete, uploadOnboardingTaskFile: vi.fn() } }],
+    });
+    const fixture = TestBed.createComponent(MyTasks);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-test="queue-process-onboarding"]')?.textContent).toContain('Адаптація');
+    const exit = el.querySelector('[data-test="queue-process-offboarding"]');
+    expect(exit?.textContent).toContain('Звільнення');
+    const row = exit?.closest('tr');
+    expect(row?.textContent).toContain('Тестова Звільнена');
+    expect(row?.textContent).toContain('30.12.2026');
+  });
 });

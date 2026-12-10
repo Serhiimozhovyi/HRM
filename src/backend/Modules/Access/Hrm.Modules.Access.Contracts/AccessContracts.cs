@@ -18,6 +18,9 @@ public interface IAccessDirectory
     /// автоматично прив'язує новачка лише до облікового запису, що з'явився після видачі робочої пошти.
     /// </summary>
     Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default);
+
+    /// <summary>Користувач, прив'язаний до особи Org (<c>access.user.employee_id</c>); null, якщо облікового запису немає. Звільнення знаходить так обліковий запис працівника.</summary>
+    Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -32,4 +35,34 @@ public interface IModuleRoleAssignments
 
     /// <summary>Користувач за sub із Keycloak; створюється (без ролей), якщо ще не входив. Для bootstrap першого головного психолога.</summary>
     Task<Guid> EnsureUser(string subject, string displayName, CancellationToken ct = default);
+}
+
+/// <summary>Результат <see cref="IUserAccountLifecycle"/>: лише наслідок для викликача, без імен і email.</summary>
+public enum AccountLifecycleResult
+{
+    /// <summary>Запис було активним, тепер вимкнено цим модулем.</summary>
+    Deactivated,
+    /// <summary>Повторний виклик: запис уже вимкнено цим самим модулем із тим самим reference.</summary>
+    AlreadyDeactivatedBySame,
+    /// <summary>Запис уже вимкнено адміністратором чи іншим модулем: його власником модуль не стає.</summary>
+    AlreadyInactiveByOther,
+    /// <summary>Запис було вимкнено цим модулем, тепер знову активний.</summary>
+    Reactivated,
+    AlreadyActive,
+    /// <summary>Запис вимкнено не цим модулем із цим reference (напр. адміністратором): модуль його не вмикає.</summary>
+    NotOwner,
+    NotFound
+}
+
+/// <summary>
+/// Вимкнення облікового запису HRM модулем-власником процесу (звільнення): сесія скидається перевіркою активності, вхід заборонено, ролі й
+/// дані лишаються; Keycloak, AD і пошту HRM не чіпає. Зміни пишуться в <c>audit.change_log</c> разом із <c>module</c> і <c>reference</c>.
+/// </summary>
+public interface IUserAccountLifecycle
+{
+    /// <summary>Ідемпотентно. <paramref name="reference"/> — id справи (не ПД); ним же потім вмикають.</summary>
+    Task<AccountLifecycleResult> Deactivate(Guid userId, string module, string reference, CancellationToken ct = default);
+
+    /// <summary>Вмикає запис лише тоді, коли його вимкнув той самий module із тим самим reference.</summary>
+    Task<AccountLifecycleResult> Reactivate(Guid userId, string module, string reference, CancellationToken ct = default);
 }

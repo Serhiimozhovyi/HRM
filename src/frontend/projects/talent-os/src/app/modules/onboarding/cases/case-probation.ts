@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { CaseCardDto, CheckpointDto, FeedbackDto, FormDto, OnboardingService } from 'api';
+import { CaseCardDto, CheckpointDto, FeedbackDto, FormDto, OffboardingService, OnboardingService } from 'api';
 import { forkJoin } from 'rxjs';
 import { UiButton, UiIcon, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -11,6 +12,7 @@ import { CHECKPOINT_TONE, ONBOARDING_STYLES, num } from '../common';
 import { DecisionDialog } from '../dialogs/decision-dialog';
 import { FormDialog } from '../dialogs/form-dialog';
 import { ReasonDialog } from '../dialogs/reason-dialog';
+import { OffboardingFeatures } from '../offboarding/offboarding-features';
 import { OnboardingFeatures } from '../onboarding-features';
 
 type Decision = 'passed' | 'extended' | 'terminated_early';
@@ -52,6 +54,10 @@ interface FeedbackBlock { day: number; columns: string[]; rows: { text: string; 
         <div class="row">
           @if (d.acknowledged) {
             <ui-status-badge tone="ok" data-test="ack-done">{{ 'onboarding.decision.acked' | transloco }}</ui-status-badge>
+            @if (d.decision === 'terminated_early' && card().canManage && offboardingOn()) {
+              <button *hasPermission="perms.offboardingCaseManage" uiButton variant="primary" type="button" [disabled]="busy()" (click)="createExit()" data-test="create-exit">
+                {{ 'onboarding.decision.createExit' | transloco }}</button>
+            }
           } @else {
             <span class="ui-mute">{{ 'onboarding.decision.waitingAck' | transloco }}</span>
             @if (card().canManage) {
@@ -153,6 +159,9 @@ export class CaseProbation {
   readonly changed = output<void>();
 
   private readonly api = inject(OnboardingService);
+  private readonly exit = inject(OffboardingService);
+  private readonly router = inject(Router);
+  private readonly offboarding = inject(OffboardingFeatures);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
   private readonly features = inject(OnboardingFeatures);
@@ -204,6 +213,18 @@ export class CaseProbation {
   protected fill(c: CheckpointDto, code: string): void { this.filling.set({ checkpoint: c, code }); }
   protected submitted(): void { this.filling.set(null); this.toast.success(this.i18n.translate('onboarding.form.done')); this.changed.emit(); if (this.blocks() !== null) this.loadFeedback(); }
   protected decided(): void { this.deciding.set(null); this.toast.success(this.i18n.translate('onboarding.decision.done')); this.changed.emit(); }
+
+  protected readonly offboardingOn = this.offboarding.moduleOn;
+
+  /** Справа звільнення з дострокового завершення ВТ: заповнена даними справи адаптації (категорія «не пройшов ВТ»). */
+  protected createExit(): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.exit.createExitCaseFromOnboarding({ onboardingCaseId: this.card().id }).subscribe({
+      next: (c) => { this.busy.set(false); this.toast.success(this.i18n.translate('onboarding.decision.createExitDone')); void this.router.navigate(['/offboarding', c.id]); },
+      error: () => this.busy.set(false),
+    });
+  }
 
   protected ack(): void {
     if (this.busy()) return;

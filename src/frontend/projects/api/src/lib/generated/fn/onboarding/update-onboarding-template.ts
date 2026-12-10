@@ -12,6 +12,7 @@ import { TemplateDto } from '../../models/template-dto';
 
 export interface UpdateOnboardingTemplate$Params {
   id: string;
+  process?: string;
       body: SaveTemplateRequest
 }
 
@@ -19,6 +20,7 @@ export function updateOnboardingTemplate(http: HttpClient, rootUrl: string, para
   const rb = new RequestBuilder(rootUrl, updateOnboardingTemplate.PATH, 'put');
   if (params) {
     rb.path('id', params.id, {});
+    rb.query('process', params.process, {});
     rb.body(params.body, 'application/json');
   }
 

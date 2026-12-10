@@ -3,7 +3,7 @@ using Hrm.Modules.Onboarding.Contracts;
 namespace Hrm.Modules.Onboarding.Domain;
 
 /// <summary>Ключ шаблону для вибору найточнішого: посада, підрозділ (діє на піддерево), «за замовчуванням».</summary>
-public sealed record TemplateKey(Guid Id, Guid? PositionId, Guid? DepartmentId, bool IsDefault);
+public sealed record TemplateKey(Guid Id, Guid? PositionId, Guid? DepartmentId, bool IsDefault, string Process = TemplateProcesses.Onboarding);
 
 /// <summary>
 /// Вибір чек-листа: «посада + підрозділ» → «посада» → «підрозділ» → «за замовчуванням». Шаблон підрозділу діє на його
@@ -14,9 +14,11 @@ public static class TemplateSelector
     /// <param name="templates">Лише активні шаблони.</param>
     /// <param name="positionId">Посада справи (null, якщо невідома).</param>
     /// <param name="departmentChain">Підрозділ справи й усі батьківські від кореня до самого підрозділу (як GetAncestors).</param>
-    public static Guid? Select(IEnumerable<TemplateKey> templates, Guid? positionId, IReadOnlyList<Guid> departmentChain)
+    /// <param name="process">Процес справи: шаблони іншого процесу ніколи не вибираються (прийом і звільнення мають власні «за замовчуванням»).</param>
+    public static Guid? Select(
+        IEnumerable<TemplateKey> templates, Guid? positionId, IReadOnlyList<Guid> departmentChain, string process = TemplateProcesses.Onboarding)
     {
-        var list = templates.ToList();
+        var list = templates.Where(t => t.Process == process).ToList();
         // Позиція в ланцюзі: більший індекс — ближче до підрозділу справи.
         int Depth(Guid? department) => department is { } d ? departmentChain.ToList().IndexOf(d) : -1;
 
@@ -107,8 +109,24 @@ public static class Phases
     public static readonly IReadOnlyList<string> All = [Preboarding, FirstDay, Probation];
 }
 
+public static class ExitPhases
+{
+    public const string BeforeLastDay = "before_last_day";
+    public const string LastDay = "last_day";
+    public const string AfterLastDay = "after_last_day";
+
+    public static readonly IReadOnlyList<string> All = [BeforeLastDay, LastDay, AfterLastDay];
+}
+
 public static class Categories
 {
+    // Категорії звільнення (додаються до наявних).
+    public const string AccessRevoke = "access_revoke";
+    public const string AssetReturn = "asset_return";
+    public const string Handover = "handover";
+    public const string Settlement = "settlement";
+    public const string ExitInterview = "exit_interview";
+
     public const string Account = "account";
     public const string Access = "access";
     public const string Equipment = "equipment";
@@ -122,6 +140,9 @@ public static class Categories
 
     /// <summary>Категорії матриці доступів (екран 02).</summary>
     public static readonly IReadOnlyList<string> Matrix = [Account, Access, Equipment, Workplace];
+
+    /// <summary>Категорії пунктів шаблону звільнення: наявні плюс нові.</summary>
+    public static readonly IReadOnlyList<string> Exit = [.. All, AccessRevoke, AssetReturn, Handover, Settlement, ExitInterview];
 }
 
 public static class CaseSources
@@ -136,6 +157,9 @@ public static class Respondents
     public const string Manager = "manager";
     public const string Mentor = "mentor";
 
+    /// <summary>Респондент анкети звільнення — працівник, що звільняється.</summary>
+    public const string Leaver = "leaver";
+
     public static readonly IReadOnlyList<string> All = [Employee, Manager, Mentor];
 }
 
@@ -144,4 +168,7 @@ public static class QuestionTypes
     public const string Scale5 = "scale5";
     public const string Text = "text";
     public const string YesNo = "yes_no";
+
+    /// <summary>Вибір причини з довідника <c>reason_definition</c> (анкети звільнення).</summary>
+    public const string Reason = "reason";
 }

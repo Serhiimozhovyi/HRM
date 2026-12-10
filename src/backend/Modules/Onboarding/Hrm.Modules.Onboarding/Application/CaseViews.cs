@@ -15,13 +15,13 @@ internal sealed class CaseViews(
     OnboardingDbContext db, IAccessDirectory access, CaseAccess caseAccess, ISettings settings, TimeProvider time,
     IEnumerable<IQuestionnaireStatusSource> questionnaires)
 {
-    public static bool IsOverdue(CaseTask t, DateOnly today) => t.Status == TaskStatuses.Open && t.DueDate is { } due && due < today;
+    public static bool IsOverdue(ChecklistTask t, DateOnly today) => t.Status == TaskStatuses.Open && t.DueDate is { } due && due < today;
 
-    public static bool Counts(CaseTask t) => t.Status is TaskStatuses.Open or TaskStatuses.PendingApproval or TaskStatuses.Done;
+    public static bool Counts(ChecklistTask t) => t.Status is TaskStatuses.Open or TaskStatuses.PendingApproval or TaskStatuses.Done;
 
     public static uint VersionOf(OnboardingDbContext db, OnboardingCase c) => db.Entry(c).Property<uint>("xmin").CurrentValue;
 
-    public static TaskDto ToDto(CaseTask t, DateOnly today, IReadOnlyDictionary<Guid, UserRef> users) => new(
+    public static TaskDto ToDto(ChecklistTask t, DateOnly today, IReadOnlyDictionary<Guid, UserRef> users) => new(
         t.Id, t.Phase, t.Category, t.Title, t.Description, t.AssigneeKind, t.AssigneeRole, t.AssigneeUserId,
         t.AssigneeUserId is { } a && users.TryGetValue(a, out var assignee) ? assignee.Name : null,
         t.DueDate, IsOverdue(t, today), t.Status, t.RequiresApproval, t.ProcessStep, t.ApprovedBy, t.ApprovedAt, t.DoneBy,

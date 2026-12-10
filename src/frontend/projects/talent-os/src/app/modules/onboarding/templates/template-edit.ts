@@ -1,19 +1,25 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { DepartmentDto, OnboardingService, OrgService, ReferenceDto, StaffingUnitDto, TemplateDto } from 'api';
+import { DepartmentDto, OffboardingService, OnboardingService, OrgService, StaffingUnitDto, TemplateDto } from 'api';
 import { UiButton, UiFormField, UiIcon, UiPageHeader, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { PERMISSIONS } from '../../../core/permissions';
 import { ONBOARDING_STYLES, trimOrNull } from '../common';
+import { EXIT_ROLES } from '../offboarding/offboarding-common';
 
 interface ItemRow {
   phase: string; category: string; title: string; description: string; assigneeKind: string; assigneeRole: string;
-  offsetDays: number | null; requiresApproval: boolean;
+  offsetDays: number | null; requiresApproval: boolean; processStep: number | null;
 }
 
-const blankItem = (): ItemRow => ({
-  phase: 'preboarding', category: 'other', title: '', description: '', assigneeKind: 'role', assigneeRole: 'hr_admin', offsetDays: null, requiresApproval: false,
+/** Довідкові значення пунктів: для адаптації й для звільнення різні фази, категорії й виконавці; `*Key` — префікс ключів перекладу. */
+interface Options {
+  phases: string[]; categories: string[]; assigneeKinds: string[]; roles: string[]; phaseKey: string; categoryKey: string; kindKey: string; firstPhase: string;
+}
+
+const blankItem = (phase: string): ItemRow => ({
+  phase, category: 'other', title: '', description: '', assigneeKind: 'role', assigneeRole: 'hr_admin', offsetDays: null, requiresApproval: false, processStep: null,
 });
 
 /** Редактор шаблону: назва, посада й/або підрозділ, пункти (фаза, категорія, виконавець, строк від виходу, погодження). */
@@ -22,9 +28,10 @@ const blankItem = (): ItemRow => ({
   imports: [RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiIcon],
   template: `
     <ui-page-header [title]="(id() ? 'onboarding.templates.editTitle' : 'onboarding.templates.newTitle') | transloco" [crumbs]="'onboarding.templates.title' | transloco">
-      <a uiButton variant="ghost" routerLink="/onboarding/templates">{{ 'app.back' | transloco }}</a>
+      <a uiButton variant="ghost" routerLink="/onboarding/templates" [queryParams]="flow() === 'offboarding' ? { process: 'offboarding' } : {}">{{ 'app.back' | transloco }}</a>
       @if (canManage) { <button uiButton variant="primary" type="button" [disabled]="saving()" (click)="save()" data-test="template-save">{{ 'app.save' | transloco }}</button> }
     </ui-page-header>
+    @if (flow() === 'offboarding') { <p class="notice" data-test="template-process-note">{{ 'offboarding.templates.processNote' | transloco }}</p> }
     @if (isDefault()) { <p class="notice">{{ 'onboarding.templates.defaultNote' | transloco }}</p> }
     <section class="card meta">
       <ui-form-field #nm [label]="'onboarding.templates.name' | transloco" [required]="true" [error]="nameMissing() ? ('app.required' | transloco) : ''">
@@ -47,7 +54,7 @@ const blankItem = (): ItemRow => ({
     <section class="card">
       <div class="row"><h2 class="grow">{{ 'onboarding.templates.items' | transloco }}</h2>
         @if (canManage) { <button uiButton size="sm" type="button" (click)="add()" data-test="item-add"><ui-icon name="plus" [size]="14" /> {{ 'onboarding.templates.addItem' | transloco }}</button> }</div>
-      @if (reference(); as ref) {
+      @if (options(); as ref) {
         <div class="items" data-test="items">
           @for (it of items(); track $index; let i = $index) {
             <div class="item" [attr.data-test]="'item-' + i">
@@ -56,27 +63,27 @@ const blankItem = (): ItemRow => ({
               </ui-form-field>
               <ui-form-field #t2 [label]="'onboarding.taskForm.phase' | transloco">
                 <select [id]="t2.controlId" [disabled]="!canManage" (change)="patch(i, { phase: $any($event.target).value })">
-                  @for (p of ref.phases; track p) { <option [value]="p" [selected]="p === it.phase">{{ 'onboarding.phase.' + p | transloco }}</option> }
+                  @for (p of ref.phases; track p) { <option [value]="p" [selected]="p === it.phase">{{ ref.phaseKey + p | transloco }}</option> }
                 </select>
               </ui-form-field>
               <ui-form-field #t3 [label]="'onboarding.taskForm.category' | transloco">
                 <select [id]="t3.controlId" [disabled]="!canManage" (change)="patch(i, { category: $any($event.target).value })">
-                  @for (c of ref.categories; track c) { <option [value]="c" [selected]="c === it.category">{{ 'onboarding.category.' + c | transloco }}</option> }
+                  @for (c of ref.categories; track c) { <option [value]="c" [selected]="c === it.category">{{ ref.categoryKey + c | transloco }}</option> }
                 </select>
               </ui-form-field>
               <ui-form-field #t4 [label]="'onboarding.taskForm.assigneeKind' | transloco">
                 <select [id]="t4.controlId" [disabled]="!canManage" (change)="patch(i, { assigneeKind: $any($event.target).value })">
-                  @for (k of ref.assigneeKinds; track k) { <option [value]="k" [selected]="k === it.assigneeKind">{{ 'onboarding.assigneeKind.' + k | transloco }}</option> }
+                  @for (k of ref.assigneeKinds; track k) { <option [value]="k" [selected]="k === it.assigneeKind">{{ ref.kindKey + k | transloco }}</option> }
                 </select>
               </ui-form-field>
               @if (it.assigneeKind === 'role') {
                 <ui-form-field #t5 [label]="'onboarding.taskForm.assigneeRole' | transloco">
                   <select [id]="t5.controlId" [disabled]="!canManage" (change)="patch(i, { assigneeRole: $any($event.target).value })">
-                    @for (r of ref.assigneeRoles; track r) { <option [value]="r" [selected]="r === it.assigneeRole">{{ 'onboarding.role.' + r | transloco }}</option> }
+                    @for (r of ref.roles; track r) { <option [value]="r" [selected]="r === it.assigneeRole">{{ 'onboarding.role.' + r | transloco }}</option> }
                   </select>
                 </ui-form-field>
               }
-              <ui-form-field #t6 [label]="'onboarding.templates.offset' | transloco" [hint]="'onboarding.templates.offsetHint' | transloco">
+              <ui-form-field #t6 [label]="(flow() === 'offboarding' ? 'offboarding.templates.offset' : 'onboarding.templates.offset') | transloco" [hint]="(flow() === 'offboarding' ? 'offboarding.templates.offsetHint' : 'onboarding.templates.offsetHint') | transloco">
                 <input [id]="t6.controlId" type="number" min="-60" max="365" [value]="it.offsetDays ?? ''" [disabled]="!canManage" (input)="patch(i, { offsetDays: $any($event.target).value === '' ? null : +$any($event.target).value })" />
               </ui-form-field>
               <label class="check"><input type="checkbox" [checked]="it.requiresApproval" [disabled]="!canManage" (change)="patch(i, { requiresApproval: $any($event.target).checked })" /> {{ 'onboarding.task.requiresApproval' | transloco }}</label>
@@ -104,8 +111,11 @@ const blankItem = (): ItemRow => ({
 })
 export class TemplateEdit implements OnInit {
   readonly id = input<string>();
+  /** Процес нового шаблона (`?process=offboarding`); для наявного береться з шаблона. */
+  readonly process = input<string | undefined>(undefined);
 
   private readonly api = inject(OnboardingService);
+  private readonly exit = inject(OffboardingService);
   private readonly org = inject(OrgService);
   private readonly router = inject(Router);
   private readonly toast = inject(UiToastService);
@@ -117,7 +127,8 @@ export class TemplateEdit implements OnInit {
   protected readonly departmentId = signal('');
   protected readonly isDefault = signal(false);
   protected readonly items = signal<ItemRow[]>([]);
-  protected readonly reference = signal<ReferenceDto | null>(null);
+  protected readonly flow = signal('onboarding');
+  protected readonly options = signal<Options | null>(null);
   protected readonly departments = signal<DepartmentDto[]>([]);
   private readonly units = signal<StaffingUnitDto[]>([]);
   protected readonly saving = signal(false);
@@ -131,11 +142,25 @@ export class TemplateEdit implements OnInit {
   });
 
   ngOnInit(): void {
-    this.api.getOnboardingReference({}).subscribe((r) => this.reference.set(r));
     this.org.listDepartments().subscribe((d) => this.departments.set(d));
     this.org.listStaffingUnits({}).subscribe((u) => this.units.set(u));
     const id = this.id();
-    if (id) this.api.getOnboardingTemplate({ id }).subscribe((t) => this.apply(t));
+    if (id) this.api.getOnboardingTemplate({ id }).subscribe((t) => { this.flow.set(t.process ?? 'onboarding'); this.loadOptions(); this.apply(t); });
+    else { this.flow.set(this.process() === 'offboarding' ? 'offboarding' : 'onboarding'); this.loadOptions(); }
+  }
+
+  private loadOptions(): void {
+    if (this.flow() === 'offboarding') {
+      this.exit.getExitReference({}).subscribe((r) => this.options.set({
+        phases: r.phases, categories: r.taskCategories, assigneeKinds: r.assigneeKinds, roles: [...EXIT_ROLES],
+        phaseKey: 'offboarding.phase.', categoryKey: 'offboarding.taskCategory.', kindKey: 'offboarding.assigneeKind.', firstPhase: r.phases[0] ?? 'before_last_day',
+      }));
+    } else {
+      this.api.getOnboardingReference({}).subscribe((r) => this.options.set({
+        phases: r.phases, categories: r.categories, assigneeKinds: r.assigneeKinds, roles: r.assigneeRoles,
+        phaseKey: 'onboarding.phase.', categoryKey: 'onboarding.category.', kindKey: 'onboarding.assigneeKind.', firstPhase: 'preboarding',
+      }));
+    }
   }
 
   private apply(t: TemplateDto): void {
@@ -146,10 +171,11 @@ export class TemplateEdit implements OnInit {
     this.items.set(t.items.map((i) => ({
       phase: i.phase, category: i.category, title: i.title, description: i.description ?? '', assigneeKind: i.assigneeKind,
       assigneeRole: i.assigneeRole ?? 'hr_admin', offsetDays: i.offsetDays == null ? null : Number(i.offsetDays), requiresApproval: i.requiresApproval,
+      processStep: i.processStep == null ? null : Number(i.processStep),
     })));
   }
 
-  protected add(): void { this.items.update((l) => [...l, blankItem()]); }
+  protected add(): void { this.items.update((l) => [...l, blankItem(this.options()?.firstPhase ?? 'preboarding')]); }
   protected remove(i: number): void { this.items.update((l) => l.filter((_, idx) => idx !== i)); }
   protected patch(i: number, p: Partial<ItemRow>): void { this.items.update((l) => l.map((it, idx) => (idx === i ? { ...it, ...p } : it))); }
   protected move(i: number, d: number): void {
@@ -161,10 +187,11 @@ export class TemplateEdit implements OnInit {
     if (this.nameMissing() || this.saving()) return;
     this.saving.set(true);
     const body = {
-      name: this.name().trim(), positionId: this.positionId() || null, departmentId: this.departmentId() || null,
+      process: this.flow(), name: this.name().trim(), positionId: this.positionId() || null, departmentId: this.departmentId() || null,
       items: this.items().map((i) => ({
         phase: i.phase, category: i.category, title: i.title.trim(), description: trimOrNull(i.description), assigneeKind: i.assigneeKind,
-        assigneeRole: i.assigneeKind === 'role' ? i.assigneeRole : null, offsetDays: i.offsetDays, requiresApproval: i.requiresApproval, processStep: null,
+        assigneeRole: i.assigneeKind === 'role' ? i.assigneeRole : null, offsetDays: i.offsetDays, requiresApproval: i.requiresApproval,
+        processStep: this.flow() === 'offboarding' ? i.processStep : null,
       })),
     };
     const id = this.id();

@@ -52,7 +52,14 @@ public sealed record FeedbackDto(IReadOnlyList<ResponseDto> Responses, IReadOnly
 public sealed record QueueTaskDto(
     Guid TaskId, Guid CaseId, string Title, string? Description, string Category, string Phase, DateOnly? DueDate, bool Overdue,
     string Status, string NewcomerName, string PositionName, string DepartmentName, DateOnly? StartDate, string? WorkEmail,
-    string? AssigneeRole, bool RequiresApproval, Guid? FileId, string? Comment);
+    string? AssigneeRole, bool RequiresApproval, Guid? FileId, string? Comment)
+{
+    /// <summary>Процес задачі: <c>onboarding</c> чи <c>offboarding</c>.</summary>
+    public string Process { get; init; } = "onboarding";
+
+    /// <summary>Останній робочий день (лише пункти звільнення).</summary>
+    public DateOnly? LastDay { get; init; }
+}
 
 public sealed record ContactDto(string Role, string Name, string? Email);
 
@@ -75,7 +82,11 @@ public sealed record TemplateItemDto(
 
 public sealed record TemplateDto(
     Guid Id, string Name, Guid? PositionId, string? PositionName, Guid? DepartmentId, bool IsDefault, bool Active, int ItemCount,
-    IReadOnlyList<TemplateItemDto> Items);
+    IReadOnlyList<TemplateItemDto> Items)
+{
+    /// <summary>Процес шаблону: <c>onboarding</c> чи <c>offboarding</c>.</summary>
+    public string Process { get; init; } = "onboarding";
+}
 
 public sealed record MatrixPositionDto(Guid TemplateId, string TemplateName, Guid? PositionId, string? PositionName, Guid? DepartmentId, bool IsDefault);
 public sealed record MatrixCellDto(Guid TemplateId, bool Present, bool RequiresApproval, string? AssigneeRole);

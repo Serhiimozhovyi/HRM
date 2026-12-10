@@ -10,6 +10,9 @@ public static class AccessActions
     /// <summary>Перегляд відповідей анкет адаптації й рішень по випробувальному терміну (оцінка працівника).</summary>
     public const string FeedbackRead = "feedback_read";
 
+    /// <summary>Перегляд індивідуальних відповідей exit interview (звільнення): лише HRBP підрозділу, по рядку на кожен перегляд.</summary>
+    public const string InterviewRead = "interview_read";
+
     /// <summary>Читання ПД зовнішнім агентом у межах AI-задачі (виконавець agent:&lt;clientId&gt;, ai_task_id).</summary>
     public const string AiRead = "ai_read";
 }

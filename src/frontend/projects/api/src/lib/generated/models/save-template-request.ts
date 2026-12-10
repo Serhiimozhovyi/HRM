@@ -7,4 +7,5 @@ export interface SaveTemplateRequest {
   items: (Array<TemplateItemInput> | null);
   name: string;
   positionId: (string | null);
+  process?: (string | null);
 }

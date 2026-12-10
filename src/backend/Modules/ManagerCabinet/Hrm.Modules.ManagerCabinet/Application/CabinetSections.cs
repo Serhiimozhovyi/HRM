@@ -107,4 +107,23 @@ internal sealed class CabinetSections(
             foreach (var c in await onboarding.ListActiveCases(area.Selected, me, ct)) cases[c.CaseId] = c;
         return cases.Values.OrderBy(c => c.StartDate is null).ThenBy(c => c.StartDate).ThenBy(c => c.CaseId).ToList();
     }
+
+    /// <summary>
+    /// Справи звільнення з останнім днем у горизонті «Найближчих строків»: лише факт і дата (без категорії, причин, рекомендацій і анкет). Область —
+    /// перетин області кабінету з <c>offboarding.case.read</c>; для <c>own</c> — справи, де поточний користувач керівник. Вимкнений процес
+    /// звільнення чи модуль дають порожній результат.
+    /// </summary>
+    public async Task<IReadOnlyList<UpcomingExit>> UpcomingExits(CabinetArea area, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        if (!user.Has(OffboardingPermissionCodes.CaseRead) || !await toggles.IsEnabled(OnboardingFeatureKeys.Module, ct)
+            || !await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) return [];
+        var source = await resolver.Source(area, OffboardingPermissionCodes.CaseRead, ct);
+        if (!source.VisibleFor(area, true)) return [];
+        var exits = new Dictionary<Guid, UpcomingExit>();
+        if (source.Ids.Count > 0)
+            foreach (var e in await onboarding.ListUpcomingExits(source.Ids, null, from, to, ct)) exits[e.CaseId] = e;
+        if (source.Own && !source.Unrestricted && user.UserId is { } me && area.Selected.Count > 0)
+            foreach (var e in await onboarding.ListUpcomingExits(area.Selected, me, from, to, ct)) exits[e.CaseId] = e;
+        return exits.Values.OrderBy(e => e.LastDay).ThenBy(e => e.CaseId).ToList();
+    }
 }

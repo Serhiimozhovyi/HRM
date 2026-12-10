@@ -23,7 +23,48 @@ public static class AssigneeKinds
     public const string Mentor = "mentor";
     public const string Newcomer = "newcomer";
 
+    /// <summary>Звільнений працівник (лише в справах звільнення).</summary>
+    public const string Leaver = "leaver";
+
+    /// <summary>Типи виконавців шаблонів і задач прийому.</summary>
     public static readonly IReadOnlyList<string> All = [Role, Manager, Mentor, Newcomer];
+
+    /// <summary>Типи виконавців шаблонів і задач звільнення: наставника й новачка там немає.</summary>
+    public static readonly IReadOnlyList<string> Exit = [Role, Manager, Leaver];
+}
+
+/// <summary>Процес шаблону: <c>checklist_template.process</c>.</summary>
+public static class TemplateProcesses
+{
+    public const string Onboarding = "onboarding";
+    public const string Offboarding = "offboarding";
+
+    public static readonly IReadOnlyList<string> All = [Onboarding, Offboarding];
+}
+
+/// <summary>Статуси справи звільнення (<c>onboard.exit_case.status</c>).</summary>
+public static class ExitStatuses
+{
+    public const string InProgress = "in_progress";
+    public const string Separated = "separated";
+    public const string Closed = "closed";
+    public const string Cancelled = "cancelled";
+
+    /// <summary>Справа ще веде обхідний лист: задачі виконуються й після останнього дня.</summary>
+    public static readonly IReadOnlyList<string> Active = [InProgress, Separated];
+}
+
+/// <summary>Категорії звільнення (<c>exit_case.reason_category</c>): розріз «добровільна / недобровільна плинність».</summary>
+public static class ExitReasonCategories
+{
+    public const string Voluntary = "voluntary";
+    public const string Involuntary = "involuntary";
+    public const string Mutual = "mutual";
+    public const string FixedTermEnd = "fixed_term_end";
+    public const string ProbationFailed = "probation_failed";
+    public const string Other = "other";
+
+    public static readonly IReadOnlyList<string> All = [Voluntary, Involuntary, Mutual, FixedTermEnd, ProbationFailed, Other];
 }
 
 public static class OnboardingRoles
@@ -151,6 +192,13 @@ public interface IOnboardingJobs
 
     /// <summary>Знеособлює скасовані справи старші за <c>onboarding.retention-days</c>, видаляє файли задач. Повертає кількість.</summary>
     Task<int> PurgeCancelled(CancellationToken ct = default);
+
+    /// <summary>
+    /// Звільнення (джоба <c>offboarding-daily</c>, 00:15 за Києвом): <c>in_progress</c> → <c>separated</c> наступного дня після останнього
+    /// дня, вимкнення облікового запису HRM (тогл), перепризначення пунктів працівника на керівника, звірка з Org, нагадування
+    /// «завтра останній день». Ідемпотентно. Повертає кількість змін.
+    /// </summary>
+    Task<int> RunOffboardingDaily(CancellationToken ct = default);
 }
 
 /// <summary>Шаблони листів Onboarding у Notifications (сідяться міграцією Notifications).</summary>
@@ -167,6 +215,18 @@ public static class OnboardingFeatureKeys
 {
     public const string Module = "onboarding";
     public const string Probation = "onboarding.probation";
+
+    /// <summary>Процес звільнення (другий вид справи модуля).</summary>
+    public const string Offboarding = "offboarding";
+    public const string ExitInterview = "offboarding.exit-interview";
+    public const string DeactivateAccount = "offboarding.deactivate-account";
+    public const string OrgReconcile = "offboarding.org-reconcile";
+}
+
+/// <summary>Дозволи звільнення для споживачів Contracts (кабінет керівника перетинає свою область з <c>offboarding.case.read</c>).</summary>
+public static class OffboardingPermissionCodes
+{
+    public const string CaseRead = "offboarding.case.read";
 }
 
 // ---- Огляд для кабінету керівника (TDD «Кабінет керівника, зріз 1»): без відповідей анкет, оцінок і коментарів ----
@@ -204,4 +264,87 @@ public interface IOnboardingOverview
     /// </summary>
     Task<IReadOnlyList<Guid>> ListAdaptationPersonIds(
         IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Справи звільнення в статусі <c>in_progress</c> з останнім робочим днем у <c>[from, to]</c>: лише факт і дата, без категорії, причин,
+    /// рекомендацій і анкет. <paramref name="managerUserId"/> — лише справи цього керівника (область <c>own</c>).
+    /// </summary>
+    Task<IReadOnlyList<UpcomingExit>> ListUpcomingExits(
+        IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, DateOnly from, DateOnly to, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Справа звільнення для «Найближчих строків». ПІБ і назва підрозділу — знімок справи (як <see cref="NewcomerOverview.NewcomerName"/>);
+/// <see cref="PersonId"/> порожній, якщо справу заведено без особи Org.
+/// </summary>
+public sealed record UpcomingExit(
+    Guid CaseId, Guid? PersonId, string PositionName, Guid DepartmentId, DateOnly LastDay, string FullName, string DepartmentName);
+
+
+// ---- Звільнення: події (лише id, коди й дати: без ПІБ, причин, рекомендацій і відповідей анкет) ----
+
+[IntegrationEvent("offboarding.case-created")]
+public sealed record OffboardingCaseCreated(Guid CaseId, Guid DepartmentId, DateOnly LastDay) : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.task-assigned")]
+public sealed record OffboardingTaskAssigned(
+    Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly? DueDate)
+    : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.task-approval-requested")]
+public sealed record OffboardingTaskApprovalRequested(Guid TaskId, Guid CaseId, Guid DepartmentId, Guid? ManagerUserId, bool Reminder = false)
+    : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.task-due-soon")]
+public sealed record OffboardingTaskDueSoon(
+    Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly DueDate)
+    : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.task-overdue")]
+public sealed record OffboardingTaskOverdue(
+    Guid TaskId, Guid CaseId, Guid DepartmentId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId, DateOnly DueDate, bool Escalate)
+    : IIntegrationEvent;
+
+/// <summary>Пункт HRBP «exit interview» відкрито: працівник отримує запрошення заповнити анкету.</summary>
+[IntegrationEvent("offboarding.interview-invited")]
+public sealed record OffboardingInterviewInvited(Guid CaseId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>Завтра останній день: ІТ і АГВ підрозділу, яким призначено відкриті пункти, отримують нагадування.</summary>
+[IntegrationEvent("offboarding.last-day-tomorrow")]
+public sealed record OffboardingLastDayTomorrow(Guid CaseId, Guid DepartmentId) : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.separated")]
+public sealed record OffboardingSeparated(Guid CaseId, Guid? PersonId, Guid DepartmentId, DateOnly LastDay, int OpenTasks) : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.case-closed")]
+public sealed record OffboardingCaseClosed(Guid CaseId, Guid DepartmentId) : IIntegrationEvent;
+
+[IntegrationEvent("offboarding.case-cancelled")]
+public sealed record OffboardingCaseCancelled(Guid CaseId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>Скасовану справу знеособлено (ретенція): Notifications видаляє її листи й повідомлення (ключі містять id справи й задач).</summary>
+[IntegrationEvent("offboarding.case-purged")]
+public sealed record OffboardingCasePurged(Guid CaseId, IReadOnlyList<Guid> TaskIds) : IIntegrationEvent;
+
+// ---- Звільнення: порт для Notifications ----
+
+/// <summary>Контакти справи звільнення для сповіщень: ПІБ не йде в подіях (SDR-0001); причин і відповідей тут немає.</summary>
+public sealed record LeaverContact(
+    Guid CaseId, Guid DepartmentId, string FullName, string PositionName, string DepartmentName, DateOnly LastDay, Guid? LeaverUserId,
+    Guid? ManagerUserId);
+
+public sealed record LeaverTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);
+
+/// <summary>Виконавець відкритого пункту: <see cref="Kind"/> — <c>role</c> (тоді <see cref="Role"/>), <c>manager</c> чи <c>leaver</c>.</summary>
+public sealed record LeaverTaskAssignee(string Kind, string? Role, Guid? UserId);
+
+public interface ILeaverContactDirectory
+{
+    /// <summary>Без перевірки прав: викликає лише підписник подій (Notifications).</summary>
+    Task<LeaverContact?> Get(Guid caseId, CancellationToken ct = default);
+
+    Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default);
+
+    /// <summary>Хто має відкриті пункти справи (роль чи користувач): «завтра останній день» отримують лише вони.</summary>
+    Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct = default);
 }

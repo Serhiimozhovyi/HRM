@@ -63,4 +63,32 @@ internal sealed class OnboardingOverview(OnboardingDbContext db, ISettings setti
         if (managerUserId is { } manager) cases = cases.Where(c => c.ManagerUserId == manager);
         return await cases.Select(c => c.PersonId!.Value).Distinct().ToListAsync(ct);
     }
+
+    public async Task<IReadOnlyList<UpcomingExit>> ListUpcomingExits(
+        IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        var ids = departmentIds.ToList();
+        var cases = db.ExitCases.AsNoTracking().Where(c => c.Status == ExitStatuses.InProgress && c.LastDay >= from && c.LastDay <= to && ids.Contains(c.DepartmentId));
+        if (managerUserId is { } manager) cases = cases.Where(c => c.ManagerUserId == manager);
+        return await cases.OrderBy(c => c.LastDay).ThenBy(c => c.Id)
+            .Select(c => new UpcomingExit(c.Id, c.PersonId, c.PositionName, c.DepartmentId, c.LastDay, c.LeaverName, c.DepartmentName)).ToListAsync(ct);
+    }
+}
+
+internal sealed class LeaverContactDirectory(OnboardingDbContext db) : ILeaverContactDirectory
+{
+    public async Task<LeaverContact?> Get(Guid caseId, CancellationToken ct = default) =>
+        await db.ExitCases.AsNoTracking().Where(c => c.Id == caseId)
+            .Select(c => new LeaverContact(c.Id, c.DepartmentId, c.LeaverName, c.PositionName, c.DepartmentName, c.LastDay, c.LeaverUserId, c.ManagerUserId))
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default) =>
+        await db.ExitTasks.AsNoTracking().Where(t => t.Id == taskId)
+            .Select(t => new LeaverTaskInfo(t.Id, t.CaseId, t.Title, t.Category, t.DueDate)).FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct = default) =>
+        (await db.ExitTasks.AsNoTracking()
+            .Where(t => t.CaseId == caseId && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval))
+            .Select(t => new { t.AssigneeKind, t.AssigneeRole, t.AssigneeUserId }).Distinct().ToListAsync(ct))
+        .Select(t => new LeaverTaskAssignee(t.AssigneeKind, t.AssigneeRole, t.AssigneeUserId)).ToList();
 }

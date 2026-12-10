@@ -27,6 +27,9 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<CareRetentionJob>("care-retention", j => j.Run(CancellationToken.None), "45 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Адаптація: щодня о 07:00 переходи й точки, о 08:10 нагадування, о 03:40 ретенція (за Києвом).
         jobs.AddOrUpdate<OnboardingDailyJob>("onboarding-daily", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Звільнення: щогодини о :15 за Києвом — перехід настає з першим запуском після (останній день + 1) о offboarding.deactivate-at
+        // (за замовчуванням 00:15), тож налаштування діє з точністю до години; збої вимкнення облікового запису повторюються щогодини.
+        jobs.AddOrUpdate<OffboardingDailyJob>("offboarding-daily", j => j.Run(CancellationToken.None), "15 * * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<OnboardingRemindersJob>("onboarding-reminders", j => j.Run(CancellationToken.None), "10 8 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<OnboardingRetentionJob>("onboarding-retention", j => j.Run(CancellationToken.None), "40 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Відсутності (порт IAbsenceSource): синхронізація кожні 2 години за Києвом, ретенція 24 міс щодня о 03:50.

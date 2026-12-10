@@ -234,6 +234,18 @@ describe('ManagerAbsences', () => {
   });
 });
 
+describe('ManagerDeadlines — останній робочий день', () => {
+  it('вид last_working_day має свій підпис і не ховається серед інших строків', async () => {
+    const items = [deadlineFx({ kind: 'last_working_day', fullName: 'Тест Звільнена', date: '2026-12-30' }), deadlineFx()];
+    const { el } = await mount(ManagerDeadlines, { ...base(), getManagerDeadlines: () => of(deadlinesFx(items)) });
+    const rows = qa(el, '[data-test="deadline-row"]');
+    expect(rows[0].getAttribute('data-kind')).toBe('last_working_day');
+    expect(text(rows[0])).toContain('Останній робочий день');
+    expect(text(rows[0])).toContain('30.12.2026');
+    expect(text(rows[0])).not.toContain('last_working_day');
+  });
+});
+
 describe('ManagerDeadlines', () => {
   it('види строків без причини відсутності, горизонт у запиті, порожній стан', async () => {
     const getManagerDeadlines = vi.fn(() => of(deadlinesFx()));

@@ -1,22 +1,30 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { OnboardingService, TemplateDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { PERMISSIONS } from '../../../core/permissions';
 import { ONBOARDING_STYLES } from '../common';
 import { ReasonDialog } from '../dialogs/reason-dialog';
+import { OffboardingFeatures } from '../offboarding/offboarding-features';
 
 /** «Шаблони адаптації»: список (посада / підрозділ / за замовчуванням), створення, архівація. */
 @Component({
   selector: 'app-template-list',
   imports: [RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, HasPermissionDirective, ReasonDialog],
   template: `
-    <ui-page-header [title]="'onboarding.templates.title' | transloco" [subtitle]="'onboarding.templates.subtitle' | transloco">
+    <ui-page-header [title]="(flow() === 'offboarding' ? 'offboarding.templates.title' : 'onboarding.templates.title') | transloco" [subtitle]="(flow() === 'offboarding' ? 'offboarding.templates.subtitle' : 'onboarding.templates.subtitle') | transloco">
       <a uiButton routerLink="/onboarding/access-matrix" data-test="to-matrix">{{ 'onboarding.nav.matrix' | transloco }}</a>
+      @if (canSwitch()) {
+        <div class="seg" role="group" [attr.aria-label]="'onboarding.templates.process' | transloco">
+          <button type="button" [attr.aria-pressed]="flow() === 'onboarding'" (click)="setProcess('onboarding')" data-test="process-onboarding">{{ 'onboarding.templates.processOnboarding' | transloco }}</button>
+          <button type="button" [attr.aria-pressed]="flow() === 'offboarding'" (click)="setProcess('offboarding')" data-test="process-offboarding">{{ 'onboarding.templates.processOffboarding' | transloco }}</button>
+        </div>
+      }
       <label class="check"><input type="checkbox" (change)="toggleArchived($any($event.target).checked)" data-test="show-archived" /> {{ 'onboarding.templates.showArchived' | transloco }}</label>
-      <a *hasPermission="perms.onboardingTemplateManage" uiButton variant="primary" routerLink="new" data-test="template-new">{{ 'onboarding.templates.create' | transloco }}</a>
+      <a *hasPermission="perms.onboardingTemplateManage" uiButton variant="primary" routerLink="new" [queryParams]="flow() === 'offboarding' ? { process: 'offboarding' } : {}" data-test="template-new">{{ 'onboarding.templates.create' | transloco }}</a>
     </ui-page-header>
     <ui-data-table [caption]="'onboarding.templates.title' | transloco" [columns]="columns" [rows]="rows()" [clickable]="true"
                    [emptyTitle]="'onboarding.templates.empty' | transloco" [loadingLabel]="'app.loading' | transloco" (rowActivate)="open($any($event))">
@@ -40,10 +48,20 @@ import { ReasonDialog } from '../dialogs/reason-dialog';
                          [confirmLabel]="'onboarding.templates.archive' | transloco" [danger]="true" (confirmed)="archive(t)" (closed)="archiving.set(null)" />
     }
   `,
-  styles: ONBOARDING_STYLES,
+  styles: `${ONBOARDING_STYLES}
+    .seg { display: inline-flex; border: 1px solid var(--ui-line-2); border-radius: 7px; overflow: hidden; }
+    .seg button { border: 0; background: var(--ui-bg); padding: 5px 12px; font: 500 12px var(--ui-sans); cursor: pointer; color: var(--ui-ink-2); }
+    .seg button[aria-pressed='true'] { background: var(--ui-acc-2); color: var(--ui-acc); }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TemplateList implements OnInit {
+  /** Початковий процес з `?process=offboarding`; перемикач «Прийом / Звільнення» доступний тим, хто бачить звільнення. */
+  readonly process = input<string | undefined>(undefined);
+  private readonly auth = inject(AuthService);
+  private readonly offboarding = inject(OffboardingFeatures);
+  protected readonly flow = signal('onboarding');
+  protected readonly canSwitch = computed(() => this.offboarding.moduleOn() && this.auth.hasPermission(PERMISSIONS.offboardingCaseRead));
   private readonly api = inject(OnboardingService);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
@@ -59,7 +77,13 @@ export class TemplateList implements OnInit {
       { key: 'status', header: t('status') }, { key: 'actions', header: '' }];
   })();
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    void this.offboarding.load();
+    if (this.process() === 'offboarding' && this.canSwitch()) this.flow.set('offboarding');
+    this.load();
+  }
+
+  protected setProcess(p: string): void { this.flow.set(p); this.load(); }
 
   protected scope(t: TemplateDto): string {
     if (t.isDefault) return this.i18n.translate('onboarding.templates.scopeDefault');
@@ -68,7 +92,7 @@ export class TemplateList implements OnInit {
   }
 
   protected toggleArchived(v: boolean): void { this.includeArchived = v; this.load(); }
-  private load(): void { this.api.listOnboardingTemplates({ includeArchived: this.includeArchived || undefined }).subscribe((l) => this.rows.set(l)); }
+  private load(): void { this.api.listOnboardingTemplates({ includeArchived: this.includeArchived || undefined, process: this.flow() }).subscribe((l) => this.rows.set(l)); }
   protected open(t: TemplateDto): void { void this.router.navigate(['/onboarding/templates', t.id]); }
 
   protected archive(t: TemplateDto): void {

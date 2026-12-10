@@ -289,6 +289,12 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phase");
 
+                    b.Property<string>("Process")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("process");
+
                     b.Property<int?>("ProcessStep")
                         .HasColumnType("integer")
                         .HasColumnName("process_step");
@@ -376,6 +382,12 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("position_name");
 
+                    b.Property<string>("Process")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("process");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -393,12 +405,12 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.HasKey("Id")
                         .HasName("pk_checklist_template");
 
-                    b.HasIndex("PositionId", "DepartmentId")
+                    b.HasIndex("Process", "PositionId", "DepartmentId")
                         .IsUnique()
-                        .HasDatabaseName("ix_checklist_template_position_id_department_id")
+                        .HasDatabaseName("ix_checklist_template_process_position_id_department_id")
                         .HasFilter("active");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PositionId", "DepartmentId"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("Process", "PositionId", "DepartmentId"), false);
 
                     b.ToTable("checklist_template", "onboard");
                 });
@@ -564,6 +576,549 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasDatabaseName("ix_checkpoint_definition_day");
 
                     b.ToTable("checkpoint_definition", "onboard");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitCase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AccountDeactivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("account_deactivated_at");
+
+                    b.Property<bool>("AccountDeactivatedByCase")
+                        .HasColumnType("boolean")
+                        .HasColumnName("account_deactivated_by_case");
+
+                    b.Property<string>("AccountIssue")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("account_issue");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("DepartmentName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("department_name");
+
+                    b.Property<Guid?>("EmploymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employment_id");
+
+                    b.Property<DateOnly>("LastDay")
+                        .HasColumnType("date")
+                        .HasColumnName("last_day");
+
+                    b.Property<DateOnly?>("LastDayRemindedFor")
+                        .HasColumnType("date")
+                        .HasColumnName("last_day_reminded_for");
+
+                    b.Property<string>("LeaverName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("leaver_name");
+
+                    b.Property<Guid?>("LeaverUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("leaver_user_id");
+
+                    b.Property<string>("LegalBasis")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("legal_basis");
+
+                    b.Property<DateTimeOffset?>("ManagerConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("manager_confirmed_at");
+
+                    b.Property<Guid?>("ManagerConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manager_confirmed_by");
+
+                    b.Property<Guid?>("ManagerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manager_user_id");
+
+                    b.Property<DateOnly?>("NoticeDate")
+                        .HasColumnType("date")
+                        .HasColumnName("notice_date");
+
+                    b.Property<Guid?>("OnboardingCaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("onboarding_case_id");
+
+                    b.Property<DateTimeOffset?>("OrderAckAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("order_ack_at");
+
+                    b.Property<Guid?>("OrderAckBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_ack_by");
+
+                    b.Property<DateOnly?>("OrgEndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("org_end_date");
+
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid?>("PositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("position_id");
+
+                    b.Property<string>("PositionName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("position_name");
+
+                    b.Property<DateTimeOffset?>("PurgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("purged_at");
+
+                    b.Property<string>("ReasonCategory")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reason_category");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<string>("ReasonComment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reason_comment");
+
+                    b.Property<string>("Rehire")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("rehire");
+
+                    b.Property<DateTimeOffset?>("RehireAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rehire_at");
+
+                    b.Property<Guid?>("RehireBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rehire_by");
+
+                    b.Property<string>("RehireComment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("rehire_comment");
+
+                    b.Property<DateTimeOffset?>("SettlementAckAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settlement_ack_at");
+
+                    b.Property<Guid?>("SettlementAckBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settlement_ack_by");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exit_case");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_exit_case_department_id");
+
+                    b.HasIndex("EmploymentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exit_case_employment_id")
+                        .HasFilter("employment_id is not null and status in ('in_progress', 'separated')");
+
+                    b.HasIndex("LastDay")
+                        .HasDatabaseName("ix_exit_case_last_day");
+
+                    b.HasIndex("LeaverUserId")
+                        .HasDatabaseName("ix_exit_case_leaver_user_id");
+
+                    b.HasIndex("ManagerUserId")
+                        .HasDatabaseName("ix_exit_case_manager_user_id");
+
+                    b.HasIndex("OnboardingCaseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exit_case_onboarding_case_id")
+                        .HasFilter("onboarding_case_id is not null and status in ('in_progress', 'separated', 'closed')");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_exit_case_status");
+
+                    b.ToTable("exit_case", "onboard");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitCaseEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exit_case_event");
+
+                    b.HasIndex("CaseId", "At")
+                        .HasDatabaseName("ix_exit_case_event_case_id_at");
+
+                    b.ToTable("exit_case_event", "onboard");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitInterview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AnswersJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("answers");
+
+                    b.Property<DateTimeOffset?>("AnswersPurgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answers_purged_at");
+
+                    b.Property<Guid?>("AuthorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_user_id");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("Declined")
+                        .HasColumnType("boolean")
+                        .HasColumnName("declined");
+
+                    b.Property<Guid?>("EnteredByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entered_by_user_id");
+
+                    b.Property<string>("FormCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("form_code");
+
+                    b.Property<int>("FormVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("form_version");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Respondent")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("respondent");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exit_interview");
+
+                    b.HasIndex("CaseId", "FormCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exit_interview_case_id_form_code");
+
+                    b.ToTable("exit_interview", "onboard");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by");
+
+                    b.Property<string>("AssigneeKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("assignee_kind");
+
+                    b.Property<string>("AssigneeRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("assignee_role");
+
+                    b.Property<Guid?>("AssigneeUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignee_user_id");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("DoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("done_at");
+
+                    b.Property<Guid?>("DoneBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("done_by");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<bool>("DueManual")
+                        .HasColumnType("boolean")
+                        .HasColumnName("due_manual");
+
+                    b.Property<DateTimeOffset?>("EscalatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("escalated_at");
+
+                    b.Property<Guid?>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<int?>("OffsetDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("offset_days");
+
+                    b.Property<DateTimeOffset?>("OverdueNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("overdue_notified_at");
+
+                    b.Property<string>("Phase")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("phase");
+
+                    b.Property<int?>("ProcessStep")
+                        .HasColumnType("integer")
+                        .HasColumnName("process_step");
+
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded_at");
+
+                    b.Property<bool>("RequiresApproval")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_approval");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exit_task");
+
+                    b.HasIndex("AssigneeUserId")
+                        .HasDatabaseName("ix_exit_task_assignee_user_id");
+
+                    b.HasIndex("CaseId")
+                        .HasDatabaseName("ix_exit_task_case_id");
+
+                    b.HasIndex("Status", "DueDate")
+                        .HasDatabaseName("ix_exit_task_status_due_date");
+
+                    b.ToTable("exit_task", "onboard");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.FormResponse", b =>
@@ -1041,6 +1596,71 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.ToTable("probation_decision", "onboard");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ReasonDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reason_definition");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_reason_definition_code");
+
+                    b.ToTable("reason_definition", "onboard");
+                });
+
             modelBuilder.Entity("Hrm.Platform.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -1224,6 +1844,36 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_checkpoint_onboarding_case_case_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitCaseEvent", b =>
+                {
+                    b.HasOne("Hrm.Modules.Onboarding.Domain.ExitCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_exit_case_event_exit_case_case_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitInterview", b =>
+                {
+                    b.HasOne("Hrm.Modules.Onboarding.Domain.ExitCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_exit_interview_exit_case_case_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.ExitTask", b =>
+                {
+                    b.HasOne("Hrm.Modules.Onboarding.Domain.ExitCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_exit_task_exit_case_case_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Onboarding.Domain.FormResponse", b =>

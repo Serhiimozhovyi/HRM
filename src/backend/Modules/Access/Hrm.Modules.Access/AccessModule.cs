@@ -37,6 +37,7 @@ public sealed class AccessModule : ModuleBase
         services.AddScoped<IDataScope, DataScope>();
         services.AddScoped<IAccessDirectory, AccessDirectory>();
         services.AddScoped<IModuleRoleAssignments, ModuleRoleAssignments>();
+        services.AddScoped<IUserAccountLifecycle, UserAccountLifecycle>();
         services.AddHandlersFrom(typeof(AccessModule).Assembly);
     }
 

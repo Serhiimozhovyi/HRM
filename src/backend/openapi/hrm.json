@@ -5037,6 +5037,13 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "process",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5060,6 +5067,15 @@
           "Onboarding"
         ],
         "operationId": "createOnboardingTemplate",
+        "parameters": [
+          {
+            "name": "process",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5127,6 +5143,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "process",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -5218,6 +5241,821 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReferenceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "listExitCases",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "overdue",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfExitListItemDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "createExitCase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExitCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/from-onboarding/{onboardingCaseId}": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "createExitCaseFromOnboarding",
+        "parameters": [
+          {
+            "name": "onboardingCaseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getExitCase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "updateExitCase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExitCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/reason": {
+      "put": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "setExitReason",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetExitReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/manager-confirm": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "confirmExitByManager",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmExitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/order-ack": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "ackExitOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExitAckRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/settlement-ack": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "ackExitSettlement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExitAckRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/close": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "closeExitCase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "cancelExitCase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelExitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/history": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getExitHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryItemDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/tasks": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "addExitTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddExitTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/interview": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getExitInterviews",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitInterviewsDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "submitExitInterview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitExitInterviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExitInterviewStatusDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/forms/{code}": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getExitForm",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/my": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getMyExit",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyExitDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/my/interview": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "submitMyExitInterview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitMyExitInterviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyExitDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/analytics": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getExitAnalytics",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitAnalyticsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/reference": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "getExitReference",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitReferenceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/people": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "searchExitPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExitPersonHitDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/people/{personId}/employments": {
+      "get": {
+        "tags": [
+          "Offboarding"
+        ],
+        "operationId": "listExitEmployments",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExitEmploymentDto"
+                  }
                 }
               }
             }
@@ -6131,6 +6969,68 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "AddExitTaskRequest": {
+        "required": [
+          "phase",
+          "category",
+          "title",
+          "description",
+          "assigneeKind",
+          "assigneeRole",
+          "offsetDays",
+          "dueDate",
+          "requiresApproval"
+        ],
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assigneeKind": {
+            "type": "string"
+          },
+          "assigneeRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offsetDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dueDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "requiresApproval": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -7050,6 +7950,17 @@
           }
         }
       },
+      "CancelExitRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "CandidateApplicationDto": {
         "required": [
           "id",
@@ -7913,6 +8824,24 @@
           }
         }
       },
+      "ConfirmExitRequest": {
+        "required": [
+          "rehire",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "rehire": {
+            "type": "string"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ConsentDto": {
         "required": [
           "version",
@@ -8431,6 +9360,54 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CreateExitCaseRequest": {
+        "required": [
+          "employmentId",
+          "lastDay",
+          "noticeDate",
+          "reasonCategory",
+          "managerUserId",
+          "leaverUserId"
+        ],
+        "type": "object",
+        "properties": {
+          "employmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "noticeDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "reasonCategory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "managerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -9149,6 +10126,818 @@
             "items": {
               "$ref": "#/components/schemas/TopicShareDto"
             }
+          }
+        }
+      },
+      "ExitAckRequest": {
+        "required": [
+          "fileId"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ExitAnalyticsCell": {
+        "required": [
+          "value",
+          "suppressed"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExitAnalyticsDto": {
+        "required": [
+          "period",
+          "from",
+          "to",
+          "minGroup",
+          "suppressed",
+          "total",
+          "byCategory",
+          "byReason",
+          "interviews",
+          "scores"
+        ],
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byCategory": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExitAnalyticsCell"
+            }
+          },
+          "byReason": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExitAnalyticsCell"
+            }
+          },
+          "interviews": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExitAnalyticsCell"
+              }
+            ]
+          },
+          "scores": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ExitScoreDto"
+            }
+          }
+        }
+      },
+      "ExitCardDto": {
+        "required": [
+          "id",
+          "source",
+          "onboardingCaseId",
+          "personId",
+          "leaverName",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "managerUserId",
+          "managerName",
+          "lastDay",
+          "noticeDate",
+          "status",
+          "reasonCategory",
+          "reasonCode",
+          "legalBasis",
+          "reasonComment",
+          "rehire",
+          "rehireComment",
+          "managerConfirmedAt",
+          "orderAckAt",
+          "settlementAckAt",
+          "accountDeactivatedAt",
+          "orgEndDate",
+          "orgDateDiffers",
+          "templateId",
+          "tasksDone",
+          "tasksTotal",
+          "steps",
+          "tasks",
+          "interviews",
+          "version",
+          "managerMissing",
+          "canManage",
+          "canEditPlan",
+          "canApprove",
+          "canReadReason",
+          "canReadInterview",
+          "closedAt",
+          "leaverUserId",
+          "leaverUserName",
+          "accountIssue"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string"
+          },
+          "onboardingCaseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "managerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "managerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "noticeDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reasonCategory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonComment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rehire": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rehireComment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "managerConfirmedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "orderAckAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "settlementAckAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "accountDeactivatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "orgEndDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "orgDateDiffers": {
+            "type": "boolean"
+          },
+          "templateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tasksDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tasksTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProcessStepDto"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskDto"
+            }
+          },
+          "interviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitInterviewStatusDto"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "managerMissing": {
+            "type": "boolean"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "canEditPlan": {
+            "type": "boolean"
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "canReadReason": {
+            "type": "boolean"
+          },
+          "canReadInterview": {
+            "type": "boolean"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "leaverUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "accountIssue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExitEmploymentDto": {
+        "required": [
+          "employmentId",
+          "personId",
+          "departmentName",
+          "positionName",
+          "startDate",
+          "endDate",
+          "hasActiveCase"
+        ],
+        "type": "object",
+        "properties": {
+          "employmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "hasActiveCase": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExitInterviewAnswerDto": {
+        "required": [
+          "id",
+          "formCode",
+          "formVersion",
+          "respondent",
+          "mode",
+          "declined",
+          "authorUserId",
+          "authorName",
+          "enteredByUserId",
+          "answers",
+          "comment",
+          "submittedAt",
+          "purged"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formCode": {
+            "type": "string"
+          },
+          "formVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "respondent": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "declined": {
+            "type": "boolean"
+          },
+          "authorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "authorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enteredByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "answers": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "purged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExitInterviewsDto": {
+        "required": [
+          "interviews"
+        ],
+        "type": "object",
+        "properties": {
+          "interviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitInterviewAnswerDto"
+            }
+          }
+        }
+      },
+      "ExitInterviewStatusDto": {
+        "required": [
+          "formCode",
+          "respondent",
+          "submitted",
+          "declined",
+          "mode",
+          "submittedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "formCode": {
+            "type": "string"
+          },
+          "respondent": {
+            "type": "string"
+          },
+          "submitted": {
+            "type": "boolean"
+          },
+          "declined": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ExitLegalBasisDto": {
+        "required": [
+          "code",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ExitListItemDto": {
+        "required": [
+          "id",
+          "leaverName",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "lastDay",
+          "status",
+          "reasonCategory",
+          "tasksDone",
+          "tasksTotal",
+          "overdue",
+          "managerUserId",
+          "managerMissing",
+          "orgDateDiffers",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "leaverName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "lastDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reasonCategory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tasksDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tasksTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "managerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "managerMissing": {
+            "type": "boolean"
+          },
+          "orgDateDiffers": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "ExitPersonHitDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExitReasonDto": {
+        "required": [
+          "code",
+          "category",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ExitReferenceDto": {
+        "required": [
+          "statuses",
+          "categories",
+          "reasons",
+          "legalBases",
+          "phases",
+          "taskCategories",
+          "assigneeKinds",
+          "interviewModes"
+        ],
+        "type": "object",
+        "properties": {
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitReasonDto"
+            }
+          },
+          "legalBases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitLegalBasisDto"
+            }
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taskCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "assigneeKinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "interviewModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ExitScoreDto": {
+        "required": [
+          "key",
+          "text",
+          "average",
+          "suppressed"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "suppressed": {
+            "type": "boolean"
           }
         }
       },
@@ -10461,6 +12250,60 @@
           }
         }
       },
+      "MyExitDto": {
+        "required": [
+          "caseId",
+          "lastDay",
+          "status",
+          "positionName",
+          "departmentName",
+          "tasks",
+          "interviews",
+          "interviewOpen",
+          "reasons"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskDto"
+            }
+          },
+          "interviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitInterviewStatusDto"
+            }
+          },
+          "interviewOpen": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitReasonDto"
+            }
+          }
+        }
+      },
       "MyFormTodoDto": {
         "required": [
           "checkpointId",
@@ -10926,6 +12769,27 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CaseListItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PageOfExitListItemDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitListItemDto"
             }
           },
           "nextCursor": {
@@ -12203,6 +14067,16 @@
               "null",
               "string"
             ]
+          },
+          "process": {
+            "type": "string"
+          },
+          "lastDay": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -12802,6 +14676,12 @@
             "items": {
               "$ref": "#/components/schemas/TemplateItemInput"
             }
+          },
+          "process": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -13220,6 +15100,38 @@
             "items": {
               "$ref": "#/components/schemas/QuestionnaireDocumentDto"
             }
+          }
+        }
+      },
+      "SetExitReasonRequest": {
+        "required": [
+          "category",
+          "code",
+          "legalBasis",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -13896,6 +15808,67 @@
           }
         }
       },
+      "SubmitExitInterviewRequest": {
+        "required": [
+          "formCode",
+          "mode",
+          "declined",
+          "answers",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "formCode": {
+            "type": "string"
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declined": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "answers": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SubmitMyExitInterviewRequest": {
+        "required": [
+          "declined",
+          "answers",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "declined": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "answers": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SubmitResponseRequest": {
         "required": [
           "formCode",
@@ -14361,6 +16334,9 @@
             "items": {
               "$ref": "#/components/schemas/TemplateItemDto"
             }
+          },
+          "process": {
+            "type": "string"
           }
         }
       },
@@ -15122,6 +17098,51 @@
           }
         }
       },
+      "UpdateExitCaseRequest": {
+        "required": [
+          "version",
+          "lastDay",
+          "noticeDate",
+          "managerUserId",
+          "leaverUserId"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "lastDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "noticeDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "managerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "leaverUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "UpdateStaffRequest": {
         "required": [
           "displayName",
@@ -15611,6 +17632,9 @@
     },
     {
       "name": "Psychology"
+    },
+    {
+      "name": "Offboarding"
     },
     {
       "name": "ManagerCabinet"

@@ -47,6 +47,16 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.ONBOARDING_ROUTES),
       },
       {
+        path: 'offboarding',
+        canActivate: [permissionGuard(PERMISSIONS.offboardingCaseRead)],
+        loadChildren: () => import('./modules/onboarding/offboarding/offboarding.routes').then((m) => m.OFFBOARDING_ROUTES),
+      },
+      {
+        path: 'my-exit',
+        canActivate: [permissionGuard(PERMISSIONS.offboardingMyExit)],
+        loadComponent: () => import('./modules/onboarding/offboarding/my-exit').then((m) => m.MyExit),
+      },
+      {
         path: 'my',
         canActivate: [permissionGuard(PERMISSIONS.onboardingMyPlan)],
         loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.MY_ONBOARDING_ROUTES),

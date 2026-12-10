@@ -54,7 +54,7 @@ internal sealed class ApplicationHiredHandler(
         var positionKnown = unit?.PositionId is not null;
         // Без штатної одиниці (посади) — лише шаблон «за замовчуванням» і позначка «перевірте посаду».
         var templateId = (positionKnown ? await builder.SelectTemplate(unit!.PositionId, departmentId, ct) : null)
-            ?? await db.Templates.AsNoTracking().Where(t => t.IsDefault && t.Active).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+            ?? await db.Templates.AsNoTracking().Where(t => t.IsDefault && t.Active && t.Process == TemplateProcesses.Onboarding).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
         if (templateId is null) throw new InvalidOperationException("Немає шаблону адаптації за замовчуванням.");
 
         var c = OnboardingCase.Create(CaseSources.Recruiting, application.ApplicationId, application.CandidateId, personId,
@@ -408,7 +408,7 @@ internal sealed class ApplyTemplateHandler(
             var c = await access.LoadForManage(command.Id, ct);
             if (c.Status != CaseStatuses.Preboarding)
                 throw new AppException("case_not_preboarding", "Перезастосувати шаблон можна лише до виходу новачка.", 409);
-            var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == command.TemplateId && t.Active, ct)
+            var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == command.TemplateId && t.Active && t.Process == TemplateProcesses.Onboarding, ct)
                 ?? throw new NotFoundException("template_not_found", "Шаблон не знайдено.");
             var tasks = await db.Tasks.Where(t => t.CaseId == c.Id).ToListAsync(ct);
             // Невиконані задачі з попереднього шаблону замінюються; виконані, «не потрібно» й додані вручну лишаються. Задача з

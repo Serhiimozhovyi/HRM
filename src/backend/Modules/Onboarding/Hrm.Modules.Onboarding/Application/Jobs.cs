@@ -1,10 +1,12 @@
 using Hrm.Modules.CandidatePortal.Contracts;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
 using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Onboarding.Application;
@@ -13,9 +15,9 @@ namespace Hrm.Modules.Onboarding.Application;
 /// Щоденні задачі Worker (TDD, «Події й фонова робота»). Строки рахуються в календарних днях за Києвом; усі переходи
 /// ідемпотентні й наздоганяють пропущені доби (початок «не пізніше сьогодні»), кожне повідомлення — один раз (позначка в рядку).
 /// </summary>
-internal sealed class OnboardingJobs(
+internal sealed partial class OnboardingJobs(
     OnboardingDbContext db, ISettings settings, IFeatureToggles toggles, IFutureEmployeeLookup futureEmployees,
-    IFileStore files, TimeProvider time, ILogger<OnboardingJobs> logger) : IOnboardingJobs
+    IFileStore files, TimeProvider time, ILogger<OnboardingJobs> logger, IServiceScopeFactory scopes) : IOnboardingJobs
 {
     private const int Batch = 100;
 
@@ -124,6 +126,7 @@ internal sealed class OnboardingJobs(
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
         }
+        if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) events += await RemindExitTasks(today, now, before, escalateAfter, ct);
         if (await toggles.IsEnabled(OnboardingModule.ProbationFeature.Key, ct)) events += await RemindDecisions(today, ct);
         if (events > 0) logger.LogInformation("Нагадувань адаптації: {Count}", events);
         return events;
@@ -200,6 +203,7 @@ internal sealed class OnboardingJobs(
             }
         }
         if (total > 0) logger.LogInformation("Знеособлено скасованих справ адаптації: {Count}", total);
+        if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) total += await PurgeExit(now, ct);
         return total;
     }
 }
