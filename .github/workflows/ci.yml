@@ -1,19 +1,67 @@
 name: ci
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Новий пуш у PR скасовує попередній запуск; на main запуски не скасовуються (кожен коміт перевіряється).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  verify:
+  backend:
+    name: backend (build, unit, architecture)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props', 'src/backend/Directory.Build.props', 'src/backend/global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: ./build.sh backend-build
+      - run: ./build.sh backend-unit
+
+  backend-integration:
+    name: backend (integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props', 'src/backend/Directory.Build.props', 'src/backend/global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: ./build.sh backend-build
+      - run: ./build.sh backend-integration
+
+  frontend:
+    name: frontend (lint, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: ./build.sh verify
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - run: ./build.sh frontend
