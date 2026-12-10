@@ -3,6 +3,9 @@ using Hrm.Modules.AiTasks;
 using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
+using Hrm.Modules.HrAdmin;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.Processes.Contracts;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Psychology;
 using Hrm.Modules.Psychology.Application;
@@ -270,5 +273,41 @@ public sealed class AbsenceRetentionJob(IFeatureToggles toggles, IAbsenceJobs jo
         if (!await toggles.IsEnabled(OrgModule.AbsenceImportFeature.Key, ct) && !await toggles.IsEnabled(OrgModule.AbsenceSyncFeature.Key, ct)) return;
         var count = await jobs.PurgeExpired(ct);
         if (count > 0) log.LogInformation("Видалено відсутностей за строком зберігання: {Count}", count);
+    }
+}
+
+/// <summary>Кожні 5 хвилин: довершує збої між Processes і HR Admin (запуск без процесу, скасування запуску, втрачений результат). Ідемпотентно.</summary>
+public sealed class HrRequestSyncJob(IFeatureToggles toggles, IHrRequestJobs jobs, ILogger<HrRequestSyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(HrAdminModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.Sync(ct);
+        if (count > 0) log.LogInformation("Запитів HR довершено: {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 07:00 за Києвом: прострочені запити, видалення старих чернеток, ретенція закритих запитів.</summary>
+public sealed class HrRequestDailyJob(IFeatureToggles toggles, IHrRequestJobs jobs, ILogger<HrRequestDailyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(HrAdminModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunDaily(ct);
+        if (count > 0) log.LogInformation("Змін у запитах HR: {Count}", count);
+    }
+}
+
+/// <summary>Кожні 5 хвилин: повтор запусків у AI BPMS, які не прийняті (processes.bpms). Вимкнений тогл — нічого не робить.</summary>
+public sealed class ProcessSyncJob(IFeatureToggles toggles, IProcessJobs jobs, ILogger<ProcessSyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(ProcessesFeatureKeys.Bpms, ct)) return;
+        var count = await jobs.Sync(ct);
+        if (count > 0) log.LogInformation("Запусків BPMS повторено: {Count}", count);
     }
 }

@@ -1,0 +1,218 @@
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.HrAdmin.Domain;
+using Hrm.Modules.HrAdmin.Infrastructure;
+using Hrm.Modules.Processes.Contracts;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Messaging;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace Hrm.Modules.HrAdmin.Application;
+
+internal static class DecisionRules
+{
+    /// <summary>Актуальний запуск запиту з рушія: тип рушія міг змінитися (fallback на ручний режим).</summary>
+    public static async Task<ProcessRunInfo?> Run(IProcessEngine engine, HrRequest r, CancellationToken ct) =>
+        r.ProcessRunId is { } id ? (await engine.Get([id], ct)).FirstOrDefault() : null;
+
+    /// <summary>Зберігає; паралельна зміна (наприклад, результат уже застосувала подія) не помилка: повертає false.</summary>
+    public static async Task<bool> TrySave(HrAdminDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+    }
+}
+
+// ---- Взяти в роботу ----
+
+public sealed record ClaimRequestCommand(Guid Id) : ICommand<HrRequestCardDto>;
+
+internal sealed class ClaimRequestHandler(
+    HrAdminDbContext db, RequestAccess access, RequestViews views, IProcessEngine engine, IManualApprovals manual, TimeProvider time)
+    : ICommandHandler<ClaimRequestCommand, HrRequestCardDto>
+{
+    public async Task<HrRequestCardDto> Handle(ClaimRequestCommand command, CancellationToken ct)
+    {
+        var (r, s) = await access.Load(command.Id, ct);
+        var allowed = s.IsHr(r) && ((r.Status == HrRequestStatuses.InApproval && (s.CanDecide(r) || s.CanHandle(r))) || (r.Status == HrRequestStatuses.Approved && s.CanHandle(r)));
+        if (!allowed)
+        {
+            if (!s.IsHr(r)) throw new ForbiddenException();
+            throw new AppException("invalid_status", "Узяти в роботу можна запит на погодженні чи погоджений до виконання.", 409);
+        }
+        if (r.HandlerUserId == s.Me) return await views.Card(r, s, ct);
+
+        if (r.Status == HrRequestStatuses.InApproval)
+        {
+            var run = await DecisionRules.Run(engine, r, ct);
+            // Ручний рушій: «взяти» фіксується й у запуску (там перевіряється область і конфлікт із іншим кадровиком).
+            if (run is { Engine: ProcessEngines.Manual, Status: ProcessRunStatuses.Running } && s.CanDecide(r)) await manual.Claim(run.RunId, ct);
+        }
+        var from = r.Status;
+        r.Claim(s.Me);
+        db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Claimed, from, from, s.Me, time.GetUtcNow()));
+        db.Touch(r);
+        await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
+        return await views.Card(r, s, ct);
+    }
+}
+
+// ---- Рішення ----
+
+public sealed record DecideRequestCommand(Guid Id, bool Approve, string? Comment) : ICommand<HrRequestCardDto>;
+
+/// <summary>
+/// Рішення ручного рушія: <see cref="IManualApprovals.Decide"/> у Processes, потім результат застосовується до запиту
+/// (<see cref="RequestWorkflow.Apply"/>). Збій між двома збереженнями довершує подія <c>processes.completed</c> чи джоба.
+/// </summary>
+internal sealed class DecideRequestHandler(
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestWorkflow workflow, IProcessEngine engine, IManualApprovals manual, TimeProvider time)
+    : ICommandHandler<DecideRequestCommand, HrRequestCardDto>
+{
+    public async Task<HrRequestCardDto> Handle(DecideRequestCommand command, CancellationToken ct)
+    {
+        var (r, s) = await access.Load(command.Id, ct);
+        // Принцип чотирьох очей: власний запит вирішувати не можна (так само відповідає ручний рушій Processes).
+        if (s.IsInitiator(r)) throw new AppException("self_approval", "Власний запит вирішувати не можна: це має зробити інша людина.", 409);
+        if (!s.IsHr(r) || !s.CanDecide(r)) throw new ForbiddenException();
+        if (r.Status != HrRequestStatuses.InApproval || r.ProcessRunId is null)
+            throw new AppException("invalid_status", "Рішення приймається лише по запиту на погодженні.", 409);
+        var comment = command.Comment?.Trim();
+        if (comment is { Length: > 2000 }) throw new AppException("comment_too_long", "Коментар не довший за 2000 символів.", 400);
+        if (!command.Approve && string.IsNullOrEmpty(comment)) throw new AppException("comment_required", "Відхилення потребує коментаря.");
+
+        var run = await DecisionRules.Run(engine, r, ct);
+        if (run is null || run.Engine != ProcessEngines.Manual)
+            throw new AppException("external_process", "Запит погоджується в AI BPMS: рішення приймається там.", 409);
+
+        var result = await manual.Decide(run.RunId, command.Approve, comment, ct);
+        var outcome = result.Outcome ?? (command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected);
+        if (workflow.Apply(r, s.Types[r.TypeCode], outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId))
+        {
+            db.Touch(r);
+            if (!await DecisionRules.TrySave(db, ct)) (r, s) = await access.Load(command.Id, ct);
+        }
+        return await views.Card(r, s, ct);
+    }
+}
+
+// ---- Виконано ----
+
+public sealed record DoneRequestCommand(Guid Id, string? Note, IReadOnlyList<Guid>? FileIds) : ICommand<HrRequestCardDto>;
+
+internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, TimeProvider time)
+    : ICommandHandler<DoneRequestCommand, HrRequestCardDto>
+{
+    public async Task<HrRequestCardDto> Handle(DoneRequestCommand command, CancellationToken ct)
+    {
+        var (r, s) = await access.Load(command.Id, ct);
+        if (!s.IsHr(r) || !s.CanHandle(r)) throw new ForbiddenException();
+        if (r.Status != HrRequestStatuses.Approved) throw new AppException("invalid_status", "Виконаним можна позначити лише погоджений запит.", 409);
+        var note = command.Note?.Trim();
+        if (note is { Length: > 2000 }) throw new AppException("note_too_long", "Примітка не довша за 2000 символів.", 400);
+        if (command.FileIds is { Count: > 0 } ids)
+        {
+            var own = await db.Files.Where(f => f.RequestId == r.Id && ids.Contains(f.FileId)).CountAsync(ct);
+            if (own != ids.Distinct().Count()) throw new AppException("file_not_found", "Файл не належить цьому запиту.", 422);
+        }
+        var now = time.GetUtcNow();
+        r.MarkDone(s.Me, now, crypto.Protect(r.Id, "done_note", note));
+        db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Done, HrRequestStatuses.Approved, HrRequestStatuses.Done, s.Me, now));
+        db.Touch(r);
+        await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
+        return await views.Card(r, s, ct);
+    }
+}
+
+// ---- Скасування ----
+
+public sealed record CancelRequestCommand(Guid Id, string? Reason) : ICommand<HrRequestCardDto>;
+
+/// <summary>
+/// Ініціатор скасовує до рішення; кадровик області — погоджений запит (причина обов'язкова). Збереження, потім <see cref="IProcessEngine.Cancel"/>
+/// (збій довершує <c>hr-requests-sync</c>).
+/// </summary>
+internal sealed class CancelRequestHandler(
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, IProcessEngine engine, TimeProvider time, ILogger<CancelRequestHandler> logger)
+    : ICommandHandler<CancelRequestCommand, HrRequestCardDto>
+{
+    public async Task<HrRequestCardDto> Handle(CancelRequestCommand command, CancellationToken ct)
+    {
+        var (r, s) = await access.Load(command.Id, ct);
+        var byInitiator = s.IsInitiator(r);
+        var reason = command.Reason?.Trim();
+        if (reason is { Length: > 2000 }) throw new AppException("reason_too_long", "Причина не довша за 2000 символів.", 400);
+        if (byInitiator)
+        {
+            if (r.Status is not (HrRequestStatuses.Submitted or HrRequestStatuses.InApproval))
+                throw new AppException("invalid_status", "Скасувати можна запит до рішення.", 409);
+        }
+        else
+        {
+            if (!s.IsHr(r) || !s.CanHandle(r)) throw new ForbiddenException();
+            if (r.Status != HrRequestStatuses.Approved) throw new AppException("invalid_status", "Кадровик скасовує лише погоджений запит.", 409);
+            if (string.IsNullOrEmpty(reason)) throw new AppException("reason_required", "Вкажіть причину скасування.");
+        }
+        var from = r.Status;
+        var now = time.GetUtcNow();
+        r.Cancel(s.Me, now, byInitiator, crypto.Protect(r.Id, "cancel_reason", reason));
+        db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Cancelled, from, HrRequestStatuses.Cancelled, s.Me, now, new { byInitiator }));
+        db.Touch(r);
+        await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
+
+        if (r.ProcessRunId is { } runId)
+        {
+            try
+            {
+                await engine.Cancel(runId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Скасування запуску запиту {RequestId} не вдалося ({ErrorType}); повтор — hr-requests-sync", r.Id, ex.GetType().Name);
+            }
+        }
+        return await views.Card(r, s, ct);
+    }
+}
+
+// ---- Коментарі ----
+
+public sealed record CommentRequestCommand(Guid Id, string? Kind, string? Body, bool Internal) : ICommand<HrRequestCardDto>;
+
+internal sealed class CommentRequestHandler(HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, TimeProvider time)
+    : ICommandHandler<CommentRequestCommand, HrRequestCardDto>
+{
+    public async Task<HrRequestCardDto> Handle(CommentRequestCommand command, CancellationToken ct)
+    {
+        var (r, s) = await access.Load(command.Id, ct);
+        var initiator = s.IsInitiator(r);
+        if (!initiator && !s.IsHr(r)) throw new ForbiddenException();
+        var body = command.Body?.Trim();
+        if (string.IsNullOrEmpty(body) || body.Length > 2000) throw new AppException("invalid_comment", "Коментар обов'язковий, до 2000 символів.", 400);
+        var kind = command.Kind ?? (initiator ? CommentKinds.Answer : CommentKinds.Question);
+        if (!CommentKinds.All.Contains(kind)) throw new AppException("invalid_comment_kind", "Вид коментаря має бути question, answer або note.", 400);
+        // Ініціатор лише відповідає; кадровик ставить питання (видиме ініціатору) чи веде внутрішню нотатку.
+        if (initiator ? kind != CommentKinds.Answer : kind == CommentKinds.Answer)
+            throw new AppException("invalid_comment_kind", initiator ? "Ініціатор може лише відповісти." : "Кадровик ставить питання або веде нотатку.", 409);
+        if (!r.IsOpen) throw new AppException("invalid_status", "Закритий запит не коментується.", 409);
+
+        var now = time.GetUtcNow();
+        var id = Guid.CreateVersion7();
+        var isInternal = kind == CommentKinds.Note;
+        db.Comments.Add(new HrRequestComment(id, r.Id, s.Me, kind, isInternal, crypto.ProtectComment(id, body)));
+        r.Commented(kind);
+        if (kind != CommentKinds.Note)
+            db.Events.Add(new HrRequestEvent(r.Id, kind == CommentKinds.Question ? RequestEventKinds.Question : RequestEventKinds.Answer, r.Status, r.Status, s.Me, now));
+        db.Touch(r);
+        await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
+        return await views.Card(r, s, ct);
+    }
+}

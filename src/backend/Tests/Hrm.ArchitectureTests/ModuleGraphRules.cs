@@ -17,7 +17,8 @@ public class ModuleGraphRules
         ["Settings"] = [],
         ["Org"] = [],
         ["Files"] = ["Audit"],
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding"],
+        // Notifications → HrAdmin: підписка на події запитів керівника до HR й IHrRequestNoticeDirectory.
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
@@ -29,11 +30,17 @@ public class ModuleGraphRules
         // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
         // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
         // Сповіщення — лише через події: Onboarding не посилається на Notifications.
-        ["Onboarding"] = ["Recruiting", "Org", "Access", "Files", "CandidatePortal", "Audit"],
+        // → HrAdmin: подія hr-requests.dismissal-approved (справа звільнення за погодженим запитом) і IHrRequestNoticeDirectory (номер запиту).
+        ["Onboarding"] = ["Recruiting", "Org", "Access", "Files", "CandidatePortal", "Audit", "HrAdmin"],
         // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
         // користувачів), Audit (журнал доступу до календаря відсутностей, зріз 2). Вхідні дії — платформний порт IPendingActionSource, ребер
         // не додає. Лист графа: на нього ніхто не посилається.
-        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit"]
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit"],
+        // Processes — порт процесів (ADR-0016): не знає доменних модулів, лише Platform. Власники процесів посилаються на його Contracts.
+        ["Processes"] = [],
+        // HR Admin → Org (працівник, підрозділ, посада), Access (користувачі, кандидати на рішення), Files (вкладення), Processes (IProcessEngine),
+        // Audit (журнал доступу). Onboarding і Notifications підписуються на його події: HR Admin про них не знає.
+        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>
@@ -172,12 +179,78 @@ public class ModuleGraphRules
     [Fact]
     public void Psychology_does_not_implement_the_pending_action_port()
     {
-        // Вхідні дії — не для психолога: порт реалізують лише Recruiting і Onboarding (джерела зрізу 1).
+        // Вхідні дії — не для психолога: порт реалізують Recruiting, Onboarding, HR Admin і Processes (ручне погодження).
         var psychology = Modules.All.Single(m => m.Name == "Psychology").Implementation;
         psychology.GetTypes().Where(t => typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t)).ShouldBeEmpty();
         var implementors = Modules.All.Select(m => (m.Name, Types: m.Implementation.GetTypes().Where(t => !t.IsAbstract && typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t))))
             .Where(x => x.Types.Any()).Select(x => x.Name).Order().ToList();
-        implementors.ShouldBe(["Onboarding", "Recruiting"]);
+        implementors.ShouldBe(["HrAdmin", "Onboarding", "Processes", "Recruiting"]);
+    }
+
+    [Fact]
+    public void Processes_knows_no_other_module_and_hr_admin_is_a_leaf_for_event_subscribers()
+    {
+        var actual = Actual();
+        actual["Processes"].ShouldBeEmpty("Processes — порт: доменних модулів не знає (ADR-0016)");
+        foreach (var module in Modules.All.Where(m => m.Name != "HrAdmin" && m.Name is not ("Onboarding" or "Notifications")))
+            actual[module.Name].ShouldNotContain("HrAdmin", $"{module.Name} не має залежати від HR Admin");
+        var hrAdmin = actual["HrAdmin"];
+        foreach (var forbidden in new[] { "Onboarding", "ManagerCabinet", "Notifications", "Psychology", "AiTasks", "CandidatePortal", "Recruiting" })
+            hrAdmin.ShouldNotContain(forbidden, $"HrAdmin посилається на {forbidden}");
+        hrAdmin.Order().ToList().ShouldBe(["Access", "Audit", "Files", "Org", "Processes"]);
+    }
+
+    [Fact]
+    public void Hr_admin_and_processes_assemblies_have_no_psychology_types_or_strings()
+    {
+        foreach (var name in new[] { "HrAdmin", "Processes" })
+        {
+            var assembly = Modules.All.Single(m => m.Name == name).Implementation;
+            assembly.GetTypes().Select(t => t.FullName!).Where(n => n.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+            UserStrings(assembly).Where(s => s.Contains("psych", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty($"рядки з psych у збірці {name}");
+        }
+    }
+
+    [Fact]
+    public void Hr_admin_and_processes_events_carry_only_ids_codes_and_dates()
+    {
+        // Події без довільних рядків: лише коди (вид, результат, рушій, дозвіл), id й дати; тексти й суми в подіях заборонені (SDR-0001).
+        var allowedStringNames = new HashSet<string> { "TypeCode", "Outcome", "Engine", "DecidePermission", "ProcessKey", "SourceModule" };
+        foreach (var name in new[] { "HrAdmin", "Processes" })
+        {
+            var events = Modules.All.Single(m => m.Name == name).Contracts.GetExportedTypes()
+                .Where(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Length > 0).ToList();
+            events.ShouldNotBeEmpty();
+            foreach (var e in events)
+                e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowedStringNames.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public void Hr_admin_event_names_are_stable()
+    {
+        var names = Modules.All.Single(m => m.Name == "HrAdmin").Contracts.GetExportedTypes()
+            .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
+            .Select(a => a.Name).Order().ToList();
+        names.ShouldBe(["hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
+            "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted"]);
+        Modules.All.Single(m => m.Name == "Processes").Contracts.GetExportedTypes()
+            .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
+            .Select(a => a.Name).ShouldBe(["processes.completed"]);
+    }
+
+    [Fact]
+    public void Hr_admin_free_text_fields_are_marked_sensitive()
+    {
+        var sensitive = typeof(Hrm.Platform.Domain.SensitiveAttribute);
+        var domain = Modules.All.Single(m => m.Name == "HrAdmin").Implementation.GetTypes().Where(t => t.Namespace == "Hrm.Modules.HrAdmin.Domain" && t.IsClass).ToList();
+        foreach (var (type, property) in new[]
+                 {
+                     ("HrRequest", "Payload"), ("HrRequest", "SubjectName"), ("HrRequest", "DecisionComment"), ("HrRequest", "DoneNote"),
+                     ("HrRequest", "CancelReason"), ("HrRequestComment", "Body")
+                 })
+            domain.Single(t => t.Name == type).GetProperty(property)!.GetCustomAttributes(sensitive, false).ShouldNotBeEmpty($"{type}.{property} має бути [Sensitive]");
+        typeof(Hrm.Modules.Processes.Domain.ProcessRun).GetProperty("DecisionComment")!.GetCustomAttributes(sensitive, false).ShouldNotBeEmpty();
     }
 
     private static IReadOnlyList<string> UserStrings(System.Reflection.Assembly assembly)

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <ProjectReference Include="../Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
+    <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+    <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
+    <ProjectReference Include="../../Files/Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
+    <ProjectReference Include="../../Processes/Hrm.Modules.Processes.Contracts/Hrm.Modules.Processes.Contracts.csproj" />
+    <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

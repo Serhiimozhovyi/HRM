@@ -96,8 +96,8 @@ internal sealed class ListExitEmploymentsHandler(OnboardingDbContext db, IEmploy
 
 // ---- Список ----
 
-public sealed record ListExitCasesQuery(string? Status, Guid? DepartmentId, DateOnly? From, DateOnly? To, bool? Overdue, string? Cursor, int Limit)
-    : IQuery<Page<ExitListItemDto>>;
+public sealed record ListExitCasesQuery(string? Status, Guid? DepartmentId, DateOnly? From, DateOnly? To, bool? Overdue, string? Cursor, int Limit,
+    Guid? RequestId = null) : IQuery<Page<ExitListItemDto>>;
 
 internal sealed class ListExitCasesHandler(OnboardingDbContext db, ExitAccess access, TimeProvider time) : IQueryHandler<ListExitCasesQuery, Page<ExitListItemDto>>
 {
@@ -112,6 +112,7 @@ internal sealed class ListExitCasesHandler(OnboardingDbContext db, ExitAccess ac
         if (query.DepartmentId is { } department) q = q.Where(c => c.DepartmentId == department);
         if (query.From is { } from) q = q.Where(c => c.LastDay >= from);
         if (query.To is { } to) q = q.Where(c => c.LastDay <= to);
+        if (query.RequestId is { } request) q = q.Where(c => c.RequestId == request || c.LinkedRequestId == request);
         if (query.Overdue == true) q = q.Where(c => db.ExitTasks.Any(t => t.CaseId == c.Id && t.Status == TaskStatuses.Open && t.DueDate < today));
         if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(c => c.Id.CompareTo(after) < 0);
 

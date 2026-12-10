@@ -656,6 +656,15 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("legal_basis");
 
+                    b.Property<Guid?>("LinkedRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("linked_request_id");
+
+                    b.Property<string>("LinkedRequestNumber")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("linked_request_number");
+
                     b.Property<DateTimeOffset?>("ManagerConfirmedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("manager_confirmed_at");
@@ -739,6 +748,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("rehire_comment");
 
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
                     b.Property<DateTimeOffset?>("SettlementAckAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("settlement_ack_at");
@@ -801,6 +814,11 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_exit_case_onboarding_case_id")
                         .HasFilter("onboarding_case_id is not null and status in ('in_progress', 'separated', 'closed')");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exit_case_request_id")
+                        .HasFilter("request_id is not null");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_exit_case_status");

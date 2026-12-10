@@ -21,5 +21,7 @@
     <ProjectReference Include="../../Modules/Onboarding/Hrm.Modules.Onboarding/Hrm.Modules.Onboarding.csproj" />
     <ProjectReference Include="../../Modules/Org/Hrm.Modules.Org/Hrm.Modules.Org.csproj" />
     <ProjectReference Include="../../Modules/ManagerCabinet/Hrm.Modules.ManagerCabinet/Hrm.Modules.ManagerCabinet.csproj" />
+    <ProjectReference Include="../../Modules/HrAdmin/Hrm.Modules.HrAdmin/Hrm.Modules.HrAdmin.csproj" />
+    <ProjectReference Include="../../Modules/Processes/Hrm.Modules.Processes/Hrm.Modules.Processes.csproj" />
   </ItemGroup>
 </Project>

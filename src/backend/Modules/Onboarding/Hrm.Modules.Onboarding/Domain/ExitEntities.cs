@@ -9,7 +9,10 @@ public static class ExitSources
     public const string Manual = "manual";
     public const string Probation = "probation";
 
-    public static readonly IReadOnlyList<string> All = [Manual, Probation];
+    /// <summary>Справа створена погодженим запитом керівника на звільнення (HR Admin, <c>hr-requests.dismissal-approved</c>).</summary>
+    public const string HrAdmin = "hradmin";
+
+    public static readonly IReadOnlyList<string> All = [Manual, Probation, HrAdmin];
 }
 
 /// <summary>Чому обліковий запис HRM не вимкнено автоматично: кадровик отримує вхідну дію «вимкніть доступ вручну».</summary>
@@ -80,6 +83,14 @@ public sealed class ExitCase : Entity, ITaskCase
 {
     public string Source { get; private set; } = ExitSources.Manual;
     public Guid? OnboardingCaseId { get; private set; }
+
+    /// <summary>Запит керівника до HR, з якого створено справу (<c>source = hradmin</c>); один запит — одна справа.</summary>
+    public Guid? RequestId { get; private set; }
+
+    /// <summary>Запит на звільнення, погоджений, коли справа вже була: кадровик бачить «справа звільнення вже є» до оформлення наказу.</summary>
+    public Guid? LinkedRequestId { get; private set; }
+    public string? LinkedRequestNumber { get; private set; }
+
     public Guid? PersonId { get; private set; }
     public Guid? EmploymentId { get; private set; }
     [Sensitive] public string LeaverName { get; private set; } = "";
@@ -152,6 +163,14 @@ public sealed class ExitCase : Entity, ITaskCase
     }
 
     public bool IsActive => ExitStatuses.Active.Contains(Status);
+
+    public void FromRequest(Guid requestId) => RequestId = requestId;
+
+    public void LinkRequest(Guid requestId, string number)
+    {
+        LinkedRequestId = requestId;
+        LinkedRequestNumber = number;
+    }
 
     DateOnly? ITaskCase.AnchorDate => LastDay;
 
