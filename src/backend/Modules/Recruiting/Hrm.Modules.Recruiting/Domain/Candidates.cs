@@ -14,6 +14,9 @@ public sealed class Candidate : Entity
     public DateOnly ConsentGivenOn { get; private set; }
     public Guid? MergedIntoId { get; private set; }
 
+    /// <summary>Людський номер (<c>К-1042</c> у прототипі): послідовність <c>recruit.candidate_number</c>, ставить БД. В URL лишається id.</summary>
+    public long Number { get; private set; }
+
     private Candidate() { }
 
     public static Candidate Create(string fullName, string? email, IEnumerable<string> phones, string? city, Guid sourceId, DateOnly consentGivenOn) => new()

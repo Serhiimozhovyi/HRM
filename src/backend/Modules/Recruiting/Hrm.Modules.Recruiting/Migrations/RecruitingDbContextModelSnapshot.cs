@@ -25,6 +25,10 @@ namespace Hrm.Modules.Recruiting.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("application_number");
+
+            modelBuilder.HasSequence("candidate_number");
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.AiSuggestionDecision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -173,6 +177,12 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("merged_into_id");
 
+                    b.Property<long>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("number")
+                        .HasDefaultValueSql("nextval('recruit.candidate_number')");
+
                     b.PrimitiveCollection<List<string>>("Phones")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -204,6 +214,19 @@ namespace Hrm.Modules.Recruiting.Migrations
 
                     b.HasIndex("SourceId")
                         .HasDatabaseName("ix_candidate_source_id");
+
+                    b.HasIndex(new[] { "Id" }, "ix_candidate_live_id")
+                        .IsDescending()
+                        .HasDatabaseName("ix_candidate_live_id")
+                        .HasFilter("merged_into_id is null");
+
+                    b.HasIndex(new[] { "Number" }, "ix_candidate_live_number")
+                        .HasDatabaseName("ix_candidate_live_number")
+                        .HasFilter("merged_into_id is null");
+
+                    b.HasIndex(new[] { "Number" }, "ux_candidate_number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_candidate_number");
 
                     b.ToTable("candidate", "recruit");
                 });
@@ -315,17 +338,24 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.HasIndex("CandidateId")
                         .HasDatabaseName("ix_candidate_identity_candidate_id");
 
-                    b.HasIndex("Value")
-                        .HasDatabaseName("ix_candidate_identity_name_trgm")
-                        .HasFilter("kind = 'name'");
-
-                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Value"), "gin");
-                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Value"), new[] { "gin_trgm_ops" });
-
                     b.HasIndex("Kind", "Value")
                         .IsUnique()
                         .HasDatabaseName("ux_candidate_identity_email_phone")
                         .HasFilter("kind in ('email', 'phone')");
+
+                    b.HasIndex(new[] { "Value" }, "ix_candidate_identity_contact_trgm")
+                        .HasDatabaseName("ix_candidate_identity_contact_trgm")
+                        .HasFilter("kind in ('email', 'phone')");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Value" }, "ix_candidate_identity_contact_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "Value" }, "ix_candidate_identity_contact_trgm"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex(new[] { "Value" }, "ix_candidate_identity_name_trgm")
+                        .HasDatabaseName("ix_candidate_identity_name_trgm")
+                        .HasFilter("kind = 'name'");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Value" }, "ix_candidate_identity_name_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "Value" }, "ix_candidate_identity_name_trgm"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("candidate_identity", "recruit");
                 });
@@ -585,6 +615,12 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
 
+                    b.Property<long>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("number")
+                        .HasDefaultValueSql("nextval('recruit.application_number')");
+
                     b.Property<Guid?>("RecruiterId")
                         .HasColumnType("uuid")
                         .HasColumnName("recruiter_id");
@@ -655,6 +691,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.HasIndex("DepartmentId")
                         .HasDatabaseName("ix_application_department_id");
 
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_application_number");
+
+                    b.HasIndex("RecruiterId")
+                        .HasDatabaseName("ix_application_recruiter")
+                        .HasFilter("status = 'Active'");
+
                     b.HasIndex("SlaDueAt")
                         .HasDatabaseName("ix_application_sla_pending")
                         .HasFilter("status = 'Active' and sla_notified_at is null");
@@ -663,9 +707,16 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasDatabaseName("ix_application_shortlist")
                         .HasFilter("shortlisted_at is not null");
 
+                    b.HasIndex("CandidateId", "SlaDueAt")
+                        .HasDatabaseName("ix_application_candidate_active")
+                        .HasFilter("status = 'Active'");
+
                     b.HasIndex("CandidateId", "VacancyId")
                         .IsUnique()
                         .HasDatabaseName("ix_application_candidate_id_vacancy_id");
+
+                    b.HasIndex("DepartmentId", "CandidateId")
+                        .HasDatabaseName("ix_application_department_candidate");
 
                     b.HasIndex("VacancyId", "StageCode")
                         .HasDatabaseName("ix_application_vacancy_id_stage_code");
@@ -904,6 +955,89 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasDatabaseName("ix_requisition_department_id");
 
                     b.ToTable("requisition", "recruit");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.SavedView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ColumnsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("columns");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("FilterJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filter");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<string>("ListKey")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("list_key");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<string>("SortJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sort");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_saved_view");
+
+                    b.HasIndex("OwnerUserId", "ListKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_saved_view_default")
+                        .HasFilter("is_default");
+
+                    b.HasIndex("OwnerUserId", "ListKey", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ux_saved_view_owner_list_name");
+
+                    b.ToTable("saved_view", "recruit");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.Scorecard", b =>

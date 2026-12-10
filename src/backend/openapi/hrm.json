@@ -1197,13 +1197,24 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true
       },
       "post": {
         "tags": [
           "Recruiting"
         ],
+        "description": "Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. 409 candidate_exists (з existingCandidateId, existingCandidateNumber і reasons) — видимий кандидат уже є; 409 candidate_possible_duplicate — збіг лише з недоступною карткою, без даних. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).",
         "operationId": "createCandidate",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1221,6 +1232,226 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CandidateDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/search": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "summary": "Пошук кандидатів: фільтри, рядок пошуку, сортування, keyset-сторінки, кількість і лічильники фасетів.",
+        "description": "Рядок пошуку q (ПІБ, email, частина телефону від 5 цифр, номер кандидата чи найму, UUID) ходить лише в тілі. include: total, facets. Лічильник варіанта фасета рахується з усіма фільтрами, крім фільтра цього самого поля; одиниця — кандидат, тож сума лічильників по етапах може бути більшою за total. Коди помилок: search_too_short, cursor_invalid, validation.",
+        "operationId": "searchCandidates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateSearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidate-views": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Системні й особисті види списку кандидатів. counts=true додає кількість записів кожного виду на зараз (бюджет 300 мс на вид; якщо не вклався, count: null і countTimedOut: true).",
+        "operationId": "listCandidateViews",
+        "parameters": [
+          {
+            "name": "counts",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CandidateViewDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Особистий вид (фільтр, сортування, колонки; рядок пошуку у вид не зберігається). Коди помилок: views_limit, view_name_exists, validation.",
+        "operationId": "createCandidateView",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateViewDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidate-views/{id}": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Зміна особистого виду. Застаріла version — 409 concurrency; системний вид — 409 view_read_only; чужий — 404.",
+        "operationId": "updateCandidateView",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateViewDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "deleteCandidateView",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidate-views/{id}/copy": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Особиста копія виду (зокрема системного).",
+        "operationId": "copyCandidateView",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateViewDto"
                 }
               }
             }
@@ -9748,7 +9979,8 @@
           "createdAt",
           "createdBy",
           "files",
-          "applications"
+          "applications",
+          "number"
         ],
         "type": "object",
         "properties": {
@@ -9816,6 +10048,14 @@
             "items": {
               "$ref": "#/components/schemas/CandidateApplicationDto"
             }
+          },
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -9854,6 +10094,94 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "CandidateFilter": {
+        "type": "object",
+        "properties": {
+          "vacancyIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "stages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "applicationStatuses": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "sources": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "recruiterIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "overdue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "hasActiveApplication": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "shortlisted": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "cities": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "created": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeFilter"
+              }
+            ]
           }
         }
       },
@@ -9946,6 +10274,355 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "CandidateRowDto": {
+        "required": [
+          "id",
+          "number",
+          "fullName",
+          "email",
+          "phones",
+          "city",
+          "source",
+          "createdAt",
+          "activeApplications",
+          "nextDueAt",
+          "primaryApplication"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activeApplications": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextDueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "primaryApplication": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PrimaryApplicationDto"
+              }
+            ]
+          }
+        }
+      },
+      "CandidateSearchRequest": {
+        "required": [
+          "viewId",
+          "q",
+          "filter",
+          "sort",
+          "cursor",
+          "limit",
+          "include"
+        ],
+        "type": "object",
+        "properties": {
+          "viewId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CandidateFilter"
+              }
+            ]
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CandidateSort"
+              }
+            ]
+          },
+          "cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "include": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CandidateSearchResult": {
+        "required": [
+          "items",
+          "nextCursor",
+          "prevCursor",
+          "total",
+          "facets"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prevCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "facets": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FacetDto"
+            }
+          }
+        }
+      },
+      "CandidateSort": {
+        "required": [
+          "field",
+          "dir"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/SortField"
+          },
+          "dir": {
+            "$ref": "#/components/schemas/SortDirection"
+          }
+        }
+      },
+      "CandidateViewDto": {
+        "required": [
+          "id",
+          "name",
+          "isSystem",
+          "filter",
+          "sort",
+          "columns",
+          "isDefault",
+          "sortOrder",
+          "version",
+          "count",
+          "countTimedOut"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/CandidateFilter"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/CandidateSort"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "countTimedOut": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CandidateViewRequest": {
+        "required": [
+          "name",
+          "filter",
+          "sort",
+          "columns",
+          "isDefault",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CandidateFilter"
+              }
+            ]
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CandidateSort"
+              }
+            ]
+          },
+          "columns": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "isDefault": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },
@@ -11294,6 +11971,36 @@
               {
                 "$ref": "#/components/schemas/AbsenceFreshnessDto"
               }
+            ]
+          }
+        }
+      },
+      "DateRangeFilter": {
+        "required": [
+          "from",
+          "to",
+          "relative"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "relative": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -12678,6 +13385,52 @@
           "description": {
             "maxLength": 2000,
             "type": "string"
+          }
+        }
+      },
+      "FacetDto": {
+        "required": [
+          "field",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacetOptionDto"
+            }
+          }
+        }
+      },
+      "FacetOptionDto": {
+        "required": [
+          "value",
+          "label",
+          "count",
+          "selected"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "selected": {
+            "type": "boolean"
           }
         }
       },
@@ -17232,6 +17985,70 @@
           }
         }
       },
+      "PrimaryApplicationDto": {
+        "required": [
+          "id",
+          "number",
+          "vacancyId",
+          "vacancyTitle",
+          "stage",
+          "stageName",
+          "stageEnteredAt",
+          "slaDueAt",
+          "isOverdue",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "vacancyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vacancyTitle": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "stageName": {
+            "type": "string"
+          },
+          "stageEnteredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "slaDueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isOverdue": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "ProbationDecisionDto": {
         "required": [
           "id",
@@ -17363,6 +18180,44 @@
             "format": "int32"
           },
           "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
             "type": [
               "null",
               "string"
@@ -19646,6 +20501,20 @@
             }
           }
         }
+      },
+      "SortDirection": {
+        "enum": [
+          "asc",
+          "desc"
+        ]
+      },
+      "SortField": {
+        "enum": [
+          "createdAt",
+          "fullName",
+          "nextDueAt",
+          "number"
+        ]
       },
       "SourceDto": {
         "required": [

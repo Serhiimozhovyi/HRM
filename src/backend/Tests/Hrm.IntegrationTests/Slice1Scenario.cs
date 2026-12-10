@@ -21,7 +21,9 @@ internal sealed class Slice1Scenario
 
     public static async Task<Slice1Scenario> Create(HrmFixture fx)
     {
-        var tag = Guid.NewGuid().ToString("N")[..6];
+        // Тег має містити хоча б одну літеру: рядок з самих цифр пошук трактує як номер чи телефон.
+        string tag;
+        do tag = Guid.NewGuid().ToString("N")[..6]; while (tag.All(char.IsAsciiDigit));
         var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
         var org = await fx.ImportSample(hr, tag);
         var managerUser = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, org.Sales);

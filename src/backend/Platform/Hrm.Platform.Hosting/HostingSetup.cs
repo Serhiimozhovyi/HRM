@@ -1,5 +1,6 @@
 using FluentValidation;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Idempotency;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -38,9 +39,8 @@ public sealed class HrmExceptionHandler(IProblemDetailsService problems, ILogger
                     .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
                 break;
             case AppException app:
-                problem.Status = app.Status;
-                problem.Title = app.Message;
-                problem.Extensions["code"] = app.Code;
+                problem = ProblemFactory.From(app);
+                if (app.RetryAfterSeconds is { } retry) ctx.Response.Headers.RetryAfter = retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 break;
             case DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg }:
                 // Detail містить значення полів: у лог лише SqlState і ім'я обмеження.

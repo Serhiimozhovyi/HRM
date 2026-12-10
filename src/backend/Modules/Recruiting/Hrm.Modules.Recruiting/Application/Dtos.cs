@@ -18,7 +18,7 @@ public sealed record CandidateApplicationDto(
 public sealed record CandidateDto(
     Guid Id, string FullName, string? Email, IReadOnlyList<string> Phones, string? City, string SourceCode, string SourceName,
     DateOnly ConsentGivenOn, Guid? MergedIntoId, DateTimeOffset CreatedAt, Guid? CreatedBy,
-    IReadOnlyList<CandidateFileDto> Files, IReadOnlyList<CandidateApplicationDto> Applications);
+    IReadOnlyList<CandidateFileDto> Files, IReadOnlyList<CandidateApplicationDto> Applications, long Number);
 
 public sealed record CandidateListItemDto(
     Guid Id, string FullName, string? Email, IReadOnlyList<string> Phones, string? City, string SourceCode, DateTimeOffset CreatedAt);

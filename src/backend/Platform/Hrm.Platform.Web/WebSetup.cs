@@ -43,7 +43,12 @@ public static class WebSetup
 
         services.AddProblemDetails();
         services.AddExceptionHandler<HrmExceptionHandler>();
-        services.AddOpenApi();
+        // [Obsolete] на ендпоінті (метадані) позначає операцію deprecated в OpenAPI: клієнт бачить застарілий метод.
+        services.AddOpenApi(o => o.AddOperationTransformer((operation, context, _) =>
+        {
+            if (context.Description.ActionDescriptor.EndpointMetadata.OfType<ObsoleteAttribute>().Any()) operation.Deprecated = true;
+            return Task.CompletedTask;
+        }));
         services.AddAntiforgery(o =>
         {
             o.HeaderName = "X-XSRF-TOKEN";
@@ -145,7 +150,20 @@ public static class WebSetup
         app.UseForwardedHeaders();
         if (!app.Environment.IsLocalOrDevelopment()) app.UseHsts();
         app.UseExceptionHandler();
-        app.UseStatusCodePages();
+        // 404 маршрутизатора (напр. не-UUID у {id:guid}) має ту саму форму ProblemDetails, що й NotFoundException обробників:
+        // за відповіддю не видно, чи не збігся шаблон, чи запису немає, чи його приховано правами.
+        app.UseStatusCodePages(async context =>
+        {
+            var http = context.HttpContext;
+            var problem = new Microsoft.AspNetCore.Mvc.ProblemDetails { Status = http.Response.StatusCode };
+            if (http.Response.StatusCode == StatusCodes.Status404NotFound)
+            {
+                problem.Title = "Запис не знайдено.";
+                problem.Extensions["code"] = "not_found";
+            }
+            await http.RequestServices.GetRequiredService<IProblemDetailsService>()
+                .WriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = problem });
+        });
 
         var spa = !app.Environment.IsDevelopment() && File.Exists(Path.Combine(app.Environment.WebRootPath ?? "", "index.html"));
         if (spa) app.UseStaticFiles();
