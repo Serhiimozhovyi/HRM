@@ -16181,7 +16181,9 @@
           "mobilized",
           "demobilized",
           "detailsChanged",
-          "changesLast7Days"
+          "changesLast7Days",
+          "lastDeadlines",
+          "lastDataCheck"
         ],
         "type": "object",
         "properties": {
@@ -16246,6 +16248,26 @@
             "items": {
               "$ref": "#/components/schemas/MilitaryKindCountDto"
             }
+          },
+          "lastDeadlines": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrControlRunInfoDto"
+              }
+            ]
+          },
+          "lastDataCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrControlRunInfoDto"
+              }
+            ]
           }
         }
       },

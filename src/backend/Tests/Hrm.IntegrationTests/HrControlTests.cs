@@ -78,6 +78,7 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         public required ApiClient Manager { get; init; }
         public required TestUser OtherManagerUser { get; init; }
         public required ApiClient OtherManager { get; init; }
+        public required TestUser ClerkUser { get; init; }
         public required ApiClient Clerk { get; init; }
         public required TestUser ClerkDeptUser { get; init; }
         public required ApiClient ClerkDept { get; init; }
@@ -108,11 +109,12 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         await fx.Exec($"update access.\"user\" set employee_id = '{boss.Id}' where id = '{manager.Id}'");
         var otherManager = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, dept.Id);
         var clerkDept = await fx.CreateUser("military_clerk", ScopeKind.Subtree, dept.Id);
+        var clerk = await fx.CreateUser("military_clerk", ScopeKind.All, null);
         return new Scn
         {
             Org = org, Dept = dept, Other = other, P1 = p1, P2 = p2, Boss = boss, E1 = e1,
             ManagerUser = manager, Manager = fx.ClientFor(manager), OtherManagerUser = otherManager, OtherManager = fx.ClientFor(otherManager),
-            Clerk = fx.ClientFor(await fx.CreateUser("military_clerk", ScopeKind.All, null)),
+            ClerkUser = clerk, Clerk = fx.ClientFor(clerk),
             ClerkDeptUser = clerkDept, ClerkDept = fx.ClientFor(clerkDept),
             ClerkForeign = fx.ClientFor(await fx.CreateUser("military_clerk", ScopeKind.Subtree, other.Id)),
             Hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, dept.Id)),
@@ -150,9 +152,21 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where source = '{s.Org.Source}'")).ShouldBe(0);
         (await fx.Sql<int>($"select count(*)::int from hradmin.military_change c join hradmin.military_record r on r.id = c.record_id where r.source = '{s.Org.Source}'")).ShouldBe(0);
 
+        // Пробний запуск: id імпорту відкочено, тож журнал доступу не посилається на нього — окремий тип зі спробою й нульовим UUID.
+        var dryId = (await s.Clerk.Read<JsonNode>(await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build(rows), dryRun: true)))["importId"]!.GetValue<Guid>();
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_id = '{dryId}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_import_attempt' and action = 'import' and user_id = '{s.ClerkUser.Id}' and details like '%dry_run%'")).ShouldBe(2);
+
         var first = await Imported(s, rows);
         first["created"]!.GetValue<int>().ShouldBe(2);
         first["errors"]!.AsArray().ShouldBeEmpty();
+        var importId = first["importId"]!.GetValue<Guid>();
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_import' and entity_id = '{importId}' and action = 'import' and user_id = '{s.ClerkUser.Id}'")).ShouldBe(1);
+
+        // Журнал імпортів: лише область «все», перегляд — у журнал доступу.
+        (await s.ClerkDept.Get($"{Mp}/imports")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await s.Clerk.Get($"{Mp}/imports")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_import' and action = 'view' and user_id = '{s.ClerkUser.Id}'")).ShouldBeGreaterThan(0);
 
         var json = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.BuildJson(rows), "m.json");
         json.StatusCode.ShouldBe(HttpStatusCode.OK, await json.Content.ReadAsStringAsync());
@@ -197,6 +211,8 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         var report = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         report["confirmationRequired"]!.GetValue<bool>().ShouldBeTrue();
         (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where source = '{s.Org.Source}' and removed_from_source_at is not null")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_id = '{report["importId"]!.GetValue<Guid>()}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_import_attempt' and user_id = '{s.ClerkUser.Id}' and details like '%confirmation_required%'")).ShouldBe(1);
 
         var confirmed = await Import(s.Clerk, s.Org.Source, MilitaryWorkbook.Build(all.Take(4)), confirm: true);
         confirmed.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -226,14 +242,33 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         var item = inbox["items"]!.AsArray().Single(i => i!["key"]!.GetValue<string>() == $"hr-military.task:{task["id"]!.GetValue<Guid>()}")!;
         item.ToJsonString().ShouldNotContain(s.P1.LastName);
         item.ToJsonString().ShouldNotContain("мобіліз");
+
+        // Задачу взяв один виконавець, а опрацював інший з тим самим дозволом в області: задача переходить до нього, в історії — taken_over.
+        var taskId = task["id"]!.GetValue<Guid>();
+        (await s.Clerk.Post($"{Mp}/tasks/{taskId}/claim")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/claim")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var resolved = await s.ClerkDept.Read<JsonNode>(await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/resolve", new { resolution = "returned" }));
+        resolved["task"]!["assigneeUserId"]!.GetValue<Guid>().ShouldBe(s.ClerkDeptUser.Id);
+        resolved["history"]!.AsArray().Select(h => h!["kind"]!.GetValue<string>()).ShouldContain("taken_over");
+        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task_event where task_id = '{taskId}' and kind = 'taken_over' and actor_user_id = '{s.ClerkDeptUser.Id}'")).ShouldBe(1);
     }
 
     [Fact]
     public async Task Military_values_are_encrypted_and_never_reach_change_log_outbox_or_notifications()
     {
         await using var s = await Build();
-        await Imported(s, Reserved("ME1", s.P1, 90));
+        // Бронь за 50 днів (поріг 60 спрацює сьогодні) і мобілізація: обидві події військового обліку пишуться в outbox.
+        await Imported(s, Reserved("ME1", s.P1, 50, service: "mobilized") with { MobilizedOn = Iso(Today().AddDays(-2)) });
         var id = await RecordId(s, "ME1");
+        await Jobs(fx.Factory, j => j.RunDeadlines());
+        var deadlineId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.deadline where source_ref = 'hradmin.military_record:{id}' limit 1");
+        var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where military_record_id = '{id}' and kind = 'military.mobilized'");
+        var reservedUntil = Iso(Today().AddDays(50));
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where payload::text like '%{deadlineId}%'")).ShouldBeGreaterThan(0);
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where payload::text like '%{deadlineId}%' and payload::text like '%{reservedUntil}%'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where payload::text like '%{taskId}%'")).ShouldBeGreaterThan(0);
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where payload::text like '%{taskId}%' and (payload::text like '%mobiliz%' or payload::text like '%demobiliz%')")).ShouldBe(0);
+        (await fx.Sql<int>("select count(*)::int from platform.outbox_message where payload::text like '%military.mobilized%' or payload::text like '%military.demobilized%'")).ShouldBe(0);
         (await fx.Sql<string>($"select tcc as \"Value\" from hradmin.military_record where id = '{id}'")).ShouldStartWith("v1:");
         (await fx.Sql<string>($"select reservation_ref as \"Value\" from hradmin.military_record where id = '{id}'")).ShouldStartWith("v1:");
         (await fx.Sql<string>($"select \"values\" as \"Value\" from hradmin.military_change where record_id = '{id}' limit 1")).ShouldStartWith("v1:");
@@ -293,14 +328,35 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         await using var s = await Build();
         await Imported(s, new Mil("MA1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())));
         var id = await RecordId(s, "MA1");
-        var before = await fx.Sql<int>("select count(*)::int from audit.access_log where entity_type like 'military_%'");
+        var me = s.ClerkDeptUser.Id;
+        Task<int> Logged(string type, string? entity = null) =>
+            fx.Sql<int>($"select count(*)::int from audit.access_log where user_id = '{me}' and entity_type = '{type}'" + (entity is null ? "" : $" and entity_id = '{entity}'"));
         (await s.ClerkDept.Get($"{Mp}/summary")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await s.ClerkDept.Get($"{Mp}/records")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Logged("military_summary", Guid.Empty.ToString())).ShouldBe(1);
+
+        // Список: рядок на кожен показаний запис (entity_id — запис, не користувач), фільтр кодами й кількість у details, без пошукового тексту.
+        (await s.ClerkDept.Get($"{Mp}/records?service=mobilized&q={Uri.EscapeDataString(s.P1.LastName)}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Logged("military_record_list", id.ToString())).ShouldBe(1);
+        (await Logged("military_record_list", me.ToString())).ShouldBe(0);
+        var details = await fx.Sql<string>($"select details as \"Value\" from audit.access_log where user_id = '{me}' and entity_type = 'military_record_list' and entity_id = '{id}'");
+        details.ShouldContain("service=mobilized");
+        details.ShouldContain("count=1");
+        details.ShouldContain("q=set");
+        details.ShouldNotContain(s.P1.LastName);
+
         (await s.ClerkDept.Get($"{Mp}/records/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Logged("military_record", id.ToString())).ShouldBe(1);
         (await s.ClerkDept.Get($"{Mp}/changes")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Logged("military_change_list", id.ToString())).ShouldBe(1);
+
+        // Картка задачі й кожна відповідь на дію з повною карткою.
         var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where military_record_id = '{id}' limit 1");
         (await s.ClerkDept.Get($"{Mp}/tasks/{taskId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fx.Sql<int>("select count(*)::int from audit.access_log where entity_type like 'military_%'")).ShouldBeGreaterThanOrEqualTo(before + 5);
+        (await Logged("military_task", taskId.ToString())).ShouldBe(1);
+        (await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/claim")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/resolve", new { resolution = "returned" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/reopen")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Logged("military_task", taskId.ToString())).ShouldBe(4);
     }
 
     [Fact]
@@ -427,6 +483,68 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         (await s.HrAll.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe((HttpStatusCode)429);
     }
 
+    [Fact]
+    public async Task The_manual_and_the_nightly_data_check_never_run_at_the_same_time()
+    {
+        await using var s = await Build();
+        await fx.Exec("delete from hradmin.check_run where manual");
+        await using var holder = new Npgsql.NpgsqlConnection(fx.AdminConnectionString);
+        await holder.OpenAsync();
+        await using (var take = new Npgsql.NpgsqlCommand("select pg_advisory_lock(hashtext('hradmin.data-check'))", holder)) await take.ExecuteScalarAsync();
+        try
+        {
+            var runs = await fx.Sql<int>("select count(*)::int from hradmin.check_run where job like 'data-check%'");
+            (await s.HrAll.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await Jobs(fx.Factory, j => j.RunDataCheck())).ShouldBe(0);
+            (await fx.Sql<int>("select count(*)::int from hradmin.check_run where job like 'data-check%'")).ShouldBe(runs);
+        }
+        finally
+        {
+            await using var release = new Npgsql.NpgsqlCommand("select pg_advisory_unlock(hashtext('hradmin.data-check'))", holder);
+            await release.ExecuteScalarAsync();
+        }
+        (await s.HrAll.Post($"{Hp}/data-check/run")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Military_runs_get_their_own_rows_and_the_hr_summary_shows_only_hr_runs()
+    {
+        await using var s = await Build();
+        await Imported(s, Reserved("MS1", s.P1, 50));
+        await Jobs(fx.Factory, j => j.RunDeadlines());
+        await Jobs(fx.Factory, j => j.RunDataCheck());
+        var summary = await s.HrAll.GetJson($"{Hp}/summary");
+        summary["lastDeadlines"]!["job"]!.GetValue<string>().ShouldBe("deadlines");
+        summary["lastDataCheck"]!["job"]!.GetValue<string>().ShouldBe("data-check");
+        var latest = await fx.Sql<string>("select string_agg(job, ',' order by job) as \"Value\" from (select distinct job from hradmin.check_run where started_at > now() - interval '10 minutes') x");
+        latest.ShouldContain("military-deadlines");
+        latest.ShouldContain("data-check-military");
+
+        // Військова фаза знайшла запис MS1, а рядок HR — лише невійськові строки: кількості військового обліку туди не потрапляють.
+        var military = await s.Clerk.GetJson($"{Mp}/summary");
+        military["lastDeadlines"]!["job"]!.GetValue<string>().ShouldBe("military-deadlines");
+        military["lastDeadlines"]!["found"]!.GetValue<int>().ShouldBeGreaterThan(0);
+        military["lastDataCheck"]!["job"]!.GetValue<string>().ShouldBe("data-check-military");
+    }
+
+    [Fact]
+    public async Task A_data_task_without_a_department_notifies_users_with_the_all_scope()
+    {
+        var hrAll = await fx.CreateUser("hr_admin", ScopeKind.All, null);
+        var hrDept = await fx.CreateUser("hr_admin", ScopeKind.Subtree, Guid.NewGuid());
+        var taskId = Guid.CreateVersion7();
+        await fx.Exec($"""
+            insert into hradmin.control_task (id, area, kind, subject_key, permission, status, first_seen_on, last_seen_on, note, created_at, updated_at)
+            values ('{taskId}', 'data', 'data.import-rejected', 'rejection:file:nodept:{taskId}', 'hradmin.data-check.handle', 'open', current_date, current_date, '', now(), now())
+            """);
+        using var scope = fx.Factory.Services.CreateScope();
+        var notice = await scope.ServiceProvider.GetRequiredService<IHrControlNoticeDirectory>().GetTask(taskId);
+        notice.ShouldNotBeNull();
+        notice.Recipients.ShouldContain(hrAll.Id);
+        notice.Recipients.ShouldNotContain(hrDept.Id);
+        await fx.Exec($"delete from hradmin.control_task where id = '{taskId}'");
+    }
+
     // ---- Строки трудових відносин ----
 
     [Fact]
@@ -454,14 +572,38 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<int>($"select count(distinct dedupe_key)::int from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%'")).ShouldBe(1);
         (await fx.Sql<int>($"select count(*)::int from (select to_email from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%' group by to_email having count(*) > 1) x")).ShouldBe(0);
 
-        // Строк змінився: старий закрито «date_changed», новий відкрито.
-        var moved = OrgWorkbook.Build(
+        // «Опрацьовано» закриває строк, «Відкрити знову» його оживляє: джоба веде задачу далі.
+        var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where deadline_id = '{deadline}'");
+        (await hr.Post($"{Hp}/tasks/{taskId}/resolve", new { resolution = "extended" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBe("closed");
+        var reopened = await hr.Read<JsonNode>(await hr.Post($"{Hp}/tasks/{taskId}/reopen"));
+        reopened["task"]!["status"]!.GetValue<string>().ShouldBe("open");
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBe("active");
+        await Jobs(factory, j => j.RunDeadlines());
+        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where deadline_id = '{deadline}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline_step where deadline_id = '{deadline}' and status = 'sent'")).ShouldBe(1);
+
+        byte[] WithTerm(DateOnly end) => OrgWorkbook.Build(
             [new("D1", $"Підрозділ строків {tag}")], [new("P1", "Агроном")], [new("U1", "D1", "P1", "2", "30000")],
             [new("E1", $"Строковий{tag}", "Тест", null, null, "U1", "1", Iso(Today().AddDays(-300)), "30000")],
-            [new("T1", "E1", "combination", null, Iso(due.AddDays(20)))]);
-        await hr.PostFile($"/api/v1/org/import?source={source}", moved, "o.xlsx");
+            [new("T1", "E1", "combination", null, Iso(end))]);
+
+        // Дата переїхала за вікно порогів (200 днів): старий строк замінено (date_changed), а не закрито як «джерело зникло».
+        await hr.PostFile($"/api/v1/org/import?source={source}", WithTerm(due.AddDays(200)), "o.xlsx");
         await Jobs(factory, j => j.RunDeadlines());
-        (await fx.Sql<string>($"select status as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBe("superseded");
+        (await fx.Sql<string>($"select status || ':' || closed_reason as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBe("superseded:date_changed");
+        (await fx.Sql<string>($"select status || ':' || resolution as \"Value\" from hradmin.control_task where id = '{taskId}'")).ShouldBe("auto_closed:date_changed");
+
+        // Строк минув понад 7 днів тому, а трудові відносини закінчились: строк і задача закриваються (а не висять відкритими назавжди).
+        await hr.PostFile($"/api/v1/org/import?source={source}", WithTerm(Today().AddDays(8)), "o.xlsx");
+        await Jobs(factory, j => j.RunDeadlines());
+        var late = await fx.Sql<Guid>($"select d.id as \"Value\" from hradmin.deadline d join org.person p on p.id = d.person_id where p.source = '{source}' and d.status = 'active'");
+        var lateTask = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where deadline_id = '{late}'");
+        await fx.Exec($"update org.employment set end_date = '{Iso(Today().AddDays(9))}' where person_id = (select person_id from hradmin.deadline where id = '{late}')");
+        using var later = At(KyivAt(Today().AddDays(20), 6, 30));
+        await Jobs(later, j => j.RunDeadlines());
+        (await fx.Sql<string>($"select status || ':' || closed_reason as \"Value\" from hradmin.deadline where id = '{late}'")).ShouldBe("closed:employment_ended");
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.control_task where id = '{lateTask}'")).ShouldBe("auto_closed");
     }
 
     // ---- Ретенція ----
@@ -470,21 +612,57 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
     public async Task Retention_deletes_a_record_90_days_after_the_exit_with_its_journal_tasks_and_notices()
     {
         await using var s = await Build();
-        await Imported(s, new Mil("MD1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())));
-        var id = await RecordId(s, "MD1");
-        var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where military_record_id = '{id}' limit 1");
+        // Два шляхи: запис зник із джерела 91 день тому (MD1) і працівник звільнився 91 день тому (MD2, запис у джерелі лишився).
+        await Imported(s, new Mil("MD1", s.P1.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())), new Mil("MD2", s.P2.ExtRef, "liable", "mobilized", MobilizedOn: Iso(Today())));
+        var removed = await RecordId(s, "MD1");
+        var exited = await RecordId(s, "MD2");
+        var tasks = new List<Guid>();
+        foreach (var id in new[] { removed, exited })
+            tasks.Add(await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where military_record_id = '{id}' limit 1"));
         await Deliver();
-        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like '%{taskId}%'")).ShouldBeGreaterThanOrEqualTo(0);
+        foreach (var taskId in tasks)
+            (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key = 'hr-military.event:{taskId}'")).ShouldBeGreaterThan(0);
 
-        // Запис зник із джерела 91 день тому.
-        await fx.Exec($"update hradmin.military_record set removed_from_source_at = now() - interval '91 days' where id = '{id}'");
+        await fx.Exec($"update hradmin.military_record set removed_from_source_at = now() - interval '91 days' where id = '{removed}'");
+        await fx.Exec($"update org.employment set end_date = current_date - 91 where person_id = '{s.P2.Id}'");
         await Jobs(fx.Factory, j => j.RunRetention());
-        (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where id = '{id}'")).ShouldBe(0);
-        (await fx.Sql<int>($"select count(*)::int from hradmin.military_change where record_id = '{id}'")).ShouldBe(0);
-        (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where military_record_id = '{id}'")).ShouldBe(0);
+        foreach (var id in new[] { removed, exited })
+        {
+            (await fx.Sql<int>($"select count(*)::int from hradmin.military_record where id = '{id}'")).ShouldBe(0);
+            (await fx.Sql<int>($"select count(*)::int from hradmin.military_change where record_id = '{id}'")).ShouldBe(0);
+            (await fx.Sql<int>($"select count(*)::int from hradmin.control_task where military_record_id = '{id}'")).ShouldBe(0);
+        }
         await Deliver();
-        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like '%{taskId}%'")).ShouldBe(0);
-        (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where dedupe_key like '%{taskId}%'")).ShouldBe(0);
+        foreach (var taskId in tasks)
+        {
+            (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like '%{taskId}%'")).ShouldBe(0);
+            (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where dedupe_key like '%{taskId}%'")).ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public async Task Deadline_retention_keeps_a_deadline_with_a_live_task_and_leaves_closed_tasks_to_task_retention()
+    {
+        await using var s = await Build();
+        await Imported(s, Reserved("MK1", s.P1, 50));
+        var recordId = await RecordId(s, "MK1");
+        await Jobs(fx.Factory, j => j.RunDeadlines());
+        var deadline = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.deadline where source_ref = 'hradmin.military_record:{recordId}' limit 1");
+        var taskId = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.control_task where deadline_id = '{deadline}'");
+
+        // Строк давно минув, але задача відкрита: ретенція строків його не чіпає.
+        await fx.Exec($"update hradmin.deadline set status = 'expired', due_on = current_date - 1000 where id = '{deadline}'");
+        await Jobs(fx.Factory, j => j.RunRetention());
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline where id = '{deadline}'")).ShouldBe(1);
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.control_task where id = '{taskId}'")).ShouldBe("open");
+
+        // Задачу опрацьовано: строк видаляється, а закрита задача лишається до ретенції задач (1095 днів).
+        (await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/resolve", new { resolution = "extended" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Jobs(fx.Factory, j => j.RunRetention());
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline where id = '{deadline}'")).ShouldBe(0);
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.control_task where id = '{taskId}'")).ShouldBe("done");
+        // Строку немає — відкрити задачу знову не можна.
+        (await s.ClerkDept.Post($"{Mp}/tasks/{taskId}/reopen")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     // ---- Юридичний замок і адаптер ----
@@ -509,6 +687,44 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         await guard.EnsureCanEnable(HrControlFeatureKeys.Deadlines);   // інші тогли замок не стосується
         var testing = (IFeatureGuard)Activator.CreateInstance(guardType, configuration, new FakeEnvironment("Testing"))!;
         await testing.EnsureCanEnable(HrControlFeatureKeys.Military);
+    }
+
+    [Fact]
+    public async Task Without_the_legal_approval_outside_test_environments_the_military_module_behaves_as_disabled()
+    {
+        await using var s = await Build();
+        await Imported(s, Reserved("MG1", s.P1, 50));
+        var recordId = await RecordId(s, "MG1");
+
+        // Тогол увімкнено (напр. до зміни конфігурації), але середовище — Production без HrAdmin:Military:Approval.
+        var guardType = fx.Factory.Services.GetServices<IFeatureGuard>().Single(g => g.GetType().Name == "MilitaryFeatureGuard").GetType();
+        var approvalType = guardType.Assembly.GetType("Hrm.Modules.HrAdmin.Application.MilitaryApproval", throwOnError: true)!;
+        var empty = new ConfigurationBuilder().Build();
+        var denied = Activator.CreateInstance(approvalType, empty, new FakeEnvironment("Production"))!;
+        ((bool)approvalType.GetProperty("Approved")!.GetValue(denied)!).ShouldBeFalse();
+        ((bool)approvalType.GetProperty("Approved")!.GetValue(Activator.CreateInstance(approvalType, empty, new FakeEnvironment("Testing"))!)!).ShouldBeTrue();
+
+        await using var locked = fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.RemoveAll(approvalType);
+            services.AddSingleton(approvalType, denied);
+        }));
+        var http = locked.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Test-Sub", s.ClerkUser.Subject);
+        http.DefaultRequestHeaders.Add("X-Test-Name", s.ClerkUser.Name);
+        http.DefaultRequestHeaders.Add("X-Test-Email", s.ClerkUser.Email);
+        var clerk = new ApiClient(http);
+        (await clerk.Get($"{Mp}/records/{recordId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await clerk.Get($"{Mp}/summary")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var inbox = await clerk.GetJson("/api/v1/manager/inbox?limit=200");
+        inbox["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>()).ShouldNotContain(k => k.StartsWith("hr-military.task:"));
+
+        // Джоби: військові фази не працюють, строку бронювання не з'являється.
+        await Jobs(locked, j => j.RunDeadlines());
+        (await fx.Sql<int>($"select count(*)::int from hradmin.deadline where source_ref = 'hradmin.military_record:{recordId}'")).ShouldBe(0);
+
+        // Той самий запит без замка (Testing) — працює.
+        (await s.Clerk.Get($"{Mp}/records/{recordId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     private sealed class FakeEnvironment(string name) : Microsoft.Extensions.Hosting.IHostEnvironment

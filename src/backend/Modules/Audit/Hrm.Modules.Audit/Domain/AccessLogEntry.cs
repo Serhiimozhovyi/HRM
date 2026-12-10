@@ -15,4 +15,7 @@ public sealed class AccessLogEntry
     public string Action { get; init; } = "";
     public DateTimeOffset OccurredAt { get; init; }
     public string? Ip { get; init; }
+
+    /// <summary>Короткий опис запиту списку (коди фільтрів, кількість); без персональних даних.</summary>
+    public string? Details { get; init; }
 }

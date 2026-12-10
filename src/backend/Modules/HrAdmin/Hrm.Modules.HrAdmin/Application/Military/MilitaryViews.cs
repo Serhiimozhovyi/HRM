@@ -41,8 +41,10 @@ internal sealed partial class MilitaryViews(
         var changes = await db.MilitaryChanges.AsNoTracking().Where(c => c.At >= since && ids.Contains(c.RecordId))
             .GroupBy(c => c.Kind).Select(g => new MilitaryKindCountDto(g.Key, g.Count())).ToListAsync(ct);
         var details = changes.Where(c => c.Kind is MilitaryChangeKinds.StatusChanged or MilitaryChangeKinds.ReservationChanged or MilitaryChangeKinds.Updated).Sum(c => c.Count);
-        await accessLog.Record("military_summary", s.Me, AccessActions.View, ct);
-        return new MilitarySummaryDto(liable, reserved, total == 0 ? 0 : Math.Round(reserved * 100m / total, 1), soon, mobilized, demobilized, details, changes.OrderBy(c => c.Kind).ToList());
+        // Плитки — агрегати без окремого запису: entity_id — нульовий UUID («список, без одного об'єкта»), область — у details.
+        await accessLog.RecordMany("military_summary", [Guid.Empty], AccessActions.View, $"scope={(s.MilitaryRead.Unrestricted ? "all" : "departments")}", ct);
+        return new MilitarySummaryDto(liable, reserved, total == 0 ? 0 : Math.Round(reserved * 100m / total, 1), soon, mobilized, demobilized, details, changes.OrderBy(c => c.Kind).ToList(),
+            await LastRun(CheckJobs.MilitaryDeadlines, ct), await LastRun(CheckJobs.DataCheckMilitary, ct));
     }
 
     public async Task<MilitaryRecordPage> Records(
@@ -71,7 +73,10 @@ internal sealed partial class MilitaryViews(
         var next = rows.Count > limit ? rows[limit - 1].Id.ToString() : null;
         rows = rows.Take(limit).ToList();
         var items = await Items(rows, today, ct);
-        await accessLog.Record("military_record_list", s.Me, AccessActions.View, ct);
+        // Один запит — рядок на кожен показаний запис (хто кого бачив) з кодами фільтра й кількістю; пошуковий текст не пишемо (це ПІБ).
+        var filter = $"q={(string.IsNullOrWhiteSpace(q) ? "-" : "set")};status={status ?? "-"};service={service ?? "-"};reserved={reserved?.ToString().ToLowerInvariant() ?? "-"};"
+                     + $"dueWithin={dueWithin?.ToString() ?? "-"};departmentId={departmentId?.ToString() ?? "-"};cursor={(cursor is null ? "-" : "set")};count={rows.Count}";
+        await accessLog.RecordMany("military_record_list", rows.Count == 0 ? [Guid.Empty] : rows.Select(r => r.Id).ToList(), AccessActions.View, filter, ct);
         return new MilitaryRecordPage(items, next);
     }
 
@@ -110,14 +115,19 @@ internal sealed partial class MilitaryViews(
         var persons = (await db.MilitaryRecords.AsNoTracking().Where(r => recordIds.Contains(r.Id)).Select(r => new { r.Id, r.PersonId }).ToListAsync(ct)).ToDictionary(r => r.Id, r => r.PersonId);
         var cards = (await people.GetCards(persons.Values.Distinct().ToList(), ct)).ToDictionary(c => c.PersonId);
         var items = rows.Select(c => Change(c, persons.TryGetValue(c.RecordId, out var p) && cards.TryGetValue(p, out var card) ? card.FullName : null)).ToList();
-        await accessLog.Record("military_change_list", s.Me, AccessActions.View, ct);
+        var filter = $"from={from?.ToString("yyyy-MM-dd") ?? "-"};to={to?.ToString("yyyy-MM-dd") ?? "-"};kind={kind ?? "-"};cursor={(cursor is null ? "-" : "set")};count={rows.Count}";
+        await accessLog.RecordMany("military_change_list", rows.Count == 0 ? [Guid.Empty] : recordIds.Distinct().ToList(), AccessActions.View, filter, ct);
         return new MilitaryChangePage(items, next);
     }
 
+    /// <summary>Журнал імпортів: лише з областю «все» (як сам імпорт) — помилки містять ext_ref рядків будь-якого джерела; перегляд — в access_log.</summary>
     public async Task<MilitaryImportPage> Imports(CancellationToken ct)
     {
+        var s = await access.Scopes(ct);
+        if (!s.MilitaryImport.Unrestricted) throw new ForbiddenException("Журнал імпортів — повні знімки джерел: потрібна область «вся компанія».");
         var rows = await db.MilitaryImports.AsNoTracking().OrderByDescending(i => i.StartedAt).Take(50).ToListAsync(ct);
         var users = (await directory.GetUsers(rows.Where(r => r.ByUserId != null).Select(r => r.ByUserId!.Value).Distinct().ToList(), ct)).ToDictionary(u => u.UserId);
+        await accessLog.RecordMany("military_import", rows.Count == 0 ? [Guid.Empty] : rows.Select(r => r.Id).ToList(), AccessActions.View, $"count={rows.Count}", ct);
         return new MilitaryImportPage(rows.Select(i => new MilitaryImportItemDto(i.Id, i.Adapter, i.Source, i.StartedAt, i.FinishedAt, i.ByUserId,
             i.ByUserId is { } u && users.TryGetValue(u, out var user) ? user.Name : null, i.DryRun, i.Created, i.Updated, i.Removed, i.Rejected, Errors(i.ErrorsJson))).ToList());
     }
@@ -137,11 +147,20 @@ internal sealed partial class MilitaryViews(
             _ => throw new AppException("military_import_bad_file", "Очікується файл .xlsx чи .json.", 400)
         };
         var report = await applier.Apply(MilitaryAdapters.File, source, batch, new MilitaryApplyOptions(dryRun, confirmDeletes, s.Me), ct);
-        await accessLog.Record("military_import", report.ImportId, AccessActions.View, ct);
+        // Застосований імпорт — рядок з id запису military_import. Пробний запуск і масове зняття без підтвердження нічого не зберегли (id
+        // відкочено): окремий тип military_import_attempt з нульовим UUID і причиною в details, щоб id-привид не вказував на неіснуючий запис.
+        var committed = !report.DryRun && (!report.ConfirmationRequired || confirmDeletes);
+        if (committed) await accessLog.RecordMany("military_import", [report.ImportId], AccessActions.Import, $"source={source};rows={batch.Rows.Count}", ct);
+        else await accessLog.RecordMany("military_import_attempt", [Guid.Empty], AccessActions.Import,
+            $"source={source};rows={batch.Rows.Count};{(report.DryRun ? "dry_run" : "confirmation_required")}", ct);
         return report;
     }
 
     // ---- Спільне ----
+
+    private async Task<HrControlRunInfoDto?> LastRun(string job, CancellationToken ct) =>
+        await db.CheckRuns.AsNoTracking().Where(r => r.Job == job && r.FinishedAt != null).OrderByDescending(r => r.StartedAt)
+            .Select(r => new HrControlRunInfoDto(r.Job, r.StartedAt, r.FinishedAt, r.Found, r.Opened, r.Closed, r.Failed, r.ErrorCode, r.Manual)).FirstOrDefaultAsync(ct);
 
     private async Task<IReadOnlyList<MilitaryRecordItemDto>> Items(IReadOnlyList<MilitaryRecord> rows, DateOnly today, CancellationToken ct)
     {

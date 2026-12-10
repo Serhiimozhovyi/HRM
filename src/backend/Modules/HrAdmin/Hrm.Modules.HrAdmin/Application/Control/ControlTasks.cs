@@ -43,7 +43,7 @@ internal static class ControlTaskFactory
 {
     public static async Task<ControlTask?> EnsureLive(
         HrAdminDbContext db, string area, string kind, string subjectKey, string permission, Guid? departmentId, Guid? personId, Guid? employmentId,
-        Guid? recordId, DateOnly today, Guid? deadlineId = null, DateOnly? dueOn = null, string? stage = null, bool raiseMilitary = false, bool onlyOnce = false,
+        Guid? recordId, DateOnly today, DateTimeOffset now, Guid? deadlineId = null, DateOnly? dueOn = null, string? stage = null, bool raiseMilitary = false, bool onlyOnce = false,
         CancellationToken ct = default)
     {
         var existing = db.ChangeTracker.Entries<ControlTask>().Any(e => e.Entity.Kind == kind && e.Entity.SubjectKey == subjectKey && (e.Entity.IsLive || onlyOnce));
@@ -53,7 +53,7 @@ internal static class ControlTaskFactory
         if (await query.AnyAsync(ct)) return null;
         var task = new ControlTask(area, kind, subjectKey, permission, departmentId, personId, employmentId, recordId, deadlineId, dueOn, today, stage);
         db.ControlTasks.Add(task);
-        db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, DateTimeOffset.UtcNow, ControlEventKinds.Opened, null));
+        db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, now, ControlEventKinds.Opened, null));
         if (raiseMilitary) task.RaiseMilitaryEvent();
         return task;
     }

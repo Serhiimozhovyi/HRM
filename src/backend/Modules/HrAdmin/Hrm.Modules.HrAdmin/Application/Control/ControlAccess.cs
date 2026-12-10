@@ -44,7 +44,7 @@ internal sealed record ControlScopes(
 /// Видимість задач і записів військового обліку: фільтрація в SQL за дозволом і областю, чужий об'єкт — 404 (не відрізняється від неіснуючого).
 /// Задача без підрозділу видима лише з областю «все».
 /// </summary>
-internal sealed class ControlAccess(HrAdminDbContext db, IDataScope scope, ICurrentUser user, IFeatureToggles toggles)
+internal sealed class ControlAccess(HrAdminDbContext db, IDataScope scope, ICurrentUser user, IFeatureToggles toggles, MilitaryGate military)
 {
     private Task<ControlScopes>? _scopes;
 
@@ -62,7 +62,7 @@ internal sealed class ControlAccess(HrAdminDbContext db, IDataScope scope, ICurr
         async Task<DepartmentScope> Of(string permission) => user.Has(permission) ? await scope.DepartmentIds(permission, ct) : DepartmentScope.None;
         var features = new ControlFeatures(
             await toggles.IsEnabled(HrControlFeatureKeys.Deadlines, ct), await toggles.IsEnabled(HrControlFeatureKeys.DataCheck, ct),
-            await toggles.IsEnabled(HrControlFeatureKeys.Military, ct), await toggles.IsEnabled(HrControlFeatureKeys.MilitarySync, ct),
+            await military.IsOn(ct), await toggles.IsEnabled(HrControlFeatureKeys.MilitarySync, ct),
             await toggles.IsEnabled(HrControlFeatureKeys.MilitaryManagerNotice, ct));
         return new ControlScopes(me, await Of(HrControlPermissionCodes.DeadlineHandle), await Of(HrControlPermissionCodes.DeadlineNotice),
             await Of(HrControlPermissionCodes.DataCheckHandle), await Of(HrControlPermissionCodes.DataCheckPay), await Of(HrControlPermissionCodes.DataCheckRun),

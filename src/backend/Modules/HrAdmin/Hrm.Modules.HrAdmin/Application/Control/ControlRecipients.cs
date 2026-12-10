@@ -17,21 +17,22 @@ internal sealed class ControlRecipients(IAccessDirectory directory)
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<Guid>>> Resolve(Deadline deadline, IReadOnlyList<string> audiences, CancellationToken ct)
     {
         var result = new Dictionary<string, IReadOnlyList<Guid>>();
-        if (deadline.DepartmentId is not { } department) return result;
+        var department = deadline.DepartmentId;
+        // Строк без підрозділу бачить лише область «все»: адресати за дозволом — користувачі з цією областю.
+        async Task<List<Guid>> ByPermission(string permission) => Ids(department is { } dep
+            ? await directory.FindUsersByPermission(permission, dep, ct)
+            : await directory.FindUsersByPermissionInAllScope(permission, ct));
         foreach (var audience in audiences)
         {
             IReadOnlyList<Guid> users = audience switch
             {
                 DeadlineAudiences.Manager => deadline.ManagerUserId is { } m ? [m] : [],
-                DeadlineAudiences.Hr when !deadline.IsMilitary => Ids(await directory.FindUsersByPermission(HrControlPermissionCodes.DeadlineHandle, department, ct)),
-                DeadlineAudiences.Cnb => Ids(await directory.FindUsersByRole(CnbRole, department, ct)),
-                DeadlineAudiences.MilitaryTask or DeadlineAudiences.MilitaryRepeat when deadline.IsMilitary =>
-                    Ids(await directory.FindUsersByPermission(HrControlPermissionCodes.MilitaryHandle, department, ct)),
-                DeadlineAudiences.MilitaryLead when deadline.IsMilitary =>
-                    Ids(await directory.FindUsersByPermission(HrControlPermissionCodes.MilitaryEscalation, department, ct)),
+                DeadlineAudiences.Hr when !deadline.IsMilitary => await ByPermission(HrControlPermissionCodes.DeadlineHandle),
+                DeadlineAudiences.Cnb when department is { } dep => Ids(await directory.FindUsersByRole(CnbRole, dep, ct)),
+                DeadlineAudiences.MilitaryTask or DeadlineAudiences.MilitaryRepeat when deadline.IsMilitary => await ByPermission(HrControlPermissionCodes.MilitaryHandle),
+                DeadlineAudiences.MilitaryLead when deadline.IsMilitary => await ByPermission(HrControlPermissionCodes.MilitaryEscalation),
                 DeadlineAudiences.MilitaryExpired when deadline.IsMilitary =>
-                    Ids(await directory.FindUsersByPermission(HrControlPermissionCodes.MilitaryHandle, department, ct))
-                        .Union(Ids(await directory.FindUsersByPermission(HrControlPermissionCodes.MilitaryEscalation, department, ct))).ToList(),
+                    (await ByPermission(HrControlPermissionCodes.MilitaryHandle)).Union(await ByPermission(HrControlPermissionCodes.MilitaryEscalation)).ToList(),
                 _ => []
             };
             if (users.Count > 0) result[audience] = users;

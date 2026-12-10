@@ -13,6 +13,11 @@ public interface IAccessDirectory
     /// </summary>
     Task<IReadOnlyList<UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Активні користувачі з дозволом <paramref name="permission"/> в області «все» (адресати об'єктів без підрозділу: їх бачить лише ця область).
+    /// </summary>
+    Task<IReadOnlyList<UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default);
+
     /// <summary>Імена й email користувачів за ідентифікаторами (відсутні в результаті пропускаються).</summary>
     Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default);
 

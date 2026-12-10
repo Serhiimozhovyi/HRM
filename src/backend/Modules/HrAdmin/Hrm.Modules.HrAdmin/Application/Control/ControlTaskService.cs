@@ -63,8 +63,7 @@ internal sealed class ControlTaskService(
     {
         var s = await access.Scopes(ct);
         var task = await Find(military, id, s, ct);
-        if (military) await accessLog.Record("military_task", task.Id, AccessActions.View, ct);
-        return await ToCard(task, s, ct);
+        return await Respond(military, task, s, ct);
     }
 
     public async Task<HrControlTaskCardDto> Claim(bool military, Guid id, uint? version, CancellationToken ct)
@@ -75,7 +74,7 @@ internal sealed class ControlTaskService(
         task.Claim(s.Me);
         db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, time.GetUtcNow(), ControlEventKinds.Claimed, s.Me));
         await Save(task, ct);
-        return await ToCard(task, s, ct);
+        return await Respond(military, task, s, ct);
     }
 
     public async Task<HrControlTaskCardDto> Stage(bool military, Guid id, string? stage, uint? version, CancellationToken ct)
@@ -84,10 +83,11 @@ internal sealed class ControlTaskService(
         if (task.Kind != ControlTaskKinds.Reservation || task.Status != ControlTaskStatuses.Open)
             throw new AppException("task_stage_not_allowed", "Етап є лише в відкритої задачі строку бронювання.", 409);
         if (stage is null || !ControlTaskStages.All.Contains(stage)) throw new AppException("bad_stage", "Невідомий етап.", 400);
+        TakeOverIfAssignedToOther(task, s.Me, time.GetUtcNow());
         task.SetStage(stage);
         db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, time.GetUtcNow(), ControlEventKinds.Staged, s.Me, stage));
         await Save(task, ct);
-        return await ToCard(task, s, ct);
+        return await Respond(military, task, s, ct);
     }
 
     public async Task<HrControlTaskCardDto> Resolve(bool military, Guid id, string? resolution, string? note, uint? version, CancellationToken ct)
@@ -98,13 +98,14 @@ internal sealed class ControlTaskService(
         resolution = string.IsNullOrWhiteSpace(resolution) && allowed.Count == 2 ? allowed[0] : resolution;
         if (resolution is null || !allowed.Contains(resolution)) throw new AppException("bad_resolution", "Резолюція недопустима для цієї задачі.", 400);
         var now = time.GetUtcNow();
+        TakeOverIfAssignedToOther(task, s.Me, now);
         task.Resolve(resolution, s.Me, now);
         if (!string.IsNullOrWhiteSpace(note)) task.SetNote(crypto.ProtectNote(task.Id, note));
         if (task.DeadlineId is { } deadlineId && await db.Deadlines.FirstOrDefaultAsync(d => d.Id == deadlineId, ct) is { IsLive: true } deadline)
             deadline.Close(DeadlineCloseReasons.Resolved);
         db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, now, ControlEventKinds.Resolved, s.Me, resolution));
         await Save(task, ct);
-        return await ToCard(task, s, ct);
+        return await Respond(military, task, s, ct);
     }
 
     public async Task<HrControlTaskCardDto> Dismiss(bool military, Guid id, string? reason, string? note, uint? version, CancellationToken ct)
@@ -114,24 +115,54 @@ internal sealed class ControlTaskService(
         if (task.Status != ControlTaskStatuses.Open) throw new AppException("task_not_open", "Задача вже закрита.", 409);
         if (reason is null || !ControlResolutions.DismissReasons.Contains(reason)) throw new AppException("bad_reason", "Вкажіть причину: correct_in_1c, not_applicable або other.", 400);
         var now = time.GetUtcNow();
+        TakeOverIfAssignedToOther(task, s.Me, now);
         task.Dismiss(reason, s.Me, now);
         if (!string.IsNullOrWhiteSpace(note)) task.SetNote(crypto.ProtectNote(task.Id, note));
         db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, now, ControlEventKinds.Dismissed, s.Me, reason));
         await Save(task, ct);
-        return await ToCard(task, s, ct);
+        return await Respond(military, task, s, ct);
     }
 
     public async Task<HrControlTaskCardDto> Reopen(bool military, Guid id, uint? version, CancellationToken ct)
     {
         var (s, task) = await Load(military, id, version, ct);
         if (task.Status is not (ControlTaskStatuses.Done or ControlTaskStatuses.Dismissed)) throw new AppException("task_not_closed", "Відкрити знову можна лише опрацьовану чи відхилену задачу.", 409);
-        task.Reopen(Kyiv.Today(time));
+        var today = Kyiv.Today(time);
+        if (task.DeadlineId is { } deadlineId)
+        {
+            // Строк, закритий резолюцією задачі, оживає разом із нею: інакше джоба не вела б задачу (дата, кроки, автозакриття). Строк, якого вже
+            // немає (ретенція) чи який закрито з іншої причини, задачу не повертає.
+            var deadline = await db.Deadlines.FirstOrDefaultAsync(d => d.Id == deadlineId, ct);
+            if (deadline is null || !(deadline.IsLive || deadline is { Status: DeadlineStatuses.Closed, ClosedReason: DeadlineCloseReasons.Resolved }))
+                throw new AppException("task_reopen_not_allowed", "Строк цієї задачі вже закрито або замінено: відкрити її знову не можна.", 409);
+            if (!deadline.IsLive) deadline.Reactivate(today);
+        }
+        task.Reopen(today);
         db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, time.GetUtcNow(), ControlEventKinds.Reopened, s.Me));
         await Save(task, ct);
-        return await ToCard(task, s, ct);
+        return await Respond(military, task, s, ct);
     }
 
     // ---- Спільне ----
+
+    /// <summary>
+    /// Дія над задачею, яку взяв інший виконавець: дозволена кожному з дозволом задачі в її області (керівник групи, підміна на час відпустки), але
+    /// задача переходить до нього, а в історії лишається подія <c>taken_over</c>.
+    /// </summary>
+    private void TakeOverIfAssignedToOther(ControlTask task, Guid me, DateTimeOffset now)
+    {
+        if (task.AssigneeUserId is not { } other || other == me) return;
+        task.Claim(me);
+        db.ControlTaskEvents.Add(new ControlTaskEvent(task.Id, now, ControlEventKinds.TakenOver, me));
+    }
+
+    /// <summary>Картка у відповідь; картка військової задачі (і після дії) пишеться в <c>audit.access_log</c>.</summary>
+    private async Task<HrControlTaskCardDto> Respond(bool military, ControlTask task, ControlScopes s, CancellationToken ct)
+    {
+        var card = await ToCard(task, s, ct);
+        if (military) await accessLog.Record("military_task", task.Id, AccessActions.View, ct);
+        return card;
+    }
 
     private async Task<ControlTask> Find(bool military, Guid id, ControlScopes s, CancellationToken ct)
     {

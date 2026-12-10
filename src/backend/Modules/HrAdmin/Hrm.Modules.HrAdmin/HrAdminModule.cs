@@ -123,6 +123,8 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<IHrControlJobs, HrControlJobs>();
         services.AddScoped<IHrControlNoticeDirectory, HrControlNoticeDirectory>();
         services.AddScoped<IFeatureGuard, MilitaryFeatureGuard>();
+        services.AddSingleton<MilitaryApproval>();
+        services.AddScoped<MilitaryGate>();
         // Заглушка реєструється лише за конфігурацією stub, а MilitaryAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.
         if (MilitarySourceSettings.Adapter(configuration) == MilitaryAdapters.Stub) services.AddScoped<IMilitarySource, StubMilitarySource>();
         services.AddHostedService<MilitaryAdapterStartupCheck>();

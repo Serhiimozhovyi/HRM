@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { MilitaryRecordItemDto, MilitaryService, MilitarySummaryDto } from 'api';
@@ -28,6 +28,9 @@ const PAGE_SIZE = 25;
   template: `
     <ui-page-header [title]="'military.title' | transloco" [subtitle]="'military.subtitle' | transloco">
       <span class="chip access" data-test="military-access"><ui-icon name="shield" [size]="12" /> {{ 'military.access' | transloco }}</span>
+      @if (lastCheckAt(); as at) {
+        <span class="mute small" data-test="military-last-check">{{ 'military.lastCheck' | transloco: { at: (at | kyivDate: true) } }}</span>
+      }
       <a *hasPermission="perms.militaryImport" uiButton variant="primary" routerLink="/military/import" data-test="military-import-link">{{ 'military.import.title' | transloco }}</a>
     </ui-page-header>
 
@@ -139,6 +142,11 @@ export class MilitaryHome implements OnInit {
   protected readonly tab = signal<Tab>('records');
   protected readonly summary = signal<MilitarySummaryDto | null>(null);
   protected readonly off = signal(false);
+  /** Остання перевірка строків бронювання (власний запуск military-deadlines; на екрані HR військових запусків немає). */
+  protected readonly lastCheckAt = computed(() => {
+    const r = this.summary()?.lastDeadlines;
+    return r?.finishedAt ?? r?.startedAt ?? null;
+  });
   protected readonly rows = signal<MilitaryRecordItemDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);

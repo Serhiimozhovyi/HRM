@@ -6,7 +6,7 @@ status: in-dev
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: []
+pr: [https://github.com/Serhiimozhovyi/HRM/pull/17]
 created: 2026-12-10
 updated: 2026-12-10
 ---
@@ -223,7 +223,7 @@ MilitaryRow(ExtRef, PersonExtRef, RegistrationStatus, ServiceStatus, Reserved, R
 | `deadline` | `id`, `area` (`employment`/`military`), `kind`, `source_ref` (стабільний ключ джерела: `org.employment:{id}:contract_end`, `org.employment:{id}:probation_end`, `org.employment_term:{id}`, `org.absence:{id}`, `hradmin.military_record:{id}`), `person_id`, `employment_id?`, `department_id?`, `due_on`, `status` (`active`, `expired`, `closed`, `superseded`), `closed_reason?` (`source_removed`, `date_changed`, `employment_ended`, `resolved`), `manager_user_id?` (знімок адресата-керівника), `created_at`, `updated_at`, `xmin`. Унікальний `(source_ref, due_on)` |
 | `deadline_step` | `deadline_id`, `threshold_days`, `status` (`sent`/`skipped`), `audiences text[]`, `recipient_user_ids uuid[]`, `at`. Унікальний `(deadline_id, threshold_days)`: ідемпотентність порогу |
 | `control_task` | `id`, `area` (`deadline`, `military`, `data`), `kind` (див. «Вхідні й задачі»), `subject_key` (`deadline:{id}`, `employment:{id}`, `person:{id}`, `military_record:{id}`, `rejection:{source}:{ext_ref}`), `deadline_id?`, `person_id?`, `employment_id?`, `military_record_id?`, `department_id?`, `permission` (хто виконує), `assignee_user_id?`, `status` (`open`, `done`, `dismissed`, `auto_closed`), `stage?` (для бронювання: `task`, `documents`, `submitted` — «задача кадровику», «документи зібрано», «подання в роботі» з прототипу), `due_on?`, `first_seen_on`, `last_seen_on`, `resolution?` (код), `note` (`[Sensitive]`, шифр, контекст `hradmin.control_task:{id}:note`), `closed_at?`, `closed_by?`, `created_at`, `xmin`. Частковий унікальний `(kind, subject_key) where status in ('open','dismissed')`: одна жива задача на знахідку. Індекси `(area, status, department_id)`, `(assignee_user_id, status)` |
-| `check_run` | `id`, `job` (`deadlines`, `military-events`, `data-check`, `military-sync`), `started_at`, `finished_at?`, `found`, `opened`, `closed`, `failed`, `error_code?`. Для шапки «нічна перевірка · <дата, час>» і моніторингу |
+| `check_run` | `id`, `job` (`deadlines`, `military-deadlines`, `military-events`, `data-check`, `data-check-military`, `military-sync`, `retention`; військові фази — окремі рядки, шапка HR читає лише `deadlines` і `data-check`), `started_at`, `finished_at?`, `found`, `opened`, `closed`, `failed`, `error_code?`. Для шапки «нічна перевірка · <дата, час>» і моніторингу |
 
 Імена й посади в таблицях HR Admin не зберігаємо: екрани беруть їх з Org за `person_id` (`IEmployeeDirectory.GetCards`,
 новий пакетний метод). Так ПІБ не дублюється в ще одній схемі.
@@ -288,7 +288,8 @@ MilitaryRow(ExtRef, PersonExtRef, RegistrationStatus, ServiceStatus, Reserved, R
    - Задача (`control_task`) ставиться на першому кроці будь-якого порогу, і лише одна на `deadline`.
    - Крок `0:expired` (лише `military`) спрацьовує, коли `daysLeft < 0`, а задача відкрита.
 4. **Подія.** Кожен записаний крок у тій самій транзакції пише в outbox `hr-deadlines.step-reached` (`DeadlineId`,
-   `Area`, `Kind`, `Threshold`, `Audiences`, `DepartmentId`, `DueOn`). Адресатів вирішує HR Admin. Їхні id лежать у
+   `Area`, `Kind`, `Threshold`, `Audiences`, `DepartmentId`, `DueOn`). Для `area = military` `Kind` і `DueOn` — `null`: дата
+   кінця бронювання — військові дані, і в outbox вона не потрапляє. Адресатів вирішує HR Admin. Їхні id лежать у
    `deadline_step.recipient_user_ids`: з них збирається список для Notifications, і за ними перевіряється доступ
    керівника до картки повідомлення.
 5. **Ідемпотентність.** Повтор джоби в той самий день нічого не робить. Так працюють унікальні
@@ -374,14 +375,16 @@ MilitaryRow(ExtRef, PersonExtRef, RegistrationStatus, ServiceStatus, Reserved, R
 
 ### Повідомлення (Notifications → HrAdmin)
 
-Події `HrAdmin.Contracts` несуть лише id, коди й дати:
+Події `HrAdmin.Contracts` несуть лише id і коди. Дати — лише для строків трудових відносин; військові події не несуть ні
+виду, ні дати: усе, що потрібно для тексту, Notifications бере через `IHrControlNoticeDirectory` у момент доставки.
 
-| Подія | Шаблони | Хто |
-|---|---|---|
-| `hr-deadlines.step-reached` (`area = employment`) | `hr-deadlines.hr`, `hr-deadlines.manager` | `deadline_step.recipient_user_ids` з поділом за аудиторією |
-| `hr-deadlines.step-reached` (`area = military`) | `hr-military.task` (60), `hr-military.repeat` (30), `hr-military.manager` (14), `hr-military.lead` (7), `hr-military.expired` (0) | Те саме |
-| `hr-control.task-opened` (`TaskId`, `Area`, `Kind`, `DepartmentId`) | `hr-data.issue` — лише ранковий дайджест: одне повідомлення на користувача й ніч з кількістю нових задач | Ті, хто має `permission` правила в області |
-| `hr-military.event` (`TaskId`, `Kind`) | `hr-military.event` | `hradmin.military.handle` в області |
+| Подія | Поля | Шаблони | Хто |
+|---|---|---|---|
+| `hr-deadlines.step-reached` (`area = employment`) | `DeadlineId`, `Area`, `Kind`, `Threshold`, `Audiences`, `DepartmentId`, `DueOn` | `hr-deadlines.hr`, `hr-deadlines.manager` | `deadline_step.recipient_user_ids` з поділом за аудиторією |
+| `hr-deadlines.step-reached` (`area = military`) | `DeadlineId`, `Area`, `Threshold`, `Audiences`, `DepartmentId`; `Kind` і `DueOn` — `null` | `hr-military.task` (60), `hr-military.repeat` (30), `hr-military.manager` (14), `hr-military.lead` (7), `hr-military.expired` (0) | Те саме |
+| `hr-control.task-opened` | `TaskId`, `Area`, `Kind`, `DepartmentId` (лише задачі `data` невійськових правил) | `hr-data.issue` — лише ранковий дайджест: одне повідомлення на користувача й ніч з кількістю нових задач | Ті, хто має `permission` правила в області; задача без підрозділу — користувачі з цим дозволом в області «все» |
+| `hr-military.event` | `TaskId` (без виду: «мобілізація» чи «демобілізація» розкриває статус служби) | `hr-military.event`, нейтральна назва з `GetTask` | `hradmin.military.handle` в області; без підрозділу — область «все» |
+| `hr-control.purged` | `TaskIds`, `DeadlineIds` | — (Notifications видаляє повідомлення й листи) | — |
 
 - Адресатів, назву підрозділу й посилання Notifications бере через новий `IHrControlNoticeDirectory.Get(deadlineId)`
   (`HrAdmin.Contracts`). Той віддає `RecipientsByAudience`, `KindName` (для `military` — «строк бронювання»),
@@ -418,7 +421,7 @@ MilitaryRow(ExtRef, PersonExtRef, RegistrationStatus, ServiceStatus, Reserved, R
 | `GET /tasks?area=deadline\|data&kind=&rule=&status=&departmentId=&mine=&cursor=` | `hradmin.deadline.handle` / `hradmin.data-check.*` за областю задачі | Задачі, keyset `(due_on, id)` |
 | `GET /tasks/{id}` | як список | Картка: суб'єкт (ПІБ, посада, підрозділ), факт знахідки (коди), історія, примітка |
 | `POST /tasks/{id}/claim` · `/resolve` `{resolution, note?}` · `/dismiss` `{reason, note?}` · `/reopen` | як список | `xmin`; чужа область — 404 |
-| `POST /data-check/run` | `hradmin.data-check.run` (`hr_admin` з областю «все») | Ставить джобу в чергу Hangfire. Не частіше ніж раз на 10 хв, інакше 429 |
+| `POST /data-check/run` | `hradmin.data-check.run` (`hr_admin` з областю «все») | Виконує перевірку в запиті (Web-хост не має Hangfire, див. «Зміни після рев'ю», п. 13). Не частіше ніж раз на 10 хв, інакше 429. Поки йде інша перевірка (нічна чи інша кнопка) — 409 `data_check_running` |
 | `GET /notices/{deadlineId}` | `hradmin.deadline.notice` | Картка для керівника (див. вище) |
 
 `/api/v1/military` (HrAdmin, `.RequireFeature("hr-military")`):
@@ -496,7 +499,9 @@ Settings, окрім порогів (значення за замовчуван�
   первинний облік (форма П-2) веде 1С. Видалення пише `audit` (факт, без значень).
 - `military_change` старші за `change-retention-days` видаляються. `military_import` — через `import-retention-days`.
 - `control_task` закриті понад `task-retention-days` тому видаляються. `deadline` закриті, прострочені й замінені понад
-  `deadline-retention-days` тому видаляються разом з `deadline_step`. `check_run` — через `run-retention-days`.
+  `deadline-retention-days` тому видаляються разом з `deadline_step`, якщо в них немає живої задачі (відкритої чи «не
+  помилка»). Закриті задачі строку ретенція строків не чіпає: їх видаляє лише ретенція задач. `check_run` — через
+  `run-retention-days`.
 - `org.import_rejection` живе до наступного імпорту джерела, `org.employment_term` — як копія Org.
 - Подія `hr-control.purged` (`TaskIds`) дозволяє Notifications видалити inbox і outbox цих задач. Інакше лист і
   повідомлення в застосунку пережили б саму задачу.
@@ -578,6 +583,8 @@ Local і CI. Міграції лише додають:
 - **Access**: ролі `military_clerk`, `military_lead`, дозволи з таблиці.
 - **Settings**: тогли (вимкнено) і налаштування.
 - **Notifications**: шаблони `hr-deadlines.*`, `hr-military.*`, `hr-data.issue`.
+- **Audit** `AccessLogDetails` (після рев'ю): необов'язкова колонка `audit.access_log.details` (до 500 символів, коди фільтра
+  й кількість, без персональних даних).
 
 Контракти лише розширюються: `IEmploymentFacts` (новий), `IEmployeeDirectory.FindPersonsByExtRef` і `GetCards`,
 `IHrControlNoticeDirectory`, події `hr-deadlines.step-reached`, `hr-control.task-opened`, `hr-military.event`,
@@ -596,6 +603,28 @@ Local і CI. Міграції лише додають:
 **Відкат** — вимкнути тогли. Строки, кроки й задачі лишаються. Після ввімкнення джоба продовжить без дублів, бо
 ідемпотентна. Пропущені пороги наздожене одним кроком. Цей PR несе юридичний замок, тому `hr-military` на
 PredProd/Prod не вмикається, доки немає відповіді на Q-06.
+
+## Зміни після рев'ю
+
+Рев'ю зрізу 2026-12-10 (гілка `feat/hrm-hr-events`). Що змінено в коді й у цьому документі:
+
+| № | Знахідка | Що зроблено | Перевірка |
+|---|---|---|---|
+| 1 | Кількості військового обліку потрапляли в шапку `/hr-control/summary`: фаза бронювання писала `check_run` з кодом `deadlines`, а нічна перевірка додавала військові правила до підсумку `data-check` | Окремі коди `military-deadlines` і `data-check-military`. Шапка HR читає лише `deadlines` і `data-check`. `/military/summary` отримав `lastDeadlines` і `lastDataCheck` зі своїх рядків, екран «Військовий облік» показує «строки бронювання перевірено · <дата>» | Інтеграційний тест `Military_runs_get_their_own_rows_and_the_hr_summary_shows_only_hr_runs`, спек фронтенду |
+| 2 | Події несли військові значення: `DueOn` кроку бронювання й `Kind` події `hr-military.event` | `HrMilitaryEvent(TaskId)` без виду. `HrDeadlineStepReached` для `military` — `Kind = null`, `DueOn = null`. Обробники й так беруть дані з `IHrControlNoticeDirectory`. Таблицю подій у «Повідомленнях» виправлено | Тест перевіряє, що payload outbox з id строку не містить дати `reserved_until`, а payload задачі — `mobiliz`/`demobiliz` |
+| 3 | Ретенція видаляла строки разом із відкритими задачами. Строк, що минув понад 7 днів тому, ніхто не звіряв, тож його задача висіла відкритою | Ретенція строків пропускає строки з живою задачею і задач не видаляє (це робить ретенція задач, 1095 днів). Звірка живих строків `employment` тепер без нижньої межі: строк закривається, коли трудові відносини закінчились чи строк зник із джерела. Якщо ж джерело досі показує прострочену дату, задача лишається відкритою як прострочена | Тести `Deadline_retention_keeps_a_deadline_with_a_live_task…`, `Employment_term_ends_…` (крок «строк минув понад 7 днів, відносини закінчились») |
+| 4 | Правило `demobilized-return` дублювало задачу `military.demobilized` з імпорту | Правило пропускає записи, для яких є задача `military.demobilized` у будь-якому стані | Юніт-тест `Demobilized_return_skips_records_that_already_have_an_import_demobilization_task` |
+| 5 | «Відкрити знову» задачі строку лишало строк закритим (`resolved`), і джоба задачу більше не вела | Повторне відкриття оживляє строк (`active` або `expired`, якщо дата минула). Строк видалено ретенцією чи закрито з іншої причини — 409 `task_reopen_not_allowed` | Тести: опрацювати → відкрити знову → строк `active`, повтор джоби не дублює задачу й крок; без строку — 409 |
+| 6 | Імпорт писав `access_log` з дією `view` і посилався на id імпорту, якого після пробного запуску чи 409 немає. Журнал імпортів не перевіряв область і не писав журнал доступу | Нова дія `import` в `AccessActions` (обмеження `check` на `action` в `audit.access_log` немає, тож міграція потрібна лише для `details`, див. п. 8). Застосований імпорт — `military_import` з id імпорту. Пробний запуск і масове зняття без підтвердження — `military_import_attempt` з нульовим UUID і причиною в `details` (`dry_run` / `confirmation_required`), бо `entity_id` не може бути `null`. `GET /imports` — лише з областю «все» (як сам імпорт), перегляд пишеться в `access_log` | Тести `Import_xlsx_and_json_…`, `A_mass_removal_needs_confirmation_…` |
+| 7 | Конфлікт унікальності мовчки губив правило; кнопка й нічна джоба могли йти паралельно | Конфлікт — одна повторна спроба з чистим scope, друга невдача рахується в `failed`. Перевірка йде під session-level advisory lock (`pg_try_advisory_lock(hashtext('hradmin.data-check'))`): нічний тік, коли блокування зайняте, пропускається, кнопка відповідає 409 `data_check_running` | Тест `The_manual_and_the_nightly_data_check_never_run_at_the_same_time` |
+| 8 | Дії над військовою задачею повертали повну картку без запису в `access_log`. Запис списку мав `entity_id` користувача, без фільтра й кількості | `claim`, `stage`, `resolve`, `reopen` військової задачі пишуть `military_task`. Списки (`military_record_list`, `military_change_list`) пишуть рядок на кожен показаний запис (`entity_id` — запис), а якщо список порожній, то один рядок з нульовим UUID. У новій колонці `audit.access_log.details` (міграція Audit `AccessLogDetails`, `IAccessLog.RecordMany(…, details)`) лежать коди фільтра й кількість. Пошуковий текст не пишемо, бо це ПІБ: лише `q=set`. Плитки — `military_summary` з нульовим UUID | Тест `Every_military_view_goes_to_the_access_log` рахує записи за `entity_type`, користувачем і своїми записами. Питання Q-98 |
+| 9 | Юридичний замок перевірявся лише під час увімкнення тоглу | `MilitaryApproval` (раз на процес) і `MilitaryGate`: поза Local, CI і Testing без `HrAdmin:Military:Approval` військовий облік поводиться як вимкнений тогол. Ендпоінти `/military/*` відповідають 404, вхідні порожні, джоби й `IHrControlNoticeDirectory` нічого не роблять. Раз на процес у журнал іде попередження без даних | Тест `Without_the_legal_approval_outside_test_environments_the_military_module_behaves_as_disabled` |
+| 10 | Задачі й строки без підрозділу нікого не повідомляли | Новий `IAccessDirectory.FindUsersByPermissionInAllScope`: адресати — користувачі з дозволом в області «все» (лише вони бачать такі задачі). Те саме для дайджесту й кроків строку. Аудиторія `cnb` без підрозділу пропускається | Тест `A_data_task_without_a_department_notifies_users_with_the_all_scope` |
+| 11 | Строк, дата якого переїхала за вікно порогів, закривався як `source_removed` | Звірка дивиться на джерело на 10 років уперед. Якщо строк є з іншою датою, він `superseded` (`date_changed`), а задача закривається з `date_changed` | Тест `Employment_term_ends_…` (+200 днів) |
+| 12 | Тести: `>= 0` перед ретенцією; лічильник `access_log` за префіксом без прив'язки до своїх записів | Ретенція: повідомлення є до видалення (`> 0`) і зникають після. Додано шлях «звільнився 91 день тому». Журнал доступу перевіряється за `entity_type`, користувачем і `entity_id` | Ті самі тести |
+| 13 | `EnsureLive` брав `DateTimeOffset.UtcNow`. Дію над чужою взятою задачею міг виконати будь-хто без сліду. Кнопка «Перевірити зараз» виконується в HTTP-запиті | Час — через `TimeProvider`. Етап, «Опрацьовано» й «Не помилка» над задачею, яку взяв інший, дозволені тому, хто має дозвіл задачі в її області: задача переходить до нього, в історії лишається `taken_over` (Q-97). «Взяти» чужу задачу — як і раніше 409. Перевірка кнопкою лишається синхронною: Web-хост не має Hangfire. Взаємовиключність дає п. 7, частоту обмежує 429. Відхід від TDD, де було «ставить джобу в чергу» | Тест взяття й опрацювання задачі іншим працівником столу |
+
+Нові відкриті питання: Q-97 (хто може опрацювати задачу, взяту колегою), Q-98 (деталізація журналу доступу до списків).
 
 ## Перевірка
 
@@ -662,7 +691,11 @@ PredProd/Prod не вмикається, доки немає відповіді 
    визначений строк) і чи ставити задачу всім новоприйнятим без статі й віку (Q-62).
 8. **Q-96.** Вихід з декрету й демобілізація: що саме оформлює кадровик і чи достатньо ручної позначки до появи
    кадрових подій (`hr_event`).
-9. Пов'язані: Q-06 (вимоги до військового обліку — блокує ввімкнення `hr-military` поза Local), Q-11, Q-33, Q-37,
+9. **Q-97.** Хто може опрацювати задачу, яку взяв колега: будь-хто з дозволом в області (зараз, з подією `taken_over`)
+   чи лише керівник групи.
+10. **Q-98.** Чи достатньо журналу доступу до списків військового обліку з рядком на кожен показаний запис і кодами
+    фільтра без пошукового тексту.
+11. Пов'язані: Q-06 (вимоги до військового обліку — блокує ввімкнення `hr-military` поза Local), Q-11, Q-33, Q-37,
    Q-38, Q-55, Q-59, Q-61, Q-62.
 
 **Технічні ризики.**

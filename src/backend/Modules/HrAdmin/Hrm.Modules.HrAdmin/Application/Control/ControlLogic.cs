@@ -190,8 +190,13 @@ public static class DataRules
         records.Where(r => r.Reserved && r.ReservedUntil is { } until && until < today.AddDays(-graceDays) && !recordsWithOpenTask.Contains(r.RecordId))
             .Select(r => Of(ReservationExpired, $"military_record:{r.RecordId}", r.DepartmentId, r.PersonId, null, r.RecordId, r.ReservedUntil));
 
-    /// <summary>Демобілізація в межах вікна, особа активна: задача повернення. Ключ — запис (задачу <c>military.demobilized</c> з імпорту не дублює).</summary>
-    public static IEnumerable<Finding> CheckDemobilizedReturn(IEnumerable<MilitaryFact> records, DateOnly today, int lookbackDays, IReadOnlySet<Guid> activePersons) =>
-        records.Where(r => r.DemobilizedOn is { } d && d >= today.AddDays(-lookbackDays) && d <= today && activePersons.Contains(r.PersonId))
+    /// <summary>
+    /// Демобілізація в межах вікна, особа активна: задача повернення. Записи, для яких імпорт уже поставив задачу <c>military.demobilized</c>
+    /// (<paramref name="recordsWithImportTask"/>, будь-який стан), пропускаються: одна подія — одна задача.
+    /// </summary>
+    public static IEnumerable<Finding> CheckDemobilizedReturn(
+        IEnumerable<MilitaryFact> records, DateOnly today, int lookbackDays, IReadOnlySet<Guid> activePersons, IReadOnlySet<Guid> recordsWithImportTask) =>
+        records.Where(r => r.DemobilizedOn is { } d && d >= today.AddDays(-lookbackDays) && d <= today && activePersons.Contains(r.PersonId)
+                           && !recordsWithImportTask.Contains(r.RecordId))
             .Select(r => Of(DemobilizedReturn, $"military_record:{r.RecordId}", r.DepartmentId, r.PersonId, null, r.RecordId));
 }

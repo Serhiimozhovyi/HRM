@@ -18,7 +18,8 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// У логах лише id, коди й кількості.
 /// </summary>
 internal sealed class DeadlineJobs(
-    HrAdminDbContext db, IEmploymentFacts facts, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, TimeProvider time, ILogger<DeadlineJobs> logger)
+    HrAdminDbContext db, IEmploymentFacts facts, IServiceScopeFactory scopes, IFeatureToggles toggles, MilitaryGate military, ISettings settings, TimeProvider time,
+    ILogger<DeadlineJobs> logger)
 {
     private const int Batch = 200;
 
@@ -26,7 +27,7 @@ internal sealed class DeadlineJobs(
     {
         var total = 0;
         var deadlinesOn = await toggles.IsEnabled(HrControlFeatureKeys.Deadlines, ct);
-        var militaryOn = await toggles.IsEnabled(HrControlFeatureKeys.Military, ct);
+        var militaryOn = await military.IsOn(ct);
         var dataOn = await toggles.IsEnabled(HrControlFeatureKeys.DataCheck, ct);
         if (!deadlinesOn && !militaryOn && !dataOn) return 0;
         var today = Kyiv.Today(time);
@@ -35,7 +36,7 @@ internal sealed class DeadlineJobs(
         if (deadlinesOn) total += await Phase(CheckJobs.Deadlines, cfg, c => Employment(today, cfg, c), ct);
         if (militaryOn)
         {
-            total += await Phase(CheckJobs.Deadlines, cfg, c => Reservations(today, cfg, c), ct);
+            total += await Phase(CheckJobs.MilitaryDeadlines, cfg, c => Reservations(today, cfg, c), ct);
             total += await Phase(CheckJobs.MilitaryEvents, cfg, c => MilitaryEvents(today, c), ct);
         }
         if (dataOn) total += await Digest(ct);
@@ -61,10 +62,14 @@ internal sealed class DeadlineJobs(
 
     // ---- Строки трудових відносин ----
 
+    /// <summary>Як далеко вперед дивимось, звіряючи живі строки з джерелом (дата могла переїхати за вікно порогів).</summary>
+    private const int ReconcileYearsAhead = 10;
+
     private async Task<(int, int, int, int)> Employment(DateOnly today, ControlConfig cfg, CancellationToken ct)
     {
-        var ends = (await facts.ListTermEnds(today.AddDays(-ControlConfig.MilitaryWindowBack), today.AddDays(cfg.MaxThreshold), today, ct))
-            .Where(e => !cfg.DisabledKinds.Contains(e.Kind)).ToList();
+        var low = today.AddDays(-ControlConfig.MilitaryWindowBack);
+        var high = today.AddDays(cfg.MaxThreshold);
+        var ends = (await facts.ListTermEnds(low, high, today, ct)).Where(e => !cfg.DisabledKinds.Contains(e.Kind)).ToList();
         int opened = 0, closed = 0, failed = 0;
         foreach (var end in ends)
         {
@@ -72,16 +77,25 @@ internal sealed class DeadlineJobs(
             opened += done;
             if (!ok) failed++;
         }
-        var present = ends.Select(e => e.SourceRef).ToHashSet(StringComparer.Ordinal);
-        var low = today.AddDays(-ControlConfig.MilitaryWindowBack);
-        var high = today.AddDays(cfg.MaxThreshold);
+
+        // Звірка всіх живих строків з джерелом, без нижньої межі: строк, що минув понад 7 днів тому, теж закривається, коли трудові відносини
+        // закінчились чи строк зник із джерела (інакше його задача висіла б відкритою назавжди). Строк, дата якого переїхала за вікно порогів,
+        // замінюється (date_changed), а не закривається як «джерело зникло».
+        var oldest = await db.Deadlines.AsNoTracking()
+            .Where(d => d.Area == DeadlineAreas.Employment && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired))
+            .MinAsync(d => (DateOnly?)d.DueOn, ct);
+        if (oldest is not { } from) return (ends.Count, opened, closed, failed);
+        var source = (await facts.ListTermEnds(from < low ? from : low, today.AddYears(ReconcileYearsAhead), today, ct))
+            .Where(e => !cfg.DisabledKinds.Contains(e.Kind)).ToList();
+        var keys = source.Select(e => (e.SourceRef, e.DueOn)).ToHashSet();
+        var refs = source.Select(e => e.SourceRef).ToHashSet(StringComparer.Ordinal);
         await foreach (var page in Pages(after => db.Deadlines.AsNoTracking()
-                           .Where(d => d.Id.CompareTo(after) > 0 && d.Area == DeadlineAreas.Employment && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired)
-                                       && d.DueOn >= low && d.DueOn <= high)
-                           .OrderBy(d => d.Id).Select(d => new IdRef(d.Id, d.SourceRef)).Take(Batch).ToListAsync(ct), ct))
-            foreach (var row in page.Where(p => !present.Contains(p.Key)))
+                           .Where(d => d.Id.CompareTo(after) > 0 && d.Area == DeadlineAreas.Employment && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired))
+                           .OrderBy(d => d.Id).Select(d => new IdRef(d.Id, d.SourceRef, d.DueOn)).Take(Batch).ToListAsync(ct), ct))
+            foreach (var row in page.Where(p => !keys.Contains((p.Key, p.DueOn))))
             {
-                var (done, ok) = await Each(w => w.CloseMissing(row.Id, today, ct), row.Key);
+                var moved = refs.Contains(row.Key);
+                var (done, ok) = await Each(w => w.CloseMissing(row.Id, today, moved, ct), row.Key);
                 closed += done;
                 if (!ok) failed++;
             }
@@ -166,14 +180,14 @@ internal sealed class DeadlineJobs(
         var now = time.GetUtcNow();
         foreach (var task in tasks)
         {
-            if (!task.IsMilitary && task.DepartmentId is not null) task.RaiseOpened();
+            if (!task.IsMilitary) task.RaiseOpened();   // без підрозділу — адресати з областю «все»
             task.MarkNotified(now);
         }
         await db.SaveChangesAsync(ct);
         return tasks.Count;
     }
 
-    private sealed record IdRef(Guid Id, string Key);
+    private sealed record IdRef(Guid Id, string Key, DateOnly DueOn = default);
 
     private static async IAsyncEnumerable<List<IdRef>> Pages(Func<Guid, Task<List<IdRef>>> page, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -263,10 +277,18 @@ internal sealed class DeadlineWorker(
         return null;
     }
 
-    public async Task<int> CloseMissing(Guid deadlineId, DateOnly today, CancellationToken ct)
+    /// <param name="moved">Джерело ще має цей строк, але з іншою датою (поза вікном): замінюємо, а не закриваємо.</param>
+    public async Task<int> CloseMissing(Guid deadlineId, DateOnly today, bool moved, CancellationToken ct)
     {
         var d = await db.Deadlines.FirstOrDefaultAsync(x => x.Id == deadlineId && (x.Status == DeadlineStatuses.Active || x.Status == DeadlineStatuses.Expired), ct);
         if (d is null) return 0;
+        if (moved)
+        {
+            d.Supersede();
+            await CloseTask(d.Id, ControlResolutions.DateChanged, ct);
+            await db.SaveChangesAsync(ct);
+            return 1;
+        }
         var ended = d.EmploymentId is { } employment && await people.GetEmployment(employment, ct) is { EndDate: { } end } && end < today;
         d.Close(ended ? DeadlineCloseReasons.EmploymentEnded : DeadlineCloseReasons.SourceRemoved);
         await CloseTask(d.Id, ended ? ControlResolutions.EmploymentEnded : ControlResolutions.SourceRemoved, ct);
@@ -410,7 +432,7 @@ internal sealed class DeadlineWorker(
     {
         if (await db.MilitaryRecords.AnyAsync(r => r.PersonId == hire.PersonId && r.RemovedFromSourceAt == null, ct)) return 0;
         var task = await ControlTaskFactory.EnsureLive(db, ControlAreas.Military, ControlTaskKinds.MilitaryNewHire, $"employment:{hire.EmploymentId}",
-            HrControlPermissionCodes.MilitaryHandle, hire.DepartmentId, hire.PersonId, hire.EmploymentId, null, today, raiseMilitary: true, onlyOnce: true, ct: ct);
+            HrControlPermissionCodes.MilitaryHandle, hire.DepartmentId, hire.PersonId, hire.EmploymentId, null, today, time.GetUtcNow(), raiseMilitary: true, onlyOnce: true, ct: ct);
         if (task is null) return 0;
         await Save(ct);
         return 1;
@@ -421,7 +443,7 @@ internal sealed class DeadlineWorker(
         var record = await db.MilitaryRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Id == recordId, ct);
         if (record is null) return 0;
         var task = await ControlTaskFactory.EnsureLive(db, ControlAreas.Military, ControlTaskKinds.MilitaryDismissed, $"military_record:{recordId}",
-            HrControlPermissionCodes.MilitaryHandle, record.DepartmentId, record.PersonId, null, recordId, today, raiseMilitary: true, onlyOnce: true, ct: ct);
+            HrControlPermissionCodes.MilitaryHandle, record.DepartmentId, record.PersonId, null, recordId, today, time.GetUtcNow(), raiseMilitary: true, onlyOnce: true, ct: ct);
         if (task is null) return 0;
         await Save(ct);
         return 1;

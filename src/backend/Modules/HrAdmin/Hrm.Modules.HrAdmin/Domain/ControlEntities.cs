@@ -248,12 +248,22 @@ public sealed class Deadline : Entity
 
     public void Expire() => Status = DeadlineStatuses.Expired;
 
+    /// <summary>Задачу строку відкрили знову: строк, закритий резолюцією, знову живий (прострочений, якщо дата минула), щоб джоба вела його далі.</summary>
+    public void Reactivate(DateOnly today)
+    {
+        Status = DueOn < today ? DeadlineStatuses.Expired : DeadlineStatuses.Active;
+        ClosedReason = null;
+    }
+
     /// <summary>Записує крок і подію <c>hr-deadlines.step-reached</c> (одна транзакція з кроком).</summary>
     public DeadlineStep AddStep(int threshold, string status, IReadOnlyList<string> audiences, IReadOnlyList<Guid> recipientIds, string recipientsJson, DateTimeOffset at)
     {
         var step = new DeadlineStep(Id, threshold, status, audiences.ToArray(), recipientIds.ToArray(), recipientsJson, at);
         if (status == DeadlineStepStatuses.Sent && audiences.Count > 0)
-            Raise(new HrDeadlineStepReached(Id, Area, Kind, threshold, audiences, DepartmentId, DueOn));
+            // Військовий строк: у outbox лише id, поріг і коди адресатів (дата кінця бронювання — військові дані).
+            Raise(IsMilitary
+                ? new HrDeadlineStepReached(Id, Area, null, threshold, audiences, DepartmentId, null)
+                : new HrDeadlineStepReached(Id, Area, Kind, threshold, audiences, DepartmentId, DueOn));
         return step;
     }
 }
@@ -342,6 +352,9 @@ public static class ControlEventKinds
     public const string Reopened = "reopened";
     public const string ReopenedByCheck = "reopened_by_check";
     public const string AutoClosed = "auto_closed";
+
+    /// <summary>Дію над задачею, яку взяв інший виконавець, виконав інший користувач з тим самим дозволом в області: задача переходить до нього.</summary>
+    public const string TakenOver = "taken_over";
 }
 
 /// <summary>
@@ -402,7 +415,7 @@ public sealed class ControlTask : Entity
     public bool IsLive => Status is ControlTaskStatuses.Open or ControlTaskStatuses.Dismissed;
 
     public void RaiseOpened() => Raise(new HrControlTaskOpened(Id, Area, Kind, DepartmentId));
-    public void RaiseMilitaryEvent() => Raise(new HrMilitaryEvent(Id, Kind));
+    public void RaiseMilitaryEvent() => Raise(new HrMilitaryEvent(Id));
 
     public void MarkNotified(DateTimeOffset at) => NotifiedAt = at;
 
@@ -476,11 +489,17 @@ public sealed class ControlTaskEvent : Entity
     }
 }
 
+/// <summary>
+/// Коди запусків у <c>check_run</c>. Військові фази пишуть окремі рядки (<c>military-*</c>, <c>data-check-military</c>): екран HR читає лише
+/// невійськові, щоб кількості знахідок військового обліку не потрапляли до <c>hr_admin</c>.
+/// </summary>
 public static class CheckJobs
 {
     public const string Deadlines = "deadlines";
+    public const string MilitaryDeadlines = "military-deadlines";
     public const string MilitaryEvents = "military-events";
     public const string DataCheck = "data-check";
+    public const string DataCheckMilitary = "data-check-military";
     public const string MilitarySync = "military-sync";
     public const string Retention = "retention";
 }

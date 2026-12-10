@@ -198,7 +198,7 @@ internal sealed class MilitaryBatchApplier(
     private async Task<int> Event(string kind, MilitaryRecord record, DateOnly today, CancellationToken ct)
     {
         var task = await ControlTaskFactory.EnsureLive(db, ControlAreas.Military, kind, $"military_record:{record.Id}", HrControlPermissionCodes.MilitaryHandle,
-            record.DepartmentId, record.PersonId, null, record.Id, today, raiseMilitary: true, ct: ct);
+            record.DepartmentId, record.PersonId, null, record.Id, today, time.GetUtcNow(), raiseMilitary: true, ct: ct);
         return task is null ? 0 : 1;
     }
 

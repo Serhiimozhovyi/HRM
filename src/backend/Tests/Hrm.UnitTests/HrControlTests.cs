@@ -248,8 +248,19 @@ public class DataRulesTests
         var recent = Mil(service: "demobilized", demobilized: Today.AddDays(-30).ToString("yyyy-MM-dd"));
         var old = Mil(service: "demobilized", demobilized: Today.AddDays(-31).ToString("yyyy-MM-dd"));
         var active = new HashSet<Guid> { recent.PersonId, old.PersonId };
-        DataRules.CheckDemobilizedReturn([recent, old], Today, 30, active).Single().SubjectKey.ShouldBe($"military_record:{recent.RecordId}");
-        DataRules.CheckDemobilizedReturn([recent], Today, 30, new HashSet<Guid>()).ShouldBeEmpty();
+        var none = new HashSet<Guid>();
+        DataRules.CheckDemobilizedReturn([recent, old], Today, 30, active, none).Single().SubjectKey.ShouldBe($"military_record:{recent.RecordId}");
+        DataRules.CheckDemobilizedReturn([recent], Today, 30, new HashSet<Guid>(), none).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Demobilized_return_skips_records_that_already_have_an_import_demobilization_task()
+    {
+        var recent = Mil(service: "demobilized", demobilized: Today.AddDays(-3).ToString("yyyy-MM-dd"));
+        var other = Mil(service: "demobilized", demobilized: Today.AddDays(-3).ToString("yyyy-MM-dd"));
+        var active = new HashSet<Guid> { recent.PersonId, other.PersonId };
+        DataRules.CheckDemobilizedReturn([recent, other], Today, 30, active, new HashSet<Guid> { recent.RecordId })
+            .Single().MilitaryRecordId.ShouldBe(other.RecordId);
     }
 
     [Fact]

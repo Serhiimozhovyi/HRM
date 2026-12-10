@@ -77,6 +77,13 @@ internal static class ControlEndpoints
     private static void MapMilitary(IEndpointRouteBuilder api)
     {
         var g = api.MapGroup("/military").WithTags("Military").RequireFeature(HrControlFeatureKeys.Military);
+        // Юридичний замок під час роботи (ADR-0017): без висновку юриста поза Local, CI і Testing — як вимкнений тогол.
+        g.AddEndpointFilter(async (ctx, next) =>
+        {
+            if (!await ctx.HttpContext.RequestServices.GetRequiredService<MilitaryGate>().IsOn(ctx.HttpContext.RequestAborted))
+                throw new NotFoundException("feature_disabled", "Функцію вимкнено.");
+            return await next(ctx);
+        });
         NoStore(g);
 
         g.MapGet("/summary", (MilitaryViews v, CancellationToken ct) => v.Summary(ct))

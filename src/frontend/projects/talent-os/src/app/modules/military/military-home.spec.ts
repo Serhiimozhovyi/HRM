@@ -29,6 +29,7 @@ describe('MilitaryHome', () => {
     await fixture.whenStable();
     expect(el.querySelector('[data-test="military-access"]')?.textContent).toContain('військово-обліковий стіл');
     expect(el.querySelector('[data-test="tile-liable"]')?.textContent).toContain('12');
+    expect(el.querySelector('[data-test="military-last-check"]')?.textContent).toContain('строки бронювання перевірено · 10.12.2026');
     expect(el.querySelector('[data-test="tile-reserved"]')?.textContent).toContain('50 %');
     expect(el.querySelector('[data-test="tile-due"]')?.textContent).toContain('3');
     expect(el.querySelector('[data-test="military-import-link"]')).not.toBeNull();

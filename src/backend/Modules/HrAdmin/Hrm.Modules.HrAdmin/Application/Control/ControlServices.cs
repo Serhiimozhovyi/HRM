@@ -39,14 +39,20 @@ internal sealed class RetentionJobs(
             await db.SaveChangesAsync(ct);
         }
 
-        // Строки: закриті, прострочені й замінені понад deadline-retention-days тому (за датою строку).
+        // Строки: закриті, прострочені й замінені понад deadline-retention-days тому (за датою строку). Строк із живою задачею (відкрита чи «не
+        // помилка») лишається: його задачу ще ведуть. Закриті задачі строку видаляє лише ретенція задач (task-retention-days), не ця.
         var deadlineCutoff = today.AddDays(-await settings.Get(HrControlSettings.DeadlineRetentionDays, HrControlSettings.DefaultDeadlineRetentionDays, ct));
+        var afterDeadline = Guid.Empty;
         while (true)
         {
             db.ChangeTracker.Clear();
-            var deadlines = await db.Deadlines.Where(d => d.Status != DeadlineStatuses.Active && d.DueOn < deadlineCutoff).OrderBy(d => d.Id).Take(Batch).ToListAsync(ct);
+            var cursor = afterDeadline;
+            var deadlines = await db.Deadlines.Where(d => d.Id.CompareTo(cursor) > 0 && d.Status != DeadlineStatuses.Active && d.DueOn < deadlineCutoff
+                                                          && !db.ControlTasks.Any(t => t.DeadlineId == d.Id && (t.Status == ControlTaskStatuses.Open || t.Status == ControlTaskStatuses.Dismissed)))
+                .OrderBy(d => d.Id).Take(Batch).ToListAsync(ct);
             if (deadlines.Count == 0) break;
-            await RemoveDeadlines(deadlines, taskIds, ct);
+            afterDeadline = deadlines[^1].Id;
+            await RemoveDeadlines(deadlines, ct);
             deadlineIds.AddRange(deadlines.Select(d => d.Id));
             removed += deadlines.Count;
             await db.SaveChangesAsync(ct);
@@ -82,7 +88,7 @@ internal sealed class RetentionJobs(
             taskIds.AddRange(tasks.Select(t => t.Id));
             var refs = ids.Select(i => $"hradmin.military_record:{i}").ToList();
             var deadlines = await db.Deadlines.Where(d => refs.Contains(d.SourceRef)).ToListAsync(ct);
-            await RemoveDeadlines(deadlines, taskIds, ct);
+            await RemoveDeadlines(deadlines, ct);
             deadlineIds.AddRange(deadlines.Select(d => d.Id));
             db.MilitaryRecords.RemoveRange(records);
             removed += records.Count;
@@ -117,13 +123,11 @@ internal sealed class RetentionJobs(
         db.ControlTasks.RemoveRange(tasks.Where(t => db.Entry(t).State != EntityState.Deleted));
     }
 
-    private async Task RemoveDeadlines(List<Deadline> deadlines, List<Guid> taskIds, CancellationToken ct)
+    /// <summary>Строки разом із кроками. Задачі не чіпає: закриту задачу без строку видалить ретенція задач (зв'язку FK немає, картка це витримує).</summary>
+    private async Task RemoveDeadlines(List<Deadline> deadlines, CancellationToken ct)
     {
         var ids = deadlines.Select(d => d.Id).ToList();
         db.DeadlineSteps.RemoveRange(await db.DeadlineSteps.Where(s => ids.Contains(s.DeadlineId)).ToListAsync(ct));
-        var tasks = await db.ControlTasks.Where(t => t.DeadlineId != null && ids.Contains(t.DeadlineId.Value)).ToListAsync(ct);
-        await RemoveTasks(tasks.Where(t => db.Entry(t).State != EntityState.Deleted).ToList(), ct);
-        taskIds.AddRange(tasks.Select(t => t.Id));
         db.Deadlines.RemoveRange(deadlines);
     }
 
@@ -144,11 +148,11 @@ internal sealed class RetentionJobs(
 
 /// <summary>Синхронізація військового обліку через адаптер з конфігурації (джоба <c>hr-military-sync</c>).</summary>
 internal sealed class MilitarySyncJob(
-    MilitaryBatchApplier applier, IEnumerable<IMilitarySource> sources, HrAdminDbContext db, IFeatureToggles toggles, TimeProvider time, ILogger<MilitarySyncJob> logger)
+    MilitaryBatchApplier applier, IEnumerable<IMilitarySource> sources, HrAdminDbContext db, IFeatureToggles toggles, MilitaryGate military, TimeProvider time, ILogger<MilitarySyncJob> logger)
 {
     public async Task<int> Run(CancellationToken ct)
     {
-        if (!await toggles.IsEnabled(HrControlFeatureKeys.Military, ct) || !await toggles.IsEnabled(HrControlFeatureKeys.MilitarySync, ct)) return 0;
+        if (!await military.IsOn(ct) || !await toggles.IsEnabled(HrControlFeatureKeys.MilitarySync, ct)) return 0;
         var source = sources.FirstOrDefault();
         if (source is null) return 0;
         var run = new CheckRun(CheckJobs.MilitarySync, time.GetUtcNow(), false);
@@ -181,12 +185,17 @@ internal sealed class HrControlJobs(DeadlineJobs deadlines, DataCheckJobs dataCh
     public Task<int> RunRetention(CancellationToken ct = default) => retention.Run(ct);
 }
 
-/// <summary>Дані кроку й задачі для Notifications (id, коди, дати; без ПІБ, статусу й реквізитів).</summary>
-internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentFacts facts, IAccessDirectory directory, TimeProvider time) : IHrControlNoticeDirectory
+/// <summary>
+/// Дані кроку й задачі для Notifications (id, коди, дати; без ПІБ, статусу й реквізитів). Військовий облік без юридичного дозволу
+/// (<see cref="MilitaryGate"/>) — як вимкнений: даних для повідомлень немає.
+/// </summary>
+internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentFacts facts, IAccessDirectory directory, MilitaryGate military, TimeProvider time)
+    : IHrControlNoticeDirectory
 {
     public async Task<HrControlStepNotice?> GetStep(Guid deadlineId, int threshold, CancellationToken ct = default)
     {
         var d = await db.Deadlines.AsNoTracking().FirstOrDefaultAsync(x => x.Id == deadlineId, ct);
+        if (d is { IsMilitary: true } && !await military.IsOn(ct)) return null;
         var step = await db.DeadlineSteps.AsNoTracking().FirstOrDefaultAsync(s => s.DeadlineId == deadlineId && s.ThresholdDays == threshold, ct);
         if (d is null || step is null) return null;
         var recipients = ControlRecipients.FromJson(step.Recipients);
@@ -203,8 +212,11 @@ internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentF
     public async Task<HrControlTaskNotice?> GetTask(Guid taskId, CancellationToken ct = default)
     {
         var t = await db.ControlTasks.AsNoTracking().FirstOrDefaultAsync(x => x.Id == taskId, ct);
-        if (t is null) return null;
-        var recipients = t.DepartmentId is { } dep ? (await directory.FindUsersByPermission(t.Permission, dep, ct)).Select(u => u.UserId).Distinct().ToList() : [];
+        if (t is null || (t.IsMilitary && !await military.IsOn(ct))) return null;
+        // Задача без підрозділу видима лише з областю «все» — їм і повідомлення.
+        var recipients = (t.DepartmentId is { } dep
+            ? await directory.FindUsersByPermission(t.Permission, dep, ct)
+            : await directory.FindUsersByPermissionInAllScope(t.Permission, ct)).Select(u => u.UserId).Distinct().ToList();
         var name = t.DepartmentId is { } d2 ? (await facts.GetDepartmentNames([d2], ct)).GetValueOrDefault(d2, "") : "";
         var link = t.IsMilitary ? $"/military/tasks/{t.Id}" : $"/hr-control/tasks/{t.Id}";
         var kindName = t.IsMilitary ? ControlTaskKinds.NeutralMilitaryName(t.Kind) : ControlTaskKinds.Name(t.Kind);
@@ -216,11 +228,16 @@ internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentF
         var from = Kyiv.StartOf(day);
         var to = Kyiv.StartOf(day.AddDays(1));
         var groups = await db.ControlTasks.AsNoTracking()
-            .Where(t => t.Area == ControlAreas.Data && t.NotifiedAt >= from && t.NotifiedAt < to && t.DepartmentId != null && !t.Permission.StartsWith("hradmin.military."))
+            .Where(t => t.Area == ControlAreas.Data && t.NotifiedAt >= from && t.NotifiedAt < to && !t.Permission.StartsWith("hradmin.military."))
             .GroupBy(t => new { t.Permission, t.DepartmentId }).Select(g => new { g.Key.Permission, g.Key.DepartmentId, Count = g.Count() }).ToListAsync(ct);
         var total = 0;
         foreach (var g in groups)
-            if ((await directory.FindUsersByPermission(g.Permission, g.DepartmentId!.Value, ct)).Any(u => u.UserId == userId)) total += g.Count;
+        {
+            var users = g.DepartmentId is { } dep
+                ? await directory.FindUsersByPermission(g.Permission, dep, ct)
+                : await directory.FindUsersByPermissionInAllScope(g.Permission, ct);
+            if (users.Any(u => u.UserId == userId)) total += g.Count;
+        }
         return total;
     }
 }

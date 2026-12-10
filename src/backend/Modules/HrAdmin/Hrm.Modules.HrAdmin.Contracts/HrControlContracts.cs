@@ -60,18 +60,23 @@ public static class ControlAreas
 /// <summary>
 /// Крок строку записано (ідемпотентно за (строк, поріг)). <see cref="Audiences"/> — коди адресатів, <see cref="Threshold"/> — найменший з
 /// порогів, що спрацювали (решта «наздогнані» одним кроком). Адресатів і тексти Notifications бере через <see cref="IHrControlNoticeDirectory"/>.
+/// Для <c>area = military</c> подія несе лише id, поріг і коди адресатів: <see cref="Kind"/> і <see cref="DueOn"/> — <c>null</c> (дата кінця
+/// бронювання — військові дані, вона не потрапляє в outbox; Notifications бере дату через довідник у момент доставки).
 /// </summary>
 [IntegrationEvent("hr-deadlines.step-reached")]
 public sealed record HrDeadlineStepReached(
-    Guid DeadlineId, string Area, string Kind, int Threshold, IReadOnlyList<string> Audiences, Guid? DepartmentId, DateOnly DueOn) : IIntegrationEvent;
+    Guid DeadlineId, string Area, string? Kind, int Threshold, IReadOnlyList<string> Audiences, Guid? DepartmentId, DateOnly? DueOn) : IIntegrationEvent;
 
 /// <summary>Нова задача нічної перевірки даних: з подій Notifications збирає ранковий дайджест (одне повідомлення на користувача й добу).</summary>
 [IntegrationEvent("hr-control.task-opened")]
 public sealed record HrControlTaskOpened(Guid TaskId, string Area, string Kind, Guid? DepartmentId) : IIntegrationEvent;
 
-/// <summary>Подія військового обліку, яку імпорт поставив задачею (код, без статусу й ПІБ): повідомляється військово-обліковий стіл області.</summary>
+/// <summary>
+/// Подія військового обліку стала задачею: повідомляється військово-обліковий стіл області. Лише id задачі: вид (мобілізація, демобілізація…)
+/// розкриває статус служби, тож у outbox його немає; нейтральну назву Notifications бере через <see cref="IHrControlNoticeDirectory.GetTask"/>.
+/// </summary>
 [IntegrationEvent("hr-military.event")]
-public sealed record HrMilitaryEvent(Guid TaskId, string Kind) : IIntegrationEvent;
+public sealed record HrMilitaryEvent(Guid TaskId) : IIntegrationEvent;
 
 /// <summary>Ретенція видалила задачі й строки: Notifications видаляє їхні повідомлення й листи (ключі містять id).</summary>
 [IntegrationEvent("hr-control.purged")]

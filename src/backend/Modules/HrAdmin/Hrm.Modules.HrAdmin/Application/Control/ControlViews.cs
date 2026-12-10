@@ -9,7 +9,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.HrAdmin.Application;
 
-/// <summary>Екрани «Строки і контроль даних»: плитки, строки, картка для керівника й запуск перевірки кнопкою.</summary>
+/// <summary>
+/// Екрани «Строки і контроль даних»: плитки, строки, картка для керівника й запуск перевірки кнопкою. Шапка читає лише невійськові запуски
+/// (<c>deadlines</c>, <c>data-check</c>): військові фази пишуть свої рядки <c>check_run</c>.
+/// </summary>
 internal sealed class ControlViews(
     HrAdminDbContext db, ControlAccess access, IEmployeeDirectory people, IEmploymentFacts facts, IAccessLog accessLog, IDataScope scope, ICurrentUser user,
     DataCheckJobs dataCheck, TimeProvider time)
@@ -121,7 +124,8 @@ internal sealed class ControlViews(
     }
 
     /// <summary>
-    /// «Перевірити зараз»: не частіше ніж раз на 10 хвилин (429) і лише з областю «все». Web-хост не має Hangfire, тож перевірка виконується в запиті.
+    /// «Перевірити зараз»: не частіше ніж раз на 10 хвилин (429) і лише з областю «все». Web-хост не має Hangfire, тож перевірка виконується в запиті
+    /// (відхід від TDD, див. «Зміни після рев'ю»). Нічна джоба й кнопка взаємовиключні через advisory lock: поки йде інша перевірка — 409.
     /// </summary>
     public async Task<HrControlRunResultDto> RunDataCheck(CancellationToken ct)
     {
@@ -130,7 +134,8 @@ internal sealed class ControlViews(
         var since = time.GetUtcNow().AddMinutes(-HrControlSettings.ManualRunPauseMinutes);
         if (await db.CheckRuns.AsNoTracking().AnyAsync(r => r.Job == CheckJobs.DataCheck && r.Manual && r.StartedAt > since, ct))
             throw new AppException("data_check_too_soon", $"Перевірку запускали менше ніж {HrControlSettings.ManualRunPauseMinutes} хвилин тому.", 429);
-        var changes = await dataCheck.Run(true, ct);
+        var changes = await dataCheck.TryRun(true, ct)
+                      ?? throw new AppException("data_check_running", "Перевірка вже виконується. Спробуйте за кілька хвилин.", 409);
         return new HrControlRunResultDto(changes, time.GetUtcNow());
     }
 }

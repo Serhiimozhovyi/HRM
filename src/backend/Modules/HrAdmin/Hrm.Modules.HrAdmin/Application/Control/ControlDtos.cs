@@ -63,7 +63,7 @@ public sealed record MilitaryKindCountDto(string Kind, int Count);
 
 public sealed record MilitarySummaryDto(
     int Liable, int Reserved, decimal ReservedPercent, int ReservationDueSoon, int Mobilized, int Demobilized, int DetailsChanged,
-    IReadOnlyList<MilitaryKindCountDto> ChangesLast7Days);
+    IReadOnlyList<MilitaryKindCountDto> ChangesLast7Days, HrControlRunInfoDto? LastDeadlines, HrControlRunInfoDto? LastDataCheck);
 
 public sealed record MilitaryImportItemDto(
     Guid Id, string Adapter, string Source, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, Guid? ByUserId, string? ByName, bool DryRun, int Created, int Updated,
