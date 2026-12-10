@@ -77,3 +77,64 @@ public interface IEmployeeDirectory
 
     Task<IReadOnlyList<EnterpriseInfo>> ListEnterprises(CancellationToken ct = default);
 }
+
+// ---- Огляд для кабінету керівника (TDD «Кабінет керівника, зріз 1»): без окладів, ФОП, РНОКПП, email і військового обліку ----
+
+/// <summary>
+/// Укомплектованість за підрозділом і посадою. <see cref="PlannedRate"/> = Σ ставок штатних одиниць; <see cref="FilledFte"/> =
+/// Σ min(ставка одиниці, Σ FTE активних трудових відносин одиниці) — перезаповнена одиниця не приховує вакантну;
+/// <see cref="People"/> — різні особи з активними трудовими відносинами.
+/// </summary>
+public sealed record StaffingRow(
+    Guid DepartmentId, string DepartmentName, Guid PositionId, string PositionName, decimal PlannedRate, decimal FilledFte, int People);
+
+public sealed record DepartmentNode(Guid Id, Guid? ParentId, string Name, string Path, string? HeadName);
+
+/// <summary>Працівник підрозділу: <see cref="CompanyStartDate"/> — найраніший початок трудових відносин особи (без розривів).</summary>
+public sealed record EmployeeRow(
+    Guid PersonId, string FullName, Guid DepartmentId, string DepartmentName, string PositionName, DateOnly StartDate, DateOnly CompanyStartDate);
+
+public sealed record EmployeePage(IReadOnlyList<EmployeeRow> Items, string? NextCursor);
+
+/// <summary>Середній стаж у роках (один знак); null, якщо немає жодного працівника.</summary>
+public sealed record TenureStats(decimal? CompanyYears, decimal? PositionYears, int People);
+
+/// <summary>
+/// Плинність за період. <see cref="Left"/> — звільнені (трудові відносини в підрозділах закінчились у періоді, а наступного дня в
+/// особи немає активних трудових відносин у жодному підрозділі: переведення не рахуємо). <see cref="AverageHeadcount"/> — середнє з
+/// кількості працівників на кінець кожного місяця періоду. Рання плинність: когорта — трудові відносини, що почалися у вікні
+/// [to − 18 міс, to − 6 міс], <see cref="EarlyLeft"/> — ті, хто звільнився не пізніше ніж за <c>earlyLeaveDays</c> від початку.
+/// Відсотки — один знак; null, якщо знаменник 0.
+/// </summary>
+public sealed record TurnoverStats(
+    int Left, decimal AverageHeadcount, int EarlyCohort, int EarlyLeft, decimal? TurnoverPercent, decimal? EarlyTurnoverPercent);
+
+/// <summary>Час і джерело останнього завершеного імпорту оргструктури; null, якщо імпортів не було.</summary>
+public sealed record DataFreshness(DateTimeOffset? ImportedAt, string? Source);
+
+/// <summary>
+/// Читання Org для кабінету керівника. Викликається без перевірки прав, як <see cref="IApplicationDirectory"/>-подібні довідники:
+/// викликач передає вже перевірені <c>departmentIds</c>. Модель Org попередня, поки немає реального вивантаження з 1С.
+/// </summary>
+public interface IOrgOverview
+{
+    /// <summary>Рядки укомплектованості станом на <paramref name="asOf"/> (активні: початок ≤ дати, кінець порожній або ≥ дати).</summary>
+    Task<IReadOnlyList<StaffingRow>> GetStaffing(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default);
+
+    /// <summary>Кількість різних осіб з активними трудовими відносинами в підрозділах.</summary>
+    Task<int> GetHeadcount(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default);
+
+    /// <summary>Дерево підрозділів із переліку; <c>null</c> — усі підрозділи (для області «все»). Порядок за матеріалізованим шляхом.</summary>
+    Task<IReadOnlyList<DepartmentNode>> GetDepartmentTree(IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct = default);
+
+    /// <summary>Працівники (одна особа — один рядок: чинні трудові відносини з найпізнішим початком); keyset за (шлях підрозділу, ПІБ, id особи).</summary>
+    Task<EmployeePage> ListEmployees(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, string? query, string? cursor, int take, CancellationToken ct = default);
+
+    Task<TenureStats> GetTenure(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default);
+
+    Task<TurnoverStats> GetTurnover(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, int earlyLeaveDays, CancellationToken ct = default);
+
+    Task<DataFreshness> GetDataFreshness(CancellationToken ct = default);
+}

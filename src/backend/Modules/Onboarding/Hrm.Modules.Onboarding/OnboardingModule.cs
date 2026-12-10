@@ -6,6 +6,7 @@ using Hrm.Modules.Onboarding.Infrastructure;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
+using Hrm.Platform.Work;
 
 namespace Hrm.Modules.Onboarding;
 
@@ -36,7 +37,7 @@ public static class OnboardingPermissions
 public sealed class OnboardingModule : ModuleBase
 {
     public static readonly FeatureDefinition ModuleFeature = new(
-        "onboarding", "—", "Прийом і адаптація",
+        OnboardingFeatureKeys.Module, "—", "Прийом і адаптація",
         "Вмикає модуль: справи новачків, плани, «Мої задачі», точки випробувального терміну, шаблони й джоби onboarding-daily. Вимкнено — ендпоінти повертають 404, джоби нічого не роблять.");
 
     public static readonly FeatureDefinition AutoCreateFeature = new(
@@ -52,7 +53,7 @@ public sealed class OnboardingModule : ModuleBase
         "Вмикає джобу onboarding-reminders: нагадування виконавцю за N днів до строку, при простроченні, ескалацію до HRBP та нагадування про рішення по випробувальному терміну. Вимкнено — джоба нічого не робить.");
 
     public static readonly FeatureDefinition ProbationFeature = new(
-        "onboarding.probation", "—", "Випробувальний термін: точки, анкети, рішення",
+        OnboardingFeatureKeys.Probation, "—", "Випробувальний термін: точки, анкети, рішення",
         "Вмикає контрольні точки, анкети працівника й керівника та рішення по випробувальному терміну (пройшов, продовжити, завершити достроково). Вимкнено — ці ендпоінти повертають 404, точки не змінюють статус.");
 
     public static readonly FeatureDefinition NewcomerCabinetFeature = new(
@@ -107,6 +108,8 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<INewcomerContactDirectory, NewcomerContactDirectory>();
         services.AddScoped<IWelcomeLetterSource, WelcomeLetterSource>();
         services.AddScoped<IOnboardingJobs, OnboardingJobs>();
+        services.AddScoped<IOnboardingOverview, OnboardingOverview>();
+        services.AddScoped<IPendingActionSource, OnboardingActionSource>();
         services.AddHandlersFrom(typeof(OnboardingModule).Assembly);
     }
 

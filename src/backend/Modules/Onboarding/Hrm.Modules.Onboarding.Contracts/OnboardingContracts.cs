@@ -161,3 +161,39 @@ public static class OnboardingTemplateCodes
 
 /// <summary>Маркер збірки для тестів меж модулів.</summary>
 public static class AssemblyMarker;
+
+/// <summary>Ключі тоглів Onboarding для споживачів Contracts (кабінет керівника не показує розділ вимкненого модуля).</summary>
+public static class OnboardingFeatureKeys
+{
+    public const string Module = "onboarding";
+    public const string Probation = "onboarding.probation";
+}
+
+// ---- Огляд для кабінету керівника (TDD «Кабінет керівника, зріз 1»): без відповідей анкет, оцінок і коментарів ----
+
+/// <summary>
+/// Новачок на адаптації (справа в статусі preboarding, probation чи extended). План: <see cref="TasksDone"/> з <see cref="TasksTotal"/>
+/// (відкриті, на погодженні й виконані задачі); <see cref="TasksOverdue"/> — незавершені задачі після строку;
+/// <see cref="NextCheckpointDay"/> / <see cref="NextCheckpointDue"/> — найближча точка (scheduled чи due), <see cref="MissedCheckpoints"/> —
+/// пропущені точки; <see cref="DecisionDue"/> — до кінця ВТ лишилося не більше найбільшого порогу нагадування, а рішення ще немає.
+/// Відповіді анкет, оцінки й коментарі видно лише в картці справи за правами Onboarding.
+/// </summary>
+public sealed record NewcomerOverview(
+    Guid CaseId, string NewcomerName, string PositionName, Guid DepartmentId, string DepartmentName, string Status, DateOnly? StartDate,
+    DateOnly? ProbationEndDate, Guid? MentorUserId, int TasksDone, int TasksTotal, int TasksOverdue, int? NextCheckpointDay,
+    DateOnly? NextCheckpointDue, int MissedCheckpoints, bool DecisionDue)
+{
+    /// <summary>Особа Org (після виходу й синхронізації); за нею «Команда» позначає працівників на адаптації. Додано з <c>init</c> до TDD-запису.</summary>
+    public Guid? PersonId { get; init; }
+}
+
+/// <summary>
+/// Читання Onboarding для кабінету керівника. Без перевірки прав: викликач передає вже перевірені <c>departmentIds</c>
+/// (перетин областей кабінету й <c>onboarding.case.read</c>); <paramref name="managerUserId"/> — лише справи цього керівника
+/// (область <c>own</c>).
+/// </summary>
+public interface IOnboardingOverview
+{
+    Task<IReadOnlyList<NewcomerOverview>> ListActiveCases(
+        IReadOnlyCollection<Guid> departmentIds, Guid? managerUserId, CancellationToken ct = default);
+}

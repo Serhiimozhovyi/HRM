@@ -48,6 +48,10 @@
     <Project Path="Modules/Onboarding/Hrm.Modules.Onboarding/Hrm.Modules.Onboarding.csproj" />
     <Project Path="Modules/Onboarding/Hrm.Modules.Onboarding.Contracts/Hrm.Modules.Onboarding.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/ManagerCabinet/">
+    <Project Path="Modules/ManagerCabinet/Hrm.Modules.ManagerCabinet/Hrm.Modules.ManagerCabinet.csproj" />
+    <Project Path="Modules/ManagerCabinet/Hrm.Modules.ManagerCabinet.Contracts/Hrm.Modules.ManagerCabinet.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Hosts/">
     <Project Path="Hosts/Hrm.Public/Hrm.Public.csproj" />
     <Project Path="Hosts/Hrm.Web/Hrm.Web.csproj" />

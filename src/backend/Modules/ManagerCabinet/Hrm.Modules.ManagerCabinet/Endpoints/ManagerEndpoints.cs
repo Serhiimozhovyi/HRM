@@ -1,0 +1,47 @@
+using Hrm.Modules.ManagerCabinet.Application;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Security;
+
+namespace Hrm.Modules.ManagerCabinet.Endpoints;
+
+internal static class ManagerEndpoints
+{
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        // Відповіді містять ПІБ працівників і новачків: у кеші браузера чи проксі їх бути не повинно.
+        var g = api.MapGroup("/manager").WithTags("ManagerCabinet");
+        g.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(ctx);
+        });
+        var feature = ManagerCabinetModule.Main.Key;
+
+        g.MapGet("/scope", (IDispatcher d, CancellationToken ct) => d.Query(new GetScopeQuery(), ct))
+            .WithName("getManagerScope").RequireFeature(feature).RequirePermission(ManagerCabinetPermissions.CabinetRead);
+
+        g.MapGet("/summary", (Guid? departmentId, IDispatcher d, CancellationToken ct) => d.Query(new GetSummaryQuery(departmentId), ct))
+            .WithName("getManagerSummary").RequireFeature(feature).RequirePermission(ManagerCabinetPermissions.CabinetRead);
+
+        g.MapGet("/staffing", (Guid? departmentId, IDispatcher d, CancellationToken ct) => d.Query(new GetStaffingQuery(departmentId), ct))
+            .WithName("getManagerStaffing").RequireFeature(feature).RequirePermission(ManagerCabinetPermissions.CabinetRead);
+
+        g.MapGet("/team", (Guid? departmentId, string? q, string? cursor, IDispatcher d, CancellationToken ct) =>
+                d.Query(new GetTeamQuery(departmentId, q, cursor), ct))
+            .WithName("getManagerTeam").RequireFeature(feature).RequirePermission(ManagerCabinetPermissions.TeamRead);
+
+        // Кабінет + дозвіл джерела: дві перевірки, область — перетин (кабінет доступу не розширює).
+        g.MapGet("/vacancies", (Guid? departmentId, bool? mine, IDispatcher d, CancellationToken ct) =>
+                d.Query(new GetVacanciesQuery(departmentId, mine == true), ct))
+            .WithName("getManagerVacancies").RequireFeature(feature)
+            .RequirePermission(ManagerCabinetPermissions.CabinetRead).RequirePermission(CabinetSections.VacancyPermission);
+
+        g.MapGet("/newcomers", (Guid? departmentId, IDispatcher d, CancellationToken ct) => d.Query(new GetNewcomersQuery(departmentId), ct))
+            .WithName("getManagerNewcomers").RequireFeature(feature)
+            .RequirePermission(ManagerCabinetPermissions.CabinetRead).RequirePermission(CabinetSections.CasePermission);
+
+        // Вхідні потрібні не лише керівнику: лише автентифікація, а кожне джерело саме перевіряє дозволи й область.
+        g.MapGet("/inbox", (string? module, IDispatcher d, CancellationToken ct) => d.Query(new GetInboxQuery(module), ct))
+            .WithName("getManagerInbox").RequireFeature(feature).RequireAuthenticatedUser();
+    }
+}

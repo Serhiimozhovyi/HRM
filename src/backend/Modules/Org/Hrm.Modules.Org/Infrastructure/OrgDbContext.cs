@@ -13,6 +13,7 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
     public DbSet<StaffingUnit> StaffingUnits => Set<StaffingUnit>();
     public DbSet<Person> People => Set<Person>();
     public DbSet<Employment> Employments => Set<Employment>();
+    public DbSet<ImportRun> ImportRuns => Set<ImportRun>();
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -68,6 +69,13 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId);
             b.HasOne<StaffingUnit>().WithMany().HasForeignKey(x => x.StaffingUnitId);
             b.HasOne<Person>().WithMany().HasForeignKey(x => x.ManagerPersonId);
+        });
+
+        modelBuilder.Entity<ImportRun>(b =>
+        {
+            b.ToTable("import_run");
+            b.Property(x => x.Source).HasMaxLength(200);
+            b.HasIndex(x => x.FinishedAt);
         });
 
         foreach (var type in new[] { typeof(Enterprise), typeof(Department), typeof(Position), typeof(StaffingUnit), typeof(Person), typeof(Employment) })

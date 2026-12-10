@@ -63,6 +63,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var source = command.Source;
             var importId = Guid.CreateVersion7();
+            var startedAt = time.GetUtcNow();
 
             var enterprises = await db.Enterprises.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
             var departments = await db.Departments.Where(x => x.Source == source).ToDictionaryAsync(x => x.ExtRef, ct);
@@ -77,6 +78,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             await ImportEmployees(workbook, source, units, people, employments, departments, ct);
 
             var report = new ImportReport(importId, source, _sheets, _errors);
+            db.ImportRuns.Add(new ImportRun(importId, source, startedAt, time.GetUtcNow(), report.Processed, report.Failed));
             db.AuditEntries.Add(new AuditEntry
             {
                 Id = Guid.CreateVersion7(),

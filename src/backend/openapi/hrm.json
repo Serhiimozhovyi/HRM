@@ -5167,6 +5167,226 @@
         }
       }
     },
+    "/api/v1/manager/scope": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerScope",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/summary": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerSummary",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/staffing": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerStaffing",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/team": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerTeam",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/vacancies": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerVacancies",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VacanciesDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/newcomers": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerNewcomers",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewcomersDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/inbox": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerInbox",
+        "parameters": [
+          {
+            "name": "module",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/v1/tasks": {
       "get": {
         "tags": [
@@ -5581,6 +5801,31 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AgeBucketDto": {
+        "required": [
+          "days",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -7957,6 +8202,106 @@
           }
         }
       },
+      "DepartmentStaffingDto": {
+        "required": [
+          "departmentId",
+          "parentId",
+          "name",
+          "plannedRate",
+          "filledFte",
+          "deviation",
+          "fillPercent",
+          "subtreePlannedRate",
+          "subtreeFilledFte",
+          "subtreeFillPercent",
+          "belowThreshold",
+          "positions"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plannedRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "filledFte": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "fillPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "subtreePlannedRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "subtreeFilledFte": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "subtreeFillPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "belowThreshold": {
+            "type": "boolean"
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PositionStaffingDto"
+            }
+          }
+        }
+      },
       "DocumentKind": {
         "required": [
           "code",
@@ -8337,6 +8682,61 @@
           }
         }
       },
+      "FreshnessDto": {
+        "required": [
+          "importedAt",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "importedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FunnelStageDto": {
+        "required": [
+          "code",
+          "name",
+          "sortOrder",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "GrantDto": {
         "required": [
           "role",
@@ -8593,6 +8993,115 @@
             "format": "int32"
           },
           "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "InboxDto": {
+        "required": [
+          "total",
+          "overdueTotal",
+          "modules",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdueTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxModuleDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItemDto"
+            }
+          }
+        }
+      },
+      "InboxItemDto": {
+        "required": [
+          "key",
+          "module",
+          "kind",
+          "title",
+          "subject",
+          "departmentName",
+          "dueOn",
+          "overdue",
+          "link"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "link": {
+            "type": "string"
+          }
+        }
+      },
+      "InboxModuleDto": {
+        "required": [
+          "module",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "count": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -9427,6 +9936,163 @@
           }
         }
       },
+      "NewcomerRowDto": {
+        "required": [
+          "caseId",
+          "newcomerName",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "status",
+          "startDate",
+          "probationEndDate",
+          "mentorName",
+          "tasksDone",
+          "tasksTotal",
+          "tasksOverdue",
+          "nextCheckpointDay",
+          "nextCheckpointDue",
+          "missedCheckpoints",
+          "decisionDue",
+          "overdue"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "newcomerName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "probationEndDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "mentorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tasksDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tasksTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tasksOverdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextCheckpointDay": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextCheckpointDue": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "missedCheckpoints": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "decisionDue": {
+            "type": "boolean"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NewcomersDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewcomerRowDto"
+            }
+          }
+        }
+      },
+      "NewcomerTileDto": {
+        "required": [
+          "count",
+          "overdue"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "NotesDto": {
         "required": [
           "notes",
@@ -9695,6 +10361,68 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PositionStaffingDto": {
+        "required": [
+          "positionId",
+          "positionName",
+          "plannedRate",
+          "filledFte",
+          "deviation",
+          "fillPercent",
+          "people"
+        ],
+        "type": "object",
+        "properties": {
+          "positionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "plannedRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "filledFte": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "fillPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -11202,6 +11930,22 @@
           }
         }
       },
+      "RootDepartmentDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "SaveTemplateRequest": {
         "required": [
           "name",
@@ -11343,6 +12087,47 @@
           }
         }
       },
+      "ScopeDto": {
+        "required": [
+          "roots",
+          "defaultDepartmentId",
+          "dataFreshness",
+          "sections",
+          "scopeConfigured",
+          "emptyStateMessage"
+        ],
+        "type": "object",
+        "properties": {
+          "roots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RootDepartmentDto"
+            }
+          },
+          "defaultDepartmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dataFreshness": {
+            "$ref": "#/components/schemas/FreshnessDto"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/SectionFlagsDto"
+          },
+          "scopeConfigured": {
+            "type": "boolean"
+          },
+          "emptyStateMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ScopeKind": {
         "enum": [
           "own",
@@ -11447,6 +12232,29 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "SectionFlagsDto": {
+        "required": [
+          "vacancies",
+          "newcomers",
+          "team",
+          "turnover"
+        ],
+        "type": "object",
+        "properties": {
+          "vacancies": {
+            "type": "boolean"
+          },
+          "newcomers": {
+            "type": "boolean"
+          },
+          "team": {
+            "type": "boolean"
+          },
+          "turnover": {
+            "type": "boolean"
           }
         }
       },
@@ -11985,6 +12793,87 @@
           }
         }
       },
+      "StaffingDto": {
+        "required": [
+          "asOf",
+          "thresholdPercent",
+          "departments"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "thresholdPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentStaffingDto"
+            }
+          }
+        }
+      },
+      "StaffingTileDto": {
+        "required": [
+          "plannedRate",
+          "filledFte",
+          "deviation",
+          "fillPercent",
+          "people"
+        ],
+        "type": "object",
+        "properties": {
+          "plannedRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "filledFte": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "fillPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "StaffingUnitDto": {
         "required": [
           "id",
@@ -12210,6 +13099,96 @@
           }
         }
       },
+      "SummaryDto": {
+        "required": [
+          "asOf",
+          "departmentId",
+          "dataFreshness",
+          "scopeConfigured",
+          "emptyStateMessage",
+          "staffing",
+          "tenure",
+          "vacancies",
+          "newcomers",
+          "turnover"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "departmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dataFreshness": {
+            "$ref": "#/components/schemas/FreshnessDto"
+          },
+          "scopeConfigured": {
+            "type": "boolean"
+          },
+          "emptyStateMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "staffing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StaffingTileDto"
+              }
+            ]
+          },
+          "tenure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenureTileDto"
+              }
+            ]
+          },
+          "vacancies": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VacancyTileDto"
+              }
+            ]
+          },
+          "newcomers": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NewcomerTileDto"
+              }
+            ]
+          },
+          "turnover": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TurnoverTileDto"
+              }
+            ]
+          }
+        }
+      },
       "TaskDto": {
         "required": [
           "id",
@@ -12381,6 +13360,72 @@
           "deadlineAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TeamDepartmentDto": {
+        "required": [
+          "id",
+          "parentId",
+          "name",
+          "headName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "headName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TeamDto": {
+        "required": [
+          "departments",
+          "people",
+          "nextCursor",
+          "vacantSlots"
+        ],
+        "type": "object",
+        "properties": {
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamDepartmentDto"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMemberDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vacantSlots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VacantSlotDto"
+            }
           }
         }
       },
@@ -12753,6 +13798,33 @@
           }
         }
       },
+      "TenureTileDto": {
+        "required": [
+          "companyYears",
+          "positionYears"
+        ],
+        "type": "object",
+        "properties": {
+          "companyYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "positionYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "TodayItemDto": {
         "required": [
           "slotId",
@@ -12964,6 +14036,87 @@
           }
         }
       },
+      "TurnoverTileDto": {
+        "required": [
+          "turnoverPercent",
+          "left",
+          "averageHeadcount",
+          "earlyTurnoverPercent",
+          "earlyCohort",
+          "earlyLeft",
+          "months",
+          "earlyLeaveDays"
+        ],
+        "type": "object",
+        "properties": {
+          "turnoverPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "left": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "averageHeadcount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "earlyTurnoverPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "earlyCohort": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "earlyLeft": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "months": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "earlyLeaveDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "UpdateCaseRequest": {
         "required": [
           "version",
@@ -13149,6 +14302,32 @@
           }
         }
       },
+      "VacanciesDto": {
+        "required": [
+          "ageThresholds",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "ageThresholds": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VacancyRowDto"
+            }
+          }
+        }
+      },
       "VacancyDetailDto": {
         "required": [
           "vacancy",
@@ -13243,6 +14422,101 @@
           }
         }
       },
+      "VacancyRowDto": {
+        "required": [
+          "vacancyId",
+          "title",
+          "departmentId",
+          "departmentName",
+          "openings",
+          "hired",
+          "openedAt",
+          "ageDays",
+          "mine",
+          "stages",
+          "applications",
+          "finalists",
+          "slaOverdue"
+        ],
+        "type": "object",
+        "properties": {
+          "vacancyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "openings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ageDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FunnelStageDto"
+            }
+          },
+          "applications": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "finalists": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "slaOverdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "VacancySummaryDto": {
         "required": [
           "id",
@@ -13295,6 +14569,119 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "VacancyTileDto": {
+        "required": [
+          "open",
+          "ratesToClose",
+          "uncoveredVacantRates",
+          "averageAgeDays",
+          "olderThan",
+          "closedInPeriod",
+          "averageClosingDays",
+          "closingMonths"
+        ],
+        "type": "object",
+        "properties": {
+          "open": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "ratesToClose": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "uncoveredVacantRates": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "averageAgeDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "olderThan": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgeBucketDto"
+            }
+          },
+          "closedInPeriod": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "averageClosingDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "closingMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VacantSlotDto": {
+        "required": [
+          "departmentId",
+          "departmentName",
+          "positionId",
+          "positionName",
+          "vacantRate"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "vacantRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -13371,6 +14758,9 @@
     },
     {
       "name": "Psychology"
+    },
+    {
+      "name": "ManagerCabinet"
     },
     {
       "name": "Agent"

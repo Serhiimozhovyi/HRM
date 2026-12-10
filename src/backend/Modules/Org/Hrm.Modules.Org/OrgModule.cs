@@ -39,6 +39,7 @@ public sealed class OrgModule : ModuleBase
         services.AddHrmDbContext<OrgDbContext>(configuration, Schema);
         services.AddScoped<IOrgDirectory, OrgDirectory>();
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+        services.AddScoped<IOrgOverview, OrgOverview>();
         services.AddIntegrationEvents(typeof(OrgImported).Assembly);
         services.AddHandlersFrom(typeof(OrgModule).Assembly);
     }

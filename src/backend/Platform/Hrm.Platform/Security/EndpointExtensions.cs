@@ -6,6 +6,9 @@ namespace Hrm.Platform.Security;
 public sealed record RequirePermissionMetadata(string Permission);
 public sealed record RequireFeatureMetadata(string Key);
 
+/// <summary>Ендпоінт для будь-якого автентифікованого користувача: дозволи й область перевіряє сам обробник (джерела даних).</summary>
+public sealed record AuthenticatedOnlyMetadata;
+
 public static class EndpointExtensions
 {
     /// <summary>Ендпоінт без дозволу не проходить архітектурний тест.</summary>
@@ -20,6 +23,18 @@ public static class EndpointExtensions
             if (!user.Has(permission)) throw new ForbiddenException();
             return await next(ctx);
         });
+        return builder;
+    }
+
+    /// <summary>
+    /// Лише автентифікація, без дозволу: відповідь складається з даних, кожне джерело яких саме перевіряє дозволи й область
+    /// (напр. вхідні дії). Архітектурний тест приймає такий ендпоінт замість <see cref="RequirePermission"/>.
+    /// </summary>
+    public static TBuilder RequireAuthenticatedUser<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.RequireAuthorization();
+        builder.WithMetadata(new AuthenticatedOnlyMetadata());
         return builder;
     }
 

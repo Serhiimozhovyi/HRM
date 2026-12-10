@@ -3,6 +3,7 @@ using Hrm.Modules.AiTasks;
 using Hrm.Modules.Audit;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.Files;
+using Hrm.Modules.ManagerCabinet;
 using Hrm.Modules.Notifications;
 using Hrm.Modules.Onboarding;
 using Hrm.Modules.Org;
@@ -32,7 +33,9 @@ public static class ModuleCatalog
         new RecruitingModule(),
         new CandidatePortalModule(),
         new PsychologyModule(),
-        new OnboardingModule()
+        new OnboardingModule(),
+        // Останній: лише читає дані модулів вище, власних міграцій немає.
+        new ManagerCabinetModule()
     ];
 
     public static IServiceCollection AddHrmModules(this IServiceCollection services, IConfiguration configuration)

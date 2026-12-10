@@ -1,0 +1,243 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.ManagerCabinet.Endpoints;
+using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Security;
+using Hrm.Platform.Work;
+
+namespace Hrm.Modules.ManagerCabinet.Application;
+
+// ---- Область й шапка ----
+
+public sealed record GetScopeQuery : IQuery<ScopeDto>;
+
+internal sealed class GetScopeHandler(
+    CabinetAreaResolver resolver, CabinetSections sections, IOrgOverview org, ICurrentUser user, IFeatureToggles toggles)
+    : IQueryHandler<GetScopeQuery, ScopeDto>
+{
+    public async Task<ScopeDto> Handle(GetScopeQuery query, CancellationToken ct)
+    {
+        var area = await resolver.Resolve(null, ct);
+        var freshness = await org.GetDataFreshness(ct);
+        var roots = area.Roots.Select(r => new RootDepartmentDto(r.Id, r.Name)).ToList();
+        var flags = new SectionFlagsDto(
+            await sections.VacanciesAvailable(ct), await sections.NewcomersAvailable(ct), user.Has(ManagerCabinetModule.TeamRead),
+            await toggles.IsEnabled(ManagerCabinetModule.TurnoverFeature.Key, ct));
+        return new ScopeDto(roots, roots.Count == 1 ? roots[0].Id : null, new FreshnessDto(freshness.ImportedAt, freshness.Source), flags,
+            area.Configured, area.Configured ? null : ManagerCabinetSettings.EmptyScopeMessage);
+    }
+}
+
+// ---- Плитки ----
+
+public sealed record GetSummaryQuery(Guid? DepartmentId) : IQuery<SummaryDto>;
+
+internal sealed class GetSummaryHandler(
+    CabinetAreaResolver resolver, CabinetSections sections, IOrgOverview org, IRecruitingOverview recruiting, ISettings settings,
+    IFeatureToggles toggles, TimeProvider time) : IQueryHandler<GetSummaryQuery, SummaryDto>
+{
+    public async Task<SummaryDto> Handle(GetSummaryQuery query, CancellationToken ct)
+    {
+        var area = await resolver.Resolve(query.DepartmentId, ct);
+        var today = KyivTime.Today(time);
+        var freshness = await org.GetDataFreshness(ct);
+        var freshnessDto = new FreshnessDto(freshness.ImportedAt, freshness.Source);
+        if (!area.Configured)
+            return new SummaryDto(today, query.DepartmentId, freshnessDto, false, ManagerCabinetSettings.EmptyScopeMessage, null, null, null, null, null);
+
+        var staffing = await org.GetStaffing(area.Selected, today, ct);
+        var planned = staffing.Sum(r => r.PlannedRate);
+        var filled = staffing.Sum(r => r.FilledFte);
+        var people = await org.GetHeadcount(area.Selected, today, ct);
+        var tenure = await org.GetTenure(area.Selected, today, ct);
+
+        var vacancyTile = await VacancyTile(area, planned, filled, today, ct);
+        var newcomers = await sections.Newcomers(area, false, ct);
+        var turnover = await toggles.IsEnabled(ManagerCabinetModule.TurnoverFeature.Key, ct) ? await TurnoverTile(area, today, ct) : null;
+
+        return new SummaryDto(today, query.DepartmentId, freshnessDto, true, null,
+            new StaffingTileDto(planned, filled, CabinetMetrics.Deviation(planned, filled), CabinetMetrics.FillPercent(planned, filled), people),
+            new TenureTileDto(tenure.CompanyYears, tenure.PositionYears), vacancyTile,
+            newcomers is null ? null : new NewcomerTileDto(newcomers.Count, newcomers.Count(n => n.TasksOverdue > 0 || n.MissedCheckpoints > 0)),
+            turnover);
+    }
+
+    private async Task<VacancyTileDto?> VacancyTile(CabinetArea area, decimal planned, decimal filled, DateOnly today, CancellationToken ct)
+    {
+        var vacancies = await sections.Vacancies(area, false, false, ct);
+        if (vacancies is null) return null;
+        var source = await resolver.Source(area, CabinetSections.VacancyPermission, ct);
+        var thresholds = await recruiting.VacancyAgeThresholds(ct);
+        var ages = vacancies.Select(v => CabinetMetrics.AgeDays(today, v.OpenedAt)).ToList();
+        var ratesToClose = CabinetMetrics.RatesToClose(vacancies.Select(v => (v.Openings, v.Hired)));
+
+        var months = Math.Max(1, await settings.Get(ManagerCabinetSettings.ClosingMonths, ManagerCabinetSettings.DefaultClosingMonths, ct));
+        var stats = source.Ids.Count == 0
+            ? new VacancyStats(0, null)
+            : await recruiting.GetVacancyStats(source.Ids, KyivTime.StartOf(today.AddMonths(-months)), time.GetUtcNow(), ct);
+        return new VacancyTileDto(vacancies.Count, ratesToClose, CabinetMetrics.UncoveredVacantRates(planned, filled, ratesToClose),
+            CabinetMetrics.Average(ages), CabinetMetrics.OlderThan(ages, thresholds).Select(b => new AgeBucketDto(b.Days, b.Count)).ToList(),
+            stats.Closed, stats.AverageClosingDays, months);
+    }
+
+    private async Task<TurnoverTileDto> TurnoverTile(CabinetArea area, DateOnly today, CancellationToken ct)
+    {
+        var months = Math.Max(1, await settings.Get(ManagerCabinetSettings.TurnoverMonths, ManagerCabinetSettings.DefaultTurnoverMonths, ct));
+        var early = Math.Max(1, await settings.Get(ManagerCabinetSettings.EarlyLeaveDays, ManagerCabinetSettings.DefaultEarlyLeaveDays, ct));
+        // Період (D − N міс, D]: рівно N кінців місяців, з яких береться середньооблікова.
+        var stats = await org.GetTurnover(area.Selected, today.AddMonths(-months).AddDays(1), today, early, ct);
+        return new TurnoverTileDto(stats.TurnoverPercent, stats.Left, stats.AverageHeadcount, stats.EarlyTurnoverPercent, stats.EarlyCohort,
+            stats.EarlyLeft, months, early);
+    }
+}
+
+// ---- Укомплектованість за підрозділами ----
+
+public sealed record GetStaffingQuery(Guid? DepartmentId) : IQuery<StaffingDto>;
+
+internal sealed class GetStaffingHandler(CabinetAreaResolver resolver, IOrgOverview org, ISettings settings, TimeProvider time)
+    : IQueryHandler<GetStaffingQuery, StaffingDto>
+{
+    public async Task<StaffingDto> Handle(GetStaffingQuery query, CancellationToken ct)
+    {
+        var area = await resolver.Resolve(query.DepartmentId, ct);
+        var today = KyivTime.Today(time);
+        var threshold = await settings.Get(ManagerCabinetSettings.UnderstaffedThresholdPct, ManagerCabinetSettings.DefaultUnderstaffedThresholdPct, ct);
+        if (!area.Configured) return new StaffingDto(today, threshold, []);
+
+        var rows = (await org.GetStaffing(area.Selected, today, ct)).ToLookup(r => r.DepartmentId);
+        var nodes = area.Tree.Where(d => area.Selected.Contains(d.Id)).ToList();
+        var result = new List<DepartmentStaffingDto>();
+        foreach (var node in nodes)
+        {
+            var own = rows[node.Id].ToList();
+            var planned = own.Sum(r => r.PlannedRate);
+            var filled = own.Sum(r => r.FilledFte);
+            var subtree = nodes.Where(n => n.Path.StartsWith(node.Path, StringComparison.Ordinal)).SelectMany(n => rows[n.Id]).ToList();
+            var subPlanned = subtree.Sum(r => r.PlannedRate);
+            var subFilled = subtree.Sum(r => r.FilledFte);
+            var subPercent = CabinetMetrics.FillPercent(subPlanned, subFilled);
+            result.Add(new DepartmentStaffingDto(node.Id, node.ParentId is { } p && area.Selected.Contains(p) ? p : null, node.Name,
+                planned, filled, CabinetMetrics.Deviation(planned, filled), CabinetMetrics.FillPercent(planned, filled),
+                subPlanned, subFilled, subPercent, CabinetMetrics.BelowThreshold(subPercent, threshold),
+                own.Select(r => new PositionStaffingDto(r.PositionId, r.PositionName, r.PlannedRate, r.FilledFte,
+                    CabinetMetrics.Deviation(r.PlannedRate, r.FilledFte), CabinetMetrics.FillPercent(r.PlannedRate, r.FilledFte), r.People)).ToList()));
+        }
+        return new StaffingDto(today, threshold, result);
+    }
+}
+
+// ---- Команда ----
+
+public sealed record GetTeamQuery(Guid? DepartmentId, string? Search, string? Cursor) : IQuery<TeamDto>;
+
+/// <summary>Поіменний склад: область — перетин області кабінету з областю <c>manager.team.read</c> (ПІБ бачить лише той, хто має їх у своїй області).</summary>
+internal sealed class GetTeamHandler(
+    CabinetAreaResolver resolver, CabinetSections sections, IOrgOverview org, TimeProvider time)
+    : IQueryHandler<GetTeamQuery, TeamDto>
+{
+    private const int PageSize = 50;
+
+    public async Task<TeamDto> Handle(GetTeamQuery query, CancellationToken ct)
+    {
+        var area = await resolver.Resolve(query.DepartmentId, ct);
+        var source = await resolver.Source(area, ManagerCabinetModule.TeamRead, ct);
+        CabinetAreaResolver.EnsureVisible(area, source);
+        var today = KyivTime.Today(time);
+        if (source.Ids.Count == 0) return new TeamDto([], [], null, []);
+
+        var departments = area.Tree.Where(d => source.Ids.Contains(d.Id))
+            .Select(d => new TeamDepartmentDto(d.Id, d.ParentId is { } p && source.Ids.Contains(p) ? p : null, d.Name, d.HeadName)).ToList();
+        var page = await org.ListEmployees(source.Ids, today, query.Search, query.Cursor, PageSize, ct);
+
+        // «На адаптації»: лише якщо користувач має право бачити новачків (їхня область — окремий перетин).
+        var onAdaptation = new HashSet<Guid>();
+        if (await sections.NewcomersAvailable(ct) && await sections.Newcomers(area, false, ct) is { } newcomers)
+            onAdaptation = newcomers.Where(n => n.PersonId is not null).Select(n => n.PersonId!.Value).ToHashSet();
+
+        var people = page.Items.Select(e => new TeamMemberDto(e.PersonId, e.FullName, e.DepartmentId, e.DepartmentName, e.PositionName, e.StartDate,
+            CabinetMetrics.Years(e.CompanyStartDate, today), onAdaptation.Contains(e.PersonId))).ToList();
+
+        // Вакантні ставки (план − факт) віддаємо разом із першою сторінкою.
+        IReadOnlyList<VacantSlotDto> vacant = [];
+        if (query.Cursor is null)
+            vacant = (await org.GetStaffing(source.Ids, today, ct))
+                .Where(r => r.PlannedRate - r.FilledFte > 0)
+                .Select(r => new VacantSlotDto(r.DepartmentId, r.DepartmentName, r.PositionId, r.PositionName, r.PlannedRate - r.FilledFte)).ToList();
+        return new TeamDto(departments, people, page.NextCursor, vacant);
+    }
+}
+
+// ---- Вакансії й новачки ----
+
+public sealed record GetVacanciesQuery(Guid? DepartmentId, bool Mine) : IQuery<VacanciesDto>;
+
+internal sealed class GetVacanciesHandler(
+    CabinetAreaResolver resolver, CabinetSections sections, IRecruitingOverview recruiting, ICurrentUser user, TimeProvider time)
+    : IQueryHandler<GetVacanciesQuery, VacanciesDto>
+{
+    public async Task<VacanciesDto> Handle(GetVacanciesQuery query, CancellationToken ct)
+    {
+        var area = await resolver.Resolve(query.DepartmentId, ct);
+        var vacancies = await sections.Vacancies(area, query.Mine, true, ct) ?? [];
+        var today = KyivTime.Today(time);
+        var me = user.UserId;
+        var rows = vacancies.Select(v => new VacancyRowDto(v.VacancyId, v.Title, v.DepartmentId, v.DepartmentName, v.Openings, v.Hired, v.OpenedAt,
+                CabinetMetrics.AgeDays(today, v.OpenedAt), me is not null && v.RequisitionCreatedBy == me,
+                v.Stages.Select(s => new FunnelStageDto(s.Code, s.Name, s.SortOrder, s.Count)).ToList(), v.Applications, v.Finalists, v.SlaOverdue))
+            .OrderByDescending(v => v.AgeDays).ThenBy(v => v.VacancyId).ToList();
+        return new VacanciesDto(await recruiting.VacancyAgeThresholds(ct), rows);
+    }
+}
+
+public sealed record GetNewcomersQuery(Guid? DepartmentId) : IQuery<NewcomersDto>;
+
+internal sealed class GetNewcomersHandler(CabinetAreaResolver resolver, CabinetSections sections, IAccessDirectory access)
+    : IQueryHandler<GetNewcomersQuery, NewcomersDto>
+{
+    public async Task<NewcomersDto> Handle(GetNewcomersQuery query, CancellationToken ct)
+    {
+        var area = await resolver.Resolve(query.DepartmentId, ct);
+        var cases = await sections.Newcomers(area, true, ct) ?? [];
+        var mentorIds = cases.Where(c => c.MentorUserId is not null).Select(c => c.MentorUserId!.Value).Distinct().ToList();
+        var names = mentorIds.Count == 0 ? [] : (await access.GetUsers(mentorIds, ct)).ToDictionary(u => u.UserId, u => u.Name);
+        return new NewcomersDto(cases.Select(c => new NewcomerRowDto(c.CaseId, c.NewcomerName, c.PositionName, c.DepartmentId, c.DepartmentName,
+            c.Status, c.StartDate, c.ProbationEndDate, c.MentorUserId is { } m ? names.GetValueOrDefault(m) : null, c.TasksDone, c.TasksTotal,
+            c.TasksOverdue, c.NextCheckpointDay, c.NextCheckpointDue, c.MissedCheckpoints, c.DecisionDue,
+            c.TasksOverdue > 0 || c.MissedCheckpoints > 0)).ToList());
+    }
+}
+
+// ---- Вхідні дії ----
+
+public sealed record GetInboxQuery(string? Module) : IQuery<InboxDto>;
+
+internal sealed class GetInboxHandler(IEnumerable<IPendingActionSource> sources, ISettings settings)
+    : IQueryHandler<GetInboxQuery, InboxDto>
+{
+    public async Task<InboxDto> Handle(GetInboxQuery query, CancellationToken ct)
+    {
+        var max = Math.Clamp(await settings.Get(ManagerCabinetSettings.InboxMaxPerSource, ManagerCabinetSettings.DefaultInboxMaxPerSource, ct), 1, 1000);
+        var all = new List<PendingAction>();
+        foreach (var source in sources) all.AddRange(await source.ForCurrentUser(max, ct));
+        var ordered = InboxOrder.Sort(all);
+        var items = string.IsNullOrWhiteSpace(query.Module)
+            ? ordered
+            : ordered.Where(a => string.Equals(a.Module, query.Module.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        return new InboxDto(ordered.Count, ordered.Count(a => a.Overdue),
+            ordered.GroupBy(a => a.Module).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new InboxModuleDto(g.Key, g.Count())).ToList(),
+            items.Select(a => new InboxItemDto(a.Key, a.Module, a.Kind, a.Title, a.Subject, a.DepartmentName, a.DueOn, a.Overdue, a.Link)).ToList());
+    }
+}
+
+public static class InboxOrder
+{
+    /// <summary>Спершу прострочені, далі за строком (без строку — в кінці), для рівних — за ключем (стабільний порядок).</summary>
+    public static IReadOnlyList<PendingAction> Sort(IEnumerable<PendingAction> actions) =>
+        actions.GroupBy(a => a.Key).Select(g => g.First())
+            .OrderByDescending(a => a.Overdue).ThenBy(a => a.DueOn is null).ThenBy(a => a.DueOn).ThenBy(a => a.Key, StringComparer.Ordinal).ToList();
+}
