@@ -63,7 +63,7 @@ internal sealed class HrAdminActionSource(
         var reply = queue.Where(r => r.Awaiting == RequestAwaiting.Handler && (r.HandlerUserId == me || r.HandlerUserId == null));
         parts.Add(await Part(reply, HrAdminActionKinds.Reply, "Є відповідь на питання", s, today, max, ct));
 
-        if (s.Handle.Unrestricted && user.Has(HrAdminPermissionCodes.RequestHandle)) parts.Add(await Unrouted(s, today, max, ct));
+        if (user.Has(HrAdminPermissionCodes.RequestHandle) && (s.Handle.Unrestricted || s.Handle.DepartmentIds.Count > 0)) parts.Add(await Unrouted(s, today, max, ct));
         return PendingActionOrder.Merge(parts, max);
     }
 
@@ -87,20 +87,34 @@ internal sealed class HrAdminActionSource(
     }
 
     /// <summary>
-    /// Запити на погодженні (ручний рушій), яких нікому вирішити: жоден активний користувач не має <c>decide_permission</c> виду в області
-    /// підрозділу. Перевіряємо перші запити за номером (ліміт), щоб не навантажувати вхідні.
+    /// Запити на погодженні (ручний рушій) у підрозділах області <c>handle</c> користувача (кадровик області «вся компанія» чи «піддерево» — лише свої
+    /// підрозділи), яких нікому вирішити: жоден активний користувач, крім ініціатора й суб'єкта (вони вирішувати не можуть), не має
+    /// <c>decide_permission</c> виду в області підрозділу. Власні запити й запити про себе користувач тут не бачить. Перевіряємо перші запити за
+    /// номером (ліміт), щоб не навантажувати вхідні.
     /// </summary>
     private async Task<(IEnumerable<PendingAction>, int, int)> Unrouted(RequestScopes s, DateOnly today, int max, CancellationToken ct)
     {
-        var candidates = await db.Requests.AsNoTracking()
-            .Where(r => r.Status == HrRequestStatuses.InApproval && r.Engine == ProcessEngines.Manual && r.HandlerUserId == null)
-            .OrderBy(r => r.Number).Take(UnroutedCheckLimit)
-            .Select(r => new { r.Id, r.Number, r.TypeCode, r.DepartmentId, r.DepartmentName, r.DueOn }).ToListAsync(ct);
+        var me = s.Me;
+        Guid? employee = s.Employee;
+        var query = db.Requests.AsNoTracking()
+            .Where(r => r.Status == HrRequestStatuses.InApproval && r.Engine == ProcessEngines.Manual && r.HandlerUserId == null
+                        && r.InitiatorUserId != me && r.SubjectUserId != me && !(employee != null && r.SubjectPersonId == employee));
+        if (!s.Handle.Unrestricted)
+        {
+            var ids = s.Handle.DepartmentIds.ToList();
+            query = query.Where(r => ids.Contains(r.DepartmentId));
+        }
+        var candidates = await query.OrderBy(r => r.Number).Take(UnroutedCheckLimit)
+            .Select(r => new { r.Id, r.Number, r.TypeCode, r.DepartmentId, r.DepartmentName, r.DueOn, r.InitiatorUserId, r.SubjectUserId, r.SubjectPersonId })
+            .ToListAsync(ct);
         var items = new List<PendingAction>();
         foreach (var r in candidates)
         {
             if (!s.Types.TryGetValue(r.TypeCode, out var type)) continue;
-            if ((await directory.FindUsersByPermission(type.DecidePermission, r.DepartmentId, ct)).Count > 0) continue;
+            var excluded = new HashSet<Guid> { r.InitiatorUserId };
+            if (r.SubjectUserId is { } subjectUser) excluded.Add(subjectUser);
+            else if (r.SubjectPersonId is { } person && await directory.FindUserByEmployee(person, ct) is { } linked) excluded.Add(linked);
+            if ((await directory.FindUsersByPermission(type.DecidePermission, r.DepartmentId, ct)).Any(u => !excluded.Contains(u.UserId))) continue;
             items.Add(new PendingAction($"{HrAdminActionKinds.Unrouted}:{r.Id}", "HrAdmin", HrAdminActionKinds.Unrouted,
                 $"Немає кому погодити запит {HrRequestNumber.Format(r.Number)}", type.Name, r.DepartmentName, r.DueOn,
                 r.DueOn is { } d && d < today, $"/hr-requests/{r.Id}"));

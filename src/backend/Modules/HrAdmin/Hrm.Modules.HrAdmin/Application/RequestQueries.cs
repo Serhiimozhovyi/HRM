@@ -15,14 +15,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.HrAdmin.Application;
 
-/// <summary>Картка запиту: форма, файли, історія, коментари (за правилами видимості), процес і дії, доступні користувачу.</summary>
+/// <summary>
+/// Картка запиту: форма, файли, історія, коментари (за правилами видимості), процес і дії, доступні користувачу. Кожна видача картки запиту
+/// <c>restricted</c> не ініціатору (перегляд і відповідь на будь-яку дію) пишеться в <c>audit.access_log</c> (SDR-0001).
+/// </summary>
 internal sealed class RequestViews(
-    HrAdminDbContext db, RequestCrypto crypto, IAccessDirectory directory, IFileStore files, IProcessEngine engine, TimeProvider time)
+    HrAdminDbContext db, RequestCrypto crypto, IAccessDirectory directory, IFileStore files, IProcessEngine engine, IEmployeeDirectory employees,
+    IAccessLog accessLog, TimeProvider time)
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
     public async Task<HrRequestCardDto> Card(HrRequest r, RequestScopes s, CancellationToken ct)
     {
+        if (s.IsRestricted(r) && !s.IsInitiator(r)) await accessLog.Record("hr_request", r.Id, AccessActions.View, ct);
+
         var type = s.Types[r.TypeCode];
         var isInitiator = s.IsInitiator(r);
         var isHr = s.IsHr(r);
@@ -48,6 +54,7 @@ internal sealed class RequestViews(
         var engineChanged = run is not null && r.Engine is not null && run.Engine != r.Engine;
         var purged = r.PurgedAt is not null;
         var form = purged || string.IsNullOrEmpty(r.Payload) ? EmptyObject : JsonDocument.Parse(crypto.Unprotect(r.Id, "payload", r.Payload)).RootElement.Clone();
+        var personNames = await PersonNames(form, ct);
 
         var actions = new HrRequestActionsDto(
             CanEdit: isInitiator && r.IsDraft, CanSubmit: isInitiator && r.IsDraft, CanDelete: isInitiator && r.IsDraft,
@@ -57,7 +64,7 @@ internal sealed class RequestViews(
             CanDecide: isHr && r.Status == HrRequestStatuses.InApproval && engineName == ProcessEngines.Manual && s.CanDecide(r)
                 && (run?.AssigneeUserId is null || run.AssigneeUserId == s.Me),
             CanDone: isHr && r.Status == HrRequestStatuses.Approved && s.CanHandle(r),
-            CanComment: r.IsOpen && (isInitiator || isHr), CanCommentInternal: r.IsOpen && isHr,
+            CanComment: r.IsOpen && ((isInitiator && r.Awaiting == RequestAwaiting.Initiator) || isHr), CanCommentInternal: r.IsOpen && isHr,
             CanCopy: isInitiator && !r.IsDraft,
             CanAttach: (isInitiator && (r.IsDraft || (r.IsOpen && r.Awaiting == RequestAwaiting.Initiator))) || (isHr && r.Status == HrRequestStatuses.Approved && s.CanHandle(r)));
 
@@ -65,7 +72,7 @@ internal sealed class RequestViews(
             r.Id, HrRequestNumber.Format(r.Number), r.TypeCode, type.Name, type.Category, type.Visibility, type.Fulfilment, r.Status, r.Awaiting, r.FormVersion,
             r.InitiatorUserId, Name(r.InitiatorUserId), r.DepartmentId, r.DepartmentName, r.SubjectPersonId, r.SubjectEmploymentId,
             purged ? null : crypto.Unprotect(r.Id, "subject_name", r.SubjectName) is { Length: > 0 } subject ? subject : null, r.PositionName, r.EffectiveDate, form,
-            r.SubmittedAt, r.DueOn, r.IsOpen && r.DueOn is { } due && due < today, r.Outcome, r.DecidedByUserId, Name(r.DecidedByUserId), r.DecidedAt,
+            personNames, r.SubmittedAt, r.DueOn, r.IsOpen && r.DueOn is { } due && due < today, r.Outcome, r.DecidedByUserId, Name(r.DecidedByUserId), r.DecidedAt,
             Text(r, "decision_comment", r.DecisionComment), r.DoneAt, Text(r, "done_note", r.DoneNote), r.CancelledAt, Text(r, "cancel_reason", r.CancelReason),
             r.HandlerUserId, Name(r.HandlerUserId), r.CopiedFromId, purged, Version(r),
             new HrRequestProcessDto(r.ProcessRunId, engineName, run?.Status, run?.AssigneeUserId, Name(run?.AssigneeUserId), run?.ClaimedAt, engineChanged),
@@ -75,6 +82,17 @@ internal sealed class RequestViews(
                 JsonDocument.Parse(e.DataJson).RootElement.Clone())).ToList(),
             commentRows.Select(c => new HrRequestCommentDto(c.Id, c.AuthorUserId, Name(c.AuthorUserId), c.Kind, c.Internal, crypto.UnprotectComment(c.Id, c.Body), c.CreatedAt)).ToList(),
             actions);
+    }
+
+    /// <summary>Імена працівників, обраних у полях форми (наставник): лише для показу в картці, не зберігаються й не логуються.</summary>
+    private async Task<IReadOnlyDictionary<string, string>> PersonNames(JsonElement form, CancellationToken ct)
+    {
+        var result = new Dictionary<string, string>();
+        foreach (var field in RequestForms.PersonFields)
+            if (form.ValueKind == JsonValueKind.Object && form.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String && Guid.TryParse(v.GetString(), out var person)
+                && await employees.GetCard(person, ct) is { } card)
+                result[field] = card.FullName;
+        return result;
     }
 
     private string? Text(HrRequest r, string field, string cipher) =>
@@ -197,13 +215,12 @@ internal sealed class ListRequestsHandler(HrAdminDbContext db, RequestAccess acc
 
 public sealed record GetRequestQuery(Guid Id) : IQuery<HrRequestCardDto>;
 
-internal sealed class GetRequestHandler(RequestAccess access, RequestViews views, IAccessLog accessLog) : IQueryHandler<GetRequestQuery, HrRequestCardDto>
+internal sealed class GetRequestHandler(RequestAccess access, RequestViews views) : IQueryHandler<GetRequestQuery, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(GetRequestQuery query, CancellationToken ct)
     {
         var (r, s) = await access.Load(query.Id, ct);
-        // Перегляд запиту «restricted» не ініціатором пишеться в журнал доступу (SDR-0001).
-        if (s.IsRestricted(r) && !s.IsInitiator(r)) await accessLog.Record("hr_request", r.Id, AccessActions.View, ct);
+        // Журнал доступу пише сама картка (RequestViews.Card).
         return await views.Card(r, s, ct);
     }
 }

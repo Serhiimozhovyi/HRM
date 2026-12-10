@@ -38,6 +38,9 @@ export interface HrRequestCardDto {
   number: string;
   outcome: (string | null);
   overdue: boolean;
+  personNames: {
+[key: string]: string;
+};
   positionName: string;
   process: HrRequestProcessDto;
   purged: boolean;

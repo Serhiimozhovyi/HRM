@@ -300,14 +300,16 @@ public sealed class HrRequestDailyJob(IFeatureToggles toggles, IHrRequestJobs jo
     }
 }
 
-/// <summary>Кожні 5 хвилин: повтор запусків у AI BPMS, які не прийняті (processes.bpms). Вимкнений тогл — нічого не робить.</summary>
-public sealed class ProcessSyncJob(IFeatureToggles toggles, IProcessJobs jobs, ILogger<ProcessSyncJob> log)
+/// <summary>
+/// Кожні 5 хвилин: повтор запусків у AI BPMS, які не прийняті (лише з тоглом processes.bpms), повтор скасувань, які BPMS не прийняв, і ретенція
+/// закритих запусків (processes.retention-days). Тогл перевіряє сама джоба Processes: скасування й ретенція працюють і з вимкненим тоглом.
+/// </summary>
+public sealed class ProcessSyncJob(IProcessJobs jobs, ILogger<ProcessSyncJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
-        if (!await toggles.IsEnabled(ProcessesFeatureKeys.Bpms, ct)) return;
         var count = await jobs.Sync(ct);
-        if (count > 0) log.LogInformation("Запусків BPMS повторено: {Count}", count);
+        if (count > 0) log.LogInformation("Запусків оброблено (BPMS, ретенція): {Count}", count);
     }
 }

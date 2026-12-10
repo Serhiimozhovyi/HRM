@@ -97,14 +97,28 @@ public sealed record HrDismissalApproved(Guid RequestId, Guid EmploymentId, Guid
 [IntegrationEvent("hr-requests.purged")]
 public sealed record HrRequestPurged(Guid RequestId) : IIntegrationEvent;
 
-/// <summary>Дані для повідомлень: номер, вид, підрозділ, ініціатор. Без ПІБ суб'єкта, сум, причин і коментарів.</summary>
+/// <summary>
+/// Дані для повідомлень: номер, вид, підрозділ, ініціатор. Без ПІБ суб'єкта, сум, причин і коментарів. <see cref="SubjectUserId"/> і
+/// <see cref="SubjectPersonId"/> — лише щоб виключити суб'єкта з будь-якого списку адресатів (запит про себе бачить тільки ініціатор).
+/// </summary>
 public sealed record HrRequestNotice(
     Guid RequestId, string Number, string TypeCode, string TypeName, string Status, string DecidePermission, Guid DepartmentId, string DepartmentName,
-    Guid InitiatorUserId, Guid? HandlerUserId, bool Restricted);
+    Guid InitiatorUserId, Guid? HandlerUserId, bool Restricted, Guid? SubjectUserId = null, Guid? SubjectPersonId = null);
 
 public interface IHrRequestNoticeDirectory
 {
     Task<HrRequestNotice?> Get(Guid requestId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Порт для модуля, що виконує звільнення (Onboarding): чи має запит HR уже справу звільнення (створену за запитом чи пов'язану з наявною).
+/// HR Admin про Onboarding не знає: реалізацію знаходить DI. <c>hr-requests-sync</c> за ним довершує передачу погодженого звільнення
+/// (повторює <c>hr-requests.dismissal-approved</c>, якщо справи немає, і позначає передачу, коли вона є).
+/// </summary>
+public interface IDismissalCaseLookup
+{
+    /// <summary>Ті з <paramref name="requestIds"/>, для яких справа звільнення вже є.</summary>
+    Task<IReadOnlyCollection<Guid>> WithCase(IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default);
 }
 
 /// <summary>Службові операції HR Admin для Worker.</summary>

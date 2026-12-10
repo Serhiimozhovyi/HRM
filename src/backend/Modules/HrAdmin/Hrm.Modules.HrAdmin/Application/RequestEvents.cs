@@ -22,6 +22,8 @@ internal sealed class ProcessCompletedHandler(HrAdminDbContext db, RequestWorkfl
         if (r is null || (r.ProcessRunId is { } run && run != evt.RunId)) return;
         var type = await db.Types.AsNoTracking().FirstOrDefaultAsync(t => t.Code == r.TypeCode, ct);
         if (type is null) return;
+        // Звільнення без процесу звільнення не погоджуємо: результат чекає на запуску, hr-requests-sync застосує його, коли тогли повернуть.
+        if (await workflow.ApprovalBlocked(type, evt.Outcome, ct)) return;
         var info = (await engine.Get([evt.RunId], ct)).FirstOrDefault();
         if (!workflow.Apply(r, type, evt.Outcome, evt.DecidedByUserId, evt.CompletedAt, info?.DecisionComment, evt.RunId)) return;
         db.Touch(r);
@@ -39,6 +41,6 @@ internal sealed class HrRequestNoticeDirectory(HrAdminDbContext db) : IHrRequest
         return row is null
             ? null
             : new HrRequestNotice(row.r.Id, HrRequestNumber.Format(row.r.Number), row.t.Code, row.t.Name, row.r.Status, row.t.DecidePermission, row.r.DepartmentId,
-                row.r.DepartmentName, row.r.InitiatorUserId, row.r.HandlerUserId, row.t.IsRestricted);
+                row.r.DepartmentName, row.r.InitiatorUserId, row.r.HandlerUserId, row.t.IsRestricted, row.r.SubjectUserId, row.r.SubjectPersonId);
     }
 }

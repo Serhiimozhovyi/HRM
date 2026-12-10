@@ -145,8 +145,12 @@ internal sealed class SubmitRequestHandler(
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Submitted, HrRequestStatuses.Draft, HrRequestStatuses.Submitted, s.Me, now, new { dueOn = r.DueOn }));
         await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
 
-        // Друге збереження: процес. Збій Start не скасовує надсилання (hr-requests-sync повторить).
-        await workflow.StartProcess(r, type, ct);
+        // Друге збереження: процес. Збій Start не скасовує надсилання (hr-requests-sync повторить); паралельне скасування — не 500, а актуальна картка.
+        if (!await workflow.StartProcess(r, type, ct))
+        {
+            db.ChangeTracker.Clear();
+            (r, s) = await access.LoadOwn(command.Id, ct);
+        }
         return await views.Card(r, s, ct);
     }
 }

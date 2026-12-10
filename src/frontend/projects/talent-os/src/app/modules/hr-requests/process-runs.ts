@@ -9,8 +9,8 @@ import { HR_STYLES, num, quiet } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 
 /**
- * «Процеси» (`/admin/processes`): запуски, яким потрібна увага (BPMS не прийняв запуск після кількох спроб), і запасний шлях ADR-0011 —
- * «Перевести на ручне погодження». Тема й посилання запуску без ПІБ; текст помилки не показуємо, лише код.
+ * «Процеси» (`/admin/processes`): запуски, яким потрібна увага (BPMS не прийняв запуск чи скасування після кількох спроб), і запасний шлях ADR-0011 —
+ * «Перевести на ручне погодження» (лише для запуску, який BPMS ще не прийняв). Тема й посилання запуску без ПІБ; текст помилки не показуємо, лише код.
  */
 @Component({
   selector: 'app-process-runs',
@@ -41,10 +41,11 @@ import { RequestDialog } from './request-dialog';
               <td>{{ 'processes.engine.' + r.engine | transloco }}</td>
               <td><ui-status-badge [tone]="r.attention ? 'bad' : 'neutral'">{{ 'processes.status.' + r.status | transloco }}</ui-status-badge>
                 @if (r.attention) { <span class="chip bad" data-test="run-attention">{{ 'processes.attention' | transloco }}</span> }
+                @if (r.cancelRequested) { <span class="chip warn" data-test="run-cancel-requested">{{ 'processes.cancelRequested' | transloco }}</span> }
                 @if (r.lastError) { <div class="mute small ui-mono" data-test="run-error">{{ r.lastError }}</div> }</td>
               <td class="ui-mono">{{ num(r.attempts) }}</td>
               <td class="ui-mono">{{ r.createdAt | kyivDate: true }}</td>
-              <td>@if (r.engine === 'bpms' && r.status !== 'completed' && r.status !== 'cancelled') {
+              <td>@if (r.engine === 'bpms' && r.status === 'starting') {
                 <button uiButton size="sm" type="button" (click)="target.set(r)" data-test="run-fallback">{{ 'processes.fallback' | transloco }}</button> }</td>
             </tr>
           }

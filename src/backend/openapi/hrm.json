@@ -4561,7 +4561,15 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
           }
         }
       }
@@ -12137,6 +12145,7 @@
           "positionName",
           "effectiveDate",
           "form",
+          "personNames",
           "submittedAt",
           "dueOn",
           "overdue",
@@ -12247,6 +12256,12 @@
           },
           "form": {
             "$ref": "#/components/schemas/JsonElement"
+          },
+          "personNames": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "submittedAt": {
             "type": [
@@ -14895,7 +14910,8 @@
           "subject",
           "link",
           "createdAt",
-          "attention"
+          "attention",
+          "cancelRequested"
         ],
         "type": "object",
         "properties": {
@@ -14950,6 +14966,9 @@
             "format": "date-time"
           },
           "attention": {
+            "type": "boolean"
+          },
+          "cancelRequested": {
             "type": "boolean"
           }
         }

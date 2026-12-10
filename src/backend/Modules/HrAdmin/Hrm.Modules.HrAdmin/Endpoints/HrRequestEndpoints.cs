@@ -97,6 +97,8 @@ internal static class HrRequestEndpoints
                 var file = await d.Query(new DownloadRequestFileQuery(id, fileId), ct);
                 return Results.File(file.Content, file.ContentType, file.Name);
             })
-            .WithName("downloadHrRequestFile").RequirePermission(HrAdminPermissionCodes.RequestRead);
+            .WithName("downloadHrRequestFile")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .RequirePermission(HrAdminPermissionCodes.RequestRead);
     }
 }

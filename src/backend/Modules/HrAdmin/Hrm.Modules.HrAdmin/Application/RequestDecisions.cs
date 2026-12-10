@@ -92,10 +92,13 @@ internal sealed class DecideRequestHandler(
         var run = await DecisionRules.Run(engine, r, ct);
         if (run is null || run.Engine != ProcessEngines.Manual)
             throw new AppException("external_process", "Запит погоджується в AI BPMS: рішення приймається там.", 409);
+        // Погоджене звільнення одразу стає справою в Onboarding: без процесу звільнення погодження не приймаємо (запуск лишається відкритим).
+        var type = s.Types[r.TypeCode];
+        if (await workflow.ApprovalBlocked(type, command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected, ct)) throw RequestWorkflow.OffboardingUnavailable();
 
         var result = await manual.Decide(run.RunId, command.Approve, comment, ct);
         var outcome = result.Outcome ?? (command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected);
-        if (workflow.Apply(r, s.Types[r.TypeCode], outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId))
+        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId))
         {
             db.Touch(r);
             if (!await DecisionRules.TrySave(db, ct)) (r, s) = await access.Load(command.Id, ct);
@@ -118,12 +121,19 @@ internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess acce
         if (r.Status != HrRequestStatuses.Approved) throw new AppException("invalid_status", "Виконаним можна позначити лише погоджений запит.", 409);
         var note = command.Note?.Trim();
         if (note is { Length: > 2000 }) throw new AppException("note_too_long", "Примітка не довша за 2000 символів.", 400);
+        var now = time.GetUtcNow();
         if (command.FileIds is { Count: > 0 } ids)
         {
-            var own = await db.Files.Where(f => f.RequestId == r.Id && ids.Contains(f.FileId)).CountAsync(ct);
-            if (own != ids.Distinct().Count()) throw new AppException("file_not_found", "Файл не належить цьому запиту.", 422);
+            // Файли, зазначені у «Виконано» (наказ тощо), стають файлами виконання.
+            var distinct = ids.Distinct().ToList();
+            var own = await db.Files.Where(f => f.RequestId == r.Id && distinct.Contains(f.FileId)).ToListAsync(ct);
+            if (own.Count != distinct.Count) throw new AppException("file_not_found", "Файл не належить цьому запиту.", 422);
+            foreach (var f in own.Where(f => f.Kind != RequestFileKinds.Fulfilment))
+            {
+                f.MarkFulfilment();
+                db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.FileAdded, null, null, s.Me, now, new { kind = RequestFileKinds.Fulfilment, retagged = true }));
+            }
         }
-        var now = time.GetUtcNow();
         r.MarkDone(s.Me, now, crypto.Protect(r.Id, "done_note", note));
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Done, HrRequestStatuses.Approved, HrRequestStatuses.Done, s.Me, now));
         db.Touch(r);
@@ -141,7 +151,7 @@ public sealed record CancelRequestCommand(Guid Id, string? Reason) : ICommand<Hr
 /// (збій довершує <c>hr-requests-sync</c>).
 /// </summary>
 internal sealed class CancelRequestHandler(
-    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, IProcessEngine engine, TimeProvider time, ILogger<CancelRequestHandler> logger)
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestWorkflow workflow, TimeProvider time)
     : ICommandHandler<CancelRequestCommand, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(CancelRequestCommand command, CancellationToken ct)
@@ -168,17 +178,8 @@ internal sealed class CancelRequestHandler(
         db.Touch(r);
         await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
 
-        if (r.ProcessRunId is { } runId)
-        {
-            try
-            {
-                await engine.Cancel(runId, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning("Скасування запуску запиту {RequestId} не вдалося ({ErrorType}); повтор — hr-requests-sync", r.Id, ex.GetType().Name);
-            }
-        }
+        // Запуск, який створюється саме зараз (надсилання паралельно), скасує той, хто його створив (StartProcess), або hr-requests-sync.
+        if (r.ProcessRunId is { } runId) await workflow.CancelRun(r.Id, runId, ct);
         return await views.Card(r, s, ct);
     }
 }
@@ -202,7 +203,12 @@ internal sealed class CommentRequestHandler(HrAdminDbContext db, RequestAccess a
         // Ініціатор лише відповідає; кадровик ставить питання (видиме ініціатору) чи веде внутрішню нотатку.
         if (initiator ? kind != CommentKinds.Answer : kind == CommentKinds.Answer)
             throw new AppException("invalid_comment_kind", initiator ? "Ініціатор може лише відповісти." : "Кадровик ставить питання або веде нотатку.", 409);
+        // Внутрішня лише нотатка, і нотатка завжди внутрішня: прапорець клієнта не може розходитися з видом.
+        if (command.Internal != (kind == CommentKinds.Note))
+            throw new AppException("invalid_comment_internal", "Внутрішньою може бути лише нотатка (kind = note), і нотатка завжди внутрішня.", 400);
         if (!r.IsOpen) throw new AppException("invalid_status", "Закритий запит не коментується.", 409);
+        if (initiator && r.Awaiting != RequestAwaiting.Initiator)
+            throw new AppException("not_awaiting_answer", "Відповісти можна, коли HR поставив питання.", 409);
 
         var now = time.GetUtcNow();
         var id = Guid.CreateVersion7();

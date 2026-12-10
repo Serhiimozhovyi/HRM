@@ -41,18 +41,19 @@ public static class ProcessesPermissionCodes
 /// <summary>
 /// Запуск процесу. <see cref="Data"/> — лише id, дати, числа й коди (<see cref="ProcessStartRules"/>): без ПІБ, сум і коментарів.
 /// <see cref="Title"/> і <see cref="Subject"/> модуль-власник складає без ПІБ (назва виду, номер, посада, підрозділ). <see cref="Link"/> —
-/// маршрут SPA на екран дії.
+/// маршрут SPA на екран дії. <see cref="ExcludedUserIds"/> — хто не має бачити й вирішувати крок, крім ініціатора (наприклад, суб'єкт запиту
+/// про себе): ні вхідних, ні Claim/Decide (404), ні списку адміністратора.
 /// </summary>
 public sealed record ProcessStart(
     string ProcessKey, string SourceModule, Guid CorrelationId, Guid DepartmentId, string DecidePermission, Guid InitiatorUserId,
-    string Title, string Subject, string Link, DateOnly? DueOn, IReadOnlyDictionary<string, string> Data);
+    string Title, string Subject, string Link, DateOnly? DueOn, IReadOnlyDictionary<string, string> Data, IReadOnlyCollection<Guid>? ExcludedUserIds = null);
 
 public sealed record ProcessStarted(Guid RunId, string Engine, string Status);
 
 /// <summary>Стан запуску для модуля-власника. <see cref="DecisionComment"/> розшифровується лише тут (Get); у подіях його немає.</summary>
 public sealed record ProcessRunInfo(
     Guid RunId, string Engine, string Status, string? Outcome, Guid? AssigneeUserId, DateTimeOffset? ClaimedAt, Guid? DecidedByUserId,
-    DateTimeOffset? DecidedAt, string? DecisionComment, DateTimeOffset? CompletedAt);
+    DateTimeOffset? DecidedAt, string? DecisionComment, DateTimeOffset? CompletedAt, Guid CorrelationId = default);
 
 public sealed record ManualStepResult(Guid RunId, string Status, string? Outcome, Guid? AssigneeUserId, DateTimeOffset? DecidedAt);
 
@@ -62,8 +63,17 @@ public interface IProcessEngine
     /// <summary>Ідемпотентно за (<see cref="ProcessStart.SourceModule"/>, <see cref="ProcessStart.CorrelationId"/>).</summary>
     Task<ProcessStarted> Start(ProcessStart start, CancellationToken ct = default);
 
-    /// <summary>Ідемпотентно; завершений запуск не змінює.</summary>
+    /// <summary>
+    /// Ідемпотентно; завершений запуск не змінює. Якщо BPMS не прийняв скасування, запуск лишається відкритим із позначкою «скасування
+    /// запитано», а повтор з наростаючою паузою веде <c>processes-sync</c> (виклик не кидає).
+    /// </summary>
     Task Cancel(Guid runId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Запуски модуля-власника за кореляціями (довершення збою «запуск створено, а власник його не записав», наприклад при скасуванні під час
+    /// запуску).
+    /// </summary>
+    Task<IReadOnlyList<ProcessRunInfo>> FindByCorrelation(string sourceModule, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
 
     Task<IReadOnlyList<ProcessRunInfo>> Get(IReadOnlyCollection<Guid> runIds, CancellationToken ct = default);
 
@@ -92,7 +102,7 @@ public sealed record ProcessCompleted(
     Guid RunId, string SourceModule, string ProcessKey, Guid CorrelationId, string Outcome, Guid? DecidedByUserId, DateTimeOffset CompletedAt)
     : IIntegrationEvent;
 
-/// <summary>Службові операції Processes для Worker: повтор запусків BPMS (<c>processes-sync</c>).</summary>
+/// <summary>Службові операції Processes для Worker (<c>processes-sync</c>): повтор запусків і скасувань у BPMS, ретенція закритих запусків.</summary>
 public interface IProcessJobs
 {
     /// <summary>Повертає кількість запусків, оброблених у цьому проході.</summary>

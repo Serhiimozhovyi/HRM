@@ -38,6 +38,10 @@ namespace Hrm.Modules.Processes.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempts");
 
+                    b.Property<DateTimeOffset?>("CancelRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancel_requested_at");
+
                     b.Property<DateTimeOffset?>("ClaimedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("claimed_at");
@@ -94,6 +98,11 @@ namespace Hrm.Modules.Processes.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("engine");
+
+                    b.PrimitiveCollection<Guid[]>("ExcludedUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("excluded_user_ids");
 
                     b.Property<string>("ExternalId")
                         .HasMaxLength(200)
@@ -177,6 +186,10 @@ namespace Hrm.Modules.Processes.Migrations
 
                     b.HasIndex("AssigneeUserId")
                         .HasDatabaseName("ix_process_run_assignee_user_id");
+
+                    b.HasIndex("CompletedAt")
+                        .HasDatabaseName("ix_process_run_completed_at")
+                        .HasFilter("completed_at is not null");
 
                     b.HasIndex("ExternalId")
                         .HasDatabaseName("ix_process_run_external_id")

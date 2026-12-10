@@ -26,10 +26,12 @@ internal sealed class RequestAvailability(IFeatureToggles toggles)
         if (!type.Active) return false;
         if (type.FeatureKey is { } key && !await toggles.IsEnabled(key, ct)) return false;
         // Звільнення без процесу звільнення в Onboarding нікуди не веде: вид недоступний, поки offboarding вимкнено.
-        if (type.Fulfilment == RequestFulfilment.Offboarding
-            && !(await toggles.IsEnabled("onboarding", ct) && await toggles.IsEnabled("offboarding", ct))) return false;
+        if (type.Fulfilment == RequestFulfilment.Offboarding && !await OffboardingOn(ct)) return false;
         return true;
     }
+
+    /// <summary>Процес звільнення в Onboarding увімкнено (тогли <c>onboarding</c> і <c>offboarding</c>; HR Admin знає лише ключі).</summary>
+    public async Task<bool> OffboardingOn(CancellationToken ct) => await toggles.IsEnabled("onboarding", ct) && await toggles.IsEnabled("offboarding", ct);
 
     public async Task Ensure(RequestType type, CancellationToken ct)
     {
@@ -95,8 +97,19 @@ internal sealed class FormChecks(IOrgDirectory org, IEmployeeDirectory employees
 /// Збій посередині довершують <c>hr-requests-sync</c> і подія <c>processes.completed</c>.
 /// </summary>
 internal sealed class RequestWorkflow(
-    HrAdminDbContext db, IProcessEngine engine, RequestCrypto crypto, TimeProvider time, ILogger<RequestWorkflow> logger)
+    HrAdminDbContext db, IProcessEngine engine, RequestCrypto crypto, RequestAvailability availability, TimeProvider time, ILogger<RequestWorkflow> logger)
 {
+    /// <summary>
+    /// Погодження виду з виконанням через справу звільнення не застосовується, поки процес звільнення вимкнено: інакше запит став би «передано»,
+    /// а справа не з'явилася б. Рішення в HRM — 409 <c>offboarding_unavailable</c>; результат BPMS чекає на запуску, <c>hr-requests-sync</c>
+    /// застосує його, коли тогли повернуть.
+    /// </summary>
+    public async Task<bool> ApprovalBlocked(RequestType type, string outcome, CancellationToken ct) =>
+        outcome == HrRequestOutcomes.Approved && type.Fulfilment == RequestFulfilment.Offboarding && !await availability.OffboardingOn(ct);
+
+    public static AppException OffboardingUnavailable() =>
+        new("offboarding_unavailable", "Процес звільнення зараз вимкнено: погодити звільнення можна, коли його ввімкнуть. Відхилити запит можна.", 409);
+
     public ProcessStart BuildStart(HrRequest r, RequestType type) =>
         new(HrAdminProcess.KeyOf(type.Code), HrAdminProcess.SourceModule, r.Id, r.DepartmentId, type.DecidePermission, r.InitiatorUserId,
             $"Погодити запит: {type.Name}",
@@ -107,9 +120,15 @@ internal sealed class RequestWorkflow(
             {
                 ["request_id"] = r.Id.ToString(), ["type"] = type.Code, ["department_id"] = r.DepartmentId.ToString(),
                 ["initiator_user_id"] = r.InitiatorUserId.ToString(), ["due_on"] = r.DueOn?.ToString("yyyy-MM-dd") ?? "none"
-            });
+            },
+            // Суб'єкт запиту про себе не бачить кроку погодження й не вирішує його (TDD, «Видимість»).
+            r.SubjectUserId is { } subject ? [subject] : null);
 
-    /// <summary>Запускає процес запиту в статусі <c>submitted</c> і зберігає результат. Збій Start не кидає: запит лишається <c>submitted</c> для джоби.</summary>
+    /// <summary>
+    /// Запускає процес запиту в статусі <c>submitted</c> і зберігає результат. Збій Start не кидає: запит лишається <c>submitted</c> для джоби.
+    /// Якщо запит паралельно скасували (конфлікт xmin), щойно створений запуск скасовується й прив'язується до скасованого запиту: осиротілого
+    /// запуску у вхідних не лишається. Повертає false, якщо стан запиту треба перечитати.
+    /// </summary>
     public async Task<bool> StartProcess(HrRequest r, RequestType type, CancellationToken ct)
     {
         ProcessStarted started;
@@ -124,8 +143,52 @@ internal sealed class RequestWorkflow(
         }
         r.ProcessStarted(started.RunId, started.Engine, type.Code, type.DecidePermission);
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.ProcessStarted, HrRequestStatuses.Submitted, r.Status, null, time.GetUtcNow(), new { engine = started.Engine }));
-        await db.SaveChangesAsync(ct);
-        return true;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            await AfterStartConflict(r.Id, started, ct);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Запуск створено, а запит змінився паралельно. Скасований запит — запуск скасовується й прив'язується (повтор скасування — sync).
+    /// Інакше (результат уже застосувала подія, чи запит досі <c>submitted</c>) нічого не робимо: Start ідемпотентний, sync довершить.
+    /// </summary>
+    private async Task AfterStartConflict(Guid requestId, ProcessStarted started, CancellationToken ct)
+    {
+        var fresh = await db.Requests.FirstOrDefaultAsync(x => x.Id == requestId, ct);
+        if (fresh is null || fresh.Status != HrRequestStatuses.Cancelled) return;
+        await CancelRun(requestId, started.RunId, ct);
+        if (!fresh.LinkRun(started.RunId, started.Engine)) return;
+        db.Touch(fresh);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Прив'язку зробить hr-requests-sync (пошук запуску за кореляцією).
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    /// <summary>Скасування запуску; збій лише в журнал (повтор — hr-requests-sync), кидати тут нікому.</summary>
+    public async Task CancelRun(Guid requestId, Guid runId, CancellationToken ct)
+    {
+        try
+        {
+            await engine.Cancel(runId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Скасування запуску запиту {RequestId} не вдалося ({ErrorType}); повтор — hr-requests-sync", requestId, ex.GetType().Name);
+        }
     }
 
     /// <summary>
@@ -153,6 +216,7 @@ internal sealed class RequestWorkflow(
     public async Task<bool> Reconcile(HrRequest r, RequestType type, ProcessRunInfo info, CancellationToken ct)
     {
         if (info.Status != ProcessRunStatuses.Completed || info.Outcome is null) return false;
+        if (await ApprovalBlocked(type, info.Outcome, ct)) return false;
         if (!Apply(r, type, info.Outcome, info.DecidedByUserId, info.DecidedAt ?? info.CompletedAt ?? time.GetUtcNow(), info.DecisionComment, info.RunId)) return false;
         await db.SaveChangesAsync(ct);
         return true;

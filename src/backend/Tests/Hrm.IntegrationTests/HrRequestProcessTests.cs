@@ -13,18 +13,6 @@ namespace Hrm.IntegrationTests;
 [Collection("hrm")]
 public class HrRequestProcessTests(HrmFixture fixture) : HrRequestHarness(fixture)
 {
-    private async Task<int> Sync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>? factory = null)
-    {
-        await using var scope = (factory ?? fx.Factory).Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IHrRequestJobs>().Sync();
-    }
-
-    private async Task<int> Daily(DateTimeOffset at)
-    {
-        await using var scope = AtTime(at).Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IHrRequestJobs>().RunDaily();
-    }
-
     [Fact]
     public async Task A_failed_process_start_leaves_the_request_submitted_and_sync_finishes_it_without_duplicates()
     {
@@ -49,15 +37,6 @@ public class HrRequestProcessTests(HrmFixture fixture) : HrRequestHarness(fixtur
         (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where type = 'hr-requests.submitted' and payload::text like '%{id}%'")).ShouldBe(1);
     }
 
-    private ApiClient ClientOn(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory, TestUser user)
-    {
-        var http = factory.CreateClient();
-        http.DefaultRequestHeaders.Add("X-Test-Sub", user.Subject);
-        http.DefaultRequestHeaders.Add("X-Test-Name", user.Name);
-        http.DefaultRequestHeaders.Add("X-Test-Email", user.Email);
-        return new ApiClient(http);
-    }
-
     [Fact]
     public async Task Sync_cancels_the_run_of_a_cancelled_request_and_applies_a_lost_result()
     {
@@ -76,14 +55,6 @@ public class HrRequestProcessTests(HrmFixture fixture) : HrRequestHarness(fixtur
         StatusOf(card).ShouldBe("approved");
         card["outcome"]!.GetValue<string>().ShouldBe("approved");
         (await Sync()).ShouldBe(0);
-    }
-
-    private async Task Deliver<TEvent>(TEvent evt) where TEvent : Hrm.Platform.Messaging.IIntegrationEvent
-    {
-        // Обробники викликаються напряму (повз inbox платформи): перевіряємо власну ідемпотентність обробника.
-        await using var scope = fx.Factory.Services.CreateAsyncScope();
-        foreach (var handler in scope.ServiceProvider.GetServices<Hrm.Platform.Messaging.IIntegrationEventHandler<TEvent>>())
-            await handler.Handle(evt, CancellationToken.None);
     }
 
     [Fact]
@@ -115,102 +86,120 @@ public class HrRequestProcessTests(HrmFixture fixture) : HrRequestHarness(fixtur
     public async Task Bpms_stub_runs_the_process_outside_hrm_and_the_result_arrives_as_an_event()
     {
         await using var w = await NewWorld();
-        await fx.Exec("update settings.setting set value = 'hr-requests.hr_question' where key = 'processes.bpms-keys'");
-        try
-        {
-            var factory = WithBpmsStub();
-            var manager = ClientOn(factory, w.ManagerUser);
-            var hr = ClientOn(factory, w.HrUser);
-            var sent = await Sent(manager, "hr_question", QuestionForm(), department: w.Dept.Id);
-            var id = IdOf(sent);
-            var runId = sent["process"]!["runId"]!.GetValue<Guid>();
-            sent["process"]!["engine"]!.GetValue<string>().ShouldBe("bpms");
-            sent["process"]!["status"]!.GetValue<string>().ShouldBe("running");
-            (await fx.Sql<string>($"select external_id from proc.process_run where id = '{runId}'")).ShouldNotBeNullOrEmpty();
-            // У payload запуску лише id, коди й дати.
-            var data = await fx.Sql<string>($"select data::text from proc.process_run where id = '{runId}'");
-            data.ShouldNotContain("Вигадане");
-            await fx.Drain();
-            (await Notices(w.HrUser.Id, $"hr-requests.submitted:{id}")).ShouldBe(0);
-            (await InboxKeys(w.Hr)).ShouldNotContain($"processes.approval:{runId}");
+        // Ключі й тогл BPMS — лише у фабриці тесту (без змін глобальних налаштувань).
+        var factory = WithBpmsStub();
+        var manager = ClientOn(factory, w.ManagerUser);
+        var hr = ClientOn(factory, w.HrUser);
+        var sent = await Sent(manager, "hr_question", QuestionForm(), department: w.Dept.Id);
+        var id = IdOf(sent);
+        var runId = sent["process"]!["runId"]!.GetValue<Guid>();
+        sent["process"]!["engine"]!.GetValue<string>().ShouldBe("bpms");
+        sent["process"]!["status"]!.GetValue<string>().ShouldBe("running");
+        (await fx.Sql<string>($"select external_id from proc.process_run where id = '{runId}'")).ShouldNotBeNullOrEmpty();
+        // У payload запуску лише id, коди й дати.
+        var data = await fx.Sql<string>($"select data::text from proc.process_run where id = '{runId}'");
+        data.ShouldNotContain("Вигадане");
+        await fx.Drain();
+        (await Notices(w.HrUser.Id, $"hr-requests.submitted:{id}")).ShouldBe(0);
+        (await InboxKeys(w.Hr)).ShouldNotContain($"processes.approval:{runId}");
 
-            var decision = await Decide(hr, id, true);
-            decision.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-            (await decision.Code()).ShouldBe("external_process");
-            (await Card(hr, id))["actions"]!["canDecide"]!.GetValue<bool>().ShouldBeFalse();
+        var decision = await Decide(hr, id, true);
+        decision.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await decision.Code()).ShouldBe("external_process");
+        (await Card(hr, id))["actions"]!["canDecide"]!.GetValue<bool>().ShouldBeFalse();
+        // Прийнятий BPMS запуск на ручне погодження не переводиться: два погодження одного запиту.
+        var refused = await hr.Post($"/api/v1/processes/runs/{runId}/fallback-manual");
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Code()).ShouldBe("run_not_starting");
 
-            // Відповідь BPMS (заглушка): тільки через ендпоінт для Local і Testing.
-            (await manager.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = true })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            var done = await hr.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = false, comment = "Вигадана відмова BPMS" });
-            done.StatusCode.ShouldBe(HttpStatusCode.OK, await done.Content.ReadAsStringAsync());
-            await fx.Drain();
-            var card = await Card(manager, id);
-            StatusOf(card).ShouldBe("rejected");
-            card["decisionComment"]!.GetValue<string>().ShouldBe("Вигадана відмова BPMS");
-            (await Notices(w.ManagerUser.Id, $"hr-requests.decided:{id}")).ShouldBe(1);
-            // Повторна відповідь не змінює результат.
-            (await hr.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = true })).StatusCode.ShouldBeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
-            StatusOf(await Card(manager, id)).ShouldBe("rejected");
-        }
-        finally { await fx.Exec("update settings.setting set value = '' where key = 'processes.bpms-keys'"); }
+        // Відповідь BPMS (заглушка): тільки через ендпоінт для Local і Testing.
+        (await manager.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = true })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var done = await hr.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = false, comment = "Вигадана відмова BPMS" });
+        done.StatusCode.ShouldBe(HttpStatusCode.OK, await done.Content.ReadAsStringAsync());
+        await fx.Drain();
+        var card = await Card(manager, id);
+        StatusOf(card).ShouldBe("rejected");
+        card["decisionComment"]!.GetValue<string>().ShouldBe("Вигадана відмова BPMS");
+        (await Notices(w.ManagerUser.Id, $"hr-requests.decided:{id}")).ShouldBe(1);
+        // Повторна відповідь не змінює результат.
+        (await hr.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = true })).StatusCode.ShouldBeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+        StatusOf(await Card(manager, id)).ShouldBe("rejected");
     }
 
     [Fact]
-    public async Task Hr_can_fall_back_from_bpms_to_manual_approval_and_the_request_follows()
+    public async Task Hr_can_fall_back_from_bpms_that_never_accepted_the_run_and_sync_updates_the_request_engine()
     {
         await using var w = await NewWorld();
-        await fx.Exec("update settings.setting set value = 'hr-requests.hr_question' where key = 'processes.bpms-keys'");
-        try
-        {
-            var factory = WithBpmsStub();
-            var manager = ClientOn(factory, w.ManagerUser);
-            var hr = ClientOn(factory, w.HrUser);
-            var sent = await Sent(manager, "hr_question", QuestionForm(), department: w.Dept.Id);
-            var id = IdOf(sent);
-            var runId = sent["process"]!["runId"]!.GetValue<Guid>();
-            (await manager.Post($"/api/v1/processes/runs/{runId}/fallback-manual")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            var runs = await hr.GetJson("/api/v1/processes/runs");
-            runs.AsArray().Select(r => r!["id"]!.GetValue<Guid>()).ShouldContain(runId);
-            var fallback = await hr.Post($"/api/v1/processes/runs/{runId}/fallback-manual");
-            fallback.StatusCode.ShouldBe(HttpStatusCode.OK, await fallback.Content.ReadAsStringAsync());
-            (await InboxKeys(hr)).ShouldContain($"processes.approval:{runId}");
-            (await Sync(factory)).ShouldBeGreaterThanOrEqualTo(0);
-            var card = await Card(hr, id);
-            card["process"]!["engine"]!.GetValue<string>().ShouldBe("manual");
-            card["actions"]!["canDecide"]!.GetValue<bool>().ShouldBeTrue();
-            StatusOf(await hr.Read<JsonNode>(await Decide(hr, id, true))).ShouldBe("approved");
-        }
-        finally { await fx.Exec("update settings.setting set value = '' where key = 'processes.bpms-keys'"); }
+        // BPMS недоступний (заглушка падає на запуску): запуск лишається в starting, processes-sync повторює з паузою.
+        var factory = WithBpmsStub(failures: "start");
+        var manager = ClientOn(factory, w.ManagerUser);
+        var hr = ClientOn(factory, w.HrUser);
+        var sent = await Sent(manager, "hr_question", QuestionForm(), department: w.Dept.Id);
+        var id = IdOf(sent);
+        var runId = sent["process"]!["runId"]!.GetValue<Guid>();
+        sent["process"]!["engine"]!.GetValue<string>().ShouldBe("bpms");
+        (await fx.Sql<string>($"select status from proc.process_run where id = '{runId}'")).ShouldBe("starting");
+        (await fx.Sql<string>($"select last_error from proc.process_run where id = '{runId}'")).ShouldBe("bpms_unavailable");
+        for (var i = 1; i <= 5; i++)
+            await ProcessSync(WithBpmsStub(failures: "start", at: DateTimeOffset.UtcNow.AddHours(2 * i)));
+        (await fx.Sql<int>($"select attempts from proc.process_run where id = '{runId}'")).ShouldBeGreaterThanOrEqualTo(5);
+        (await InboxKeys(hr)).ShouldContain($"processes.attention:{runId}");
+
+        (await manager.Post($"/api/v1/processes/runs/{runId}/fallback-manual")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var runs = await hr.GetJson("/api/v1/processes/runs?attention=true");
+        runs.AsArray().First(r => r!["id"]!.GetValue<Guid>() == runId)!["attention"]!.GetValue<bool>().ShouldBeTrue();
+        var fallback = await hr.Post($"/api/v1/processes/runs/{runId}/fallback-manual");
+        fallback.StatusCode.ShouldBe(HttpStatusCode.OK, await fallback.Content.ReadAsStringAsync());
+        (await InboxKeys(hr)).ShouldContain($"processes.approval:{runId}");
+        (await InboxKeys(hr)).ShouldNotContain($"processes.attention:{runId}");
+
+        // Запит ще пам'ятає BPMS; hr-requests-sync звіряє рушій і пише подію в історію.
+        (await fx.Sql<string>($"select engine from hradmin.hr_request where id = '{id}'")).ShouldBe("bpms");
+        (await Sync(factory)).ShouldBeGreaterThanOrEqualTo(1);
+        (await fx.Sql<string>($"select engine from hradmin.hr_request where id = '{id}'")).ShouldBe("manual");
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_request_event where request_id = '{id}' and kind = 'engine_changed'")).ShouldBe(1);
+        var card = await Card(hr, id);
+        card["process"]!["engine"]!.GetValue<string>().ShouldBe("manual");
+        card["process"]!["engineChanged"]!.GetValue<bool>().ShouldBeFalse();
+        card["actions"]!["canDecide"]!.GetValue<bool>().ShouldBeTrue();
+        StatusOf(await hr.Read<JsonNode>(await Decide(hr, id, true))).ShouldBe("approved");
+        // Повторний перехід на ручне — 409: запуск уже не в starting.
+        (await hr.Post($"/api/v1/processes/runs/{runId}/fallback-manual")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     [Fact]
     public async Task Bpms_without_a_client_or_with_the_toggle_off_falls_back_to_manual_approval()
     {
         await using var w = await NewWorld();
-        await fx.Exec("update settings.setting set value = 'hr-requests.hr_question' where key = 'processes.bpms-keys'");
-        try
-        {
-            // Клієнта в тестовому хості немає: ключ у списку нічого не міняє — погодження ручне.
-            var sent = await Sent(w.Manager, "hr_question", QuestionForm(), department: w.Dept.Id);
-            sent["process"]!["engine"]!.GetValue<string>().ShouldBe("manual");
-            // Тогл вимкнено — теж ручне, навіть із заглушкою.
-            await fx.Exec("update settings.feature_toggle set enabled = false where key = 'processes.bpms'");
-            try
-            {
-                var factory = WithBpmsStub();
-                var manager = ClientOn(factory, w.ManagerUser);
-                (await Sent(manager, "hr_question", QuestionForm(), department: w.Dept.Id))["process"]!["engine"]!.GetValue<string>().ShouldBe("manual");
-            }
-            finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'processes.bpms'"); }
-        }
-        finally { await fx.Exec("update settings.setting set value = '' where key = 'processes.bpms-keys'"); }
+        // Клієнта в хості немає: ключ у списку нічого не міняє — погодження ручне.
+        var keysOnly = WithBpmsKeys("hr-requests.hr_question");
+        (await Sent(ClientOn(keysOnly, w.ManagerUser), "hr_question", QuestionForm(), department: w.Dept.Id))["process"]!["engine"]!.GetValue<string>().ShouldBe("manual");
+        // Тогл вимкнено — теж ручне, навіть із заглушкою.
+        var toggleOff = WithBpmsStub(toggle: false);
+        (await Sent(ClientOn(toggleOff, w.ManagerUser), "hr_question", QuestionForm(), department: w.Dept.Id))["process"]!["engine"]!.GetValue<string>().ShouldBe("manual");
     }
 
     [Fact]
-    public async Task Stub_completion_endpoint_does_not_exist_without_the_stub_client()
+    public async Task Stub_completion_route_is_absent_without_the_stub_client_even_for_a_real_bpms_run()
     {
         await using var w = await NewWorld();
-        (await w.Hr.Post($"/api/v1/processes/runs/{Guid.NewGuid()}/stub-complete", new { approve = true })).StatusCode.ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
+        // Справжній запуск BPMS (через фабрику із заглушкою), а відповідь — у хості без заглушки.
+        var factory = WithBpmsStub();
+        var sent = await Sent(ClientOn(factory, w.ManagerUser), "hr_question", QuestionForm(), department: w.Dept.Id);
+        var runId = sent["process"]!["runId"]!.GetValue<Guid>();
+        sent["process"]!["engine"]!.GetValue<string>().ShouldBe("bpms");
+
+        static List<string> Routes(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> f) =>
+            f.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+                .Select(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IEndpointNameMetadata>()?.EndpointName).OfType<string>().ToList();
+        Routes(factory).ShouldContain("completeProcessRunStub");
+        Routes(fx.Factory).ShouldNotContain("completeProcessRunStub");
+
+        var response = await w.Hr.Post($"/api/v1/processes/runs/{runId}/stub-complete", new { approve = true });
+        response.StatusCode.ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
+        // Не відповідь обробника («запуск не знайдено»), а відсутній маршрут: запуск не змінився.
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("run_not_found");
+        (await fx.Sql<string>($"select status from proc.process_run where id = '{runId}'")).ShouldBe("running");
     }
 
     [Fact]

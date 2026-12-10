@@ -33,13 +33,20 @@ internal interface IBpmsClient
     Task Cancel(string externalId, CancellationToken ct);
 }
 
-/// <summary>Заглушка: нікуди не ходить, повертає вигаданий <c>external_id</c>. Реєструється лише за <c>Processes:Bpms:Client = Stub</c>.</summary>
-internal sealed class StubBpmsClient : IBpmsClient
+/// <summary>
+/// Заглушка: нікуди не ходить, повертає вигаданий <c>external_id</c>. Реєструється лише за <c>Processes:Bpms:Client = Stub</c> (Local і Testing).
+/// <c>Processes:Bpms:StubFailures</c> (<c>start</c>, <c>cancel</c> через кому) імітує недоступний BPMS — для перевірки повторів і запасного шляху.
+/// </summary>
+internal sealed class StubBpmsClient(IConfiguration configuration) : IBpmsClient
 {
     public Task<BpmsStartResult> Start(BpmsStartRequest request, CancellationToken ct) =>
-        Task.FromResult(new BpmsStartResult($"stub-{request.RunId:N}"));
+        Fails("start") ? throw new HttpRequestException("stub_unavailable") : Task.FromResult(new BpmsStartResult($"stub-{request.RunId:N}"));
 
-    public Task Cancel(string externalId, CancellationToken ct) => Task.CompletedTask;
+    public Task Cancel(string externalId, CancellationToken ct) => Fails("cancel") ? throw new HttpRequestException("stub_unavailable") : Task.CompletedTask;
+
+    private bool Fails(string operation) =>
+        (configuration["Processes:Bpms:StubFailures"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Contains(operation, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Перевірка старту (Web, Worker): заглушка BPMS лише в Local і Testing. Інакше хост не стартує.</summary>

@@ -15,6 +15,7 @@ public static class RunEventKinds
     public const string Callback = "callback";
     public const string FallbackManual = "fallback_manual";
     public const string Purged = "purged";
+    public const string CancelError = "cancel_error";
 }
 
 /// <summary>
@@ -32,6 +33,12 @@ public sealed class ProcessRun : Entity
     public string DecidePermission { get; private set; } = "";
     public Guid InitiatorUserId { get; private set; }
     public Guid? AssigneeUserId { get; private set; }
+
+    /// <summary>Хто, крім ініціатора, не бачить і не вирішує крок (суб'єкт запиту про себе): фільтр вхідних, 404 у Claim/Decide.</summary>
+    public Guid[] ExcludedUserIds { get; private set; } = [];
+
+    /// <summary>Власник скасував процес, а BPMS ще не підтвердив: повтор у <c>processes-sync</c> (Attempts/NextAttemptAt — спроби скасування).</summary>
+    public DateTimeOffset? CancelRequestedAt { get; private set; }
     public DateTimeOffset? ClaimedAt { get; private set; }
     public string Title { get; private set; } = "";
     public string Subject { get; private set; } = "";
@@ -65,11 +72,14 @@ public sealed class ProcessRun : Entity
             ProcessKey = start.ProcessKey, SourceModule = start.SourceModule, CorrelationId = start.CorrelationId, Engine = engine, Status = status,
             DepartmentId = start.DepartmentId, DecidePermission = start.DecidePermission, InitiatorUserId = start.InitiatorUserId,
             Title = start.Title, Subject = start.Subject, Link = start.Link, DueOn = start.DueOn,
+            ExcludedUserIds = (start.ExcludedUserIds ?? []).Where(u => u != Guid.Empty).Distinct().ToArray(),
             DataJson = JsonSerializer.Serialize(start.Data, JsonSerializerOptions.Web)
         };
     }
 
     public bool IsOpen => Status is ProcessRunStatuses.Starting or ProcessRunStatuses.Running;
+
+    public bool Excludes(Guid user) => user == InitiatorUserId || ExcludedUserIds.Contains(user);
 
     public void Claim(Guid user, DateTimeOffset now)
     {
@@ -93,7 +103,18 @@ public sealed class ProcessRun : Entity
         NextAttemptAt = now.AddMinutes(Math.Min(60, Math.Pow(2, Math.Min(Attempts, 10))));
     }
 
-    /// <summary>Запасний шлях ADR-0011: запуск BPMS, що не стартував, переходить на ручне погодження.</summary>
+    /// <summary>BPMS не прийняв скасування: спроби рахуються заново, пауза наростає (2^n хвилин, не довше години).</summary>
+    public void CancelFailed(string code, DateTimeOffset now)
+    {
+        if (CancelRequestedAt is null)
+        {
+            CancelRequestedAt = now;
+            Attempts = 0;
+        }
+        BpmsFailed(code, now);
+    }
+
+    /// <summary>Запасний шлях ADR-0011: запуск BPMS, який BPMS ще не прийняв (<c>starting</c>), переходить на ручне погодження.</summary>
     public void FallbackToManual()
     {
         Engine = ProcessEngines.Manual;

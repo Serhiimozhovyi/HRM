@@ -17,10 +17,20 @@ public abstract class HrRequestHarness(HrmFixture fixture) : IAsyncLifetime
 
     private protected const string Api = "/api/v1/hr-requests";
 
-    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+    private string _started = "";
 
-    /// <summary>Кожен запит сповіщає всіх кандидатів області (в тестах їх сотні): без прибирання черга листів заважає іншим тестам.</summary>
-    public async ValueTask DisposeAsync() => await fx.Exec("delete from notify.email_outbox where dedupe_key like 'hr-requests.%'");
+    public async ValueTask InitializeAsync() => _started = await fx.Sql<string>("select now()::text");
+
+    /// <summary>
+    /// Кожен запит сповіщає всіх кандидатів області (в тестах їх сотні): без прибирання черга листів заважає іншим тестам. Події, які фабрики з
+    /// «майбутнім» часом відклали, доставляються тут же: інакше їхні листи з'явилися б під час чужого тесту. Прибираються листи запитів і всі
+    /// невідправлені листи, створені за час тесту (колекція послідовна — чужих тут немає).
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await DrainNow();
+        await fx.Exec($"delete from notify.email_outbox where dedupe_key like 'hr-requests.%' or (status = 'pending' and created_at >= '{_started}'::timestamptz)");
+    }
 
     private protected static DateOnly Today() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
@@ -160,10 +170,114 @@ public abstract class HrRequestHarness(HrmFixture fixture) : IAsyncLifetime
     {
         public Task<ProcessStarted> Start(ProcessStart start, CancellationToken ct = default) => throw new InvalidOperationException("Вигаданий збій Processes");
         public Task Cancel(Guid runId, CancellationToken ct = default) => inner.Cancel(runId, ct);
+        public Task<IReadOnlyList<ProcessRunInfo>> FindByCorrelation(string sourceModule, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default) =>
+            inner.FindByCorrelation(sourceModule, correlationIds, ct);
         public Task<IReadOnlyList<ProcessRunInfo>> Get(IReadOnlyCollection<Guid> runIds, CancellationToken ct = default) => inner.Get(runIds, ct);
         public Task Purge(Guid runId, CancellationToken ct = default) => inner.Purge(runId, ct);
     }
 
-    /// <summary>Фабрика з клієнтом-заглушкою AI BPMS (Processes:Bpms:Client = Stub).</summary>
-    private protected WebApplicationFactory<Program> WithBpmsStub() => fx.Factory.WithWebHostBuilder(b => b.UseSetting("Processes:Bpms:Client", "Stub"));
+    /// <summary>
+    /// Фабрика з клієнтом-заглушкою AI BPMS (Processes:Bpms:Client = Stub). Ключі <c>processes.bpms-keys</c> і тогл <c>processes.bpms</c>
+    /// підміняються лише в цій фабриці (декоратори ISettings/IFeatureToggles): глобальні налаштування БД не змінюються, тож інші тести не залежать
+    /// від порядку й від збою посеред тесту.
+    /// </summary>
+    private protected WebApplicationFactory<Program> WithBpmsStub(string keys = "hr-requests.hr_question", bool toggle = true, string? failures = null, DateTimeOffset? at = null) =>
+        fx.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Processes:Bpms:Client", "Stub");
+            if (failures is not null) b.UseSetting("Processes:Bpms:StubFailures", failures);
+            b.ConfigureTestServices(services =>
+            {
+                OverrideBpms(services, keys, toggle);
+                if (at is { } now)
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton<TimeProvider>(new FixedTime(now));
+                }
+            });
+        });
+
+    /// <summary>Фабрика з додатковою підміною сервісів (решта — як у тестовому хості).</summary>
+    private protected WebApplicationFactory<Program> With(Action<IServiceCollection> configure) =>
+        fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(configure));
+
+    private protected static void Decorate<T>(IServiceCollection services, Func<IServiceProvider, T, T> wrap) where T : class
+    {
+        var original = services.Last(d => d.ServiceType == typeof(T));
+        services.RemoveAll<T>();
+        services.Add(new ServiceDescriptor(typeof(T), sp => wrap(sp, (T)(original.ImplementationFactory?.Invoke(sp)
+            ?? original.ImplementationInstance ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!))), original.Lifetime));
+    }
+
+    private protected async Task<int> Sync(WebApplicationFactory<Program>? factory = null)
+    {
+        await using var scope = (factory ?? fx.Factory).Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<Hrm.Modules.HrAdmin.Contracts.IHrRequestJobs>().Sync();
+    }
+
+    private protected async Task<int> ProcessSync(WebApplicationFactory<Program>? factory = null)
+    {
+        await using var scope = (factory ?? fx.Factory).Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IProcessJobs>().Sync();
+    }
+
+    private protected async Task<int> Daily(DateTimeOffset at)
+    {
+        await using var scope = AtTime(at).Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<Hrm.Modules.HrAdmin.Contracts.IHrRequestJobs>().RunDaily();
+    }
+
+    /// <summary>Обробники викликаються напряму (повз inbox платформи): перевіряємо власну ідемпотентність обробника.</summary>
+    private protected async Task Deliver<TEvent>(TEvent evt) where TEvent : Hrm.Platform.Messaging.IIntegrationEvent
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        foreach (var handler in scope.ServiceProvider.GetServices<Hrm.Platform.Messaging.IIntegrationEventHandler<TEvent>>())
+            await handler.Handle(evt, CancellationToken.None);
+    }
+
+    /// <summary>Тогл вимкнено лише на час дії; відновлюється у finally (навіть якщо перевірка впала).</summary>
+    private protected async Task WithToggleOff(string key, Func<Task> action)
+    {
+        await fx.Exec($"update settings.feature_toggle set enabled = false where key = '{key}'");
+        try { await action(); }
+        finally { await fx.Exec($"update settings.feature_toggle set enabled = true where key = '{key}'"); }
+    }
+
+    /// <summary>Події, записані «майбутнім» часом фабрики, виводимо в чергу зараз і доставляємо.</summary>
+    private protected async Task DrainNow()
+    {
+        await fx.Exec("update platform.outbox_message set next_attempt_at = now() where status = 'pending' and next_attempt_at > now()");
+        await fx.Drain();
+    }
+
+    /// <summary>Ключі й тогл BPMS лише в цій фабриці, без клієнта BPMS.</summary>
+    private protected WebApplicationFactory<Program> WithBpmsKeys(string keys, bool toggle = true) =>
+        fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services => OverrideBpms(services, keys, toggle)));
+
+    private static void OverrideBpms(IServiceCollection services, string keys, bool toggle)
+    {
+        Decorate<Hrm.Platform.Features.ISettings>(services, (_, inner) => new BpmsSettings(inner, keys));
+        Decorate<Hrm.Platform.Features.IFeatureToggles>(services, (_, inner) => new BpmsToggle(inner, toggle));
+    }
+
+    private sealed class BpmsSettings(Hrm.Platform.Features.ISettings inner, string keys) : Hrm.Platform.Features.ISettings
+    {
+        public Task<T> Get<T>(string key, T defaultConstant, CancellationToken ct = default) where T : IParsable<T> =>
+            key == "processes.bpms-keys" && typeof(T) == typeof(string) ? Task.FromResult((T)(object)keys) : inner.Get(key, defaultConstant, ct);
+    }
+
+    private sealed class BpmsToggle(Hrm.Platform.Features.IFeatureToggles inner, bool on) : Hrm.Platform.Features.IFeatureToggles
+    {
+        public Task<bool> IsEnabled(string key, CancellationToken ct = default) => key == ProcessesFeatureKeys.Bpms ? Task.FromResult(on) : inner.IsEnabled(key, ct);
+    }
+
+    /// <summary>Клієнт API на іншій фабриці (той самий тестовий користувач).</summary>
+    private protected static ApiClient ClientOn(WebApplicationFactory<Program> factory, TestUser user)
+    {
+        var http = factory.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Test-Sub", user.Subject);
+        http.DefaultRequestHeaders.Add("X-Test-Name", user.Name);
+        http.DefaultRequestHeaders.Add("X-Test-Email", user.Email);
+        return new ApiClient(http);
+    }
 }

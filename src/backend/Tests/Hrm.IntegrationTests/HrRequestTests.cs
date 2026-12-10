@@ -246,7 +246,12 @@ public class HrRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
 
         var asked = await w.Hr.Read<JsonNode>(await w.Hr.Post($"{Api}/{id}/comments", new { kind = "question", body = "Уточніть, будь ласка, період" }));
         asked["awaiting"]!.GetValue<string>().ShouldBe("initiator");
-        await w.Hr.Post($"{Api}/{id}/comments", new { kind = "note", body = "Внутрішня нотатка кадровика" });
+        // Прапорець internal має збігатися з видом: нотатка завжди внутрішня, питання — ні.
+        var mismatch = await w.Hr.Post($"{Api}/{id}/comments", new { kind = "note", body = "Нотатка без прапорця", @internal = false });
+        mismatch.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await mismatch.Code()).ShouldBe("invalid_comment_internal");
+        (await w.Hr.Post($"{Api}/{id}/comments", new { kind = "question", body = "Питання як внутрішнє", @internal = true })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await w.Hr.Post($"{Api}/{id}/comments", new { kind = "note", body = "Внутрішня нотатка кадровика", @internal = true })).EnsureSuccessStatusCode();
         await fx.Drain();
         (await InboxKeys(w.Manager)).ShouldContain($"hr-requests.clarification:{id}");
         (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where user_id = '{w.ManagerUser.Id}' and dedupe_key like 'hr-requests.question:{id}%'")).ShouldBe(1);

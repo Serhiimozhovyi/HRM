@@ -11,7 +11,7 @@ const comment = (over: object = {}) => ({ id: 'c1', authorUserId: 'h1', authorNa
 describe('RequestCard', () => {
   const api = {
     getHrRequest: vi.fn(), claimHrRequest: vi.fn(), decideHrRequest: vi.fn(), completeHrRequest: vi.fn(), cancelHrRequest: vi.fn(), commentHrRequest: vi.fn(),
-    submitHrRequest: vi.fn(), copyHrRequest: vi.fn(), deleteHrRequest: vi.fn(), uploadHrRequestFile: vi.fn(),
+    submitHrRequest: vi.fn(), copyHrRequest: vi.fn(), deleteHrRequest: vi.fn(), uploadHrRequestFile: vi.fn(), downloadHrRequestFile: vi.fn(),
   };
   const listExitCases = vi.fn();
 
@@ -124,6 +124,23 @@ describe('RequestCard', () => {
     await fixture.whenStable();
     expect(api.completeHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { note: 'Наказ 1', fileIds: ['f1'] } });
     expect(el.querySelector('[data-test="done-note"]')?.textContent).toContain('Наказ 1');
+  });
+
+  it('наставник показаний іменем з API; файл завантажується через згенерований сервіс', async () => {
+    const { fixture, el } = setup(hrCard({
+      typeCode: 'mentor', visibility: 'scope', form: { mentorPersonId: 'p9', goal: 'Вигадана мета' }, personNames: { mentorPersonId: 'Наставник Вигаданий' },
+      files: [{ fileId: 'f1', name: 'План.pdf', kind: 'attachment', size: 2048, addedAt: '2026-12-11T09:00:00Z' }],
+    }));
+    api.downloadHrRequestFile.mockReturnValue(of(new Blob(['x'])));
+    const createUrl = vi.fn(() => 'blob:x');
+    const revokeUrl = vi.fn();
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl });
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="value-mentorPersonId"]')?.textContent).toBe('Наставник Вигаданий');
+    click(el, '[data-test="file-link"]');
+    expect(api.downloadHrRequestFile).toHaveBeenCalledWith({ id: 'r1', fileId: 'f1' });
+    expect(createUrl).toHaveBeenCalled();
+    expect(revokeUrl).toHaveBeenCalledWith('blob:x');
   });
 
   it('чужий запит (404): повідомлення «Запит не знайдено»', async () => {

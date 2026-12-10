@@ -84,7 +84,7 @@ import { RequestFields } from './request-fields';
 
         <section class="stack">
           <h3>{{ 'hrRequests.form.fields' | transloco }}</h3>
-          <app-request-fields [type]="typeCode()!" [(values)]="values" [departments]="departments()" [missing]="missingKeys()" />
+          <app-request-fields [type]="typeCode()!" [(values)]="values" [departments]="departments()" [missing]="missingKeys()" [personNames]="personNames()" />
         </section>
 
         <section class="stack" data-test="files-block">
@@ -151,6 +151,8 @@ export class RequestForm implements OnInit {
   protected readonly off = signal(false);
   protected readonly departments = signal<DepartmentDto[]>([]);
   protected readonly values = signal<Record<string, unknown>>({});
+  /** Імена обраних у формі працівників (наставник) з картки чернетки: API повертає їх окремо від форми. */
+  protected readonly personNames = signal<Record<string, string>>({});
   protected readonly subject = signal<HrRequestPersonDto | null>(null);
   protected readonly departmentId = signal('');
   protected readonly card = signal<HrRequestCardDto | null>(null);
@@ -210,6 +212,7 @@ export class RequestForm implements OnInit {
     this.applyCard(c);
     this.chosen.set(c.typeCode);
     this.values.set({ ...(c.form ?? {}) });
+    this.personNames.set({ ...(c.personNames ?? {}) });
     this.draftId.set(c.id);
     if (c.subjectName) {
       this.subject.set({

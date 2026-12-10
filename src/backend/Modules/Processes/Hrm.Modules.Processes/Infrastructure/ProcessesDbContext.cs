@@ -31,10 +31,12 @@ public sealed class ProcessesDbContext(DbContextOptions<ProcessesDbContext> opti
             b.Property(x => x.ExternalId).HasMaxLength(200);
             b.Property(x => x.LastError).HasMaxLength(64);
             b.Property(x => x.Outcome).HasMaxLength(16);
+            b.Property(x => x.ExcludedUserIds).HasColumnType("uuid[]");
             b.HasIndex(x => new { x.SourceModule, x.CorrelationId }).IsUnique();
             b.HasIndex(x => new { x.Status, x.Engine });
             b.HasIndex(x => x.AssigneeUserId);
             b.HasIndex(x => x.ExternalId).HasFilter("external_id is not null");
+            b.HasIndex(x => x.CompletedAt).HasFilter("completed_at is not null");
         });
         modelBuilder.Entity<RunEvent>(b =>
         {

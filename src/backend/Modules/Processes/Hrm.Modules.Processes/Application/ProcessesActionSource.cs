@@ -41,8 +41,9 @@ internal sealed class ProcessesActionSource(
             if (await toggles.IsEnabled(gate, ct)) enabledOwners.Add(owner);
 
         var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
+        // Ні ініціатор, ні виключені (суб'єкт запиту про себе) крок не бачать.
         var open = db.Runs.AsNoTracking().Where(r => r.Engine == ProcessEngines.Manual && r.Status == ProcessRunStatuses.Running
-            && r.InitiatorUserId != me && enabledOwners.Contains(r.SourceModule));
+            && r.InitiatorUserId != me && !r.ExcludedUserIds.Contains(me) && enabledOwners.Contains(r.SourceModule));
 
         parts.Add(await Part(open.Where(r => r.AssigneeUserId == me), today, max, ct));
         // Не взяті: окремо за кожним дозволом, який є і в користувача, і в запусках (області різні, тож умови не зливаємо).
@@ -62,11 +63,12 @@ internal sealed class ProcessesActionSource(
         if (user.Has(ProcessesPermissionCodes.RunManage) && await toggles.IsEnabled(ProcessesFeatureKeys.Bpms, ct))
         {
             var after = Math.Max(1, await settings.Get(ProcessesSettings.BpmsAlertAfter, ProcessesSettings.DefaultBpmsAlertAfter, ct));
-            var attention = db.Runs.AsNoTracking().Where(r => r.Engine == ProcessEngines.Bpms && r.Status == ProcessRunStatuses.Starting && r.Attempts >= after);
+            var attention = RunAttention.Of(db.Runs.AsNoTracking(), after).Where(r => r.InitiatorUserId != me && !r.ExcludedUserIds.Contains(me));
             var total = await attention.CountAsync(ct);
-            var rows = await attention.OrderBy(r => r.Id).Take(max).Select(r => new { r.Id, r.Title, r.Subject }).ToListAsync(ct);
+            var rows = await attention.OrderBy(r => r.Id).Take(max).Select(r => new { r.Id, r.Title, r.Subject, r.CancelRequestedAt }).ToListAsync(ct);
             parts.Add((rows.Select(r => new PendingAction($"{ProcessActionKinds.Attention}:{r.Id}", ModuleName, ProcessActionKinds.Attention,
-                "BPMS не прийняв запуск", $"{r.Title}: {r.Subject}", null, null, false, "/admin/processes")), total, 0));
+                r.CancelRequestedAt is null ? "BPMS не прийняв запуск" : "BPMS не прийняв скасування", $"{r.Title}: {r.Subject}", null, null, false,
+                "/admin/processes")), total, 0));
         }
         return PendingActionOrder.Merge(parts, max);
     }

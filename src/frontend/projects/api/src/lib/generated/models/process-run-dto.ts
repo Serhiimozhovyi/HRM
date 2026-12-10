@@ -4,6 +4,7 @@
 export interface ProcessRunDto {
   attempts: (number | string);
   attention: boolean;
+  cancelRequested: boolean;
   createdAt: string;
   engine: string;
   id: string;

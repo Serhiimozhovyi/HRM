@@ -66,4 +66,39 @@ public class ProcessesRulesTests
         await Guard("Stub", "Testing").EnsureCanEnable(ProcessesFeatureKeys.Bpms);
         await Guard(null, "Production").EnsureCanEnable("hr-requests");
     }
+
+    private static ProcessStart Start(Guid initiator, IReadOnlyCollection<Guid>? excluded) =>
+        new("hr-requests.salary_change", "HrAdmin", Guid.NewGuid(), Guid.NewGuid(), "hradmin.request.decide-pay", initiator, "Погодити", "HR-000001: Відділ", "/hr-requests/x",
+            null, new Dictionary<string, string>(), excluded);
+
+    [Fact]
+    public void Run_excludes_the_initiator_and_listed_users_only()
+    {
+        var initiator = Guid.NewGuid();
+        var subject = Guid.NewGuid();
+        var run = Hrm.Modules.Processes.Domain.ProcessRun.Create(Start(initiator, [subject, subject, Guid.Empty]), ProcessEngines.Manual);
+        run.ExcludedUserIds.ShouldBe([subject]);
+        run.Excludes(initiator).ShouldBeTrue();
+        run.Excludes(subject).ShouldBeTrue();
+        run.Excludes(Guid.NewGuid()).ShouldBeFalse();
+        Hrm.Modules.Processes.Domain.ProcessRun.Create(Start(initiator, null), ProcessEngines.Manual).ExcludedUserIds.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Cancel_failures_restart_attempts_and_back_off_up_to_an_hour()
+    {
+        var run = Hrm.Modules.Processes.Domain.ProcessRun.Create(Start(Guid.NewGuid(), null), ProcessEngines.Bpms);
+        var now = new DateTimeOffset(2026, 12, 10, 10, 0, 0, TimeSpan.Zero);
+        run.BpmsFailed("bpms_unavailable", now);
+        run.BpmsStarted("ext-1");
+        run.CancelFailed("bpms_cancel_failed", now);
+        run.CancelRequestedAt.ShouldBe(now);
+        run.Attempts.ShouldBe(1);
+        run.NextAttemptAt.ShouldBe(now.AddMinutes(2));
+        for (var i = 0; i < 10; i++) run.CancelFailed("bpms_cancel_failed", now);
+        run.Attempts.ShouldBe(11);
+        run.NextAttemptAt.ShouldBe(now.AddMinutes(60));
+        run.CancelRequestedAt.ShouldBe(now);
+        run.IsOpen.ShouldBeTrue();
+    }
 }

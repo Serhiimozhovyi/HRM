@@ -26,9 +26,14 @@ internal sealed class HrDismissalApprovedHandler(
 {
     public async Task Handle(HrDismissalApproved evt, CancellationToken ct)
     {
-        // Без процесу звільнення справу створити нікуди: подію не губимо, outbox повторить її, коли тогли повернуть.
+        // Без процесу звільнення справу створити нікуди. Не кидаємо (outbox після 10 спроб поклав би подію в dead-letter) і нічого не пишемо:
+        // HR Admin не погоджує звільнення, поки процес вимкнено, а якщо тогл вимкнули між погодженням і доставкою, hr-requests-sync побачить
+        // через IDismissalCaseLookup, що справи немає, і надішле подію знову, коли тогли повернуть.
         if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingModule.OffboardingFeature.Key, ct))
-            throw new InvalidOperationException("Процес звільнення вимкнено: справу за запитом HR не створено.");
+        {
+            logger.LogWarning("Запит HR {RequestId}: процес звільнення вимкнено, справу не створено (повтор — hr-requests-sync)", evt.RequestId);
+            return;
+        }
         if (await db.ExitCases.AnyAsync(c => c.RequestId == evt.RequestId, ct)) return;
 
         var employment = await employees.GetEmployment(evt.EmploymentId, ct);
@@ -86,5 +91,31 @@ internal sealed class HrDismissalApprovedHandler(
             if (unit?.ManagerPersonId is { } managerPerson && managerPerson != employment.PersonId) manager = await directory.FindUserByEmployee(managerPerson, ct);
         }
         return manager is { } m && m == leaverUser ? null : manager;
+    }
+}
+
+/// <summary>
+/// Порт HR Admin (<see cref="IDismissalCaseLookup"/>): запити, для яких справа звільнення вже є — створена за запитом (<c>request_id</c>), пов'язана з
+/// наявною (<c>linked_request_id</c>) або позначена подією <c>request_linked</c> (справа вже мала інший пов'язаний запит).
+/// </summary>
+internal sealed class DismissalCaseLookup(OnboardingDbContext db) : IDismissalCaseLookup
+{
+    public async Task<IReadOnlyCollection<Guid>> WithCase(IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default)
+    {
+        if (requestIds.Count == 0) return [];
+        var ids = requestIds.Distinct().ToList();
+        var found = new HashSet<Guid>();
+        foreach (var c in await db.ExitCases.AsNoTracking().Where(c => (c.RequestId != null && ids.Contains(c.RequestId.Value)) || (c.LinkedRequestId != null && ids.Contains(c.LinkedRequestId.Value)))
+                     .Select(c => new { c.RequestId, c.LinkedRequestId }).ToListAsync(ct))
+        {
+            if (c.RequestId is { } r) found.Add(r);
+            if (c.LinkedRequestId is { } l) found.Add(l);
+        }
+        var rest = ids.Where(i => !found.Contains(i)).Select(i => i.ToString()).ToArray();
+        if (rest.Length > 0)
+            foreach (var linked in await db.Database.SqlQuery<Guid>(
+                         $"select distinct (data->>'requestId')::uuid as \"Value\" from onboard.exit_case_event where kind = 'request_linked' and data->>'requestId' = any({rest})").ToListAsync(ct))
+                found.Add(linked);
+        return found.Where(ids.Contains).ToList();
     }
 }

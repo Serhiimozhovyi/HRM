@@ -215,7 +215,7 @@ public sealed record HrRequestActionsDto(
 public sealed record HrRequestCardDto(
     Guid Id, string Number, string TypeCode, string TypeName, string Category, string Visibility, string Fulfilment, string Status, string Awaiting,
     int FormVersion, Guid InitiatorUserId, string? InitiatorName, Guid DepartmentId, string DepartmentName, Guid? SubjectPersonId, Guid? SubjectEmploymentId,
-    string? SubjectName, string PositionName, DateOnly? EffectiveDate, JsonElement Form, DateTimeOffset? SubmittedAt, DateOnly? DueOn, bool Overdue, string? Outcome,
+    string? SubjectName, string PositionName, DateOnly? EffectiveDate, JsonElement Form, IReadOnlyDictionary<string, string> PersonNames, DateTimeOffset? SubmittedAt, DateOnly? DueOn, bool Overdue, string? Outcome,
     Guid? DecidedByUserId, string? DecidedByName, DateTimeOffset? DecidedAt, string? DecisionComment, DateTimeOffset? DoneAt, string? DoneNote,
     DateTimeOffset? CancelledAt, string? CancelReason, Guid? HandlerUserId, string? HandlerName, Guid? CopiedFromId, bool Purged, uint Version,
     HrRequestProcessDto Process, IReadOnlyList<HrRequestFileDto> Files, IReadOnlyList<HrRequestEventDto> History, IReadOnlyList<HrRequestCommentDto> Comments,

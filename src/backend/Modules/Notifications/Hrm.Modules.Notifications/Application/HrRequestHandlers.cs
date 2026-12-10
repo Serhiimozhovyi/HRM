@@ -41,8 +41,25 @@ internal sealed class HrRequestNotifier(OnboardingNotifier notifier, IAccessDire
         return model;
     }
 
-    public Task Send(IEnumerable<UserRef> users, string code, HrRequestNotice n, string dedupeSuffix, CancellationToken ct, params (string Key, string Value)[] extra) =>
-        notifier.Send(users, code, Model(n, extra), $"{code}:{n.RequestId}{dedupeSuffix}", ct);
+    /// <summary>
+    /// Надсилає всім адресатам, крім суб'єкта запиту (обліковий запис суб'єкта чи прив'язаний до його особи): запит про себе бачить лише ініціатор,
+    /// тож суб'єкт не отримує ні повідомлень HR, ні копії HRBP, ні прострочень, ні відповідей — хіба що він сам ініціатор.
+    /// </summary>
+    public async Task Send(IEnumerable<UserRef> users, string code, HrRequestNotice n, string dedupeSuffix, CancellationToken ct, params (string Key, string Value)[] extra)
+    {
+        var excluded = await Excluded(n, ct);
+        var recipients = users.Where(u => !excluded.Contains(u.UserId)).ToList();
+        await notifier.Send(recipients, code, Model(n, extra), $"{code}:{n.RequestId}{dedupeSuffix}", ct);
+    }
+
+    public async Task<HashSet<Guid>> Excluded(HrRequestNotice n, CancellationToken ct)
+    {
+        var excluded = new HashSet<Guid>();
+        if (n.SubjectUserId is { } subject) excluded.Add(subject);
+        if (n.SubjectPersonId is { } person && await access.FindUserByEmployee(person, ct) is { } linked) excluded.Add(linked);
+        excluded.Remove(n.InitiatorUserId);
+        return excluded;
+    }
 
     public async Task<List<UserRef>> Initiator(HrRequestNotice n, CancellationToken ct) => await notifier.Users([n.InitiatorUserId], ct);
 

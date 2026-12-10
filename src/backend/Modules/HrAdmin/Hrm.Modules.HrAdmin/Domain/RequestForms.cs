@@ -41,6 +41,9 @@ public static class RequestForms
     public static readonly IReadOnlyList<string> Initiatives = ["employee", "employer", "mutual"];
     public static readonly IReadOnlyList<string> Topics = ["documents", "schedule", "org_structure", "consultation", "other"];
 
+    /// <summary>Поля форм з id особи Org (канонічний JSON, camelCase): картка показує ім'я, а не id.</summary>
+    public static readonly IReadOnlyList<string> PersonFields = ["mentorPersonId"];
+
     public static Type FormType(string typeCode) => typeCode switch
     {
         HrRequestTypes.Transfer => typeof(TransferForm),

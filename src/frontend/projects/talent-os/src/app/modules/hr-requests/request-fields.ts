@@ -48,7 +48,7 @@ import { HR_STYLES, OPTION_KEYS, REQUEST_FIELDS } from './hr-requests-common';
           @case ('person') {
             @if (str(f.key)) {
               <div class="row" data-test="mentor-chosen">
-                <strong>{{ personLabel() }}</strong>
+                <strong data-test="mentor-name">{{ personLabel(f.key) || ('hrRequests.card.personChosen' | transloco) }}</strong>
                 <button type="button" class="link" (click)="clearPerson(f.key)" data-test="mentor-change">{{ 'hrRequests.form.change' | transloco }}</button>
               </div>
             } @else {
@@ -82,6 +82,8 @@ export class RequestFields {
   readonly values = model<Record<string, unknown>>({});
   readonly departments = input<readonly DepartmentDto[]>([]);
   readonly missing = input<readonly string[]>([]);
+  /** Імена вже обраних працівників (з картки чернетки), ключ — поле форми. */
+  readonly personNames = input<Readonly<Record<string, string>>>({});
 
   private readonly api = inject(HrRequestsService);
   private readonly destroyRef = inject(DestroyRef);
@@ -89,7 +91,8 @@ export class RequestFields {
   protected readonly defs = computed(() => REQUEST_FIELDS[this.type()] ?? []);
   protected readonly query$ = new Subject<string>();
   protected readonly hits = signal<HrRequestPersonDto[]>([]);
-  protected readonly personLabel = signal('');
+  private readonly picked = signal<Record<string, string>>({});
+  protected personLabel(key: string): string { return this.picked()[key] ?? this.personNames()[key] ?? ''; }
 
   constructor() {
     this.query$.pipe(
@@ -115,10 +118,13 @@ export class RequestFields {
   }
 
   protected pickPerson(key: string, p: HrRequestPersonDto): void {
-    this.personLabel.set(p.fullName);
+    this.picked.update((m) => ({ ...m, [key]: p.fullName }));
     this.hits.set([]);
     this.set(key, p.personId);
   }
 
-  protected clearPerson(key: string): void { this.personLabel.set(''); this.set(key, ''); }
+  protected clearPerson(key: string): void {
+    this.picked.update((m) => ({ ...m, [key]: '' }));
+    this.set(key, '');
+  }
 }

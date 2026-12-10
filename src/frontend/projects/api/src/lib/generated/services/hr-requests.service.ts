@@ -469,7 +469,7 @@ export class HrRequestsService extends BaseService {
    *
    * This method doesn't expect any request body.
    */
-  downloadHrRequestFile$Response(params: DownloadHrRequestFile$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+  downloadHrRequestFile$Response(params: DownloadHrRequestFile$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
     const obs = downloadHrRequestFile(this.http, this.rootUrl, params, context);
     return obs;
   }
@@ -480,10 +480,10 @@ export class HrRequestsService extends BaseService {
    *
    * This method doesn't expect any request body.
    */
-  downloadHrRequestFile(params: DownloadHrRequestFile$Params, context?: HttpContext): Observable<void> {
+  downloadHrRequestFile(params: DownloadHrRequestFile$Params, context?: HttpContext): Observable<string> {
     const resp = this.downloadHrRequestFile$Response(params, context);
     return resp.pipe(
-      map((r: StrictHttpResponse<void>): void => r.body)
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

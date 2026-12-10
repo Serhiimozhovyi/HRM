@@ -105,38 +105,67 @@ internal sealed class ProcessEngine(
     public async Task Cancel(Guid runId, CancellationToken ct = default)
     {
         var run = await db.Runs.FirstOrDefaultAsync(r => r.Id == runId, ct);
-        if (run is null || !run.IsOpen) return;
-        var now = time.GetUtcNow();
-        if (run.Engine == ProcessEngines.Bpms && run.ExternalId is { } external && Client is { } client)
-        {
-            try { await client.Cancel(external, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Скасування в BPMS не вдалося: запуск лишається відкритим, повтор — джоба власника (hr-requests-sync).
-                logger.LogWarning("Скасування запуску {RunId} у BPMS не вдалося ({ErrorType})", run.Id, ex.GetType().Name);
-                throw;
-            }
-        }
-        run.Complete(ProcessOutcomes.Cancelled, null, null, now);
-        db.Events.Add(new RunEvent(run.Id, RunEventKinds.Cancelled, null, now));
+        // Скасування вже запитано, а BPMS його не прийняв: повтори з паузою веде processes-sync, тут їх не прискорюємо.
+        if (run is null || !run.IsOpen || run.CancelRequestedAt is not null) return;
+        if (!await TryCancel(run, ct)) return;
         try
         {
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Паралельно завершили (рішення): скасовувати вже нічого.
+            // Паралельно завершили (рішення) чи вже позначили: скасовувати вже нічого, повтор (якщо треба) — processes-sync.
             db.ChangeTracker.Clear();
         }
+    }
+
+    /// <summary>
+    /// Скасовує відкритий запуск (без збереження). BPMS не прийняв скасування — запуск лишається відкритим з позначкою «скасування запитано»
+    /// і наростаючою паузою (повтор — <c>processes-sync</c>), повертається true (позначку треба зберегти).
+    /// </summary>
+    public async Task<bool> TryCancel(ProcessRun run, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        if (run.Engine == ProcessEngines.Bpms && run.ExternalId is { } external)
+        {
+            var client = Client;
+            try
+            {
+                if (client is null) throw new InvalidOperationException("bpms_client_missing");
+                await client.Cancel(external, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                run.CancelFailed("bpms_cancel_failed", now);
+                db.Events.Add(new RunEvent(run.Id, RunEventKinds.CancelError, null, now, new { code = run.LastError, attempts = run.Attempts }));
+                db.Touch(run);
+                logger.LogWarning("Скасування запуску {RunId} у BPMS не вдалося ({ErrorType}); повтор {Next:O}", run.Id, ex.GetType().Name, run.NextAttemptAt);
+                return true;
+            }
+        }
+        run.Complete(ProcessOutcomes.Cancelled, null, null, now);
+        db.Events.Add(new RunEvent(run.Id, RunEventKinds.Cancelled, null, now));
+        return true;
+    }
+
+    public async Task<IReadOnlyList<ProcessRunInfo>> FindByCorrelation(string sourceModule, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default)
+    {
+        if (correlationIds.Count == 0) return [];
+        var ids = correlationIds.Distinct().ToList();
+        var rows = await db.Runs.AsNoTracking().Where(r => r.SourceModule == sourceModule && ids.Contains(r.CorrelationId)).ToListAsync(ct);
+        return rows.Select(Info).ToList();
     }
 
     public async Task<IReadOnlyList<ProcessRunInfo>> Get(IReadOnlyCollection<Guid> runIds, CancellationToken ct = default)
     {
         if (runIds.Count == 0) return [];
         var rows = await db.Runs.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToListAsync(ct);
-        return rows.Select(r => new ProcessRunInfo(r.Id, r.Engine, r.Status, r.Outcome, r.AssigneeUserId, r.ClaimedAt, r.DecidedByUserId, r.DecidedAt,
-            string.IsNullOrEmpty(r.DecisionComment) ? null : protector.Unprotect(r.DecisionComment, RunCrypto.Context(r.Id)), r.CompletedAt)).ToList();
+        return rows.Select(Info).ToList();
     }
+
+    private ProcessRunInfo Info(ProcessRun r) =>
+        new(r.Id, r.Engine, r.Status, r.Outcome, r.AssigneeUserId, r.ClaimedAt, r.DecidedByUserId, r.DecidedAt,
+            string.IsNullOrEmpty(r.DecisionComment) ? null : protector.Unprotect(r.DecisionComment, RunCrypto.Context(r.Id)), r.CompletedAt, r.CorrelationId);
 
     public async Task Purge(Guid runId, CancellationToken ct = default)
     {
@@ -174,7 +203,7 @@ internal sealed class ManualApprovals(ProcessesDbContext db, ICurrentUser user, 
     {
         var run = await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct);
         if (run is null || run.Engine != ProcessEngines.Manual || run.Status != ProcessRunStatuses.Running) return false;
-        if (user.UserId is not { } me || me == run.InitiatorUserId) return false;
+        if (user.UserId is not { } me || run.Excludes(me)) return false;
         return await InScope(run, ct) && (run.AssigneeUserId is null || run.AssigneeUserId == me);
     }
 
@@ -207,8 +236,8 @@ internal sealed class ManualApprovals(ProcessesDbContext db, ICurrentUser user, 
     private async Task<(ProcessRun Run, Guid Me)> Load(Guid runId, CancellationToken ct)
     {
         var run = await db.Runs.FirstOrDefaultAsync(r => r.Id == runId, ct);
-        // Чужий запуск не відрізняється від неіснуючого: 404.
-        if (run is null || user.UserId is not { } me || !await InScope(run, ct)) throw ProcessErrors.NotFound();
+        // Чужий запуск не відрізняється від неіснуючого: 404. Так само для виключених (суб'єкт запиту про себе): факт запуску не розкривається.
+        if (run is null || user.UserId is not { } me || run.ExcludedUserIds.Contains(me) || !await InScope(run, ct)) throw ProcessErrors.NotFound();
         if (run.Engine != ProcessEngines.Manual) throw new AppException("external_process", "Запуск веде AI BPMS: рішення приймається там.", 409);
         if (run.Status != ProcessRunStatuses.Running) throw new AppException("run_closed", "Запуск уже завершено.", 409);
         if (me == run.InitiatorUserId) throw new AppException("self_approval", "Власний запит вирішувати не можна: це має зробити інша людина.", 409);
@@ -264,34 +293,63 @@ internal sealed class ProcessCallbackSink(ProcessesDbContext db, IFieldProtector
     }
 }
 
-/// <summary>Повтор запусків BPMS у <c>starting</c> (<c>processes-sync</c>); кожен запуск у власному DI-скоупі, збій одного не зачіпає інших.</summary>
-internal sealed class ProcessJobs(ProcessesDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, TimeProvider time, ILogger<ProcessJobs> logger)
+/// <summary>
+/// <c>processes-sync</c>: повтор запусків BPMS у <c>starting</c> (лише з увімкненим тоглом), повтор скасувань, які BPMS не прийняв (завжди: запуск уже
+/// в BPMS), і ретенція закритих запусків будь-якого власника (<c>processes.retention-days</c> від завершення). Кожен запуск — у власному DI-скоупі,
+/// збій одного не зачіпає інших; у журнал іде лише тип помилки.
+/// </summary>
+internal sealed class ProcessJobs(
+    ProcessesDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, TimeProvider time, ILogger<ProcessJobs> logger)
     : IProcessJobs
 {
     private const int Batch = 50;
+    private const int RetentionBatch = 200;
 
     public async Task<int> Sync(CancellationToken ct = default)
     {
-        if (!await toggles.IsEnabled(ProcessesFeatureKeys.Bpms, ct)) return 0;
         var now = time.GetUtcNow();
-        var ids = await db.Runs.AsNoTracking()
-            .Where(r => r.Engine == ProcessEngines.Bpms && r.Status == ProcessRunStatuses.Starting && (r.NextAttemptAt == null || r.NextAttemptAt <= now))
-            .OrderBy(r => r.Id).Select(r => r.Id).Take(Batch).ToListAsync(ct);
         var done = 0;
-        foreach (var id in ids)
+        if (await toggles.IsEnabled(ProcessesFeatureKeys.Bpms, ct))
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var worker = scope.ServiceProvider.GetRequiredService<ProcessRetry>();
-                if (await worker.Retry(id, ct)) done++;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Запуск {RunId} не повторено; наступний запуск джоби спробує знову", id);
-            }
+            var starting = await db.Runs.AsNoTracking()
+                .Where(r => r.Engine == ProcessEngines.Bpms && r.Status == ProcessRunStatuses.Starting && (r.NextAttemptAt == null || r.NextAttemptAt <= now))
+                .OrderBy(r => r.Id).Select(r => r.Id).Take(Batch).ToListAsync(ct);
+            foreach (var id in starting) done += await Each(id, (w, c) => w.Retry(id, c), ct);
+        }
+
+        var cancelling = await db.Runs.AsNoTracking()
+            .Where(r => r.CancelRequestedAt != null && r.Status == ProcessRunStatuses.Running && (r.NextAttemptAt == null || r.NextAttemptAt <= now))
+            .OrderBy(r => r.Id).Select(r => r.Id).Take(Batch).ToListAsync(ct);
+        foreach (var id in cancelling) done += await Each(id, (w, c) => w.RetryCancel(id, c), ct);
+
+        var cutoff = now.AddDays(-Math.Max(1, await settings.Get(ProcessesSettings.RetentionDays, ProcessesSettings.DefaultRetentionDays, ct)));
+        var expired = await db.Runs.AsNoTracking()
+            .Where(r => (r.Status == ProcessRunStatuses.Completed || r.Status == ProcessRunStatuses.Cancelled) && r.CompletedAt < cutoff)
+            .OrderBy(r => r.CompletedAt).Select(r => r.Id).Take(RetentionBatch).ToListAsync(ct);
+        if (expired.Count > 0)
+        {
+            // Ретенція (ADR-0016): рядок запуску й історія видаляються цілком; власник має власну ретенцію змісту (Purge) і не залежить від запуску.
+            db.Events.RemoveRange(await db.Events.Where(e => expired.Contains(e.RunId)).ToListAsync(ct));
+            db.Runs.RemoveRange(await db.Runs.Where(r => expired.Contains(r.Id)).ToListAsync(ct));
+            await db.SaveChangesAsync(ct);
+            done += expired.Count;
         }
         return done;
+    }
+
+    private async Task<int> Each(Guid id, Func<ProcessRetry, CancellationToken, Task<bool>> action, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await action(scope.ServiceProvider.GetRequiredService<ProcessRetry>(), ct) ? 1 : 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Лише тип помилки: текст винятку може містити відповідь рушія чи дані.
+            logger.LogWarning("Запуск {RunId} не оброблено ({ErrorType}); наступний прохід джоби спробує знову", id, ex.GetType().Name);
+            return 0;
+        }
     }
 }
 
@@ -304,5 +362,16 @@ internal sealed class ProcessRetry(ProcessesDbContext db, ProcessEngine engine, 
         if (run.NextAttemptAt is { } next && next > time.GetUtcNow()) return false;
         await engine.TryStartBpms(run, ct);
         return run.Status == ProcessRunStatuses.Running;
+    }
+
+    /// <summary>Повтор скасування в BPMS; ще один збій лише відсуває наступну спробу (без межі: процес у BPMS має бути зупинено).</summary>
+    public async Task<bool> RetryCancel(Guid runId, CancellationToken ct)
+    {
+        var run = await db.Runs.FirstOrDefaultAsync(r => r.Id == runId, ct);
+        if (run is null || run.CancelRequestedAt is null || !run.IsOpen) return false;
+        if (run.NextAttemptAt is { } next && next > time.GetUtcNow()) return false;
+        await engine.TryCancel(run, ct);
+        await db.SaveChangesAsync(ct);
+        return !run.IsOpen;
     }
 }

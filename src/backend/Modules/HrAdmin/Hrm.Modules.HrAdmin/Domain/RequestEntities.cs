@@ -61,6 +61,12 @@ public static class RequestEventKinds
     public const string FileAdded = "file_added";
     public const string FileRemoved = "file_removed";
     public const string EngineChanged = "engine_changed";
+
+    /// <summary>Справа звільнення за запитом є (підтвердив Onboarding через <c>IDismissalCaseLookup</c>).</summary>
+    public const string HandedOver = "handed_over";
+
+    /// <summary>Справи ще немає: подію <c>dismissal-approved</c> надіслано повторно.</summary>
+    public const string HandoverRetry = "handover_retry";
 }
 
 /// <summary>Довідник видів запитів (сідиться міграцією, ADR-0006). Маршрут, видимість, SLA й тогл — тут; поля форм — у коді (<see cref="RequestForms"/>).</summary>
@@ -198,6 +204,31 @@ public sealed class HrRequest : Entity
 
     public void SetEngine(string engine) => Engine = engine;
 
+    /// <summary>Запуск, створений для запиту, який паралельно скасували: прив'язка, щоб sync довів скасування запуску. Лише якщо запуску ще немає.</summary>
+    public bool LinkRun(Guid runId, string engine)
+    {
+        if (ProcessRunId is not null) return false;
+        ProcessRunId = runId;
+        Engine ??= engine;
+        return true;
+    }
+
+    /// <summary>Виконавець у запуску ручного рушія інший (взяття збереглося лише в Processes): звірка без події «узято».</summary>
+    public bool SyncHandler(Guid assignee)
+    {
+        if (HandlerUserId == assignee || Status is not (HrRequestStatuses.InApproval or HrRequestStatuses.Submitted)) return false;
+        HandlerUserId = assignee;
+        return true;
+    }
+
+    /// <summary>Погоджене звільнення ще не стало справою (подія загубилася чи процес звільнення був вимкнений): повторна передача в Onboarding.</summary>
+    public void RaiseDismissalHandover()
+    {
+        if (Status != HrRequestStatuses.Done || Outcome != HrRequestOutcomes.Approved || PurgedAt is not null) return;
+        Raise(new HrDismissalApproved(Id, SubjectEmploymentId ?? Guid.Empty, DepartmentId,
+            EffectiveDate ?? DateOnly.FromDateTime((DecidedAt ?? DoneAt ?? CreatedAt).UtcDateTime), InitiatorUserId));
+    }
+
     public void Claim(Guid user)
     {
         if (Status is not (HrRequestStatuses.InApproval or HrRequestStatuses.Approved))
@@ -264,6 +295,8 @@ public sealed class HrRequest : Entity
         }
         else if (kind == CommentKinds.Answer)
         {
+            if (Awaiting != RequestAwaiting.Initiator)
+                throw new AppException("not_awaiting_answer", "Відповісти можна, коли HR поставив питання.", 409);
             Awaiting = RequestAwaiting.Handler;
             Raise(new HrRequestCommentAdded(Id, false));
         }
@@ -364,6 +397,9 @@ public sealed class HrRequestComment : Entity
 
 public sealed class HrRequestFile : Entity
 {
+    /// <summary>Файл, зазначений у «Виконано», стає файлом виконання (наказ тощо).</summary>
+    public void MarkFulfilment() => Kind = RequestFileKinds.Fulfilment;
+
     public Guid RequestId { get; private set; }
     public Guid FileId { get; private set; }
     public string Kind { get; private set; } = RequestFileKinds.Attachment;

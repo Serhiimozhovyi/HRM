@@ -32,6 +32,7 @@ export function hrCard(over: Partial<HrRequestCardDto> = {}): HrRequestCardDto {
     effectiveDate: '2026-12-15', overdue: false, outcome: null, decidedAt: null, decidedByName: null, decidedByUserId: null, decisionComment: null, doneAt: null, doneNote: null,
     cancelledAt: null, cancelReason: null, copiedFromId: null, purged: false, formVersion: 1, version: 1,
     form: { newSalary: 12345, effectiveDate: '2026-12-15', justification: 'Вигадане обґрунтування' },
+    personNames: {},
     files: [], history: [{ id: 'h1', kind: 'submitted', fromStatus: 'draft', toStatus: 'submitted', actorUserId: 'u1', actorName: 'Керівник Тест', at: '2026-12-10T08:05:00Z', data: {} }],
     comments: [], process: { runId: 'run1', engine: 'manual', status: 'running', assigneeName: null, assigneeUserId: null, claimedAt: null, engineChanged: false },
     actions: noActions, ...over,

@@ -111,7 +111,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
           <ul class="files">
             @for (f of c.files; track f.fileId) {
               <li data-test="file-row"><ui-icon name="file-text" [size]="14" />
-                <a class="grow" [href]="fileUrl(c.id, f.fileId)" [attr.download]="f.name" data-test="file-link">{{ f.name }}</a>
+                <a class="grow" href="" (click)="$event.preventDefault(); download(f.fileId, f.name)" data-test="file-link">{{ f.name }}</a>
                 <span class="chip">{{ 'hrRequests.fileKind.' + f.kind | transloco }}</span>
                 <span class="mute small">{{ size(f.size) }}</span></li>
             } @empty { <li class="mute">{{ 'hrRequests.card.noFiles' | transloco }}</li> }
@@ -186,6 +186,8 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
     }
   `,
   styles: `${HR_STYLES}
+    /* Запас унизу: сповіщення (toast) праворуч унизу не закриває останню картку (історію, коментарі). */
+    :host { display: block; padding-bottom: 96px; }
     .head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .crumbs { font-size: 12px; color: var(--ui-mute); }
     h1 { font-size: 20px; margin: 2px 0; }
@@ -259,7 +261,17 @@ export class RequestCard implements OnInit {
     }
   }
 
-  protected fileUrl = (id: string, fileId: string) => `/api/v1/hr-requests/${id}/files/${fileId}`;
+  /** Завантаження через згенерований сервіс (Blob → тимчасове посилання); доступ і журнал — на бекенді. */
+  protected download(fileId: string, name: string): void {
+    this.api.downloadHrRequestFile({ id: this.id(), fileId }).subscribe((body) => {
+      const url = URL.createObjectURL(body as unknown as Blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
 
   protected size(bytes: number | string): string {
     const n = num(bytes);
@@ -285,7 +297,7 @@ export class RequestCard implements OnInit {
         return text === key ? String(v) : text;
       }
       case 'department': return this.departments().find((d) => d.id === v)?.name ?? '—';
-      case 'person': return this.i18n.translate('hrRequests.card.personChosen');
+      case 'person': return this.card()?.personNames?.[f.key] || this.i18n.translate('hrRequests.card.personChosen');
       default: return String(v);
     }
   }
