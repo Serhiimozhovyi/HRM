@@ -33,6 +33,9 @@ public static class AccessActions
 
     /// <summary>Розсилка допису ветеранського напряму (PR 3): по рядку на кожну картку-адресата, контакти якої прочитано під час доставки; виконавець — система.</summary>
     public const string Distribution = "distribution";
+
+    /// <summary>Читання агрегатів військового обліку (лічильники підприємств) джобою знімків Reports (ADR-0017); виконавець — система. Сутність — <c>military_enterprise</c>.</summary>
+    public const string MilitaryAggregateRead = "aggregate_read";
 }
 
 /// <summary>

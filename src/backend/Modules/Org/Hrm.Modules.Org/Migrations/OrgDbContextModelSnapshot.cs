@@ -218,9 +218,19 @@ namespace Hrm.Modules.Org.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("EmploymentType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("employment_type");
+
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date")
                         .HasColumnName("end_date");
+
+                    b.Property<string>("ExitBasis")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("exit_basis");
 
                     b.Property<string>("ExtRef")
                         .IsRequired()
@@ -414,6 +424,11 @@ namespace Hrm.Modules.Org.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("name");
+
+                    b.Property<string>("Segment")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("segment");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -707,6 +722,11 @@ namespace Hrm.Modules.Org.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("ext_ref");
+
+                    b.Property<string>("Function")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("function");
 
                     b.Property<string>("Name")
                         .IsRequired()

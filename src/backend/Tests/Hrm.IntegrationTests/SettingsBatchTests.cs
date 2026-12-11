@@ -15,7 +15,7 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
 {
     private const string Api = "/api/v1/settings";
     private const string Toggle = "recruiting.bulk";
-    private const string MinGroup = "offboarding.analytics-min-group";
+    private const string MinGroup = "platform.analytics-min-group";
     private const string Cooldown = "offboarding.remind-cooldown-hours";
     private const string ViewsMax = "recruiting.views-max-per-user";
 
@@ -99,7 +99,7 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
         var min = Setting(overview, MinGroup);
         min["min"]!.GetValue<decimal>().ShouldBe(5);
         min["type"]!.GetValue<string>().ShouldBe("int");
-        min["module"]!.GetValue<string>().ShouldBe("Onboarding");
+        min["module"]!.GetValue<string>().ShouldBe("Settings", "поріг малих груп — спільний ключ платформи (HR-метрики, PR 1)");
         min["version"]!.GetValue<uint>().ShouldBeGreaterThan(0u);
         // Налаштування без рядка в БД віддає значення за замовчуванням і версію 0.
         await fx.Exec($"delete from settings.setting where key = '{ViewsMax}'");

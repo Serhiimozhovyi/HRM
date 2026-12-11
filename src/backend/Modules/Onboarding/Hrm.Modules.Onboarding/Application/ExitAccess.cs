@@ -13,10 +13,6 @@ public static class OffboardingSettings
 {
     public const string DeactivateAt = "offboarding.deactivate-at";
     public const string DefaultDeactivateAt = "00:15";
-    public const string AnalyticsMinGroup = "offboarding.analytics-min-group";
-    public const int DefaultAnalyticsMinGroup = 5;
-    /// <summary>Нижня межа порогу малих груп: менше 5 не можна, що б не лежало в Settings.</summary>
-    public const int MinGroupFloor = 5;
     public const string InterviewRetentionDays = "offboarding.interview-retention-days";
     public const int DefaultInterviewRetentionDays = 1095;
     /// <summary>Нижня межа зберігання відповідей анкет (Q-69: 3 роки). Ключ змінює лише міграція, а читання не опускається нижче межі.</summary>
@@ -50,8 +46,11 @@ public static class OffboardingSettings
         return TimeOnly.TryParseExact(raw?.Trim(), "HH:mm", out var parsed) ? parsed : new TimeOnly(0, 15);
     }
 
-    public static async Task<int> ReadMinGroup(ISettings settings, CancellationToken ct) =>
-        Math.Max(MinGroupFloor, await settings.Get(AnalyticsMinGroup, DefaultAnalyticsMinGroup, ct));
+    /// <summary>
+    /// Поріг малих груп аналітики причин — спільний для платформи (<c>platform.analytics-min-group</c>, TDD HR-метрик): метрики Reports над тими самими
+    /// звільненнями не можуть мати інший поріг, з якого можна відняти одне від одного.
+    /// </summary>
+    public static Task<int> ReadMinGroup(ISettings settings, CancellationToken ct) => Hrm.Platform.Analytics.AnalyticsSettings.ReadMinGroup(settings, ct);
 }
 
 /// <summary>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <ProjectReference Include="../Hrm.Modules.Reports.Contracts/Hrm.Modules.Reports.Contracts.csproj" />
+    <!-- ADR-0022: факти й дерево (IMetricFacts, IAbsenceFacts, IEmployeeDirectory, IOrgOverview), журнал доступу (Audit). -->
+    <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+    <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+    <!-- Контракти фактів: IExitFacts (Onboarding), IVacancyFacts (Recruiting), IMilitaryAggregates (HR Admin, лише агрегати, ADR-0017). -->
+    <ProjectReference Include="../../Onboarding/Hrm.Modules.Onboarding.Contracts/Hrm.Modules.Onboarding.Contracts.csproj" />
+    <ProjectReference Include="../../Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
+    <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

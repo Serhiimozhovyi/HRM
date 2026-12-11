@@ -14,6 +14,9 @@ public sealed class Enterprise : ExternalEntity
     public string Name { get; private set; } = "";
     public string? Edrpou { get; private set; }
 
+    /// <summary>Сегмент бізнесу з 1С (розріз HR-метрик); порожньо — група <c>unknown</c>.</summary>
+    public string? Segment { get; private set; }
+
     private Enterprise() { }
 
     public Enterprise(string source, string extRef, string name)
@@ -22,6 +25,8 @@ public sealed class Enterprise : ExternalEntity
         ExtRef = extRef;
         Name = name;
     }
+
+    public void SetSegment(string? segment) => Segment = segment;
 }
 
 public sealed class Department : ExternalEntity
@@ -63,6 +68,9 @@ public sealed class Position : ExternalEntity
     public string Name { get; private set; } = "";
     public string? Category { get; private set; }
 
+    /// <summary>Функція посади з 1С (розріз HR-метрик, критичні функції алертів); порожньо — група <c>unknown</c>.</summary>
+    public string? Function { get; private set; }
+
     private Position() { }
 
     public Position(string source, string extRef, string name, string? category)
@@ -77,6 +85,8 @@ public sealed class Position : ExternalEntity
         Name = name;
         Category = category;
     }
+
+    public void SetFunction(string? function) => Function = function;
 }
 
 public sealed class StaffingUnit : ExternalEntity
@@ -158,6 +168,12 @@ public sealed class Employment : ExternalEntity
     /// <summary>Кінець строкового договору; null — безстроковий або невідомо.</summary>
     public DateOnly? ContractEndDate { get; private set; }
 
+    /// <summary>Тип зайнятості з 1С (<see cref="Contracts.EmploymentTypes"/>); null — невідомо.</summary>
+    public string? EmploymentType { get; private set; }
+
+    /// <summary>Нормалізований код підстави звільнення з 1С (напр. <c>kzpp-38</c>); лише разом з <see cref="EndDate"/>.</summary>
+    public string? ExitBasis { get; private set; }
+
     private Employment() { }
 
     public Employment(string source, string extRef, Guid personId, Guid staffingUnitId, decimal fte,
@@ -179,6 +195,13 @@ public sealed class Employment : ExternalEntity
     }
 
     public void SetManager(Guid? managerPersonId) => ManagerPersonId = managerPersonId;
+
+    /// <summary>Виміри HR-метрик: тип зайнятості й підстава звільнення (без кінця відносин підстава не зберігається).</summary>
+    public void SetMetricDimensions(string? employmentType, string? exitBasis)
+    {
+        EmploymentType = employmentType;
+        ExitBasis = EndDate is null ? null : exitBasis;
+    }
 
     public void SetDeadlines(DateOnly? probationEnd, DateOnly? contractEnd)
     {

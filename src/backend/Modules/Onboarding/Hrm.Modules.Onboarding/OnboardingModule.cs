@@ -106,14 +106,12 @@ public sealed class OnboardingModule : ModuleBase
 
     /// <summary>
     /// Налаштування звільнення й нагадувань, які адміністратор змінює через <c>POST /settings/batch</c>; межі — жорсткі. Політика кадрів
-    /// (поріг малих груп, коментар до «повторний найм: ні», нагадування) потребує <c>settings.setting.write</c> (кадровик), а не ІТ. Строки
+    /// (коментар до «повторний найм: ні», нагадування; поріг малих груп — спільний platform.analytics-min-group, модуль Settings) потребує <c>settings.setting.write</c> (кадровик), а не ІТ. Строки
     /// ретенції (<c>offboarding.*-retention-days</c>) тут свідомо немає: стирання необоротне, значення змінює лише міграція (Q-69).
     /// </summary>
     public override IReadOnlyList<SettingDefinition> Settings =>
     [
         new(OffboardingSettings.DeactivateAt, "Звільнення: час переходу «звільнено» й вимкнення доступу (Київ)", SettingValueType.Time, OffboardingSettings.DefaultDeactivateAt),
-        new(OffboardingSettings.AnalyticsMinGroup, "Звільнення: мінімальна група в аналітиці причин", SettingValueType.Int,
-            OffboardingSettings.DefaultAnalyticsMinGroup.ToString(), OffboardingSettings.MinGroupFloor, 1000, Permission: SettingDefinition.HrPolicyPermission),
         new(OffboardingSettings.RehireCommentRequiredOnNo, "Звільнення: коментар обов'язковий, коли повторний найм «ні»", SettingValueType.Bool, "true", Permission: SettingDefinition.HrPolicyPermission),
         new(OffboardingSettings.RemindCooldownHours, "Звільнення: мінімальний інтервал між нагадуваннями виконавцям однієї справи, годин", SettingValueType.Int,
             OffboardingSettings.DefaultRemindCooldownHours.ToString(), OffboardingSettings.RemindCooldownMinHours, OffboardingSettings.RemindCooldownMaxHours,
@@ -174,6 +172,8 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<IWelcomeLetterSource, WelcomeLetterSource>();
         services.AddScoped<IOnboardingJobs, OnboardingJobs>();
         services.AddScoped<IOnboardingOverview, OnboardingOverview>();
+        // Звільнення для знімків HR-метрик (Reports): категорія й коди без ПІБ.
+        services.AddScoped<IExitFacts, ExitFacts>();
         services.AddScoped<IPendingActionSource, OnboardingActionSource>();
         // Порт HR Admin: hr-requests-sync перевіряє, чи стало погоджене звільнення справою (HR Admin про Onboarding не знає).
         services.AddScoped<Hrm.Modules.HrAdmin.Contracts.IDismissalCaseLookup, Hrm.Modules.Onboarding.Application.DismissalCaseLookup>();

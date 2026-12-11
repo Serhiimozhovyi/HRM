@@ -25,10 +25,23 @@ public class HrControlRules
             {
                 // Статичні класи — переліки кодів (ключі тоглів, дозволи, види): це імена, а не дані. Службовий порт джоб має «RunMilitarySync».
                 if ((type.IsAbstract && type.IsSealed) || type.Name == "IHrControlJobs" || type.Name == "HrMilitaryEvent") continue;
+                // Агрегати для Reports (TDD hr-metrics-payroll, ADR-0017): лише лічильники підприємства — перевіряє Military_aggregates_carry_only_enterprise_counts.
+                if (type.Namespace == typeof(Hrm.Modules.HrAdmin.Contracts.Metrics.IMilitaryAggregates).Namespace) continue;
                 foreach (var member in type.GetProperties().Select(p => p.Name))
                     ForbiddenWords.Where(w => member.Contains(w, StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty($"{type.Name}.{member}: військові дані в контракті {name}");
             }
         }
+    }
+
+    [Fact]
+    public void Military_aggregates_carry_only_enterprise_counts()
+    {
+        var ns = typeof(Hrm.Modules.HrAdmin.Contracts.Metrics.IMilitaryAggregates).Namespace;
+        typeof(Hrm.Modules.HrAdmin.Contracts.Metrics.IMilitaryAggregates).Assembly.GetExportedTypes().Where(t => t.Namespace == ns).Select(t => t.Name).Order().ToList()
+            .ShouldBe(["IMilitaryAggregates", "MilitaryEnterpriseCounts"]);
+        // Ні осіб, ні підрозділів: id підприємства й цілі лічильники (ADR-0017 — лише агрегати рівня підприємства).
+        typeof(Hrm.Modules.HrAdmin.Contracts.Metrics.MilitaryEnterpriseCounts).GetProperties()
+            .Where(p => !(p.Name == "EnterpriseId" && p.PropertyType == typeof(Guid)) && p.PropertyType != typeof(int)).Select(p => p.Name).ShouldBeEmpty();
     }
 
     [Fact]

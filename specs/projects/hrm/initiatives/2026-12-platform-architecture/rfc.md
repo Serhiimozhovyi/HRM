@@ -7,7 +7,7 @@ owners: [Serhii Mozhovyi]
 prd:
 jira: []
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-11
 decision: [ADR-0010, ADR-0011, ADR-0012, ADR-0013, SDR-0001]
 ---
 
@@ -176,6 +176,9 @@ HR-метрики з BRD кадрової служби (укомплектова
    Розвиток персоналу (ADR-0018): Development → Org, Access, Audit, HR Admin (подія `hr-requests.training-approved` і
    `IHrTrainingRequests`); Notifications → Development (підписка на події); Manager Cabinet → Development (плитка «Навчання»).
    Development не посилається на Notifications, Psychology, Files і AI-модулі.
+   HR-метрики (ADR-0022): Reports → Org (`IMetricFacts`, `IAbsenceFacts`), Access, Audit, Onboarding (`IExitFacts`),
+   Recruiting (`IVacancyFacts`, без сум), HR Admin (`IMilitaryAggregates`, лише лічильники рівня підприємства,
+   ADR-0017). Reports підписується на `org.imported`; на Reports не посилається жоден модуль.
 2. Модуль не читає й не пише чужу схему. Винятків два: область видимості (`subtree`) рахується через контракт Org
    `IOrgDirectory.GetSubtree`, а схема `reports` читає подання модулів окремою роллю БД (без `psych`).
 3. Реакції на події іншого модуля — через інтеграційні події: модуль записує подію в `platform.outbox_message` у тій

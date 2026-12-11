@@ -51,6 +51,10 @@ public sealed class OrgModule : ModuleBase
         services.AddScoped<IOrgOverview, OrgOverview>();
         services.AddScoped<IAbsenceOverview, AbsenceOverview>();
         services.AddScoped<IEmploymentFacts, EmploymentFacts>();
+        // Факти для знімків HR-метрик (Reports, ADR-0022): без окладів, ПІБ і видів відсутностей.
+        services.AddScoped<MetricFacts>();
+        services.AddScoped<IMetricFacts>(sp => sp.GetRequiredService<MetricFacts>());
+        services.AddScoped<IAbsenceFacts>(sp => sp.GetRequiredService<MetricFacts>());
         services.AddScoped<AbsenceBatchApplier>();
         services.AddScoped<IAbsenceJobs, AbsenceJobs>();
         // Заглушка реєструється лише за конфігурацією stub, а AbsenceAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.

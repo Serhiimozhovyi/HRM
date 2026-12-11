@@ -147,3 +147,16 @@ public interface IRecruitingOverview
     /// <summary>Пороги віку вакансії, дні (Settings <c>recruiting.vacancy-age-days</c>, за замовчуванням 60 і 90).</summary>
     Task<IReadOnlyList<int>> VacancyAgeThresholds(CancellationToken ct = default);
 }
+
+/// <summary>
+/// Вакансія для знімків HR-метрик (Reports): підрозділ, кількість місць, найнято (поточний лічильник), дати відкриття й закриття за Києвом. Окладу (<c>Salary</c>)
+/// і назви тут немає навмисно (контрактний тест).
+/// </summary>
+public sealed record VacancyFact(Guid VacancyId, Guid DepartmentId, int Openings, int Hired, DateOnly OpenedOn, DateOnly? ClosedOn);
+
+/// <summary>Факти вакансій Recruiting для Reports. Прав не перевіряє: викликач — джоба знімків.</summary>
+public interface IVacancyFacts
+{
+    /// <summary>Вакансії, відкриті хоч один день у [<paramref name="from"/>, <paramref name="to"/>] (дати за Києвом).</summary>
+    Task<IReadOnlyList<VacancyFact>> List(DateOnly from, DateOnly to, CancellationToken ct = default);
+}

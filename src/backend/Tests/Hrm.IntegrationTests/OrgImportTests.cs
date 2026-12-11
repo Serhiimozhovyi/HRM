@@ -135,7 +135,7 @@ public class OrgImportTests(HrmFixture fx)
         // Двоє працівників без дати прийому відхиляються навмисно: це зразок для правила «Немає дати прийому».
         report["errors"]!.AsArray().Count.ShouldBe(2);
         report["sheets"]!.AsArray().Select(s => s!["sheet"]!.GetValue<string>()).ShouldBe(["departments", "positions", "staffing_units", "employees", "employment_terms"]);
-        report["processed"]!.GetValue<int>().ShouldBe(6 + 5 + 9 + 7 + 4);
+        report["processed"]!.GetValue<int>().ShouldBe(6 + 5 + 9 + 8 + 4);
     }
 }
 
