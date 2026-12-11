@@ -73,5 +73,13 @@ async function tick() {
 }
 
 log(`HRM agent: ${BASE}, types ${TYPES.join(', ')}, poll ${POLL_MS / 1000}s, parallel ${PARALLEL}`);
+// Перевірка входу в Claude до першої задачі: інакше кожна задача марно витрачає спробу (напр. «OAuth session expired»).
+const ready = await new Promise(res => {
+  const p = spawn(CLAUDE, ['-p', 'Відповідай одним словом: ok', '--output-format', 'json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = ''; p.stdout.on('data', d => { out += d; });
+  p.on('error', () => res(false));
+  p.on('close', code => { try { res(code === 0 && !JSON.parse(out).is_error); } catch { res(false); } });
+});
+if (!ready) { log('claude не готовий (немає входу?): виконайте `claude` → /login і перезапустіть агента'); process.exit(2); }
 await tick();
 setInterval(() => tick().catch(e => log('tick error', e.message)), POLL_MS);
