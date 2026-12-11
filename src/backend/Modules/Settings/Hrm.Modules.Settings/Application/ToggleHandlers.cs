@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Settings.Application;
 
-public sealed record ToggleDto(string Key, string Ticket, string Title, string Purpose, bool Enabled);
+/// <summary><paramref name="Version"/> — версія рядка для <c>POST /settings/batch</c> (0 — рядка ще немає).</summary>
+public sealed record ToggleDto(string Key, string Ticket, string Title, string Purpose, bool Enabled, uint Version = 0);
 
 public sealed record ListTogglesQuery : IQuery<IReadOnlyList<ToggleDto>>;
 
@@ -18,9 +19,10 @@ internal sealed class ListTogglesHandler(SettingsDbContext db, FeatureCatalog ca
 {
     public async Task<IReadOnlyList<ToggleDto>> Handle(ListTogglesQuery query, CancellationToken ct)
     {
-        var rows = await db.FeatureToggles.AsNoTracking().ToDictionaryAsync(t => t.Key, ct);
+        var rows = await db.FeatureToggles.AsNoTracking().Select(t => new { t.Key, t.Enabled, Version = EF.Property<uint>(t, "xmin") })
+            .ToDictionaryAsync(t => t.Key, ct);
         return catalog.All
-            .Select(d => new ToggleDto(d.Key, d.Ticket, d.Title, d.Purpose, rows.TryGetValue(d.Key, out var r) && r.Enabled))
+            .Select(d => new ToggleDto(d.Key, d.Ticket, d.Title, d.Purpose, rows.TryGetValue(d.Key, out var r) && r.Enabled, rows.TryGetValue(d.Key, out var v) ? v.Version : 0))
             .OrderBy(t => t.Key)
             .ToList();
     }
@@ -51,6 +53,6 @@ internal sealed class SetToggleHandler(SettingsDbContext db, FeatureCatalog cata
         }
         else row.SetEnabled(command.Enabled);
         await db.SaveChangesAsync(ct);
-        return new ToggleDto(row.Key, row.Ticket, row.Title, row.Purpose, row.Enabled);
+        return new ToggleDto(row.Key, row.Ticket, row.Title, row.Purpose, row.Enabled, db.Entry(row).Property<uint>("xmin").CurrentValue);
     }
 }

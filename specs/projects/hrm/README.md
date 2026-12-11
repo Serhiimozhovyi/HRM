@@ -31,7 +31,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) · [прототип](initiatives/2026-12-people-development/assets/mockup/index.html) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-people-development/tdd/learning-assignments.md) | BRD draft, TDD in-dev |
 | [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) · [прототип](initiatives/2026-12-psychological-support/assets/mockup/index.html) | Модулі «Психолог» і «Користувач» | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-psychological-support/tdd/psych-consultations.md) | BRD draft, TDD in-dev |
 | [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) · [прототип](initiatives/2026-12-veterans-agent/assets/mockup/index.html) | AI-агент новин для військовослужбовців і ветеранів | BRD, прототип | draft |
-| [`2026-12-platform-architecture`](initiatives/2026-12-platform-architecture/rfc.md) | Архітектура Talent OS: контекст, модулі, дані, інтеграції, безпека; каркас рішення | RFC, [TDD каркаса](initiatives/2026-12-platform-architecture/tdd/platform-skeleton.md) | RFC closed, TDD in-dev |
+| [`2026-12-platform-architecture`](initiatives/2026-12-platform-architecture/rfc.md) | Архітектура Talent OS: контекст, модулі, дані, інтеграції, безпека; каркас рішення | RFC, [TDD каркаса](initiatives/2026-12-platform-architecture/tdd/platform-skeleton.md), [TDD прогалин API для UI v4](initiatives/2026-12-platform-architecture/tdd/ui-api-gaps.md) | RFC closed, TDD in-dev |
 
 ## Рішення (ADR)
 

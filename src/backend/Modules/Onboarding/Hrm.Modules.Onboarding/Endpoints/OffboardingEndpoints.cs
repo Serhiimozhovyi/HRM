@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Hrm.Modules.Onboarding.Application;
 using Hrm.Platform.Features;
+using Hrm.Platform.Idempotency;
+using Microsoft.AspNetCore.Mvc;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 
@@ -14,6 +16,8 @@ public sealed record SetExitReasonRequest(string Category, string? Code, string?
 public sealed record ConfirmExitRequest(string Rehire, string? Comment);
 public sealed record ExitAckRequest(Guid? FileId);
 public sealed record CancelExitRequest(string Reason);
+/// <summary><c>taskIds</c>: null чи порожній — усі відкриті пункти справи; інакше лише вибрані (до 100).</summary>
+public sealed record RemindExitAssigneesRequest(IReadOnlyList<Guid>? TaskIds);
 public sealed record AddExitTaskRequest(
     string Phase, string Category, string Title, string? Description, string AssigneeKind, string? AssigneeRole, int? OffsetDays, DateOnly? DueDate,
     bool? RequiresApproval);
@@ -78,6 +82,26 @@ internal static class OffboardingEndpoints
         g.MapPost("/cases/{id:guid}/cancel", (Guid id, CancelExitRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CancelExitCaseCommand(id, body.Reason ?? ""), ct))
             .WithName("cancelExitCase").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);
+
+        g.MapPost("/cases/{id:guid}/remind", (Guid id, RemindExitAssigneesRequest? body,
+                [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, IDispatcher d, CancellationToken ct) =>
+                d.Send(new RemindExitAssigneesCommand(id, body?.TaskIds), ct))
+            .WithName("remindExitAssignees")
+            .WithSummary("Нагадати виконавцям відкритих пунктів обхідного листа (усім або вибраним taskIds).")
+            .WithDescription(
+                "Дозвіл offboarding.case.manage в області підрозділу справи; чужа чи неіснуюча справа — 404. Нагадування йде тим самим конвеєром сповіщень " +
+                "(застосунок і email), у тексті немає причин, рекомендацій і відповідей. Працівник, що звільняється, отримує лише нагадування за власними " +
+                "пунктами. Не частіше ніж раз на offboarding.remind-cooldown-hours (4 за замовчуванням) на справу: 429 remind_rate_limited із Retry-After і " +
+                "nextAllowedAt. 409 remind_nothing_to_send — немає відкритих пунктів із виконавцем (ліміт не витрачається); 409 case_closed; 422 remind_task_unknown — " +
+                "серед taskIds є пункт не цієї справи. Заголовок Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. У відповіді — кількості по " +
+                "виконавцях. Подія додається в історію справи (assignees_reminded).")
+            .Produces<ExitReminderResultDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage)
+            .WithIdempotency(required: false);
 
         g.MapGet("/cases/{id:guid}/history", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetExitHistoryQuery(id), ct))
             .WithName("getExitHistory").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseRead);

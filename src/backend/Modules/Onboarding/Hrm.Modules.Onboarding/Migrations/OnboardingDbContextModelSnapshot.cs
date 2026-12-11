@@ -641,6 +641,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("date")
                         .HasColumnName("last_day_reminded_for");
 
+                    b.Property<DateTimeOffset?>("LastRemindedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_reminded_at");
+
                     b.Property<string>("LeaverName")
                         .IsRequired()
                         .HasMaxLength(300)

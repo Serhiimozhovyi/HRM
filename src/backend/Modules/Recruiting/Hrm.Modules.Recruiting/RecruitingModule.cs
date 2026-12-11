@@ -67,6 +67,13 @@ public sealed class RecruitingModule : ModuleBase
     public override IReadOnlyList<FeatureDefinition> Features =>
         [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature];
 
+    /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new("recruiting.bulk-max", "Найм: максимум записів у масовій дії", SettingValueType.Int, "500", 1, 500),
+        new("recruiting.views-max-per-user", "Найм: максимум збережених видів списку кандидатів на користувача", SettingValueType.Int, "30", 1, 100)
+    ];
+
     public override IReadOnlyList<Permission> Permissions =>
     [
         new(RecruitingPermissions.RequisitionRead, "Перегляд заявок на підбір"),

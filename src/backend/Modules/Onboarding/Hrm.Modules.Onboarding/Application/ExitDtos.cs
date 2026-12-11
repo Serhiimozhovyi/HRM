@@ -52,3 +52,14 @@ public sealed record ExitScoreDto(string Key, string Text, decimal? Average, boo
 public sealed record ExitAnalyticsDto(
     string Period, DateOnly From, DateOnly To, int MinGroup, bool Suppressed, int? Total, IReadOnlyDictionary<string, ExitAnalyticsCell>? ByCategory,
     IReadOnlyDictionary<string, ExitAnalyticsCell>? ByReason, ExitAnalyticsCell? Interviews, IReadOnlyList<ExitScoreDto>? Scores);
+
+/// <summary>Виконавець у результаті нагадування: роль (тоді <c>Recipients</c> — кількість користувачів ролі в підрозділі без працівника) чи користувач.</summary>
+public sealed record ExitReminderAssigneeDto(string Kind, string? Role, Guid? UserId, string? UserName, int Tasks, int Recipients);
+
+/// <summary>
+/// Результат «Нагадати виконавцям». <c>Recipients</c> — скільки людей отримають повідомлення (оцінка на момент запиту); пункти без
+/// виконавця (немає керівника, облікового запису працівника чи користувачів ролі) рахуються в <c>SkippedNoRecipient</c>, не відкриті — в <c>SkippedNotOpen</c>.
+/// </summary>
+public sealed record ExitReminderResultDto(
+    Guid ReminderId, DateTimeOffset SentAt, DateTimeOffset NextAllowedAt, int TasksReminded, int AssigneesReminded, int Recipients,
+    int SkippedNotOpen, int SkippedNoRecipient, IReadOnlyList<ExitReminderAssigneeDto> Assignees);

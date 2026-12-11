@@ -51,12 +51,13 @@ internal sealed class OnboardingNotifier(
     public static string Date(DateOnly? date) => date?.ToString("dd.MM.yyyy") ?? "—";
 
     public async Task<List<UserRef>> Users(IEnumerable<Guid?> ids, CancellationToken ct) =>
-        (await access.GetUsers(ids.Where(i => i is not null).Select(i => i!.Value).Distinct().ToList(), ct)).ToList();
+        (await access.GetActiveUsers(ids.Where(i => i is not null).Select(i => i!.Value).Distinct().ToList(), ct)).ToList();
 
     public Task<IReadOnlyList<UserRef>> Role(string role, Guid departmentId, CancellationToken ct) => access.FindUsersByRole(role, departmentId, ct);
 
-    /// <summary>По одному повідомленню (в застосунку й email) кожному; дедуплікація за (користувач, ключ).</summary>
-    public async Task Send(IEnumerable<UserRef> users, string code, IReadOnlyDictionary<string, string> model, string dedupe, CancellationToken ct, bool email = true)
+    /// <summary>По одному повідомленню (в застосунку й email) кожному; дедуплікація за (користувач, ключ). <paramref name="emailModel"/> — окрема модель для листа (напр. без вільного тексту).</summary>
+    public async Task Send(IEnumerable<UserRef> users, string code, IReadOnlyDictionary<string, string> model, string dedupe, CancellationToken ct, bool email = true,
+        IReadOnlyDictionary<string, string>? emailModel = null)
     {
         var templates = await db.Templates.AsNoTracking().Where(t => t.Code == code).ToListAsync(ct);
         var inApp = templates.FirstOrDefault(t => t.Channel == Channels.InApp);
@@ -71,7 +72,7 @@ internal sealed class OnboardingNotifier(
             if (email && mail is not null && !string.IsNullOrWhiteSpace(user.Email)
                 && !db.ChangeTracker.Entries<EmailOutboxItem>().Any(e => e.State == EntityState.Added && e.Entity.ToEmail == user.Email && e.Entity.DedupeKey == dedupe)
                 && !await db.EmailOutbox.AnyAsync(e => e.ToEmail == user.Email && e.DedupeKey == dedupe, ct))
-                db.EmailOutbox.Add(new EmailOutboxItem(user.UserId, user.Email, Scribe.Render(mail.Subject, model), Scribe.Render(mail.Body, model), dedupe));
+                db.EmailOutbox.Add(new EmailOutboxItem(user.UserId, user.Email, Scribe.Render(mail.Subject, emailModel ?? model), Scribe.Render(mail.Body, emailModel ?? model), dedupe));
         }
     }
 

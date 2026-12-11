@@ -49,6 +49,8 @@ public static class ModuleCatalog
     {
         services.AddSingleton(new PermissionCatalog(All.SelectMany(m => m.Permissions).ToList()));
         services.AddSingleton(new FeatureCatalog(All.SelectMany(m => m.Features).ToList()));
+        services.AddSingleton(new SettingCatalog(All.SelectMany(m => m.Settings).ToList(),
+            All.SelectMany(m => m.Settings.Select(d => (d.Key, m.Name))).ToDictionary(x => x.Key, x => x.Name)));
         foreach (var module in All) module.AddServices(services, configuration);
         // Гранти hrm_app — allow-list схем каталогу й платформи (без ізольованих): новий модуль отримує їх реєстрацією тут.
         services.AddSingleton(sp => AppRoleGrants.Create(All.Select(m => m.Schema).Concat(MigrationRunner.ExtraSchemas), sp.GetServices<IsolatedSchemaRole>()));

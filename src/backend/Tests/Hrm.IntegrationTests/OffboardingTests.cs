@@ -748,6 +748,44 @@ public partial class OnboardingTests
         (await Count($"onboard.exit_case where id = '{cancelledId}' and purged_at is not null")).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Retention_never_goes_below_the_policy_floor_even_when_the_stored_value_is_lower()
+    {
+        await using var w = await NewExitWorld();
+        var interviewWas = await fx.Sql<string?>("select value as \"Value\" from settings.setting where key = 'offboarding.interview-retention-days'");
+        var cancelledWas = await fx.Sql<string?>("select value as \"Value\" from settings.setting where key = 'offboarding.cancelled-retention-days'");
+        var l = await NewExitLeaver(w);
+        var keptId = (await CreateExit(w, l, 2))["id"]!.GetValue<Guid>();
+        (await l.Client.Post($"{ExitApi}/my/interview", new { declined = false, answers = LeaverAnswers, comment = "Вигаданий коментар" })).EnsureSuccessStatusCode();
+        var cancelledId = (await CreateExit(w, await NewExitLeaver(w), 10))["id"]!.GetValue<Guid>();
+        (await w.Hr.Post($"{ExitApi}/cases/{cancelledId}/cancel", new { reason = "Вигадано" })).EnsureSuccessStatusCode();
+        try
+        {
+            // У БД (правка в обхід API) 30 днів: жорстка межа політики 1095 і 180 днів сильніша.
+            await fx.Exec("update settings.setting set value = '30' where key in ('offboarding.interview-retention-days', 'offboarding.cancelled-retention-days')");
+            await fx.Exec($"update onboard.exit_case set last_day = current_date - 400 where id = '{keptId}'");
+            await fx.Exec($"update onboard.exit_case set cancelled_at = now() - interval '100 days' where id = '{cancelledId}'");
+            await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IOnboardingJobs>().PurgeCancelled();
+
+            (await Count($"onboard.exit_interview where case_id = '{keptId}' and answers_purged_at is null")).ShouldBe(1, "відповіді молодші за 1095 днів");
+            (await Count($"onboard.exit_case where id = '{cancelledId}' and purged_at is null")).ShouldBe(1, "скасована справа молодша за 180 днів");
+
+            // Старші за межу політики стираються й за заниженим значенням.
+            await fx.Exec($"update onboard.exit_case set last_day = current_date - 1200 where id = '{keptId}'");
+            await fx.Exec($"update onboard.exit_case set cancelled_at = now() - interval '200 days' where id = '{cancelledId}'");
+            await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IOnboardingJobs>().PurgeCancelled();
+            (await Count($"onboard.exit_interview where case_id = '{keptId}' and answers_purged_at is not null")).ShouldBe(1);
+            (await Count($"onboard.exit_case where id = '{cancelledId}' and purged_at is not null")).ShouldBe(1);
+        }
+        finally
+        {
+            await fx.Exec($"update settings.setting set value = '{interviewWas}' where key = 'offboarding.interview-retention-days'");
+            await fx.Exec($"update settings.setting set value = '{cancelledWas}' where key = 'offboarding.cancelled-retention-days'");
+        }
+    }
+
     // ---- Права: кожен ендпоінт за ролями ----
 
     [Fact]

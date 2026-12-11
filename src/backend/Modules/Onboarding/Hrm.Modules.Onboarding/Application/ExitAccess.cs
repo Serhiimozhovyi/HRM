@@ -19,10 +19,29 @@ public static class OffboardingSettings
     public const int MinGroupFloor = 5;
     public const string InterviewRetentionDays = "offboarding.interview-retention-days";
     public const int DefaultInterviewRetentionDays = 1095;
+    /// <summary>Нижня межа зберігання відповідей анкет (Q-69: 3 роки). Ключ змінює лише міграція, а читання не опускається нижче межі.</summary>
+    public const int InterviewRetentionFloorDays = 1095;
     public const string CancelledRetentionDays = "offboarding.cancelled-retention-days";
     public const int DefaultCancelledRetentionDays = 180;
+    /// <summary>Нижня межа зберігання скасованих справ (Q-69: 180 днів).</summary>
+    public const int CancelledRetentionFloorDays = 180;
     public const string RehireCommentRequiredOnNo = "offboarding.rehire-comment-required-on-no";
     public const bool DefaultRehireCommentRequiredOnNo = true;
+    /// <summary>Мінімальний інтервал між ручними нагадуваннями виконавцям однієї справи, годин (межі 1–72).</summary>
+    public const string RemindCooldownHours = "offboarding.remind-cooldown-hours";
+    public const int DefaultRemindCooldownHours = 4;
+    public const int RemindCooldownMinHours = 1;
+    public const int RemindCooldownMaxHours = 72;
+
+    public static async Task<int> ReadRemindCooldownHours(ISettings settings, CancellationToken ct) =>
+        Math.Clamp(await settings.Get(RemindCooldownHours, DefaultRemindCooldownHours, ct), RemindCooldownMinHours, RemindCooldownMaxHours);
+
+    /// <summary>Строки ретенції необоротні (знеособлення, стирання відповідей): значення з Settings нижче політики піднімаються до неї.</summary>
+    public static async Task<int> ReadInterviewRetentionDays(ISettings settings, CancellationToken ct) =>
+        Math.Max(InterviewRetentionFloorDays, await settings.Get(InterviewRetentionDays, DefaultInterviewRetentionDays, ct));
+
+    public static async Task<int> ReadCancelledRetentionDays(ISettings settings, CancellationToken ct) =>
+        Math.Max(CancelledRetentionFloorDays, await settings.Get(CancelledRetentionDays, DefaultCancelledRetentionDays, ct));
 
     /// <summary>Час доби (Київ), з якого наступного дня після останнього справа переходить у <c>separated</c>.</summary>
     public static async Task<TimeOnly> ReadDeactivateAt(ISettings settings, CancellationToken ct)
