@@ -19,6 +19,7 @@ using Hrm.Modules.Org;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Modules.Reports.Contracts;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Idempotency;
@@ -499,5 +500,31 @@ public sealed class VeteransRetentionJob(IVeteransJobs jobs, INotificationJobs n
         if (count > 0) log.LogInformation("Ветеранський напрям: ретенція {Count}", count);
         var mail = await notifications.RedactVeteranPostMail(ct);
         if (mail > 0) log.LogInformation("Ветеранський напрям: стерто адрес листів розсилки {Count}", mail);
+    }
+}
+
+/// <summary>
+/// Щодня о 04:40 за Києвом: знімки HR-метрик (тогли reports і reports.hr-metrics перевіряє модуль) — відкриті місяці повністю, закриття в день
+/// platform.analytics-month-close-day, перерахунок датованих фактів закритих місяців (без запису, якщо хеш не змінився), бекфіл першим проходом.
+/// </summary>
+public sealed class ReportsSnapshotJob(IReportsJobs jobs, ILogger<ReportsSnapshotJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 3600)]
+    public async Task Run(CancellationToken ct)
+    {
+        var written = await jobs.RunSnapshot(ct);
+        if (written < 0) log.LogInformation("HR-метрики: триває інша побудова знімків, пропуск");
+        else if (written > 0) log.LogInformation("HR-метрики: записано місяців {Count}", written);
+    }
+}
+
+/// <summary>Щодня о 05:30 за Києвом: ретенція знімків HR-метрик (reports.snapshot-retention-months) і журналу побудов (365 днів). Працює й з вимкненим модулем.</summary>
+public sealed class ReportsRetentionJob(IReportsJobs jobs, ILogger<ReportsRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunRetention(ct);
+        if (count > 0) log.LogInformation("HR-метрики: ретенція {Count}", count);
     }
 }

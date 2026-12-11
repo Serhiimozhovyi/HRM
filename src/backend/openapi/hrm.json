@@ -12143,6 +12143,565 @@
         }
       }
     },
+    "/api/v1/reports/hr-metrics/catalog": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікно ранньої плинності й глибини чутливих метрик.",
+        "operationId": "getHrMetricCatalog",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrMetricCatalogDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/summary": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).",
+        "operationId": "getHrMetricSummary",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "anchor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "enterpriseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrMetricSummaryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/values": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).",
+        "operationId": "getHrMetricValues",
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "anchor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cut",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "enterpriseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "segment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "function",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "positionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrMetricValuesResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/series": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Ряд «разом» метрики помісячно (from, to — YYYY-MM; без них — останні 12 місяців; до 60 точок) з monthStatus і approximate кожного місяця. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. Коди ті самі, що в getHrMetricValues.",
+        "operationId": "getHrMetricSeries",
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "enterpriseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "segment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "function",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "positionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrMetricSeriesResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/dimensions": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Значення виміру для фільтрів з останнього знімка (до 50): kind — department (лише в області), enterprise, position, segment, function, category, employment_type; q — пошук за назвою.",
+        "operationId": "listHrMetricDimensionValues",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrMetricDimensionValueDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/snapshots": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Журнал побудов знімків (нові першими): місяць, статус (building, open, closed, failed), тригер (nightly, org_imported, backfill, manual), позначки наближеності, пізня прив'язка, хто й чому перебудував вручну.",
+        "operationId": "listHrMetricSnapshots",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrSnapshotRunPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/snapshots/{month}/rebuild": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Ставить перебудову місяця (YYYY-MM) у чергу: 202 з runId. Закритий місяць — з причиною (reason, до 1000 символів; у журнал змін), довідники заморожуються наново з поточного Org (позначка structure). Коди: hr_snapshot_month_invalid (400, майбутній чи поза ретенцією), hr_snapshot_reason_required (400), hr_snapshot_running (409, триває інша побудова). Повторний POST з тим самим Idempotency-Key повертає ту саму відповідь.",
+        "operationId": "rebuildHrMetricSnapshot",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/HrSnapshotRebuildRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrSnapshotRebuildAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/v1/tasks": {
       "get": {
         "tags": [
@@ -19049,6 +19608,400 @@
           }
         }
       },
+      "HrMetricCatalogDto": {
+        "required": [
+          "metrics",
+          "minGroup",
+          "earlyLeaveDays",
+          "sensitiveDepths"
+        ],
+        "type": "object",
+        "properties": {
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrMetricDefinitionDto"
+            }
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "earlyLeaveDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sensitiveDepths": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "HrMetricCellDto": {
+        "required": [
+          "key",
+          "label",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          }
+        }
+      },
+      "HrMetricDefinitionDto": {
+        "required": [
+          "code",
+          "title",
+          "formula",
+          "components",
+          "cuts",
+          "filters",
+          "periods",
+          "sensitive",
+          "available"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "formula": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cuts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sensitive": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HrMetricDimensionValueDto": {
+        "required": [
+          "kind",
+          "key",
+          "label",
+          "parentKey",
+          "depth"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "parentKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "depth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "HrMetricSeriesPointDto": {
+        "required": [
+          "month",
+          "monthStatus",
+          "approximate",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "monthStatus": {
+            "type": "string"
+          },
+          "approximate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          }
+        }
+      },
+      "HrMetricSeriesResult": {
+        "required": [
+          "metric",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrMetricSeriesPointDto"
+            }
+          }
+        }
+      },
+      "HrMetricSourcesDto": {
+        "required": [
+          "orgImportedAt",
+          "absencesImportedAt",
+          "lateMapped"
+        ],
+        "type": "object",
+        "properties": {
+          "orgImportedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "absencesImportedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lateMapped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "HrMetricSummaryDto": {
+        "required": [
+          "period",
+          "anchor",
+          "monthStatus",
+          "builtAt",
+          "approximate",
+          "sources",
+          "workforce",
+          "exits",
+          "absence",
+          "military"
+        ],
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "anchor": {
+            "type": "string"
+          },
+          "monthStatus": {
+            "type": "string"
+          },
+          "builtAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approximate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sources": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrMetricSourcesDto"
+              }
+            ]
+          },
+          "workforce": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/SuppressedValueDto"
+              }
+            }
+          },
+          "exits": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/SuppressedValueDto"
+              }
+            }
+          },
+          "absence": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          },
+          "military": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          }
+        }
+      },
+      "HrMetricTotalDto": {
+        "required": [
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          }
+        }
+      },
+      "HrMetricValuesResult": {
+        "required": [
+          "metric",
+          "period",
+          "anchor",
+          "cut",
+          "monthStatus",
+          "builtAt",
+          "approximate",
+          "cells",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string"
+          },
+          "anchor": {
+            "type": "string"
+          },
+          "cut": {
+            "type": "string"
+          },
+          "monthStatus": {
+            "type": "string"
+          },
+          "builtAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approximate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrMetricCellDto"
+            }
+          },
+          "total": {
+            "$ref": "#/components/schemas/HrMetricTotalDto"
+          }
+        }
+      },
       "HrRequestActionsDto": {
         "required": [
           "canEdit",
@@ -19986,6 +20939,136 @@
           },
           "form": {
             "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "HrSnapshotRebuildAccepted": {
+        "required": [
+          "runId",
+          "month"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string"
+          }
+        }
+      },
+      "HrSnapshotRebuildRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrSnapshotRunDto": {
+        "required": [
+          "id",
+          "month",
+          "status",
+          "trigger",
+          "approximate",
+          "lateMapped",
+          "militaryCounted",
+          "startedAt",
+          "finishedAt",
+          "byUserId",
+          "reason",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "approximate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lateMapped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "militaryCounted": {
+            "type": "boolean"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "byUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrSnapshotRunPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrSnapshotRunDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -27529,6 +28612,27 @@
           }
         }
       },
+      "SuppressedValueDto": {
+        "required": [
+          "value",
+          "suppressed"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        }
+      },
       "TaskDto": {
         "required": [
           "id",
@@ -31337,6 +32441,9 @@
     },
     {
       "name": "ManagerCabinet"
+    },
+    {
+      "name": "Reports"
     },
     {
       "name": "Agent"

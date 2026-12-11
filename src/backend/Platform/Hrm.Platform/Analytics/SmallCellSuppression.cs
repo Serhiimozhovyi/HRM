@@ -24,6 +24,121 @@ public static class SmallCellSuppression
         var to = period switch { "month" => from.AddMonths(1), "quarter" => from.AddMonths(3), _ => from.AddYears(1) };
         return (from, to);
     }
+
+    /// <summary>
+    /// Те саме правило, що й <see cref="SmallCellSuppression{TRow}.Cells"/>, але над готовими лічильниками різних суб'єктів (їх рахує SQL, рядки в пам'ять не
+    /// читаються): поріг, віднімання підперіодів, доповнення, додаткове приховування й ключі <paramref name="undisclosed"/>. Повертає приховані ключі.
+    /// <para>
+    /// Відмінності на обережний бік: кількість суб'єктів в об'єднанні кількох прихованих місяців з лічильників невідома, тож таке об'єднання вважається
+    /// малим; за однакової найменшої кількості додатково ховаються всі такі клітинки. Тому на тих самих даних перевантаження ховає не менше, ніж рядкова версія.
+    /// </para>
+    /// </summary>
+    /// <param name="period">month, quarter або year.</param>
+    /// <param name="start">Перше число періоду.</param>
+    /// <param name="min">Поріг малих груп (не менше за <see cref="AnalyticsSettings.MinGroupFloor"/> має гарантувати викликач).</param>
+    /// <param name="cells">Лічильники клітинок; клітинка з <see cref="SubjectCounts.Period"/> = 0 порожня й не ховається.</param>
+    /// <param name="complement">Лічильники тих самих ключів поза зрізом (область мінус фільтр).</param>
+    /// <param name="undisclosed">Ключі, які ніколи не показуються (напр. «причину не вказано»).</param>
+    public static IReadOnlySet<string> HiddenCells(
+        string period, DateOnly start, int min,
+        IReadOnlyDictionary<string, SubjectCounts> cells,
+        IReadOnlyDictionary<string, SubjectCounts>? complement = null,
+        IReadOnlySet<string>? undisclosed = null)
+    {
+        bool Undisclosed(string k) => undisclosed?.Contains(k) == true;
+        var hidden = cells.Where(c => !Undisclosed(c.Key) && (Hidden(period, start, min, c.Value)
+                || (complement is not null && c.Value.Period > 0 && complement.TryGetValue(c.Key, out var o) && Hidden(period, start, min, o))))
+            .Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        var concealed = hidden.Count + cells.Count(c => Undisclosed(c.Key) && c.Value.Period > 0);
+        var candidates = cells.Where(c => !hidden.Contains(c.Key) && !Undisclosed(c.Key) && c.Value.Period > 0).ToList();
+        if (hidden.Count == 1 && concealed == 1 && candidates.Count > 0)
+        {
+            var smallest = candidates.Min(c => c.Value.Period);
+            foreach (var c in candidates.Where(c => c.Value.Period == smallest)) hidden.Add(c.Key);
+        }
+        return hidden;
+    }
+
+    /// <summary>Група за лічильниками прихована: непорожня й менша за поріг або її прихований підперіод виводиться відніманням.</summary>
+    public static bool Hidden(string period, DateOnly start, int min, SubjectCounts counts)
+    {
+        if (counts.Period <= 0) return false;
+        if (Suppressed(counts.Period, min)) return true;
+        if (period == "month") return false;
+        var months = Enumerable.Range(0, period == "quarter" ? 3 : 12).Select(i => start.AddMonths(i)).ToList();
+        int Month(DateOnly m) => counts.Months.TryGetValue(m, out var n) ? n : 0;
+        bool MonthVisible(DateOnly m) => Month(m) == 0 || !Suppressed(Month(m), min);
+        var quarters = period == "year" ? Enumerable.Range(0, 4).Select(i => start.AddMonths(i * 3)).ToList() : [];
+        int Quarter(DateOnly q) => counts.Quarters.TryGetValue(q, out var n) ? n : Enumerable.Range(0, 3).Sum(i => Month(q.AddMonths(i)));
+        bool QuarterVisible(DateOnly q) => Quarter(q) == 0 || !Suppressed(Quarter(q), min);
+
+        bool Tileable(HashSet<DateOnly> rest)
+        {
+            var left = new HashSet<DateOnly>(rest);
+            foreach (var q in quarters)
+            {
+                var qm = Enumerable.Range(0, 3).Select(i => q.AddMonths(i)).ToList();
+                if (qm.All(left.Contains) && QuarterVisible(q)) foreach (var m in qm) left.Remove(m);
+            }
+            return left.All(MonthVisible);
+        }
+
+        var hiddenMonths = months.Where(m => Month(m) > 0 && !MonthVisible(m)).ToList();
+        // Кандидат «витоку»: прихований місяць, прихований квартал (його кількість відома) або об'єднання прихованих місяців (кількість невідома — мала).
+        foreach (var m in hiddenMonths)
+            if (Tileable(months.Where(x => x != m).ToHashSet())) return true;
+        foreach (var q in quarters.Where(q => Quarter(q) > 0 && !QuarterVisible(q)))
+        {
+            var qm = Enumerable.Range(0, 3).Select(i => q.AddMonths(i)).ToHashSet();
+            if (Tileable(months.Where(x => !qm.Contains(x)).ToHashSet())) return true;
+        }
+        if (hiddenMonths.Count > 1)
+        {
+            var x = hiddenMonths.ToHashSet();
+            if (Tileable(months.Where(m => !x.Contains(m)).ToHashSet())) return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>
+/// Кількість різних суб'єктів групи за весь період (<see cref="Period"/>), за місяцями й (для року) за кварталами; ключ — перше число місяця чи кварталу.
+/// Об'єднання прихованих місяців з лічильників не виводиться, тому вважається малим (<see cref="SmallCellSuppression.HiddenCells"/>).
+/// </summary>
+public sealed record SubjectCounts(int Period, IReadOnlyDictionary<DateOnly, int> Months, IReadOnlyDictionary<DateOnly, int> Quarters)
+{
+    public static readonly SubjectCounts Empty = new(0, new Dictionary<DateOnly, int>(), new Dictionary<DateOnly, int>());
+
+    /// <summary>Лічильник без підперіодів (період «місяць» чи значення на дату).</summary>
+    public static SubjectCounts Single(int count) => new(count, new Dictionary<DateOnly, int>(), new Dictionary<DateOnly, int>());
+}
+
+/// <summary>
+/// Спільні налаштування аналітики платформи (Settings, ADR-0006): поріг малих груп для Reports, Compensation і аналітики звільнень і день закриття місяця
+/// знімків. Значення за замовчуванням є і в коді, і в міграції Settings; нижня межа порогу діє за будь-якого значення в БД.
+/// </summary>
+public static class AnalyticsSettings
+{
+    public const string MinGroup = "platform.analytics-min-group";
+    public const int DefaultMinGroup = 5;
+
+    /// <summary>Нижня межа порогу малих груп: менше 5 не можна, що б не лежало в Settings.</summary>
+    public const int MinGroupFloor = 5;
+
+    public const string MonthCloseDay = "platform.analytics-month-close-day";
+    public const int DefaultMonthCloseDay = 5;
+    public const int MinMonthCloseDay = 1;
+    public const int MaxMonthCloseDay = 28;
+
+    public static async Task<int> ReadMinGroup(Hrm.Platform.Features.ISettings settings, CancellationToken ct) =>
+        Math.Max(MinGroupFloor, await settings.Get(MinGroup, DefaultMinGroup, ct));
+
+    /// <summary>Некоректне значення (поза 1…28) — значення за замовчуванням.</summary>
+    public static async Task<int> ReadMonthCloseDay(Hrm.Platform.Features.ISettings settings, CancellationToken ct)
+    {
+        var day = await settings.Get(MonthCloseDay, DefaultMonthCloseDay, ct);
+        return day is >= MinMonthCloseDay and <= MaxMonthCloseDay ? day : DefaultMonthCloseDay;
+    }
 }
 
 /// <summary>

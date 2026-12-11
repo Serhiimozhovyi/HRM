@@ -363,3 +363,19 @@ public interface ILeaverContactDirectory
     /// <summary>Хто має відкриті пункти справи (роль чи користувач): «завтра останній день» отримують лише вони.</summary>
     Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Звільнення для знімків HR-метрик (Reports, TDD «HR-метрики й ФОП»): справа звільнення (крім скасованих) з останнім днем у вікні. Категорія — розріз
+/// «добровільна / недобровільна»; <see cref="ReasonCode"/> і <see cref="LegalBasis"/> чутливі: Reports зберігає код причини як <c>[Sensitive]</c> і показує
+/// лише агрегати з порогом малих груп. Без ПІБ, коментарів і відповідей анкет.
+/// </summary>
+public sealed record SeparationFact(
+    Guid? EmploymentId, Guid? PersonId, DateOnly LastDay, string? Category,
+    [property: Hrm.Platform.Domain.Sensitive] string? ReasonCode, [property: Hrm.Platform.Domain.Sensitive] string? LegalBasis);
+
+/// <summary>Факти звільнень Onboarding для Reports. Прав не перевіряє: викликач — джоба знімків.</summary>
+public interface IExitFacts
+{
+    /// <summary>Справи звільнення (не скасовані) з останнім днем у [<paramref name="from"/>, <paramref name="to"/>].</summary>
+    Task<IReadOnlyList<SeparationFact>> ListSeparations(DateOnly from, DateOnly to, CancellationToken ct = default);
+}

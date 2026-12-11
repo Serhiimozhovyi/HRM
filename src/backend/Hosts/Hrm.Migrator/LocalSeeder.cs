@@ -33,6 +33,7 @@ using Hrm.Platform.Web;
 using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
+using Hrm.Modules.Reports.Contracts;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
 
@@ -108,7 +109,14 @@ internal static class LocalSeeder
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
+        await SeedReports(sp, ct);
     }
+
+    /// <summary>
+    /// Local: знімки HR-метрик одразу після сідів — перший прохід будує бекфіл (reports.backfill-months, позначки наближеності) і відкриті місяці.
+    /// Повторний запуск лише перераховує датовані факти (без запису незмінених місяців).
+    /// </summary>
+    private static async Task SeedReports(IServiceProvider sp, CancellationToken ct) => await sp.GetRequiredService<IReportsJobs>().RunSnapshot(ct);
 
     /// <summary>
     /// Local: заглушка військового обліку створює вигадані записи для осіб зразка (один раз), далі запускаються нічна перевірка даних і фази строків,

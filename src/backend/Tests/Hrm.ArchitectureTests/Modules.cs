@@ -20,6 +20,7 @@ using Hrm.Modules.Processes;
 using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Modules.Reports;
 using Hrm.Modules.Settings;
 using Hrm.Modules.Settings.Contracts;
 using Hrm.Modules.Veterans;
@@ -49,7 +50,8 @@ internal static class Modules
         new("Processes", typeof(ProcessesModule).Assembly, typeof(Hrm.Modules.Processes.Contracts.AssemblyMarker).Assembly),
         new("Development", typeof(DevelopmentModule).Assembly, typeof(Hrm.Modules.Development.Contracts.AssemblyMarker).Assembly),
         new("Veterans", typeof(VeteransModule).Assembly, typeof(Hrm.Modules.Veterans.Contracts.AssemblyMarker).Assembly),
-        new("HrAdmin", typeof(HrAdminModule).Assembly, typeof(Hrm.Modules.HrAdmin.Contracts.AssemblyMarker).Assembly)
+        new("HrAdmin", typeof(HrAdminModule).Assembly, typeof(Hrm.Modules.HrAdmin.Contracts.AssemblyMarker).Assembly),
+        new("Reports", typeof(ReportsModule).Assembly, typeof(Hrm.Modules.Reports.Contracts.AssemblyMarker).Assembly)
     ];
 
     public static Assembly[] Implementations => All.Select(m => m.Implementation).ToArray();

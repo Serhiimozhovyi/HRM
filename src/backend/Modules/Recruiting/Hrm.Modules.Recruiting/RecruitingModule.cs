@@ -110,6 +110,8 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
         services.AddScoped<IApplicationDirectory, ApplicationDirectory>();
         services.AddScoped<IRecruitingOverview, RecruitingOverview>();
+        // Вакансії для знімків HR-метрик (Reports): без окладу.
+        services.AddScoped<IVacancyFacts, VacancyFacts>();
         services.AddScoped<IPendingActionSource, RecruitingActionSource>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();

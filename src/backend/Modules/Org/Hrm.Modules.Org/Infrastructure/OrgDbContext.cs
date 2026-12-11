@@ -34,6 +34,7 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.ToTable("enterprise");
             b.Property(x => x.Name).HasMaxLength(300);
             b.Property(x => x.Edrpou).HasMaxLength(10);
+            b.Property(x => x.Segment).HasMaxLength(64);
         });
         modelBuilder.Entity<Department>(b =>
         {
@@ -50,6 +51,7 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.ToTable("position");
             b.Property(x => x.Name).HasMaxLength(300);
             b.Property(x => x.Category).HasMaxLength(100);
+            b.Property(x => x.Function).HasMaxLength(64);
         });
         modelBuilder.Entity<StaffingUnit>(b =>
         {
@@ -78,6 +80,8 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.ToTable("employment");
             b.Property(x => x.Fte).HasPrecision(4, 2);
             b.Property(x => x.Salary).HasPrecision(12, 2);
+            b.Property(x => x.EmploymentType).HasMaxLength(32);
+            b.Property(x => x.ExitBasis).HasMaxLength(32);
             b.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId);
             b.HasOne<StaffingUnit>().WithMany().HasForeignKey(x => x.StaffingUnitId);
             b.HasOne<Person>().WithMany().HasForeignKey(x => x.ManagerPersonId);

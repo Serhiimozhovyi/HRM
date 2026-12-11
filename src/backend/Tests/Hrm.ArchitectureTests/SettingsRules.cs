@@ -35,7 +35,7 @@ public class SettingsRules
     [Fact]
     public void The_small_group_threshold_cannot_be_lowered_below_its_floor()
     {
-        var d = All.Single(x => x.Key == "offboarding.analytics-min-group");
+        var d = All.Single(x => x.Key == "platform.analytics-min-group");
         d.Min.ShouldBe(5m);
         SettingValues.Validate(d, "4")!.Code.ShouldBe("setting_below_min");
     }
@@ -53,7 +53,7 @@ public class SettingsRules
         foreach (var d in All)
             registered.ShouldContain(d.RequiredPermission, $"{d.Key}: дозвіл не зареєстровано модулем");
         // Кадрова політика (звільнення, нагадування) змінюється дозволом кадровика, а не ІТ.
-        foreach (var key in new[] { "offboarding.analytics-min-group", "offboarding.rehire-comment-required-on-no", "offboarding.remind-cooldown-hours",
+        foreach (var key in new[] { "platform.analytics-min-group", "offboarding.rehire-comment-required-on-no", "offboarding.remind-cooldown-hours",
                      "onboarding.remind-before-days", "onboarding.escalate-after-days" })
             All.Single(d => d.Key == key).RequiredPermission.ShouldBe(SettingDefinition.HrPolicyPermission, key);
     }

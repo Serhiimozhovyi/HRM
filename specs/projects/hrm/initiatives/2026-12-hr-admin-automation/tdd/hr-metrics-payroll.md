@@ -767,3 +767,102 @@ subject_key) where status <> 'closed'`.
   `platform.analytics-month-close-day`; область — за поточним деревом; `ListSpans` — keyset за `person_id`; бекфіл
   без військових лічильників; `IVacancyFacts` без `Salary` з тестом; ручна перебудова закритого місяця — аудитований
   `snapshot_run` (ADR-0022 узгоджено); `getHrMetricValues` — одна метрика, словник складових.
+
+## Відхилення в реалізації PR 1
+
+Реалізація PR 1 «Знімки й метрики» (2026-12-11). Що зроблено інакше, ніж описано вище, і чому.
+
+**Знімки.**
+
+- **Стан місяця — останній успішний рядок `snapshot_run`** (`open` чи `closed`) з хешем фактів і позначками
+  наближеності; окремої таблиці стану немає. Тому ретенція журналу побудов (365 днів) не видаляє останній успішний
+  рядок кожного збереженого місяця.
+- **Нова колонка `snapshot_run.military_counted`.** Військові лічильники місяця можуть бути відсутні не лише в бекфілі
+  (тогл `reports.military` чи шлюз `hr-military` вимкнено). Тоді API віддає `military: null` без позначки
+  `approximate`. Закритий місяць зберігає лічильники дня закриття.
+- **Ручна перебудова асинхронна.** `POST /snapshots/{month}/rebuild` в одній транзакції пише аудитований рядок
+  `snapshot_run` (`building`, виконавець, причина) і внутрішню подію `reports.snapshot-rebuild-requested`; будує
+  обробник Reports. 409 `hr_snapshot_running` — замок зайнятий або є рядок `building` молодший за 30 хв. Якщо замок
+  зайнятий під час обробки, диспетчер повторить доставку пізніше. Закритий місяць будується з поточних довідників
+  (позначка `structure`), військові лічильники лишаються.
+- **Правила активності, прийому й переведення продубльовано в `SnapshotCalculator`.** `OrgMetrics` — internal в Org,
+  тож Reports має копію тих самих правил. Ризик розходження покривають юніт-тести (переведення, звільнення того самого
+  дня, сумісництво). Автоматичного звіряння чисел `turnover` з кабінетом керівника (сценарій 5) у PR 1 немає.
+- **Контракти фактів Org.** `IAbsenceFacts.ListAbsenceDays(from, to, today, longAbsenceDays, after, take)` віддає готові
+  дні відсутності за місяць (`range_agg` в SQL Org) і ознаку довгої відсутності на кінець місяця, а не сирі інтервали.
+  `IMetricFacts.ListSpans` бере вікно `[from − 1 день, to + 1 день]`: так `IsLeaving` і справжній прийом бачать
+  сусідні відносини особи.
+- **`vacancy_month.hired`** — поточна `HiredCount` вакансії: історії прийомів за датою в Recruiting немає (Q-171).
+- **Перший нічний прохід.** Бекфіл виконується, поки збережено лише відкриті місяці (напр. імпорт Org трапився до
+  першої ночі), а не лише за порожнього журналу.
+- **Військові лічильники.** `liable` = `conscript` + `liable` + `reservist` (Q-170). Лічильники беруться з поточного
+  стану записів на кінець місяця (для поточного — на сьогодні). Знімок пише `audit.access_log` із сутністю
+  `military_enterprise` і дією `aggregate_read`, а не `military_aggregate_read`: колонка `action` має 16 символів.
+  Перегляд в API пише сутність `reports_military` з дією `view`.
+
+**Приховування.**
+
+- **`HiddenCells` за однакової найменшої кількості ховає всі такі клітинки** (рядкова версія ховає одну). Це обережний
+  бік, тому властивість «ховає не менше» виконується завжди. Її перевіряє тест на 900 випадкових наборах.
+- **Сітка чутливої метрики** (`GridSuppression`). Додаткове приховування діє між клітинками кожної складової і, для
+  адитивних складових (види плинності, причини звільнення), між складовими клітинки. Воно повторюється, доки в жодній
+  групі не лишиться рівно одна прихована непорожня клітинка. «Разом» перевіряється порогом і доповненням (область мінус
+  фільтр). `absence` і `early_turnover` не адитивні: для них діє лише приховування між клітинками.
+- **Види плинності** віддаються лише за трьох умов: є `reports.metrics.exits`; області `reports.metrics.read` і
+  `reports.metrics.exits` збігаються; запит у межах обмежень чутливих метрик. Тоді клітинки розрізу `department`
+  будуються як у чутливих метрик (найближча дозволена глибина). В інших випадках у `values` є лише `total`, без
+  помилки.
+- **Військова ієрархія.** Групи: підприємства сегмента, сегменти щодо «разом» і всі підприємства щодо «разом».
+  Приховування рахується над підприємствами, які користувач бачить. Фільтр `enterpriseId` чи `segment` ховає «разом»,
+  якщо прихований відповідний вузол.
+
+**API.**
+
+- `vacancies`: розрізи — лише `none`, `enterprise`, `segment`, `department`; фільтри — `departmentId`, `enterpriseId`,
+  `segment`. Посади й функції у вакансії знімка немає.
+- `exit_reasons`: складові — коди причин справ Onboarding (у каталозі лише `known_share`, бо коди динамічні), значення —
+  кількість звільнень; `undisclosed` не віддається.
+- `cut=none` → `cells: []`. Розріз `department` віддає всі клітинки-підрозділи: клітинка без рядків показує 0 для
+  лічильників і `null` для відсотків.
+- Огляд із `enterpriseId` бере чутливі секції з клітинки розрізу `enterprise` (там те саме приховування). Недозволений
+  фільтр підрозділу для чутливої секції дає `null`, а не 400. `military` в огляді показується лише без `departmentId`.
+- Нові коди: `hr_metric_department_not_found` (404, підрозділ поза областю чи відсутній) і
+  `hr_metric_enterprise_not_found` (404: `military` без області «все» чи «підприємство», або підприємство поза
+  областю). `metric=military` з вимкненим тоглом `reports.military` дає 404 `feature_disabled`.
+- Межі налаштувань у коді: `reports.max-cells` 1…5000, `reports.snapshot-retention-months` 13…240 (через API не
+  редагується). Некоректне значення замінюється значенням за замовчуванням із попередженням у журналі (лише ключ).
+
+**Не зроблено в PR 1.**
+
+- Тест продуктивності (сценарій 8: 10 тис. працівників × 36 місяців, p95 ≤ 500 мс). Запити set-based: COPY, один прохід
+  за фактами з keyset-сторінками, метрики в SQL з `GROUPING SETS`. Заміри — окремою задачею.
+- Валідатори запиту (`hr_metric_filter_not_allowed`, глибини) перевірено інтеграційними тестами, а не юніт-тестами:
+  `MetricService` — internal.
+
+## Зміни API для фронтенду (PR 1)
+
+- Група `/api/v1/reports/hr-metrics`, тогли `reports` і `reports.hr-metrics` (вимкнено → 404 `feature_disabled`),
+  `Cache-Control: no-store`.
+- `getHrMetricValues` → `HrMetricValuesResult`: `metric`, `period`, `anchor` (`YYYY-MM`, перший місяць періоду), `cut`,
+  `monthStatus` (`open` | `closed` | `missing`), `builtAt`, `approximate[]`, `cells[]` (`key`, `label`, `values`),
+  `total` (`HrMetricTotalDto` з `values`). `values` — словник «складова → `SuppressedValueDto {value, suppressed}`».
+  Ключ клітинки: id підрозділу, підприємства чи посади, або код виміру (`unknown` — «Не вказано»).
+- Складові: `headcount`, `fte`, `headcount_avg` — `value`; `staffing_rate` — `value`, `planned`, `filled`;
+  `vacancies` — `open`, `openings`, `avg_age_days`, `over_60`, `over_90`; `turnover` — `total` і, лише з
+  `reports.metrics.exits`, `voluntary`, `involuntary`, `unknown`; `early_turnover` — `rate`; `exit_reasons` — коди
+  причин і `known_share`; `absence` — `rate`, `long`; `military` — `liable`, `reserved`, `reserved_ending_60`,
+  `mobilized`, `demobilized_active`.
+- `getHrMetricSeries` → `HrMetricSeriesResult {metric, points[]}`, точка — `HrMetricSeriesPointDto {month,
+  monthStatus, approximate[], values}`; `from`/`to` — `YYYY-MM`, за замовчуванням останні 12 місяців, не більше 60.
+- `getHrMetricSummary` → `HrMetricSummaryDto`: `period`, `anchor`, `monthStatus`, `builtAt`, `approximate[]`, `sources`
+  (`HrMetricSourcesDto {orgImportedAt, absencesImportedAt, lateMapped}`). Секції: `workforce` (метрика → складові),
+  `exits` (`turnover` — види, `early_turnover`, `exit_reasons.known_share`), `absence`, `military`. Без дозволу секція
+  дорівнює `null`.
+- `listHrMetricDimensionValues` → `HrMetricDimensionValueDto[] {kind, key, label, parentKey, depth}`; `kind` —
+  `department`, `enterprise`, `position`, `segment`, `function`, `category`, `employment_type`; до 50 значень.
+- `listHrMetricSnapshots` → `HrSnapshotRunPage {items, nextCursor}`, `HrSnapshotRunDto {id, month, status, trigger,
+  approximate, lateMapped, militaryCounted, startedAt, finishedAt, byUserId, reason, errorCode}`.
+- `rebuildHrMetricSnapshot` → 202 `HrSnapshotRebuildAccepted {runId, month}` (нова схема). Коди:
+  `hr_snapshot_month_invalid` (400, ще й поза ретенцією), `hr_snapshot_reason_required` (400),
+  `hr_snapshot_running` (409, `Retry-After`). Стан перебудови — у `listHrMetricSnapshots`.
+- Нові коди помилок: `hr_metric_department_not_found`, `hr_metric_enterprise_not_found` (обидва 404).

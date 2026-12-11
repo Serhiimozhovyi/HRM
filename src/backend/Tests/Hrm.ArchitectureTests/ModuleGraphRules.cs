@@ -50,7 +50,10 @@ public class ModuleGraphRules
         ["Processes"] = [],
         // HR Admin → Org (працівник, підрозділ, посада), Access (користувачі, кандидати на рішення), Files (вкладення), Processes (IProcessEngine),
         // Audit (журнал доступу). Onboarding і Notifications підписуються на його події: HR Admin про них не знає.
-        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"]
+        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"],
+        // Reports (ADR-0022, TDD hr-metrics-payroll): факти лише через Contracts — IMetricFacts/IAbsenceFacts (Org), IExitFacts (Onboarding),
+        // IVacancyFacts (Recruiting), IMilitaryAggregates (HR Admin), журнал доступу (Audit); Access — адресати алертів (PR 2).
+        ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>
@@ -202,7 +205,7 @@ public class ModuleGraphRules
     {
         var actual = Actual();
         actual["Processes"].ShouldBeEmpty("Processes — порт: доменних модулів не знає (ADR-0016)");
-        foreach (var module in Modules.All.Where(m => m.Name != "HrAdmin" && m.Name is not ("Onboarding" or "Notifications" or "Development" or "Veterans")))
+        foreach (var module in Modules.All.Where(m => m.Name != "HrAdmin" && m.Name is not ("Onboarding" or "Notifications" or "Development" or "Veterans" or "Reports")))
             actual[module.Name].ShouldNotContain("HrAdmin", $"{module.Name} не має залежати від HR Admin");
         var hrAdmin = actual["HrAdmin"];
         foreach (var forbidden in new[] { "Onboarding", "ManagerCabinet", "Notifications", "Psychology", "AiTasks", "CandidatePortal", "Recruiting", "Development" })

@@ -1,0 +1,454 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Hrm.Modules.Org.Domain;
+using Hrm.Modules.Reports.Contracts;
+using Hrm.Platform.Security;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+
+namespace Hrm.IntegrationTests;
+
+/// <summary>
+/// HR-метрики, PR 1 (TDD hr-metrics-payroll, «Перевірка → Інтеграційні»): знімки (закриття, пізні виправлення, імпорт Org, ручна перебудова з причиною,
+/// замок побудови) і API метрик (приховування, обмеження чутливих метрик, області, військові лічильники, дозволи й тогли). Тести ділять БД: перевірки — лише
+/// на власних підрозділах; змінені налаштування й тогли повертаються на місце. Дані вигадані.
+/// </summary>
+[Collection("hrm")]
+public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
+{
+    private const string Api = "/api/v1/reports/hr-metrics";
+    private static readonly string[] Settings = ["reports.backfill-months", "platform.analytics-month-close-day", "platform.analytics-min-group", "reports.max-cells"];
+    private readonly Dictionary<string, string?> _settingsWas = [];
+
+    public async ValueTask InitializeAsync()
+    {
+        foreach (var key in Settings) _settingsWas[key] = await fx.Sql<string?>($"select value as \"Value\" from settings.setting where key = '{key}'");
+        // Не покладаємось на засіяні міграцією значення: короткий бекфіл, закриття 5-го, поріг 5.
+        await Set("reports.backfill-months", "2");
+        await Set("platform.analytics-month-close-day", "5");
+        await Set("platform.analytics-min-group", "5");
+        await Set("reports.max-cells", "300");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var (key, value) in _settingsWas)
+            if (value is null) await fx.Exec($"delete from settings.setting where key = '{key}'");
+            else await Set(key, value);
+        foreach (var key in new[] { "reports", "reports.hr-metrics", "reports.military" })
+            await fx.Exec($"update settings.feature_toggle set enabled = true where key = '{key}'");
+    }
+
+    private Task Set(string key, string value) =>
+        fx.Exec($"insert into settings.setting (id, key, value, created_at) values (gen_random_uuid(), '{key}', '{value}', now()) on conflict (key) do update set value = excluded.value");
+
+    private static DateOnly Today() => CabinetExtensions.Today();
+    private static DateOnly MonthOf(DateOnly d) => new(d.Year, d.Month, 1);
+    private static string Ym(DateOnly d) => d.ToString("yyyy-MM");
+
+    /// <summary>Нічний прохід; триває інша побудова (обробник імпорту іншого тесту) — повтор.</summary>
+    private static async Task<int> RunSnapshot(IServiceProvider services)
+    {
+        for (var i = 0; i < 120; i++)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var written = await scope.ServiceProvider.GetRequiredService<IReportsJobs>().RunSnapshot(CancellationToken.None);
+            if (written >= 0) return written;
+            await Task.Delay(500);
+        }
+        throw new TimeoutException("Замок побудови знімків не звільнився");
+    }
+
+    private WebApplicationFactory<Program> At(DateTimeOffset now) =>
+        fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new FixedTime(now));
+        }));
+
+    /// <summary>10:00 за Києвом указаного дня (UTC+2 узимку, UTC+3 улітку — 07:00–08:00 UTC, той самий день).</summary>
+    private static DateTimeOffset KyivMorning(DateOnly day) => new(day.Year, day.Month, day.Day, 7, 30, 0, TimeSpan.Zero);
+
+    private static JsonNode Cell(JsonNode result, Guid key) => result["cells"]!.AsArray().Single(c => c!["key"]!.GetValue<string>() == key.ToString())!;
+
+    // ---------------- Знімки ----------------
+
+    /// <summary>
+    /// Критерії 1 і 5, сценарій B1: місяць P відкритий до дня закриття, у день закриття заморожується. Потім імпорт змінює штат і вносить звільнення з датою в P:
+    /// наступна ніч враховує звільнення (датований факт), а ставки штатного розпису P лишаються замороженими.
+    /// </summary>
+    [Fact]
+    public async Task Closed_month_keeps_frozen_staffing_but_counts_a_backdated_dismissal()
+    {
+        var p = MonthOf(Today()).AddMonths(-3);
+        var m = p.AddMonths(1);
+        await using var org = await OrgData.Create(fx);
+        var d1 = await org.Dept("Метрики Відділ 1");
+        var d2 = await org.Dept("Метрики Відділ 2");
+        var pos = await org.Position("Оператор");
+        var u1 = await org.Unit(d1, pos, 10);
+        var u2 = await org.Unit(d2, pos, 5);
+        var since = p.AddMonths(-12);
+        for (var i = 0; i < 8; i++) await org.Employ(await org.Person($"Перший{i}", "Тест"), u1, since);
+        await org.Employ(await org.Person("Половинний", "Тест"), u1, since, fte: 0.5m);
+        var d2People = new List<Employment>();
+        for (var i = 0; i < 5; i++) d2People.Add(await org.Employ(await org.Person($"Другий{i}", "Тест"), u2, since));
+
+        // День 3: P ще відкритий.
+        await using (var f = At(KyivMorning(m.AddDays(2)))) await RunSnapshot(f.Services);
+        (await fx.Sql<string>($"select status from reports.snapshot_run where month = '{p:yyyy-MM-dd}' and status in ('open','closed') order by finished_at desc limit 1")).ShouldBe("open");
+        (await fx.Sql<decimal>($"select filled_fte from reports.staffing_month where month = '{p:yyyy-MM-dd}' and staffing_unit_id = '{u1.Id}'")).ShouldBe(8.5m);
+
+        // День 6: P закрито й заморожено.
+        await using (var f = At(KyivMorning(m.AddDays(5)))) await RunSnapshot(f.Services);
+        (await fx.Sql<string>($"select status from reports.snapshot_run where month = '{p:yyyy-MM-dd}' and status in ('open','closed') order by finished_at desc limit 1")).ShouldBe("closed");
+
+        // Пізні виправлення 1С: ставка змінилась, звільнення з датою в P.
+        var leftOn = p.AddDays(19);
+        await fx.Exec($"update org.staffing_unit set rate = 20 where id = '{u1.Id}'");
+        await fx.Exec($"update org.employment set end_date = '{leftOn:yyyy-MM-dd}', exit_basis = 'kzpp-38' where id = '{d2People[0].Id}'");
+        await using (var f = At(KyivMorning(m.AddDays(7)))) await RunSnapshot(f.Services);
+
+        (await fx.Sql<decimal>($"select rate from reports.staffing_month where month = '{p:yyyy-MM-dd}' and staffing_unit_id = '{u1.Id}'")).ShouldBe(10m, "ставки закритого місяця заморожені");
+        (await fx.Sql<decimal>($"select rate from reports.staffing_month where month = '{m:yyyy-MM-dd}' and staffing_unit_id = '{u1.Id}'")).ShouldBe(20m, "відкритий місяць — з поточного Org");
+        (await fx.Sql<string>($"select to_char(left_on, 'YYYY-MM-DD') from reports.employment_month where month = '{p:yyyy-MM-dd}' and employment_id = '{d2People[0].Id}'"))
+            .ShouldBe(leftOn.ToString("yyyy-MM-dd"));
+        (await fx.Sql<string>($"select exit_kind from reports.employment_month where month = '{p:yyyy-MM-dd}' and employment_id = '{d2People[0].Id}'")).ShouldBe("voluntary");
+        (await fx.Sql<string>($"select status from reports.snapshot_run where month = '{p:yyyy-MM-dd}' and status in ('open','closed') order by finished_at desc limit 1")).ShouldBe("closed");
+
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var staffing = await hr.GetJson($"{Api}/values?metric=staffing_rate&anchor={Ym(p)}&cut=department&departmentId={d1.Id}");
+        staffing["monthStatus"]!.GetValue<string>().ShouldBe("closed");
+        staffing["total"]!["values"]!["value"]!["value"]!.GetValue<decimal>().ShouldBe(85.0m, "критерій 1: 8,5 FTE з 10 ставок");
+        var turnover = await hr.GetJson($"{Api}/values?metric=turnover&anchor={Ym(p)}&departmentId={d2.Id}");
+        turnover["total"]!["values"]!["total"]!["value"]!.GetValue<decimal>().ShouldBeGreaterThan(0m, "звільнення з датою в закритому місяці враховано");
+
+        // Повтор ночі без змін фактів — закритий місяць не перезаписується (хеш).
+        var runs = await fx.Sql<long>($"select count(*) from reports.snapshot_run where month = '{p:yyyy-MM-dd}'");
+        await using (var f = At(KyivMorning(m.AddDays(8)))) await RunSnapshot(f.Services);
+        (await fx.Sql<long>($"select count(*) from reports.snapshot_run where month = '{p:yyyy-MM-dd}'")).ShouldBe(runs);
+    }
+
+    /// <summary>Сценарій 4: імпорт Org перебудовує лише відкриті місяці; поки триває побудова, ручна перебудова — 409, нічна — пропуск.</summary>
+    [Fact]
+    public async Task Org_import_rebuilds_only_open_months_and_a_concurrent_manual_rebuild_gets_409()
+    {
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        await RunSnapshot(fx.Factory.Services);
+        var before = await fx.Sql<DateTime>("select coalesce(max(started_at), now() - interval '1 day') from reports.snapshot_run");
+
+        await fx.ImportSample(hr, Guid.NewGuid().ToString("N")[..6]);
+        await fx.Dispatch();
+
+        var today = Today();
+        var open = new List<DateOnly> { MonthOf(today) };
+        if (today.Day < 5) open.Add(MonthOf(today).AddMonths(-1));
+        var rebuilt = await fx.Sql<string>($"select coalesce(string_agg(distinct to_char(month, 'YYYY-MM'), ','), '') from reports.snapshot_run where trigger = 'org_imported' and started_at > '{before:O}'");
+        rebuilt.Split(',', StringSplitOptions.RemoveEmptyEntries).ShouldAllBe(x => open.Select(Ym).Contains(x));
+
+        // Інша побудова тримає замок.
+        await using var holder = new NpgsqlConnection(fx.AdminConnectionString);
+        await holder.OpenAsync();
+        await using (var cmd = new NpgsqlCommand("select pg_advisory_lock(hashtext('reports.snapshot'))", holder)) await cmd.ExecuteNonQueryAsync();
+        try
+        {
+            var busy = await hr.Post($"{Api}/snapshots/{Ym(MonthOf(today))}/rebuild", new { });
+            busy.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await busy.Code()).ShouldBe("hr_snapshot_running");
+            await using var scope = fx.Factory.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IReportsJobs>().RunSnapshot(CancellationToken.None)).ShouldBe(-1);
+        }
+        finally
+        {
+            await using var unlock = new NpgsqlCommand("select pg_advisory_unlock(hashtext('reports.snapshot'))", holder);
+            await unlock.ExecuteNonQueryAsync();
+        }
+    }
+
+    /// <summary>Ручна перебудова закритого місяця: лише з причиною, рядок журналу побудов з виконавцем і причиною — у журналі змін; майбутній місяць — 400.</summary>
+    [Fact]
+    public async Task Manual_rebuild_of_a_closed_month_needs_a_reason_and_is_audited()
+    {
+        var admin = await fx.CreateUser("hr_admin", ScopeKind.All, null);
+        var hr = fx.ClientFor(admin);
+        var closed = MonthOf(Today()).AddMonths(-2);
+
+        var noReason = await hr.Post($"{Api}/snapshots/{Ym(closed)}/rebuild", new { });
+        noReason.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await noReason.Code()).ShouldBe("hr_snapshot_reason_required");
+        var future = await hr.Post($"{Api}/snapshots/{Ym(MonthOf(Today()).AddMonths(1))}/rebuild", new { reason = "перевірка" });
+        future.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await future.Code()).ShouldBe("hr_snapshot_month_invalid");
+        var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.All, null));
+        (await hrbp.Post($"{Api}/snapshots/{Ym(closed)}/rebuild", new { reason = "перевірка" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        HttpResponseMessage accepted = null!;
+        for (var i = 0; i < 60; i++)
+        {
+            accepted = await hr.Post($"{Api}/snapshots/{Ym(closed)}/rebuild", new { reason = "Виправлення 1С за минулий місяць" });
+            if (accepted.StatusCode != HttpStatusCode.Conflict) break;
+            await Task.Delay(500);
+        }
+        accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var runId = (await hr.Read<JsonNode>(accepted))["runId"]!.GetValue<Guid>();
+        (await fx.Sql<int>($"select count(*)::int from audit.change_log where entity_id = '{runId}' and changes::text like '%Виправлення 1С%'")).ShouldBe(1);
+
+        string? status = null;
+        for (var i = 0; i < 60 && status is null or "building"; i++)
+        {
+            await fx.Dispatch();
+            status = await fx.Sql<string>($"select status from reports.snapshot_run where id = '{runId}'");
+            if (status == "building") await Task.Delay(1000);
+        }
+        status.ShouldBe("closed");
+        (await fx.Sql<string>($"select array_to_string(approximate, ',') from reports.snapshot_run where id = '{runId}'")).ShouldContain("structure");
+        (await fx.Sql<Guid>($"select by_user_id from reports.snapshot_run where id = '{runId}'")).ShouldBe(admin.Id);
+
+        var page = await hr.GetJson($"{Api}/snapshots?limit=200");
+        page["items"]!.AsArray().ShouldContain(r => r!["id"]!.GetValue<Guid>() == runId);
+    }
+
+    /// <summary>Сценарій 1: колонки вимірів метрик в імпорті Org; конфлікт сегмента — помилка рядка; exit_basis — лише разом з датою звільнення.</summary>
+    [Fact]
+    public async Task Org_import_reads_metric_dimension_columns_and_reports_a_segment_conflict()
+    {
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var file = OrgWorkbook.Build(
+            [
+                new($"{tag}-D1", $"Вимір Корінь {tag}", Segment: "Agro"),
+                new($"{tag}-D2", $"Вимір Відділ {tag}", $"{tag}-D1", Segment: "retail"),
+                new($"{tag}-D3", $"Вимір Склад {tag}", $"{tag}-D1")
+            ],
+            [new($"{tag}-P1", "Комірник", "Робітники", "Logistics")],
+            [new($"{tag}-U1", $"{tag}-D3", $"{tag}-P1", "3", null)],
+            [
+                new($"{tag}-E1", "Вимірний", "Петро", null, null, $"{tag}-U1", "1", "2024-01-10", null, EmploymentType: "seasonal"),
+                new($"{tag}-E2", "Вимірна", "Ганна", null, null, $"{tag}-U1", "1", "2024-01-10", null, End: "2026-10-01", EmploymentType: "main", ExitBasis: "KZPP-38"),
+                new($"{tag}-E3", "Вимірний", "Олег", null, null, $"{tag}-U1", "1", "2024-01-10", null, ExitBasis: "kzpp-38"),
+                new($"{tag}-E4", "Вимірний", "Іван", null, null, $"{tag}-U1", "1", "2024-01-10", null, EmploymentType: "freelance")
+            ],
+            metricColumns: true);
+        var report = await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source=file:{tag}", file, "org.xlsx"));
+        var errors = report["errors"]!.AsArray();
+        errors.ShouldContain(e => e!["code"] != null && e["code"]!.GetValue<string>() == "segment_conflict" && e["sheet"]!.GetValue<string>() == "departments");
+        errors.ShouldContain(e => e!["sheet"]!.GetValue<string>() == "employees" && e["message"]!.GetValue<string>().Contains("employment_type"));
+
+        var source = $"file:{tag}";
+        (await fx.Sql<string>($"select segment from org.enterprise where source = '{source}'")).ShouldBe("agro");
+        (await fx.Sql<string>($"select function from org.position where source = '{source}'")).ShouldBe("logistics");
+        (await fx.Sql<string>($"select employment_type from org.employment where source = '{source}' and ext_ref = '{tag}-E1'")).ShouldBe("seasonal");
+        (await fx.Sql<string>($"select exit_basis from org.employment where source = '{source}' and ext_ref = '{tag}-E2'")).ShouldBe("kzpp-38");
+        (await fx.Sql<string?>($"select exit_basis from org.employment where source = '{source}' and ext_ref = '{tag}-E3'")).ShouldBeNull("підстава без дати звільнення не зберігається");
+        (await fx.Sql<int>($"select count(*)::int from org.employment where source = '{source}' and ext_ref = '{tag}-E4'")).ShouldBe(0);
+
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var facts = scope.ServiceProvider.GetRequiredService<Hrm.Modules.Org.Contracts.IMetricFacts>();
+        var enterpriseId = await fx.Sql<Guid>($"select id from org.enterprise where source = '{source}'");
+        (await facts.ListEnterprises()).Single(e => e.Id == enterpriseId).Segment.ShouldBe("agro");
+        var personId = await fx.Sql<Guid>($"select person_id from org.employment where source = '{source}' and ext_ref = '{tag}-E2'");
+        Guid? after = null;
+        Hrm.Modules.Org.Contracts.MetricSpan? span = null;
+        do
+        {
+            var page = await facts.ListSpans(new DateOnly(2026, 9, 1), new DateOnly(2026, 10, 31), after, 2000);
+            span ??= page.Items.FirstOrDefault(x => x.PersonId == personId);
+            after = page.NextAfterPersonId;
+        } while (after is not null && span is null);
+        span.ShouldNotBeNull();
+        span.EmploymentType.ShouldBe("main");
+        span.ExitBasis.ShouldBe("kzpp-38");
+        span.End.ShouldBe(new DateOnly(2026, 10, 1));
+    }
+
+    // ---------------- API метрик ----------------
+
+    private sealed record Tree(OrgData Org, Department Root, Department A, Department B, Department A1);
+
+    /// <summary>
+    /// Власне підприємство: R → A (→ A1), B. Звільнення першого числа поточного місяця (не в майбутньому): в A 3 за власним бажанням і 7 за ініціативою
+    /// роботодавця, у B — 8 і 6. Плюс по 15 працівників в A і B, 6 в A1 (ставок 10).
+    /// </summary>
+    private async Task<Tree> Build()
+    {
+        var org = await OrgData.Create(fx);
+        var r = await org.Dept("Метрики Корінь");
+        var a = await org.Dept("Метрики A", r);
+        var b = await org.Dept("Метрики B", r);
+        var a1 = await org.Dept("Метрики A1", a);
+        var pos = await org.Position("Фахівець");
+        var ua = await org.Unit(a, pos, 40);
+        var ub = await org.Unit(b, pos, 40);
+        var ua1 = await org.Unit(a1, pos, 10);
+        var since = new DateOnly(2024, 1, 1);
+        var exitDay = MonthOf(Today());
+        async Task Exits(StaffingUnit unit, int count, string basis)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var e = await org.Employ(await org.Person($"Вибув{basis}{i}", "Тест"), unit, since, exitDay);
+                await fx.Exec($"update org.employment set exit_basis = '{basis}' where id = '{e.Id}'");
+            }
+        }
+        await Exits(ua, 3, "kzpp-38");
+        await Exits(ua, 7, "kzpp-40-1");
+        await Exits(ub, 8, "kzpp-38");
+        await Exits(ub, 6, "kzpp-40-1");
+        for (var i = 0; i < 15; i++) await org.Employ(await org.Person($"ПрацюєА{i}", "Тест"), ua, since);
+        for (var i = 0; i < 15; i++) await org.Employ(await org.Person($"ПрацюєБ{i}", "Тест"), ub, since);
+        for (var i = 0; i < 6; i++)
+        {
+            var e = await org.Employ(await org.Person($"ПрацюєА1{i}", "Тест"), ua1, since);
+            // Підтверджена відсутність першого числа (не в майбутньому) у двох працівників A1.
+            if (i < 2) await org.Absence(e, "sick_leave", exitDay, exitDay);
+        }
+        await RunSnapshot(fx.Factory.Services);
+        return new Tree(org, r, a, b, a1);
+    }
+
+    [Fact]
+    public async Task Metric_values_hide_small_cells_and_restrict_sensitive_cuts()
+    {
+        var t = await Build();
+        await using var _ = t.Org;
+        var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, t.Root.Id));
+
+        var response = await hrbp.Get($"{Api}/values?metric=headcount&cut=department&departmentId={t.A.Id}");
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        var headcount = await hrbp.Read<JsonNode>(response);
+        Cell(headcount, t.A1.Id)["values"]!["value"]!["value"]!.GetValue<decimal>().ShouldBe(6m);
+        var staffing = await hrbp.GetJson($"{Api}/values?metric=staffing_rate&cut=department&departmentId={t.A.Id}");
+        Cell(staffing, t.A1.Id)["values"]!["value"]!["value"]!.GetValue<decimal>().ShouldBe(60.0m);
+
+        // Критерій 4: у клітинці A 3 звільнення за власним бажанням — прихована, і ще найменша складова теж.
+        var turnover = await hrbp.GetJson($"{Api}/values?metric=turnover&cut=department");
+        var a = Cell(turnover, t.A.Id)["values"]!;
+        a["voluntary"]!["suppressed"]!.GetValue<bool>().ShouldBeTrue();
+        a["voluntary"]!["value"].ShouldBeNull();
+        a["involuntary"]!["suppressed"]!.GetValue<bool>().ShouldBeTrue();
+        a["total"]!["suppressed"]!.GetValue<bool>().ShouldBeFalse();
+        turnover["total"]!["values"]!["voluntary"]!["suppressed"]!.GetValue<bool>().ShouldBeFalse();
+        turnover["total"]!["values"]!["voluntary"]!["value"]!.GetValue<decimal>().ShouldBeGreaterThan(0m);
+
+        // Критерій 13 і обмеження чутливих метрик.
+        var position = await hrbp.Get($"{Api}/values?metric=exit_reasons&cut=position");
+        position.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await position.Code()).ShouldBe("hr_metric_filter_not_allowed");
+        (await (await hrbp.Get($"{Api}/values?metric=early_turnover&departmentId={t.Root.Id}")).Code()).ShouldBe("hr_metric_filter_not_allowed");
+        (await (await hrbp.Get($"{Api}/values?metric=absence&departmentId={t.A.Id}&function=sales")).Code()).ShouldBe("hr_metric_filter_not_allowed");
+        var absence = await hrbp.GetJson($"{Api}/values?metric=absence&departmentId={t.A.Id}");
+        absence["total"]!["values"]!["rate"]!["suppressed"]!.GetValue<bool>().ShouldBeTrue("відсутні лише двоє — менше порогу");
+        absence["total"]!["values"]!["long"]!["value"]!.GetValue<decimal>().ShouldBe(0m);
+        (await fx.Sql<int>($"select coalesce(sum(absent_days), 0)::int from reports.employment_month where month = '{MonthOf(Today()):yyyy-MM-dd}' and department_id = '{t.A1.Id}'")).ShouldBe(2);
+        (await hrbp.Get($"{Api}/values?metric=exit_reasons&cut=department")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Розріз за функцією для нечутливої метрики — без видів плинності.
+        var byFunction = await hrbp.GetJson($"{Api}/values?metric=turnover&cut=function");
+        byFunction["total"]!["values"]!.AsObject().Select(x => x.Key).ShouldBe(["total"]);
+
+        (await (await hrbp.Get($"{Api}/values?metric=nope")).Code()).ShouldBe("hr_metric_unknown");
+        (await (await hrbp.Get($"{Api}/values?metric=headcount&cut=colour")).Code()).ShouldBe("hr_metric_cut_invalid");
+        (await (await hrbp.Get($"{Api}/values?metric=headcount&period=week")).Code()).ShouldBe("hr_metric_period_invalid");
+        (await (await hrbp.Get($"{Api}/values?metric=headcount&anchor={Ym(MonthOf(Today()).AddMonths(2))}")).Code()).ShouldBe("hr_metric_period_invalid");
+
+        await Set("reports.max-cells", "1");
+        (await (await hrbp.Get($"{Api}/values?metric=headcount&cut=department&departmentId={t.Root.Id}")).Code()).ShouldBe("hr_metric_too_many_cells");
+        await Set("reports.max-cells", "300");
+    }
+
+    [Fact]
+    public async Task Scope_permissions_and_toggles_are_enforced()
+    {
+        var t = await Build();
+        await using var _ = t.Org;
+        await using var other = await OrgData.Create(fx);
+        var foreign = await other.Dept("Метрики Чужий");
+
+        var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, t.Root.Id));
+        var outside = await hrbp.Get($"{Api}/values?metric=headcount&departmentId={foreign.Id}");
+        outside.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await outside.Code()).ShouldBe("hr_metric_department_not_found");
+
+        var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, t.Root.Id));
+        var turnover = await manager.GetJson($"{Api}/values?metric=turnover&cut=department&departmentId={t.Root.Id}");
+        Cell(turnover, t.A.Id)["values"]!.AsObject().Select(x => x.Key).ShouldBe(["total"], "без reports.metrics.exits видів плинності немає");
+        var reasons = await manager.Get($"{Api}/values?metric=exit_reasons");
+        reasons.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await reasons.Code()).ShouldBe("hr_metric_forbidden");
+        (await manager.Get($"{Api}/snapshots")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var catalog = await manager.GetJson($"{Api}/catalog");
+        catalog["metrics"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "exit_reasons")!["available"]!.GetValue<bool>().ShouldBeFalse();
+        catalog["metrics"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "headcount")!["available"]!.GetValue<bool>().ShouldBeTrue();
+
+        var employee = fx.ClientFor(await fx.CreateUser("employee", ScopeKind.Own, null));
+        (await employee.Get($"{Api}/catalog")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Огляд: секції за дозволами; hrbp без військового дозволу — military: null (критерій 12).
+        var summary = await hrbp.GetJson($"{Api}/summary?departmentId={t.A.Id}");
+        summary["workforce"].ShouldNotBeNull();
+        summary["exits"].ShouldNotBeNull();
+        summary["absence"].ShouldNotBeNull();
+        summary["military"].ShouldBeNull();
+        (await manager.GetJson($"{Api}/summary"))["exits"].ShouldBeNull();
+
+        var dims = await hrbp.GetJson($"{Api}/dimensions?kind=department&q=Метрики");
+        dims.AsArray().Select(d => d!["key"]!.GetValue<string>()).ShouldNotContain(foreign.Id.ToString());
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'reports.hr-metrics'");
+        try
+        {
+            var off = await hrbp.Get($"{Api}/catalog");
+            off.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            await using var scope = fx.Factory.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IReportsJobs>().RunSnapshot(CancellationToken.None)).ShouldBe(0);
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'reports.hr-metrics'"); }
+    }
+
+    /// <summary>Критерій 12 і сценарій 7: військові лічильники — лише область «все» чи «підприємство», перегляд — у журнал доступу до відповіді.</summary>
+    [Fact]
+    public async Task Military_counters_are_enterprise_level_only_and_logged()
+    {
+        var t = await Build();
+        await using var _ = t.Org;
+        var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.All, null));
+        var forbidden = await hrbp.Get($"{Api}/values?metric=military");
+        forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await hrbp.GetJson($"{Api}/summary"))["military"].ShouldBeNull();
+
+        var lead = await fx.CreateUser("military_lead", ScopeKind.Enterprise, t.Root.Id);
+        var client = fx.ClientFor(lead);
+        var values = await client.GetJson($"{Api}/values?metric=military&cut=enterprise");
+        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["demobilized_active", "liable", "mobilized", "reserved", "reserved_ending_60"]);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'reports_military' and user_id = '{lead.Id}' and entity_id = '{t.Root.EnterpriseId}'"))
+            .ShouldBeGreaterThanOrEqualTo(1);
+        (await client.Get($"{Api}/values?metric=military&departmentId={t.A.Id}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        var subtree = fx.ClientFor(await fx.CreateUser("military_lead", ScopeKind.Subtree, t.Root.Id));
+        var notFound = await subtree.Get($"{Api}/values?metric=military");
+        notFound.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await notFound.Code()).ShouldBe("hr_metric_enterprise_not_found");
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'reports.military'");
+        try { (await client.Get($"{Api}/values?metric=military")).StatusCode.ShouldBe(HttpStatusCode.NotFound); }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'reports.military'"); }
+    }
+
+    /// <summary>Сценарій 6: аналітика звільнень Onboarding і HR-метрики читають один поріг платформи.</summary>
+    [Fact]
+    public async Task Offboarding_analytics_and_reports_share_one_small_group_threshold()
+    {
+        await Set("platform.analytics-min-group", "7");
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        (await hr.GetJson($"{Api}/catalog"))["minGroup"]!.GetValue<int>().ShouldBe(7);
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<Hrm.Platform.Features.ISettings>();
+        (await Hrm.Modules.Onboarding.Application.OffboardingSettings.ReadMinGroup(settings, CancellationToken.None)).ShouldBe(7);
+        (await fx.Sql<int>("select count(*)::int from settings.setting where key = 'offboarding.analytics-min-group'")).ShouldBe(0, "старий ключ видалено міграцією");
+        await Set("platform.analytics-min-group", "3");
+        (await hr.GetJson($"{Api}/catalog"))["minGroup"]!.GetValue<int>().ShouldBe(5, "нижня межа порогу — 5");
+        await Set("platform.analytics-min-group", "5");
+    }
+}

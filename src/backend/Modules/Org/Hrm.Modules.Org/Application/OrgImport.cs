@@ -118,6 +118,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     {
         int created = 0, updated = 0, failed = 0;
         var parents = new Dictionary<Department, string?>();
+        // Сегмент підприємства (необов'язкова колонка segment, TDD HR-метрик): одне значення на підприємство у файлі; інше значення — помилка рядка.
+        var segments = new Dictionary<Enterprise, string?>();
         foreach (var row in XlsxSheets.Rows(wb, "departments", ["ext_ref", "name"]))
         {
             var extRef = row["ext_ref"];
@@ -130,6 +132,18 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
                 enterprise = new Enterprise(source, enterpriseName, enterpriseName);
                 enterprises[enterpriseName] = enterprise;
                 db.Enterprises.Add(enterprise);
+            }
+
+            if (row.Has("segment"))
+            {
+                var segment = MetricCode(row["segment"]);
+                if (!segments.TryGetValue(enterprise, out var known) || known is null) segments[enterprise] = segment ?? known;
+                else if (segment is not null && segment != known)
+                {
+                    _errors.Add(new ImportError("departments", row.RowNumber,
+                        $"Підрозділ {extRef}: сегмент «{segment}» відрізняється від сегмента підприємства «{known}» в іншому рядку.") { Code = SegmentConflict });
+                    failed++;
+                }
             }
 
             if (departments.TryGetValue(extRef, out var department))
@@ -159,6 +173,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             }
             department.Update(department.EnterpriseId, department.Name, parent.Id);
         }
+        foreach (var (enterprise, segment) in segments) enterprise.SetSegment(segment);
         RecalculatePaths(departments.Values);
         _sheets.Add(new SheetReport("departments", created, updated, failed));
         await db.SaveChangesAsync(ct);
@@ -196,6 +211,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
                 db.Positions.Add(position);
                 created++;
             }
+            // Необов'язкова колонка function: немає колонки — поле не змінюється, порожня клітинка — null.
+            if (row.Has("function")) position.SetFunction(MetricCode(row["function"]));
         }
         _sheets.Add(new SheetReport("positions", created, updated, failed));
         await db.SaveChangesAsync(ct);
@@ -258,6 +275,10 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             { Fail("employees", row, "Некоректна дата кінця випробувального терміну (probation_end).", ref failed, RejectionCodes.BadDate); continue; }
             if (row.Has("contract_end") && !TryDate(row["contract_end"], out contractEnd))
             { Fail("employees", row, "Некоректна дата кінця строкового договору (contract_end).", ref failed, RejectionCodes.BadDate); continue; }
+            var employmentType = MetricCode(row["employment_type"]);
+            if (employmentType is not null && !EmploymentTypes.All.Contains(employmentType))
+            { Fail("employees", row, $"Тип зайнятості (employment_type): {string.Join(", ", EmploymentTypes.All)}.", ref failed, RejectionCodes.Other); continue; }
+            var exitBasis = MetricCode(row["exit_basis"]);
 
             var middle = row["middle_name"].Length > 0 ? row["middle_name"] : null;
             var email = row["email"].Length > 0 ? row["email"] : null;
@@ -275,12 +296,15 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
                 employment.Update(person.Id, unit.Id, fte!.Value, start.Value, end, salary);
                 employment.SetDeadlines(row.Has("probation_end") ? probationEnd : employment.ProbationEndDate,
                     row.Has("contract_end") ? contractEnd : employment.ContractEndDate);
+                employment.SetMetricDimensions(row.Has("employment_type") ? employmentType : employment.EmploymentType,
+                    row.Has("exit_basis") ? exitBasis : employment.ExitBasis);
                 updated++;
             }
             else
             {
                 employment = new Employment(source, extRef, person.Id, unit.Id, fte!.Value, start.Value, end, salary);
                 employment.SetDeadlines(probationEnd, contractEnd);
+                employment.SetMetricDimensions(employmentType, exitBasis);
                 employments[extRef] = employment;
                 db.Employments.Add(employment);
                 created++;
@@ -383,6 +407,16 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     }
 
     private static bool TryDecimal(string text, decimal? whenEmpty, out decimal? value) => XlsxSheets.TryDecimal(text, whenEmpty, out value);
+
+    /// <summary>Код помилки рядка: різні сегменти одного підприємства у файлі.</summary>
+    public const string SegmentConflict = "segment_conflict";
+
+    /// <summary>Код виміру метрик (сегмент, функція, тип зайнятості, підстава): нижній регістр, до 32 символів; порожньо — null.</summary>
+    private static string? MetricCode(string text)
+    {
+        var value = text.Trim().ToLowerInvariant();
+        return value.Length == 0 ? null : value.Length > 32 ? value[..32] : value;
+    }
 
     private static bool TryDate(string text, out DateOnly? value) => XlsxSheets.TryDate(text, out value);
 }
