@@ -48,6 +48,11 @@ public sealed record PersonPlacement(
     public IReadOnlyList<Guid> ActiveEmploymentIds { get; init; } = [];
 }
 
+/// <summary>
+/// Посада й підрозділ трудових відносин особи (будь-якого типу, зокрема сумісництво): <see cref="IEmploymentFacts.GetHeldPositions"/>. Без ПІБ і окладу.
+/// </summary>
+public sealed record HeldPosition(Guid PersonId, Guid EmploymentId, Guid PositionId, Guid DepartmentId, DateOnly StartDate, DateOnly? EndDate);
+
 /// <summary>Активні трудові відносини для масових призначень: без ПІБ і окладу.</summary>
 public sealed record ActiveEmployment(Guid EmploymentId, Guid PersonId, Guid DepartmentId, Guid PositionId);
 
@@ -129,6 +134,12 @@ public interface IEmploymentFacts
 
     /// <summary>Назви підрозділів за id (відсутні пропускаються).</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetDepartmentNames(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Посади осіб за всіма трудовими відносинами (основні й сумісництво), чинними на <paramref name="today"/>; з <paramref name="includeFuture"/> — і тими,
+    /// що почнуться пізніше (дата початку в майбутньому, ще не закінчились). Одним запитом на всі особи.
+    /// </summary>
+    Task<IReadOnlyList<HeldPosition>> GetHeldPositions(IReadOnlyCollection<Guid> personIds, DateOnly today, bool includeFuture, CancellationToken ct = default);
 
     /// <summary>Назви посад за id (відсутні пропускаються).</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetPositionNames(IReadOnlyCollection<Guid> positionIds, CancellationToken ct = default);

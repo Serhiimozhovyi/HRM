@@ -24,7 +24,14 @@ on conflict do nothing;");
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(@"delete from access.role_permission where permission_code in ('development.reserve.read', 'development.reserve.manage');");
+            // Лише видані тут гранти: права, які адміністратор видав іншим ролям уручну, лишаються.
+            migrationBuilder.Sql(@"delete from access.role_permission rp
+using access.role r, (values
+('hiring_manager', 'development.reserve.read'),
+('hrbp', 'development.reserve.manage'),
+('learning_admin', 'development.reserve.manage')
+) as g(role, code)
+where rp.role_id = r.id and r.code = g.role and rp.permission_code = g.code;");
         }
     }
 }

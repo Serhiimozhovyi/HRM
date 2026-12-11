@@ -90,6 +90,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<LearningRules>();
         services.AddScoped<TriggerDetector>();
         services.AddScoped<RuleApplier>();
+        services.AddScoped<ReserveHoldings>();
         services.AddScoped<ReserveViewers>();
         services.AddScoped<LearningReserve>();
         services.AddScoped<ILearningOverview, LearningOverview>();

@@ -75,6 +75,16 @@ public class DevelopmentReserveRules
     }
 
     [Fact]
+    public void Reserve_entities_are_not_written_to_the_generic_change_log()
+    {
+        // audit.change_log читають ролі з audit.read.all без області й без виключення себе: резерв туди не пишеться (власний слід змін — поля модуля).
+        using var db = new DevelopmentDbContextFactory().CreateDbContext([]);
+        foreach (var type in new[] { typeof(KeyPosition), typeof(Nomination), typeof(NominationReview) })
+            db.ShouldAudit(db.Entry(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type))).ShouldBeFalse(type.Name);
+        db.ShouldAudit(db.Entry(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Course)))).ShouldBeTrue();
+    }
+
+    [Fact]
     public void Reserve_tables_hold_only_ids_codes_dates_a_short_note_and_ciphertext()
     {
         using var db = new DevelopmentDbContextFactory().CreateDbContext([]);

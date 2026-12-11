@@ -6,6 +6,7 @@ using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
+using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -69,10 +70,36 @@ public sealed record ReserveCloseBody([property: Sensitive] string? Comment, uin
 public sealed record ReserveSummaryDto(int KeyPositions, int Covered, int ReadyNow, int WithoutSuccessors, int Nominees, int Mentors, int ReviewOverdue);
 
 /// <summary>
-/// Глядач резерву: області, особа, ключові посади, які він обіймає. «Обіймає» для виключення — знімок основного місця (<c>placement_seen</c>) і, суворіше,
-/// будь-які чинні трудові відносини особи в Org: так власна посада випадає, навіть якщо прохід виявлення ще не бачив переведення чи сумісництва.
+/// Хто яку посаду обіймає: рядок знімка основного місця (<c>placement_seen</c>, може відставати до проходу виявлення) і будь-які трудові відносини особи
+/// в Org (основні й сумісництво) — одним запитом на сторінку осіб. З <c>includeFuture</c> — і відносини, що ще не почались (переведення наперед).
 /// </summary>
-internal sealed class ReserveViewers(DevelopmentDbContext db, LearningAccess access, IEmployeeDirectory directory, TimeProvider time)
+internal sealed class ReserveHoldings(DevelopmentDbContext db, IEmploymentFacts facts, TimeProvider time)
+{
+    public async Task<Dictionary<Guid, HashSet<(Guid Position, Guid Department)>>> Of(IReadOnlyCollection<Guid> personIds, bool includeFuture, CancellationToken ct)
+    {
+        var ids = personIds.Distinct().ToList();
+        var result = ids.ToDictionary(p => p, _ => new HashSet<(Guid Position, Guid Department)>());
+        if (ids.Count == 0) return result;
+        foreach (var chunk in ids.Chunk(500))
+        {
+            var part = chunk.ToList();
+            foreach (var seen in await db.PlacementSeen.AsNoTracking().Where(p => part.Contains(p.PersonId)).Select(p => new { p.PersonId, p.PositionId, p.DepartmentId }).ToListAsync(ct))
+                result[seen.PersonId].Add((seen.PositionId, seen.DepartmentId));
+            foreach (var e in await facts.GetHeldPositions(part, Kyiv.Today(time), includeFuture, ct))
+                result[e.PersonId].Add((e.PositionId, e.DepartmentId));
+        }
+        return result;
+    }
+
+    public async Task<HashSet<(Guid Position, Guid Department)>> Of(Guid personId, bool includeFuture, CancellationToken ct) =>
+        (await Of([personId], includeFuture, ct))[personId];
+}
+
+/// <summary>
+/// Глядач резерву: області, особа, ключові посади, які він обіймає, і ключові посади, на які він сам номінований. «Обіймає» для виключення —
+/// <see cref="ReserveHoldings"/> з майбутніми відносинами: власна посада випадає, навіть якщо прохід виявлення ще не бачив переведення чи сумісництва.
+/// </summary>
+internal sealed class ReserveViewers(DevelopmentDbContext db, LearningAccess access, ReserveHoldings holdings)
 {
     private ReserveViewer? _current;
 
@@ -83,21 +110,14 @@ internal sealed class ReserveViewers(DevelopmentDbContext db, LearningAccess acc
         var read = access.Has(DevelopmentPermissionCodes.ReserveRead) ? await access.ReserveRead(ct) : null;
         var me = access.Employee;
         var held = me is { } person ? await HeldKeyPositions(person, ct) : new HashSet<Guid>();
-        return _current = new ReserveViewer(me, manage, read, held);
+        var nominated = me is { } p2
+            ? (await db.Nominations.AsNoTracking().Where(n => n.PersonId == p2 && n.Status == NominationStatuses.Active).Select(n => n.KeyPositionId).ToListAsync(ct)).ToHashSet()
+            : new HashSet<Guid>();
+        return _current = new ReserveViewer(me, manage, read, held, nominated);
     }
 
-    /// <summary>Пари (посада, підрозділ), які обіймає особа: рядок знімка і чинні відносини Org.</summary>
-    public async Task<HashSet<(Guid Position, Guid Department)>> HeldPairs(Guid personId, CancellationToken ct)
-    {
-        var pairs = new HashSet<(Guid Position, Guid Department)>();
-        var seen = await db.PlacementSeen.AsNoTracking().Where(p => p.PersonId == personId).Select(p => new { p.PositionId, p.DepartmentId }).FirstOrDefaultAsync(ct);
-        if (seen is not null) pairs.Add((seen.PositionId, seen.DepartmentId));
-        var today = Kyiv.Today(time);
-        foreach (var e in await directory.GetEmployments(personId, ct))
-            if (e.PositionId is { } pos && e.StartDate <= today && (e.EndDate is null || e.EndDate >= today))
-                pairs.Add((pos, e.DepartmentId));
-        return pairs;
-    }
+    /// <summary>Пари (посада, підрозділ), які обіймає особа, зокрема з майбутніми відносинами.</summary>
+    public Task<HashSet<(Guid Position, Guid Department)>> HeldPairs(Guid personId, CancellationToken ct) => holdings.Of(personId, includeFuture: true, ct);
 
     /// <summary>Ключові посади (будь-якого статусу), які обіймає особа.</summary>
     public async Task<HashSet<Guid>> HeldKeyPositions(Guid personId, CancellationToken ct)
@@ -140,7 +160,7 @@ internal sealed class LearningReserve(
         return (await org.GetSubtree(d, ct)).ToList();
     }
 
-    /// <summary>Активні ключові посади, видимі глядачу: область ведення або читання (зі зв'язком з особою), без посад, які він обіймає.</summary>
+    /// <summary>Активні ключові посади, видимі глядачу: область ведення або читання (зі зв'язком з особою), без посад, які він обіймає чи куди номінований.</summary>
     private async Task<List<KeyPosition>> VisibleKeyPositions(ReserveViewer v, List<Guid>? departments, CancellationToken ct)
     {
         if (!v.CanManage && !v.CanRead) return [];
@@ -151,7 +171,7 @@ internal sealed class LearningReserve(
             var allowed = (v.Manage?.DepartmentIds ?? new HashSet<Guid>()).Union(v.CanRead ? v.Read!.DepartmentIds : new HashSet<Guid>()).ToList();
             q = q.Where(k => allowed.Contains(k.DepartmentId));
         }
-        var held = v.HeldKeyPositionIds.ToList();
+        var held = v.HiddenKeyPositionIds.ToList();
         if (held.Count > 0) q = q.Where(k => !held.Contains(k.Id));
         if (departments is not null) q = q.Where(k => departments.Contains(k.DepartmentId));
         return await q.ToListAsync(ct);
@@ -183,8 +203,11 @@ internal sealed class LearningReserve(
         var byKey = noms.GroupBy(n => n.KeyPositionId).ToDictionary(g => g.Key, g => g.ToList());
         var covered = kps.Count(k => byKey.ContainsKey(k.Id));
         var ready = kps.Count(k => byKey.TryGetValue(k.Id, out var list) && list.Any(n => n.Readiness == ReserveReadiness.ReadyNow));
+        // Наставник — запис для HR (Q-188): лічильник лише за посадами, які глядач веде; керівнику (reserve.read) — 0.
+        var managed = kps.Where(k => ReserveVisibility.KeyPosition(v, k.Id, k.DepartmentId) == ReserveAccessLevel.Manage).Select(k => k.Id).ToHashSet();
         return new ReserveSummaryDto(kps.Count, covered, ready, kps.Count - covered, noms.Select(n => n.PersonId).Distinct().Count(),
-            noms.Where(n => n.MentorPersonId is not null).Select(n => n.MentorPersonId!.Value).Distinct().Count(), noms.Count(n => n.NextReviewOn < today));
+            noms.Where(n => n.MentorPersonId is not null && managed.Contains(n.KeyPositionId)).Select(n => n.MentorPersonId!.Value).Distinct().Count(),
+            noms.Count(n => n.NextReviewOn < today));
     }
 
     public async Task<ReserveKeyPositionPageDto> KeyPositions(Guid? departmentId, string? coverage, string? cursor, CancellationToken ct)
@@ -282,7 +305,8 @@ internal sealed class LearningReserve(
             throw new AppException("key_position_invalid", "Ви обіймаєте цю посаду: ключову посаду веде інший HRBP чи адміністратор навчання.");
         var existing = await db.KeyPositions.AsNoTracking().Where(k => k.PositionId == positionId && k.DepartmentId == departmentId && k.Status == KeyPositionStatuses.Active)
             .Select(k => (Guid?)k.Id).FirstOrDefaultAsync(ct);
-        if (existing is { } id) throw Exists(id);
+        // Посада, куди номінований сам автор, — без id (інакше 409 вів би до прихованої картки).
+        if (existing is { } id) throw Exists(v.HiddenKeyPositionIds.Contains(id) ? null : id);
         var k = new KeyPosition(positionId, departmentId, b.Note, access.Me);
         db.KeyPositions.Add(k);
         try
@@ -294,13 +318,13 @@ internal sealed class LearningReserve(
             db.ChangeTracker.Clear();
             var raced = await db.KeyPositions.AsNoTracking().Where(x => x.PositionId == positionId && x.DepartmentId == departmentId && x.Status == KeyPositionStatuses.Active)
                 .Select(x => x.Id).FirstAsync(ct);
-            throw Exists(raced);
+            throw Exists(v.HiddenKeyPositionIds.Contains(raced) ? null : raced);
         }
         return await KeyPosition(k.Id, ct);
     }
 
-    private static AppException Exists(Guid id) =>
-        new("key_position_exists", "Ця посада в підрозділі вже ключова.", 409, new Dictionary<string, object?> { ["keyPositionId"] = id });
+    private static AppException Exists(Guid? id) =>
+        new("key_position_exists", "Ця посада в підрозділі вже ключова.", 409, id is { } k ? new Dictionary<string, object?> { ["keyPositionId"] = k } : null);
 
     /// <summary>Архів ключової посади: активні номінації закриваються (<c>key_position_archived</c>).</summary>
     public async Task<ReserveKeyPositionDetailDto> ArchiveKeyPosition(Guid id, LearningVersionBody? body, CancellationToken ct)
@@ -309,11 +333,11 @@ internal sealed class LearningReserve(
         var k = await db.KeyPositions.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (k is null || ReserveVisibility.KeyPosition(v, k.Id, k.DepartmentId) != ReserveAccessLevel.Manage) throw LearningAccess.KeyPositionNotFound();
         if (body?.Version is { } version) db.Entry(k).Property<uint>("xmin").OriginalValue = version;
-        k.Archive();
         var now = time.GetUtcNow();
+        k.Archive(access.Me, now);
         foreach (var n in await db.Nominations.Where(n => n.KeyPositionId == id && n.Status == NominationStatuses.Active).ToListAsync(ct))
         {
-            n.Close(NominationCloseReasons.KeyPositionArchived, now);
+            n.Close(NominationCloseReasons.KeyPositionArchived, now, access.Me);
             db.Touch(n);
         }
         db.Touch(k);
@@ -333,7 +357,7 @@ internal sealed class LearningReserve(
         var q = db.Nominations.AsNoTracking().Where(n => n.Status == NominationStatuses.Active)
             .Join(db.KeyPositions, n => n.KeyPositionId, k => k.Id, (n, k) => new { n, KeyDepartmentId = k.DepartmentId });
         if (v.EmployeeId is { } me) q = q.Where(x => x.n.PersonId != me);
-        var held = v.HeldKeyPositionIds.ToList();
+        var held = v.HiddenKeyPositionIds.ToList();
         if (held.Count > 0) q = q.Where(x => !held.Contains(x.n.KeyPositionId));
         bool canManage = v.CanManage, manageAll = v.Manage?.Unrestricted ?? false, canRead = v.CanRead, readAll = v.CanRead && v.Read!.Unrestricted;
         var manageIds = (v.Manage?.DepartmentIds ?? new HashSet<Guid>()).ToList();
@@ -358,16 +382,25 @@ internal sealed class LearningReserve(
         return new ReserveNominationPageDto(items, rows.Count > PageSize ? cursors.Protect(new NominationCursor(page[^1].NextReviewOn, page[^1].Id)) : null);
     }
 
-    public async Task<ReserveNominationDto> Nomination(Guid id, CancellationToken ct)
+    public Task<ReserveNominationDto> Nomination(Guid id, CancellationToken ct) => Card(id, log: true, ct);
+
+    /// <summary>
+    /// Картка номінації. <paramref name="log"/> = false — лише для відповіді зміни, яка вже записала <c>reserve_view</c> до <c>SaveChanges</c>: збій журналу
+    /// там означає 503 без збережених змін.
+    /// </summary>
+    private async Task<ReserveNominationDto> Card(Guid id, bool log, CancellationToken ct)
     {
         var v = await viewers.Current(ct);
         var n = await db.Nominations.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw LearningAccess.NominationNotFound();
         var k = await db.KeyPositions.AsNoTracking().FirstAsync(x => x.Id == n.KeyPositionId, ct);
         if (ReserveVisibility.Nomination(v, k.Id, k.DepartmentId, n.PersonId, n.DepartmentId) == ReserveAccessLevel.None) throw LearningAccess.NominationNotFound();
         // Журнал доступу до читання й розшифрування (fail-closed): збій — 503 без даних.
-        await accessLog.Record(EntityType, id, AccessActions.ReserveView, ct);
+        if (log) await accessLog.Record(EntityType, id, AccessActions.ReserveView, ct);
         return (await Dtos(v, [n], true, ct))[0];
     }
+
+    /// <summary>Рядок <c>reserve_view</c> для відповіді зміни — до <c>SaveChanges</c>: збій журналу — 503, і нічого не збережено.</summary>
+    private Task LogChange(Guid nominationId, CancellationToken ct) => accessLog.Record(EntityType, nominationId, AccessActions.ReserveView, ct);
 
     private async Task<List<ReserveNominationDto>> Dtos(ReserveViewer v, List<Nomination> noms, bool card, CancellationToken ct)
     {
@@ -427,7 +460,8 @@ internal sealed class LearningReserve(
         // Особа поза областю ведення (за основним місцем) чи невідома — 404, як відсутня.
         if (!placements.TryGetValue(personId, out var pl) || pl.DepartmentId is not { } personDept || !manage.Allows(personDept)) throw LearningAccess.PersonNotFound();
         var enterprise = await org.GetEnterpriseDepartments(k.DepartmentId, ct);
-        var holds = await db.PlacementSeen.AsNoTracking().AnyAsync(p => p.PersonId == personId && p.PositionId == k.PositionId && p.DepartmentId == k.DepartmentId, ct);
+        // «Обіймає» — як для глядача: знімок основного місця або будь-які відносини Org (сумісництво, переведення наперед).
+        var holds = (await viewers.HeldPairs(personId, ct)).Contains((k.PositionId, k.DepartmentId));
         if (NominationRules.CheckNominee(personId, v.EmployeeId, pl.Active, holds, enterprise.Contains(personDept)) is { } code)
             throw new AppException(code, "Працівника не можна номінувати: він має працювати на підприємстві ключової посади, не обіймати її й не бути автором номінації.");
         if (b.MentorPersonId is { } mentor) CheckMentor(manage, placements, mentor, personId);
@@ -436,7 +470,7 @@ internal sealed class LearningReserve(
         if (existing is { } nid) throw NominationExists(nid);
         var max = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.ReserveMaxSuccessors, DevelopmentSettings.DefaultReserveMaxSuccessors, 1, 20, logger, ct);
         var active = await db.Nominations.CountAsync(n => n.KeyPositionId == keyId && n.Status == NominationStatuses.Active, ct);
-        if (NominationRules.LimitReached(active, max)) throw new AppException("reserve_successors_limit", $"На посаду вже {active} наступників (не більше {max}).");
+        if (NominationRules.LimitReached(active, max)) throw new AppException("reserve_successors_limit", $"На посаду вже максимальна кількість наступників ({max}).");
         var today = Kyiv.Today(time);
         var months = await ReviewMonths(ct);
         var id = Guid.CreateVersion7();
@@ -447,6 +481,7 @@ internal sealed class LearningReserve(
         db.NominationReviews.Add(new NominationReview(reviewId, id, today, n.Readiness, "", access.Me));
         // Версія ключової посади: паралельні номінації не перевищать ліміт (одна з них — 409 concurrency).
         db.Touch(k);
+        await LogChange(id, ct);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -458,7 +493,7 @@ internal sealed class LearningReserve(
                 .Select(x => x.Id).FirstAsync(ct);
             throw NominationExists(raced);
         }
-        return await Nomination(id, ct);
+        return await Card(id, log: false, ct);
     }
 
     private static AppException NominationExists(Guid id) =>
@@ -481,22 +516,28 @@ internal sealed class LearningReserve(
         return (n, k);
     }
 
+    private static uint RequireVersion(uint? version) =>
+        version ?? throw new AppException("version_required", "Вкажіть версію номінації (version): зміна не повинна перезаписати чужу.", 422);
+
     public async Task<ReserveNominationDto> SetMentor(Guid id, ReserveMentorBody b, CancellationToken ct)
     {
         var (n, _) = await ForManage(id, b.Version, ct);
         if (!n.IsActive) throw new AppException("nomination_closed", "Номінацію закрито.", 409);
+        RequireVersion(b.Version);
         if (b.MentorPersonId is { } mentor)
             CheckMentor((await viewers.Current(ct)).Manage!, await people.Placements([mentor], ct), mentor, n.PersonId);
-        n.SetMentor(b.MentorPersonId);
+        n.SetMentor(b.MentorPersonId, access.Me, time.GetUtcNow());
         db.Touch(n);
+        await LogChange(id, ct);
         await db.SaveChangesAsync(ct);
-        return await Nomination(id, ct);
+        return await Card(id, log: false, ct);
     }
 
     public async Task<ReserveNominationDto> Review(Guid id, ReserveReviewBody b, CancellationToken ct)
     {
         var (n, _) = await ForManage(id, b.Version, ct);
         if (!n.IsActive) throw new AppException("nomination_closed", "Номінацію закрито.", 409);
+        RequireVersion(b.Version);
         if (!ReserveReadiness.IsValid(b.Readiness)) throw new AppException("readiness_invalid", "Готовність — ready_now, one_year або over_one_year.");
         if (b.Comment is { Length: > NominationRules.MaxComment }) throw new AppException("comment_invalid", $"Коментар — до {NominationRules.MaxComment} символів.");
         var today = Kyiv.Today(time);
@@ -506,19 +547,100 @@ internal sealed class LearningReserve(
         var reviewId = Guid.CreateVersion7();
         db.NominationReviews.Add(new NominationReview(reviewId, n.Id, today, b.Readiness!, crypto.ProtectReviewComment(reviewId, b.Comment), access.Me));
         db.Touch(n);
+        await LogChange(id, ct);
         await db.SaveChangesAsync(ct);
-        return await Nomination(id, ct);
+        return await Card(id, log: false, ct);
     }
 
     public async Task<ReserveNominationDto> Close(Guid id, ReserveCloseBody? b, CancellationToken ct)
     {
         var (n, _) = await ForManage(id, b?.Version, ct);
         if (b?.Comment is { Length: > NominationRules.MaxComment }) throw new AppException("comment_invalid", $"Коментар — до {NominationRules.MaxComment} символів.");
-        n.Close(NominationCloseReasons.ByHr, time.GetUtcNow(), crypto.ProtectNomination(n.Id, "close_comment", b?.Comment));
+        n.Close(NominationCloseReasons.ByHr, time.GetUtcNow(), access.Me, crypto.ProtectNomination(n.Id, "close_comment", b?.Comment));
         db.Touch(n);
+        await LogChange(id, ct);
         await db.SaveChangesAsync(ct);
-        return await Nomination(id, ct);
+        return await Card(id, log: false, ct);
     }
+
+    // ---- Повтор за Idempotency-Key (ADR-0019) ----
+
+    /// <summary>
+    /// Перед повтором збереженої відповіді зміни: видимість перевіряється знову (втрачена область, власна номінація, посада, яку тепер обіймає
+    /// користувач, — 404, як у першого запиту), а відповідь з картками пише журнал доступу (fail-closed, 503). Без цього повтор віддав би збережені
+    /// обґрунтування й наступників тому, хто їх уже не бачить, і без рядка журналу.
+    /// </summary>
+    public async Task EnsureVisibleBeforeReplay(string operation, Guid? routeId, object? body, StoredResponse stored, CancellationToken ct)
+    {
+        var v = await viewers.Current(ct);
+        var ok = stored.Status is >= 200 and < 300;
+        switch (operation)
+        {
+            case "createReserveKeyPosition":
+            {
+                if (ok)
+                {
+                    var keyId = StoredGuid(stored, "id") ?? throw LearningAccess.KeyPositionNotFound();
+                    var k = await db.KeyPositions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == keyId, ct);
+                    if (k is null || ReserveVisibility.KeyPosition(v, k.Id, k.DepartmentId) != ReserveAccessLevel.Manage) throw LearningAccess.KeyPositionNotFound();
+                    var successors = StoredSuccessors(stored);
+                    if (successors.Count > 0) await accessLog.RecordMany(EntityType, successors, AccessActions.ReserveList, $"key_position;count={successors.Count}", ct);
+                }
+                else
+                {
+                    if (body is not ReserveKeyPositionBody { DepartmentId: { } d } || v.Manage is not { } m || !m.Allows(d)) throw LearningAccess.DepartmentNotFound();
+                    if (StoredGuid(stored, "keyPositionId") is { } existing && await ManagedKeyPosition(v, existing, ct) is null) throw LearningAccess.KeyPositionNotFound();
+                }
+                break;
+            }
+            case "createReserveNomination":
+            {
+                if (body is not ReserveNominationBody { KeyPositionId: { } keyId } || await ManagedKeyPosition(v, keyId, ct) is null) throw LearningAccess.KeyPositionNotFound();
+                var nominationId = ok ? StoredGuid(stored, "id") : StoredGuid(stored, "nominationId");
+                if (nominationId is { } nid)
+                {
+                    await EnsureManagedNomination(v, nid, ct);
+                    if (ok) await LogChange(nid, ct);
+                }
+                break;
+            }
+            case "reviewReserveNomination":
+            {
+                if (routeId is not { } nid) throw LearningAccess.NominationNotFound();
+                await EnsureManagedNomination(v, nid, ct);
+                if (ok) await LogChange(nid, ct);
+                break;
+            }
+        }
+    }
+
+    private async Task<KeyPosition?> ManagedKeyPosition(ReserveViewer v, Guid id, CancellationToken ct)
+    {
+        var k = await db.KeyPositions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        return k is not null && ReserveVisibility.KeyPosition(v, k.Id, k.DepartmentId) == ReserveAccessLevel.Manage ? k : null;
+    }
+
+    private async Task EnsureManagedNomination(ReserveViewer v, Guid id, CancellationToken ct)
+    {
+        var n = await db.Nominations.AsNoTracking().Where(x => x.Id == id)
+            .Join(db.KeyPositions, x => x.KeyPositionId, k => k.Id, (x, k) => new { x.PersonId, x.DepartmentId, KeyId = k.Id, KeyDepartmentId = k.DepartmentId }).FirstOrDefaultAsync(ct);
+        if (n is null || ReserveVisibility.Nomination(v, n.KeyId, n.KeyDepartmentId, n.PersonId, n.DepartmentId) != ReserveAccessLevel.Manage)
+            throw LearningAccess.NominationNotFound();
+    }
+
+    private static System.Text.Json.Nodes.JsonNode? StoredBody(StoredResponse stored)
+    {
+        try { return stored.Body.Length == 0 ? null : System.Text.Json.Nodes.JsonNode.Parse(stored.Body); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    private static Guid? StoredGuid(StoredResponse stored, string field) =>
+        StoredBody(stored)?[field] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var g) ? g : null;
+
+    private static List<Guid> StoredSuccessors(StoredResponse stored) =>
+        (StoredBody(stored)?["successorList"] as System.Text.Json.Nodes.JsonArray ?? [])
+        .Select(s => s?["nominationId"] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var g) ? g : (Guid?)null)
+        .Where(g => g is not null).Select(g => g!.Value).ToList();
 
     private Task<int> ReviewMonths(CancellationToken ct) =>
         DevelopmentSettings.Bounded(settings, DevelopmentSettings.ReserveReviewMonths, DevelopmentSettings.DefaultReserveReviewMonths, 1, 36, logger, ct);

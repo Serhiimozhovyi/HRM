@@ -17,7 +17,7 @@ namespace Hrm.Modules.Development.Application;
 /// </summary>
 internal sealed class DevelopmentJobs(
     DevelopmentDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, ISettings settings, IAccessDirectory access, LearningPeople people, ILmsGateway gateway,
-    TimeProvider time, ILogger<DevelopmentJobs> logger)
+    ReserveHoldings holdings, TimeProvider time, ILogger<DevelopmentJobs> logger)
     : IDevelopmentJobs
 {
     private const int Batch = 200;
@@ -68,18 +68,26 @@ internal sealed class DevelopmentJobs(
             afterEnrolment = ids[^1];
         }
 
-        // 4. Номінації резерву (тогл development.reserve): звільнення → employment_ended, знімок основного місця збігся з ключовою посадою → appointed,
-        //    архів посади → key_position_archived; інакше — оновлення підрозділу-знімка резервіста. Кожна номінація — власний scope.
+        // 4. Номінації резерву (тогл development.reserve): звільнення → employment_ended, резервіст обіймає ключову посаду (знімок або відносини Org,
+        //    зокрема сумісництво) → appointed, архів посади → key_position_archived; інакше — оновлення підрозділу-знімка резервіста; звільнений наставник
+        //    стирається. Дані Org — одним запитом на сторінку (місця роботи резервістів і наставників, посади резервістів); кожна номінація — власний scope.
         if (await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct))
         {
             var afterNomination = Guid.Empty;
             while (true)
             {
-                var ids = await db.Nominations.AsNoTracking().Where(n => n.Id.CompareTo(afterNomination) > 0 && n.Status == NominationStatuses.Active)
-                    .OrderBy(n => n.Id).Select(n => n.Id).Take(Batch).ToListAsync(ct);
-                foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.ReconcileNomination(id, c), ct);
-                if (ids.Count < Batch) break;
-                afterNomination = ids[^1];
+                var page = await db.Nominations.AsNoTracking().Where(n => n.Id.CompareTo(afterNomination) > 0 && n.Status == NominationStatuses.Active)
+                    .OrderBy(n => n.Id).Select(n => new { n.Id, n.PersonId, n.MentorPersonId }).Take(Batch).ToListAsync(ct);
+                var placements = await people.Placements(page.Select(n => n.PersonId).Concat(page.Where(n => n.MentorPersonId != null).Select(n => n.MentorPersonId!.Value)), ct);
+                var held = await holdings.Of(page.Select(n => n.PersonId).ToList(), includeFuture: false, ct);
+                foreach (var n in page)
+                {
+                    var facts = new NominationOrgFacts(placements.GetValueOrDefault(n.PersonId), held[n.PersonId],
+                        n.MentorPersonId is { } m ? placements.GetValueOrDefault(m) : null);
+                    done += await Each(n.Id.ToString(), (w, c) => w.ReconcileNomination(n.Id, facts, c), ct);
+                }
+                if (page.Count < Batch) break;
+                afterNomination = page[^1].Id;
             }
         }
         return done;
@@ -445,21 +453,39 @@ internal sealed class DevelopmentWorker(
     }
 
     /// <summary>
-    /// Автозакриття номінації (<see cref="NominationRules.AutoCloseReason"/>): звільнення, призначення на ключову посаду (знімок <c>placement_seen</c>), архів
-    /// посади. Інакше оновлює підрозділ-знімок резервіста (область керівника). Жодних подій.
+    /// Автозакриття номінації (<see cref="NominationRules.AutoCloseReason"/>): звільнення, призначення на ключову посаду (знімок <c>placement_seen</c> або
+    /// чинні відносини Org, зокрема сумісництво), архів посади. Інакше оновлює підрозділ-знімок резервіста (область керівника) і стирає звільненого
+    /// наставника. Дані Org — зі сторінки джоби (<see cref="NominationOrgFacts"/>). Жодних подій.
     /// </summary>
-    public async Task<bool> ReconcileNomination(Guid id, CancellationToken ct)
+    public async Task<bool> ReconcileNomination(Guid id, NominationOrgFacts facts, CancellationToken ct)
     {
         var n = await db.Nominations.FirstOrDefaultAsync(x => x.Id == id && x.Status == NominationStatuses.Active, ct);
         if (n is null) return false;
         var k = await db.KeyPositions.AsNoTracking().FirstAsync(x => x.Id == n.KeyPositionId, ct);
-        var pl = (await people.Placements([n.PersonId], ct)).GetValueOrDefault(n.PersonId);
-        var seen = await db.PlacementSeen.AsNoTracking().Where(p => p.PersonId == n.PersonId).Select(p => new { p.PositionId, p.DepartmentId }).FirstOrDefaultAsync(ct);
+        var pl = facts.Person;
         // Немає даних Org про особу (pl null) — не закриваємо: порожня відповідь не означає звільнення.
-        var reason = NominationRules.AutoCloseReason(pl?.Active ?? true, seen?.PositionId, seen?.DepartmentId, k.PositionId, k.DepartmentId, !k.IsActive);
-        if (reason is not null) n.Close(reason, time.GetUtcNow());
-        else if (pl?.DepartmentId is { } d && d != n.DepartmentId) n.SetDepartment(d);
-        else return false;
+        var reason = NominationRules.AutoCloseReason(pl?.Active ?? true, facts.Held.Contains((k.PositionId, k.DepartmentId)), !k.IsActive);
+        var changed = false;
+        if (reason is not null)
+        {
+            n.Close(reason, time.GetUtcNow());
+            changed = true;
+        }
+        else
+        {
+            if (pl?.DepartmentId is { } d && d != n.DepartmentId)
+            {
+                n.SetDepartment(d);
+                changed = true;
+            }
+            // Наставник звільнився (дані Org є й відносин немає) — запис стирається: наставник — активний працівник.
+            if (n.MentorPersonId is not null && facts.Mentor is { Active: false })
+            {
+                n.ForgetMentor();
+                changed = true;
+            }
+        }
+        if (!changed) return false;
         db.Touch(n);
         await db.SaveChangesAsync(ct);
         return true;
@@ -582,3 +608,7 @@ internal sealed class DevelopmentWorker(
         }
     }
 }
+
+/// <summary>Дані Org для звірки однієї номінації: місце резервіста, пари (посада, підрозділ), які він обіймає, місце наставника (null — немає даних).</summary>
+internal sealed record NominationOrgFacts(
+    Hrm.Modules.Org.Contracts.PersonPlacement? Person, IReadOnlySet<(Guid Position, Guid Department)> Held, Hrm.Modules.Org.Contracts.PersonPlacement? Mentor);

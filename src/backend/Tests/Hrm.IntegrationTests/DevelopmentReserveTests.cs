@@ -23,7 +23,8 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
     private readonly List<Guid> _keyPositions = [];
     private readonly List<Guid> _seenPersons = [];
 
-    private sealed record ReserveWorld(World W, Position Pos2, StaffingUnit Unit2, TestUser HrbpUser, ApiClient Hrbp) : IAsyncDisposable
+    /// <summary>Pos2/Unit2 — друга посада підрозділу (можна зробити ключовою); StaffUnit — посада працівників тесту, ніколи не ключова.</summary>
+    private sealed record ReserveWorld(World W, Position Pos2, StaffingUnit Unit2, Position StaffPos, StaffingUnit StaffUnit, TestUser HrbpUser, ApiClient Hrbp) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => W.DisposeAsync();
     }
@@ -33,15 +34,17 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
         var w = await NewWorld();
         var pos2 = await w.Org.Position("Інженер Резерв");
         var unit2 = await w.Org.Unit(w.Dept, pos2, 10m);
+        var staffPos = await w.Org.Position("Фахівець Резерв");
+        var staffUnit = await w.Org.Unit(w.Dept, staffPos, 50m);
         var hrbp = await fx.CreateUser("hrbp", ScopeKind.Subtree, w.Dept.Id);
-        return new ReserveWorld(w, pos2, unit2, hrbp, fx.ClientFor(hrbp));
+        return new ReserveWorld(w, pos2, unit2, staffPos, staffUnit, hrbp, fx.ClientFor(hrbp));
     }
 
-    /// <summary>Працівник на другій посаді підрозділу (не обіймає ключову посаду першої штатної одиниці).</summary>
+    /// <summary>Працівник на посаді працівників тесту (не обіймає жодної ключової посади, якщо не вказано іншої одиниці).</summary>
     private async Task<Employee> Staff(ReserveWorld r, StaffingUnit? unit = null, Department? dept = null)
     {
         var person = await r.W.Org.Person($"Резервний{Guid.NewGuid():N}"[..14], "Тест", $"{Guid.NewGuid():N}"[..10] + "@example.test");
-        var u = unit ?? (dept is null ? r.Unit2 : await r.W.Org.Unit(dept, r.Pos2, 1m));
+        var u = unit ?? (dept is null ? r.StaffUnit : await r.W.Org.Unit(dept, r.StaffPos, 1m));
         return new Employee(person, await r.W.Org.Employ(person, u, Today().AddDays(-400)));
     }
 
@@ -75,6 +78,9 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
         response.StatusCode.ShouldBe(status, text);
         (await response.Code()).ShouldBe(code, text);
     }
+
+    /// <summary>Поточна версія номінації (з картки): перегляд і наставник вимагають version.</summary>
+    private static async Task<uint> Version(ApiClient client, object id) => (await client.GetJson($"{Reserve}/nominations/{id}"))["version"]!.GetValue<uint>();
 
     private static List<Guid> Ids(JsonNode page, string field = "id") => page["items"]!.AsArray().Select(i => i![field]!.GetValue<Guid>()).ToList();
 
@@ -172,16 +178,24 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             after["nextReviewOn"]!.GetValue<string>().ShouldBe(Today().AddMonths(6).ToString("yyyy-MM-dd"));
             after["reviews"]!.AsArray().Select(x => x!["comment"]?.GetValue<string>()).ShouldContain("Вигаданий коментар перегляду");
             (await Count($"develop.nomination_review where nomination_id = '{id}' and comment like 'v1:%'")).ShouldBe(1);
-            await ShouldFail(await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "soon" }), HttpStatusCode.UnprocessableEntity, "readiness_invalid");
-            await ShouldFail(await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "one_year", nextReviewOn = Today() }), HttpStatusCode.UnprocessableEntity,
-                "next_review_invalid");
+            var v1 = after["version"]!.GetValue<uint>();
+            await ShouldFail(await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "soon", version = v1 }), HttpStatusCode.UnprocessableEntity, "readiness_invalid");
+            await ShouldFail(await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "one_year", nextReviewOn = Today(), version = v1 }),
+                HttpStatusCode.UnprocessableEntity, "next_review_invalid");
+            // Без версії перегляд і наставник — 422 version_required: зміна не перезапише чужу.
+            await ShouldFail(await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "one_year" }), HttpStatusCode.UnprocessableEntity, "version_required");
+            await ShouldFail(await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentor.Person.Id }), HttpStatusCode.UnprocessableEntity,
+                "version_required");
             await ShouldFail(await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "one_year", version = created["version"]!.GetValue<uint>() }),
                 HttpStatusCode.Conflict, "concurrency");
 
-            var withMentor = await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentor.Person.Id });
+            var withMentor = await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentor.Person.Id, version = v1 });
             withMentor.StatusCode.ShouldBe(HttpStatusCode.OK, await withMentor.Content.ReadAsStringAsync());
-            (await r.Hrbp.Read<JsonNode>(withMentor))["mentor"]!["personId"]!.GetValue<Guid>().ShouldBe(mentor.Person.Id);
-            await ShouldFail(await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = a.Person.Id }), HttpStatusCode.UnprocessableEntity, "reserve_mentor_invalid");
+            var mentored = await r.Hrbp.Read<JsonNode>(withMentor);
+            mentored["mentor"]!["personId"]!.GetValue<Guid>().ShouldBe(mentor.Person.Id);
+            await ShouldFail(await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentor.Person.Id, version = v1 }), HttpStatusCode.Conflict, "concurrency");
+            await ShouldFail(await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = a.Person.Id, version = mentored["version"]!.GetValue<uint>() }),
+                HttpStatusCode.UnprocessableEntity, "reserve_mentor_invalid");
 
             var closed = await r.Hrbp.Post($"{Reserve}/nominations/{id}/close", new { comment = "Вигадане закриття" });
             closed.StatusCode.ShouldBe(HttpStatusCode.OK, await closed.Content.ReadAsStringAsync());
@@ -270,7 +284,8 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             var areaKey = await KeyPosition(r.W.Admin, r.Pos2.Id, r.W.Dept.Id);
             var ownKey = await KeyPosition(r.W.Admin, r.W.Pos.Id, r.W.Dept.Id);
             var teamOnOther = (await Nominate(r.W.Admin, otherKey, team.Person.Id, "ready_now"))["id"]!.GetValue<Guid>();
-            var outsiderOnArea = (await Nominate(r.W.Admin, areaKey, outsider.Person.Id))["id"]!.GetValue<Guid>();
+            // Наставник — член команди керівника: запис для HR, керівник його не бачить і не рахує.
+            var outsiderOnArea = (await Nominate(r.W.Admin, areaKey, outsider.Person.Id, mentor: team.Person.Id))["id"]!.GetValue<Guid>();
             var teamOnOwn = (await Nominate(r.W.Admin, ownKey, team.Person.Id, "over_one_year"))["id"]!.GetValue<Guid>();
 
             // Керівник обіймає першу посаду підрозділу (ownKey).
@@ -303,6 +318,8 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             summary["keyPositions"]!.GetValue<int>().ShouldBe(1);
             summary["covered"]!.GetValue<int>().ShouldBe(1);
             summary["nominees"]!.GetValue<int>().ShouldBe(1);
+            summary["mentors"]!.GetValue<int>().ShouldBe(0, "наставник — лише для ролей ведення резерву");
+            (await r.W.Admin.GetJson($"{Reserve}/summary?departmentId={r.W.Dept.Id}"))["mentors"]!.GetValue<int>().ShouldBe(1);
 
             // Керівник іншого підрозділу — нічого з цього; змінювати резерв керівник не може.
             Ids(await r.W.ForeignManager.GetJson($"{Reserve}/nominations")).ShouldNotContain(teamOnOwn);
@@ -329,9 +346,11 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             await Nominate(r.W.Admin, areaKey, b.Person.Id, "one_year");
             // Перегляд за 5 днів: вхідна дія перегляду для обох посад.
             foreach (var n in new[] { onOwn })
-                (await r.W.Admin.Post($"{Reserve}/nominations/{n["id"]}/reviews", new { readiness = "ready_now", nextReviewOn = Today().AddDays(5) })).StatusCode.ShouldBe(HttpStatusCode.OK);
+                (await r.W.Admin.Post($"{Reserve}/nominations/{n["id"]}/reviews", new { readiness = "ready_now", nextReviewOn = Today().AddDays(5), version = n["version"]!.GetValue<uint>() }))
+                    .StatusCode.ShouldBe(HttpStatusCode.OK);
             var onArea = Ids(await r.W.Admin.GetJson($"{Reserve}/nominations?departmentId={r.W.Dept.Id}")).Single(id => id != onOwn["id"]!.GetValue<Guid>());
-            (await r.W.Admin.Post($"{Reserve}/nominations/{onArea}/reviews", new { readiness = "one_year", nextReviewOn = Today().AddDays(3) })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await r.W.Admin.Post($"{Reserve}/nominations/{onArea}/reviews", new { readiness = "one_year", nextReviewOn = Today().AddDays(3), version = await Version(r.W.Admin, onArea) }))
+                .StatusCode.ShouldBe(HttpStatusCode.OK);
 
             var (_, hrbp) = await Linked("hrbp", ScopeKind.Subtree, r.W.Dept.Id, holderPerson.Person);
             var (_, admin2) = await Linked("learning_admin", ScopeKind.All, null, holderPerson.Person);
@@ -413,10 +432,10 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             var key = await KeyPosition(r.Hrbp, r.W.Pos.Id, r.W.Dept.Id);
             var created = await Nominate(r.Hrbp, key, reservistPerson.Person.Id, "ready_now", mentorPerson.Person.Id);
             var id = created["id"]!.GetValue<Guid>();
-            (await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "one_year", comment = "Вигаданий", nextReviewOn = Today().AddDays(2) }))
+            (await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "one_year", comment = "Вигаданий", nextReviewOn = Today().AddDays(2), version = await Version(r.Hrbp, id) }))
                 .StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = (Guid?)null })).StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentorPerson.Person.Id })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = (Guid?)null, version = await Version(r.Hrbp, id) })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentorPerson.Person.Id, version = await Version(r.Hrbp, id) })).StatusCode.ShouldBe(HttpStatusCode.OK);
 
             // Працівник без дозволів резерву: 403 на всі /reserve.
             foreach (var url in new[] { $"{Reserve}/summary", $"{Reserve}/nominations", $"{Reserve}/nominations/{id}", $"{Reserve}/key-positions" })
@@ -428,9 +447,10 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             Ids(await reservistManager.GetJson($"{Reserve}/nominations")).ShouldNotContain(id);
             (await reservistManager.Get($"{Reserve}/nominations/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
             (await reservistManager.GetJson($"{Reserve}/summary?departmentId={r.W.Dept.Id}"))["nominees"]!.GetValue<int>().ShouldBe(0);
-            var detail = await reservistManager.GetJson($"{Reserve}/key-positions/{key}");
-            detail["successorList"]!.AsArray().Count.ShouldBe(0);
-            detail["successors"]!.GetValue<int>().ShouldBe(0);
+            // Посада, куди номінований сам глядач, прихована цілком: той самий 404, що й для чужої.
+            await ShouldFail(await reservistManager.Get($"{Reserve}/key-positions/{key}"), HttpStatusCode.NotFound, "key_position_not_found");
+            Ids(await reservistManager.GetJson($"{Reserve}/key-positions?departmentId={r.W.Dept.Id}")).ShouldNotContain(key);
+            (await reservistManager.GetJson($"{Reserve}/summary?departmentId={r.W.Dept.Id}"))["keyPositions"]!.GetValue<int>().ShouldBe(0);
             (await InboxKeys(reservistManager)).ShouldNotContain(k => k.StartsWith("development.reserve", StringComparison.Ordinal));
             // «Моє навчання» резервіста без жодного сліду.
             (await reservist.GetJson($"{Api}/me")).ToJsonString().ShouldNotContain(key.ToString());
@@ -582,6 +602,250 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
             (await r.Hrbp.Read<JsonNode>(second))["id"]!.GetValue<Guid>().ShouldBe(first["id"]!.GetValue<Guid>());
             (await Count($"develop.nomination where key_position_id = '{key}' and person_id = '{a.Person.Id}'")).ShouldBe(1);
             await ShouldFail(await Post(null), HttpStatusCode.Conflict, "nomination_exists");
+        }
+        finally { await Cleanup(); }
+    }
+
+    // ---- Зміни після рев'ю PR 2 ----
+
+    [Fact]
+    public async Task Reserve_changes_never_reach_the_change_log_and_keep_a_module_trail_of_ids()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var a = await Staff(r);
+            var b = await Staff(r);
+            var mentor = await Staff(r);
+            var key = await KeyPosition(r.Hrbp, r.W.Pos.Id, r.W.Dept.Id);
+            var first = await Nominate(r.Hrbp, key, a.Person.Id, mentor: mentor.Person.Id);
+            var id = first["id"]!.GetValue<Guid>();
+            (await r.Hrbp.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "ready_now", comment = "Вигаданий", version = first["version"]!.GetValue<uint>() }))
+                .StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await r.Hrbp.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = (Guid?)null, version = await Version(r.Hrbp, id) })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await r.Hrbp.Post($"{Reserve}/nominations/{id}/close", new { comment = "Вигадане" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            var second = (await Nominate(r.Hrbp, key, b.Person.Id))["id"]!.GetValue<Guid>();
+            (await r.Hrbp.Post($"{Reserve}/key-positions/{key}/archive")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // Ні рядків про ключову посаду, номінації й перегляди, ні id резервістів чи наставника в audit.change_log.
+            var reviews = await fx.Sql<int>($"select count(*)::int from develop.nomination_review where nomination_id in ('{id}', '{second}')");
+            reviews.ShouldBe(3);
+            (await Count($"audit.change_log where entity_id in ('{key}', '{id}', '{second}') or entity_id in (select id from develop.nomination_review where nomination_id in ('{id}', '{second}'))"))
+                .ShouldBe(0);
+            (await Count($"audit.change_log where module = 'develop' and entity_type in ('KeyPosition', 'Nomination', 'NominationReview') and occurred_at >= '{Started}'::timestamptz"))
+                .ShouldBe(0);
+            // Рядки Org і Access про створення самих осіб тесту можуть нести їхні id — шукаємо в усіх інших модулях.
+            foreach (var person in new[] { a.Person.Id, b.Person.Id, mentor.Person.Id })
+                (await Count($"audit.change_log where occurred_at >= '{Started}'::timestamptz and module not in ('org', 'access') and changes::text like '%{person}%'"))
+                    .ShouldBe(0, person.ToString());
+
+            // Власний слід змін модуля — лише id і дати.
+            (await fx.Sql<Guid>($"select closed_by_user_id from develop.nomination where id = '{id}'")).ShouldBe(r.HrbpUser.Id);
+            (await fx.Sql<Guid>($"select mentor_set_by_user_id from develop.nomination where id = '{id}'")).ShouldBe(r.HrbpUser.Id);
+            (await fx.Sql<Guid>($"select closed_by_user_id from develop.nomination where id = '{second}'")).ShouldBe(r.HrbpUser.Id);
+            (await fx.Sql<Guid>($"select archived_by_user_id from develop.key_position where id = '{key}'")).ShouldBe(r.HrbpUser.Id);
+            (await Count($"develop.key_position where id = '{key}' and archived_at is not null")).ShouldBe(1);
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Hrbp_who_is_a_reservist_on_a_key_position_gets_an_identical_404_for_reads_and_changes()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var hrbpPerson = await Staff(r);
+            var a = await Staff(r);
+            var c = await Staff(r);
+            var key = await KeyPosition(r.W.Admin, r.W.Pos.Id, r.W.Dept.Id);
+            var areaKey = await KeyPosition(r.W.Admin, r.Pos2.Id, r.W.Dept.Id);
+            var onA = await Nominate(r.W.Admin, key, a.Person.Id, mentor: c.Person.Id);
+            var aId = onA["id"]!.GetValue<Guid>();
+            (await r.W.Admin.Post($"{Reserve}/nominations/{aId}/reviews", new { readiness = "ready_now", nextReviewOn = Today().AddDays(3), version = onA["version"]!.GetValue<uint>() }))
+                .StatusCode.ShouldBe(HttpStatusCode.OK);
+            // HRBP сам наступник на цю посаду.
+            await Nominate(r.W.Admin, key, hrbpPerson.Person.Id, "one_year");
+            var (_, hrbp) = await Linked("hrbp", ScopeKind.Subtree, r.W.Dept.Id, hrbpPerson.Person);
+            var version = await Version(r.W.Admin, aId);
+
+            Ids(await hrbp.GetJson($"{Reserve}/key-positions?departmentId={r.W.Dept.Id}")).ShouldBe([areaKey]);
+            await ShouldFail(await hrbp.Get($"{Reserve}/key-positions/{key}"), HttpStatusCode.NotFound, "key_position_not_found");
+            await ShouldFail(await hrbp.Get($"{Reserve}/nominations/{aId}"), HttpStatusCode.NotFound, "nomination_not_found");
+            Ids(await hrbp.GetJson($"{Reserve}/nominations?departmentId={r.W.Dept.Id}")).ShouldNotContain(aId);
+            var summary = await hrbp.GetJson($"{Reserve}/summary?departmentId={r.W.Dept.Id}");
+            summary["keyPositions"]!.GetValue<int>().ShouldBe(1);
+            summary["nominees"]!.GetValue<int>().ShouldBe(0);
+            summary["mentors"]!.GetValue<int>().ShouldBe(0);
+            (await InboxKeys(hrbp)).ShouldNotContain($"development.reserve-review:{key}");
+
+            // Зміни — той самий 404, навіть коли ліміт уже вичерпано (повідомлення про ліміт розкрило б кількість наступників).
+            await WithSettings(new Dictionary<string, string> { ["development.reserve.max-successors"] = "2" }, async () =>
+                await ShouldFail(await hrbp.Post($"{Reserve}/nominations", new { keyPositionId = key, personId = c.Person.Id, readiness = "one_year", justification = "x" }),
+                    HttpStatusCode.NotFound, "key_position_not_found"));
+            await ShouldFail(await hrbp.Post($"{Reserve}/key-positions/{key}/archive"), HttpStatusCode.NotFound, "key_position_not_found");
+            await ShouldFail(await hrbp.Post($"{Reserve}/nominations/{aId}/reviews", new { readiness = "one_year", version }), HttpStatusCode.NotFound, "nomination_not_found");
+            await ShouldFail(await hrbp.Put($"{Reserve}/nominations/{aId}/mentor", new { mentorPersonId = (Guid?)null, version }), HttpStatusCode.NotFound, "nomination_not_found");
+            await ShouldFail(await hrbp.Post($"{Reserve}/nominations/{aId}/close"), HttpStatusCode.NotFound, "nomination_not_found");
+            // Повторне створення тієї самої пари — 409 без id прихованої посади.
+            var dup = await hrbp.Post($"{Reserve}/key-positions", new { positionId = r.W.Pos.Id, departmentId = r.W.Dept.Id });
+            await ShouldFail(dup, HttpStatusCode.Conflict, "key_position_exists");
+            JsonNode.Parse(await dup.Content.ReadAsStringAsync())!["keyPositionId"].ShouldBeNull();
+            (await fx.Sql<string>($"select status from develop.key_position where id = '{key}'")).ShouldBe("active");
+            (await fx.Sql<string>($"select status from develop.nomination where id = '{aId}'")).ShouldBe("active");
+            // Інша посада області — як звичайно.
+            (await hrbp.GetJson($"{Reserve}/key-positions/{areaKey}"))["canManage"]!.GetValue<bool>().ShouldBeTrue();
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Viewer_holding_the_key_position_by_stale_snapshot_part_time_or_future_employment_does_not_see_it()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var a = await Staff(r);
+            var key = await KeyPosition(r.W.Admin, r.W.Pos.Id, r.W.Dept.Id);
+            var areaKey = await KeyPosition(r.W.Admin, r.Pos2.Id, r.W.Dept.Id);
+            var aId = (await Nominate(r.W.Admin, key, a.Person.Id))["id"]!.GetValue<Guid>();
+
+            // 1. Лише застарілий знімок: у Org особа вже на другій посаді, а placement_seen ще на ключовій.
+            var stale = await Staff(r);
+            await SetSeen(stale.Person.Id, stale.Employment.Id, r.W.Dept.Id, r.W.Pos.Id);
+            // 2. Справжнє сумісництво: основне місце — друга посада, сумісництво — ключова; знімка немає.
+            var partTime = await Staff(r);
+            await fx.Exec($"update org.employment set employment_type = 'main' where id = '{partTime.Employment.Id}'");
+            var extra = await r.W.Org.Employ(partTime.Person, r.W.Unit, Today().AddDays(-30), fte: 0.5m);
+            await fx.Exec($"update org.employment set employment_type = 'internal_part_time' where id = '{extra.Id}'");
+            // 3. Переведення наперед: відносини на ключовій посаді почнуться завтра.
+            var future = await Staff(r);
+            await r.W.Org.Employ(future.Person, r.W.Unit, Today().AddDays(1));
+
+            foreach (var (label, person) in new[] { ("stale", stale.Person), ("part-time", partTime.Person), ("future", future.Person) })
+            {
+                var (_, hrbp) = await Linked("hrbp", ScopeKind.Subtree, r.W.Dept.Id, person);
+                var (_, manager) = await Linked("hiring_manager", ScopeKind.Subtree, r.W.Dept.Id, person);
+                foreach (var viewer in new[] { hrbp, manager })
+                {
+                    Ids(await viewer.GetJson($"{Reserve}/key-positions?departmentId={r.W.Dept.Id}")).ShouldBe([areaKey], label);
+                    (await viewer.Get($"{Reserve}/key-positions/{key}")).StatusCode.ShouldBe(HttpStatusCode.NotFound, label);
+                    (await viewer.Get($"{Reserve}/nominations/{aId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound, label);
+                    Ids(await viewer.GetJson($"{Reserve}/nominations?departmentId={r.W.Dept.Id}")).ShouldNotContain(aId, label);
+                }
+            }
+            // Сумісник на ключовій посаді — не резервіст (та сама перевірка «обіймає», що й для глядача).
+            await ShouldFail(await r.W.Admin.Post($"{Reserve}/nominations", new { keyPositionId = key, personId = partTime.Person.Id, readiness = "one_year", justification = "x" }),
+                HttpStatusCode.UnprocessableEntity, "reserve_person_invalid");
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Daily_job_closes_a_part_time_appointment_and_forgets_a_dismissed_mentor()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var appointee = await Staff(r);
+            var reservist = await Staff(r);
+            var mentor = await Staff(r);
+            var key = await KeyPosition(r.Hrbp, r.W.Pos.Id, r.W.Dept.Id);
+            var appointeeId = (await Nominate(r.Hrbp, key, appointee.Person.Id))["id"]!.GetValue<Guid>();
+            var reservistId = (await Nominate(r.Hrbp, key, reservist.Person.Id, mentor: mentor.Person.Id))["id"]!.GetValue<Guid>();
+
+            // Сумісництво на ключовій посаді (основне місце й знімок — інші) — призначення.
+            await fx.Exec($"update org.employment set employment_type = 'main' where id = '{appointee.Employment.Id}'");
+            var extra = await r.W.Org.Employ(appointee.Person, r.W.Unit, Today().AddDays(-1), fte: 0.5m);
+            await fx.Exec($"update org.employment set employment_type = 'internal_part_time' where id = '{extra.Id}'");
+            // Наставник звільнився.
+            await fx.Exec($"update org.employment set end_date = '{Today().AddDays(-1):yyyy-MM-dd}' where id = '{mentor.Employment.Id}'");
+
+            await RunDaily();
+            (await fx.Sql<string>($"select status || ':' || closed_reason from develop.nomination where id = '{appointeeId}'")).ShouldBe("appointed:appointed");
+            (await fx.Sql<string>($"select status from develop.nomination where id = '{reservistId}'")).ShouldBe("active");
+            (await Count($"develop.nomination where id = '{reservistId}' and mentor_person_id is null")).ShouldBe(1);
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Changes_answer_503_and_save_nothing_when_the_access_log_fails()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var a = await Staff(r);
+            var b = await Staff(r);
+            var mentor = await Staff(r);
+            var key = await KeyPosition(r.Hrbp, r.Pos2.Id, r.W.Dept.Id);
+            var created = await Nominate(r.Hrbp, key, a.Person.Id, "one_year");
+            var id = created["id"]!.GetValue<Guid>();
+            var version = created["version"]!.GetValue<uint>();
+            using var failing = fx.Factory.WithWebHostBuilder(x => x.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<Hrm.Modules.Audit.Contracts.IAccessLog>();
+                services.AddScoped<Hrm.Modules.Audit.Contracts.IAccessLog, FailingAccessLog>();
+            }));
+            var client = HrmFixture.ClientOn(failing, r.HrbpUser);
+
+            await ShouldFail(await client.Post($"{Reserve}/nominations", new { keyPositionId = key, personId = b.Person.Id, readiness = "one_year", justification = Justification }),
+                HttpStatusCode.ServiceUnavailable, "access_log_unavailable");
+            (await Count($"develop.nomination where key_position_id = '{key}' and person_id = '{b.Person.Id}'")).ShouldBe(0);
+            await ShouldFail(await client.Post($"{Reserve}/nominations/{id}/reviews", new { readiness = "ready_now", version }), HttpStatusCode.ServiceUnavailable, "access_log_unavailable");
+            await ShouldFail(await client.Put($"{Reserve}/nominations/{id}/mentor", new { mentorPersonId = mentor.Person.Id, version }), HttpStatusCode.ServiceUnavailable,
+                "access_log_unavailable");
+            await ShouldFail(await client.Post($"{Reserve}/nominations/{id}/close", new { version }), HttpStatusCode.ServiceUnavailable, "access_log_unavailable");
+            (await fx.Sql<string>($"select status || ':' || readiness from develop.nomination where id = '{id}'")).ShouldBe("active:one_year");
+            (await Count($"develop.nomination where id = '{id}' and mentor_person_id is null")).ShouldBe(1);
+            (await Count($"develop.nomination_review where nomination_id = '{id}'")).ShouldBe(1);
+            (await Version(r.Hrbp, id)).ShouldBe(version);
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Idempotent_replay_rechecks_visibility_and_writes_the_access_log()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var hrbpPerson = await Staff(r);
+            var a = await Staff(r);
+            var key = await KeyPosition(r.W.Admin, r.Pos2.Id, r.W.Dept.Id);
+            var (hrbpUser, hrbp) = await Linked("hrbp", ScopeKind.Subtree, r.W.Dept.Id, hrbpPerson.Person);
+            await hrbp.EnsureAntiforgery();
+            async Task<HttpResponseMessage> Send(string url, object body, string idem)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body, options: ApiClient.Json) };
+                request.Headers.Add("Idempotency-Key", idem);
+                return await hrbp.Http.SendAsync(request);
+            }
+            var nominateKey = $"n{Guid.NewGuid():N}";
+            var reviewKey = $"r{Guid.NewGuid():N}";
+            var nominateBody = new { keyPositionId = key, personId = a.Person.Id, readiness = "one_year", justification = Justification };
+            var first = await hrbp.Read<JsonNode>(await Send($"{Reserve}/nominations", nominateBody, nominateKey));
+            var id = first["id"]!.GetValue<Guid>();
+            var reviewBody = new { readiness = "ready_now", version = first["version"]!.GetValue<uint>() };
+            (await Send($"{Reserve}/nominations/{id}/reviews", reviewBody, reviewKey)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // Повтор, поки видно: та сама відповідь і новий рядок reserve_view.
+            string ViewRows() => $"audit.access_log where entity_type = 'develop.nomination' and entity_id = '{id}' and action = 'reserve_view' and user_id = '{hrbpUser.Id}'";
+            var before = await Count(ViewRows());
+            var replay = await Send($"{Reserve}/nominations", nominateBody, nominateKey);
+            replay.Headers.Contains("Idempotency-Replayed").ShouldBeTrue();
+            (await Count(ViewRows())).ShouldBe(before + 1);
+            (await Send($"{Reserve}/nominations/{id}/reviews", reviewBody, reviewKey)).Headers.Contains("Idempotency-Replayed").ShouldBeTrue();
+            (await Count(ViewRows())).ShouldBe(before + 2);
+
+            // HRBP став наступником на цю посаду (видимість втрачено): повтор — 404 без збереженої картки й без журналу.
+            await Nominate(r.W.Admin, key, hrbpPerson.Person.Id);
+            var lost = await Send($"{Reserve}/nominations", nominateBody, nominateKey);
+            var text = await lost.Content.ReadAsStringAsync();
+            await ShouldFail(lost, HttpStatusCode.NotFound, "key_position_not_found");
+            text.ShouldNotContain("сильні результати");
+            await ShouldFail(await Send($"{Reserve}/nominations/{id}/reviews", reviewBody, reviewKey), HttpStatusCode.NotFound, "nomination_not_found");
+            (await Count(ViewRows())).ShouldBe(before + 2);
         }
         finally { await Cleanup(); }
     }

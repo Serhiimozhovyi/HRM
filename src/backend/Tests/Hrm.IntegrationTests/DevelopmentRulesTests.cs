@@ -903,5 +903,7 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
         public Task<IReadOnlyList<ImportRejectionFact>> ListImportRejections(CancellationToken ct = default) => inner.ListImportRejections(ct);
         public Task<IReadOnlyDictionary<Guid, string>> GetDepartmentNames(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default) => inner.GetDepartmentNames(departmentIds, ct);
         public Task<IReadOnlyDictionary<Guid, string>> GetPositionNames(IReadOnlyCollection<Guid> positionIds, CancellationToken ct = default) => inner.GetPositionNames(positionIds, ct);
+        public Task<IReadOnlyList<HeldPosition>> GetHeldPositions(IReadOnlyCollection<Guid> personIds, DateOnly today, bool includeFuture, CancellationToken ct = default) =>
+            inner.GetHeldPositions(personIds, today, includeFuture, ct);
     }
 }

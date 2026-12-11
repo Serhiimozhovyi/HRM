@@ -20,8 +20,8 @@ public class DevelopmentReserveTests
     private static DepartmentScope Scope(params Guid[] ids) => new(false, ids.ToHashSet(), false);
     private static readonly DepartmentScope All = new(true, new HashSet<Guid>(), false);
 
-    private static ReserveViewer Viewer(Guid? employee, DepartmentScope? manage, DepartmentScope? read, bool holdsKey = false) =>
-        new(employee, manage, read, holdsKey ? new HashSet<Guid> { Key } : new HashSet<Guid>());
+    private static ReserveViewer Viewer(Guid? employee, DepartmentScope? manage, DepartmentScope? read, bool holdsKey = false, bool nominatedToKey = false) =>
+        new(employee, manage, read, holdsKey ? new HashSet<Guid> { Key } : new HashSet<Guid>(), nominatedToKey ? new HashSet<Guid> { Key } : null);
 
     public static TheoryData<string, ReserveViewer, Guid, Guid, Guid, ReserveAccessLevel> Matrix() => new()
     {
@@ -31,6 +31,7 @@ public class DevelopmentReserveTests
         { "manage «все»", Viewer(Me, All, null), DeptA, Nominee, DeptC, ReserveAccessLevel.Manage },
         { "manage обіймає посаду", Viewer(Me, All, null, holdsKey: true), DeptA, Nominee, DeptC, ReserveAccessLevel.None },
         { "manage — власна номінація", Viewer(Me, All, null), DeptA, Me, DeptC, ReserveAccessLevel.None },
+        { "manage — сам номінований на цю посаду: чужі номінації теж приховано", Viewer(Me, All, null, nominatedToKey: true), DeptA, Nominee, DeptC, ReserveAccessLevel.None },
         { "manage без зв'язку з особою зберігає доступ", Viewer(null, Scope(DeptA), null), DeptA, Nominee, DeptC, ReserveAccessLevel.Manage },
         // Керівник: резервіст або ключова посада в області, лише зі зв'язком з особою.
         { "read, резервіст у команді", Viewer(Me, null, Scope(DeptC)), DeptA, Nominee, DeptC, ReserveAccessLevel.Read },
@@ -39,6 +40,7 @@ public class DevelopmentReserveTests
         { "read без зв'язку з особою — fail-closed", Viewer(null, null, Scope(DeptA)), DeptA, Nominee, DeptC, ReserveAccessLevel.None },
         { "read обіймає посаду", Viewer(Me, null, Scope(DeptA, DeptC), holdsKey: true), DeptA, Nominee, DeptC, ReserveAccessLevel.None },
         { "read — власна номінація", Viewer(Me, null, Scope(DeptA, DeptC)), DeptA, Me, DeptC, ReserveAccessLevel.None },
+        { "read — сам номінований на цю посаду", Viewer(Me, null, Scope(DeptA, DeptC), nominatedToKey: true), DeptA, Nominee, DeptC, ReserveAccessLevel.None },
         // Обидві ролі: ведення перемагає; без ведення в області — читання.
         { "обидві, ведення в області", Viewer(Me, Scope(DeptA), Scope(DeptC)), DeptA, Nominee, DeptC, ReserveAccessLevel.Manage },
         { "обидві, ведення поза областю", Viewer(Me, Scope(DeptB), Scope(DeptC)), DeptA, Nominee, DeptC, ReserveAccessLevel.Read },
@@ -61,6 +63,10 @@ public class DevelopmentReserveTests
         ReserveVisibility.KeyPosition(Viewer(null, All, null), Key, DeptA).ShouldBe(ReserveAccessLevel.Manage);
         // Керівник бачить картку посади лише своєї області (резервіст у команді — через список номінацій).
         ReserveVisibility.KeyPosition(Viewer(Me, null, Scope(DeptC)), Key, DeptA).ShouldBe(ReserveAccessLevel.None);
+        // HRBP, який сам резервіст на посаду: посада прихована цілком (ліміт, архів, версія не розкривають інших наступників).
+        ReserveVisibility.KeyPosition(Viewer(Me, All, null, nominatedToKey: true), Key, DeptA).ShouldBe(ReserveAccessLevel.None);
+        Viewer(Me, All, null, holdsKey: true, nominatedToKey: true).HiddenKeyPositionIds.ShouldBe([Key]);
+        Viewer(Me, All, null).HiddenKeyPositionIds.ShouldBeEmpty();
     }
 
     [Fact]
@@ -106,13 +112,11 @@ public class DevelopmentReserveTests
     [Fact]
     public void Auto_close_reasons()
     {
-        NominationRules.AutoCloseReason(true, Guid.NewGuid(), DeptB, Position, DeptA, false).ShouldBeNull();
-        NominationRules.AutoCloseReason(false, null, null, Position, DeptA, false).ShouldBe(NominationCloseReasons.EmploymentEnded);
-        NominationRules.AutoCloseReason(true, Position, DeptA, Position, DeptA, false).ShouldBe(NominationCloseReasons.Appointed);
-        // Та сама посада в іншому підрозділі — не призначення.
-        NominationRules.AutoCloseReason(true, Position, DeptB, Position, DeptA, false).ShouldBeNull();
-        NominationRules.AutoCloseReason(true, Position, DeptA, Position, DeptA, true).ShouldBe(NominationCloseReasons.KeyPositionArchived);
-        NominationRules.AutoCloseReason(false, Position, DeptA, Position, DeptA, false).ShouldBe(NominationCloseReasons.EmploymentEnded);
+        NominationRules.AutoCloseReason(true, false, false).ShouldBeNull();
+        NominationRules.AutoCloseReason(false, false, false).ShouldBe(NominationCloseReasons.EmploymentEnded);
+        NominationRules.AutoCloseReason(true, true, false).ShouldBe(NominationCloseReasons.Appointed);
+        NominationRules.AutoCloseReason(true, true, true).ShouldBe(NominationCloseReasons.KeyPositionArchived);
+        NominationRules.AutoCloseReason(false, true, false).ShouldBe(NominationCloseReasons.EmploymentEnded);
     }
 
     [Fact]
@@ -122,9 +126,12 @@ public class DevelopmentReserveTests
         n.Review(ReserveReadiness.ReadyNow, Today.AddDays(1), Today.AddMonths(6));
         n.Readiness.ShouldBe(ReserveReadiness.ReadyNow);
         n.LastReviewOn.ShouldBe(Today.AddDays(1));
+        n.SetMentor(Me, Me, DateTimeOffset.UtcNow);
+        n.MentorSetByUserId.ShouldBe(Me);
         n.Close(NominationCloseReasons.Appointed, DateTimeOffset.UtcNow);
         n.Status.ShouldBe(NominationStatuses.Appointed);
-        Should.Throw<AppException>(() => n.SetMentor(Me)).Code.ShouldBe("nomination_closed");
+        n.ClosedByUserId.ShouldBeNull("автоматичне закриття");
+        Should.Throw<AppException>(() => n.SetMentor(Me, Me, DateTimeOffset.UtcNow)).Code.ShouldBe("nomination_closed");
         Should.Throw<AppException>(() => n.Review(ReserveReadiness.OneYear, Today, Today.AddMonths(1))).Code.ShouldBe("nomination_closed");
         Should.Throw<AppException>(() => n.Close(NominationCloseReasons.ByHr, DateTimeOffset.UtcNow)).Code.ShouldBe("nomination_closed");
 
@@ -134,8 +141,14 @@ public class DevelopmentReserveTests
         removed.ClosedReason.ShouldBe(NominationCloseReasons.EmploymentEnded);
         removed.IntegrationEvents.ShouldBeEmpty();
 
+        var byHr = new Nomination(Guid.NewGuid(), Key, Nominee, DeptC, ReserveReadiness.OneYear, null, "v1:x", Me, DateTimeOffset.UtcNow, Today, Today.AddMonths(12));
+        byHr.Close(NominationCloseReasons.ByHr, DateTimeOffset.UtcNow, Me);
+        byHr.ClosedByUserId.ShouldBe(Me);
+
         var k = new KeyPosition(Position, DeptA, null, Me);
-        k.Archive();
-        Should.Throw<AppException>(() => k.Archive()).Code.ShouldBe("key_position_invalid");
+        k.Archive(Me, DateTimeOffset.UtcNow);
+        k.ArchivedByUserId.ShouldBe(Me);
+        k.ArchivedAt.ShouldNotBeNull();
+        Should.Throw<AppException>(() => k.Archive(Me, DateTimeOffset.UtcNow)).Code.ShouldBe("key_position_invalid");
     }
 }

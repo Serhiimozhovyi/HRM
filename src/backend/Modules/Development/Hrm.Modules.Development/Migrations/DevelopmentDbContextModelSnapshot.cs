@@ -595,6 +595,14 @@ namespace Hrm.Modules.Development.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid?>("ArchivedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archived_by_user_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1030,6 +1038,10 @@ namespace Hrm.Modules.Development.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at");
 
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
                     b.Property<string>("ClosedReason")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
@@ -1063,6 +1075,14 @@ namespace Hrm.Modules.Development.Migrations
                     b.Property<Guid?>("MentorPersonId")
                         .HasColumnType("uuid")
                         .HasColumnName("mentor_person_id");
+
+                    b.Property<DateTimeOffset?>("MentorSetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mentor_set_at");
+
+                    b.Property<Guid?>("MentorSetByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mentor_set_by_user_id");
 
                     b.Property<DateOnly>("NextReviewOn")
                         .HasColumnType("date")

@@ -28,8 +28,15 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<Nomination> Nominations => Set<Nomination>();
     public DbSet<NominationReview> NominationReviews => Set<NominationReview>();
 
-    /// <summary>Події тригерів — службові рядки з id (до десятків тисяч за прохід): у журнал змін не пишуться. Знімок і застосування — не <c>Entity</c>.</summary>
-    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not TriggerEvent;
+    /// <summary>
+    /// Не пишуться в <c>audit.change_log</c>: події тригерів — службові рядки з id (до десятків тисяч за прохід); кадровий резерв (ключові посади, номінації,
+    /// перегляди) — журнал змін читають ролі з <c>audit.read.all</c> без області й без виключення себе та своєї посади, і він зберігається без строку, тож
+    /// розкрив би, хто чий наступник (як <c>care.*</c> у Notifications). Слід змін резерву — власні поля модуля: <c>nominated_by_user_id</c>/<c>nominated_at</c>,
+    /// <c>nomination_review</c> (хто, коли, готовність), <c>mentor_set_by_user_id</c>/<c>mentor_set_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>,
+    /// <c>archived_by_user_id</c>/<c>archived_at</c>, <c>updated_by</c>/<c>updated_at</c>; лише id і дати, видаляються ретенцією резерву. Знімок і застосування — не <c>Entity</c>.
+    /// </summary>
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
+        entry.Entity is not (TriggerEvent or KeyPosition or Nomination or NominationReview);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>

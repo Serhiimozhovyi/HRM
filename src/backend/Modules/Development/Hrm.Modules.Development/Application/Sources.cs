@@ -116,7 +116,7 @@ internal sealed class DevelopmentActionSource(
     }
 
     /// <summary>
-    /// Перегляд резерву: ключові посади області <c>reserve.manage</c>, крім тих, які обіймає сам користувач; строк — найближчий <c>next_review_on</c> активних
+    /// Перегляд резерву: ключові посади області <c>reserve.manage</c>, крім тих, які обіймає сам користувач чи куди він сам номінований; строк — найближчий <c>next_review_on</c> активних
     /// номінацій, крім власної номінації користувача; дія з'являється за <c>development.reserve.review-notice-days</c> (14) днів до строку.
     /// </summary>
     private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ReserveReviews(DateOnly today, int max, CancellationToken ct)
@@ -133,8 +133,8 @@ internal sealed class DevelopmentActionSource(
             q = q.Where(x => ids.Contains(x.DepartmentId));
         }
         if (v.EmployeeId is { } me) q = q.Where(x => x.PersonId != me);
-        var held = v.HeldKeyPositionIds.ToList();
-        if (held.Count > 0) q = q.Where(x => !held.Contains(x.Id));
+        var hidden = v.HiddenKeyPositionIds.ToList();
+        if (hidden.Count > 0) q = q.Where(x => !hidden.Contains(x.Id));
         var due = await q.GroupBy(x => new { x.Id, x.DepartmentId, x.PositionId }).Select(g => new { g.Key.Id, g.Key.DepartmentId, g.Key.PositionId, Due = g.Min(x => x.NextReviewOn) })
             .Where(x => x.Due <= edge).ToListAsync(ct);
         if (due.Count == 0) return ([], 0, 0);

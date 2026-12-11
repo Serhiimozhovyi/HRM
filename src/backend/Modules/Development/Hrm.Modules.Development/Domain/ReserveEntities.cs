@@ -79,10 +79,17 @@ public enum ReserveAccessLevel
 
 /// <summary>
 /// Хто дивиться: особа (<see cref="EmployeeId"/>; null — немає зв'язку з особою, Q-33), області <c>development.reserve.manage</c> і
-/// <c>development.reserve.read</c> (null — дозволу немає) і ключові посади, які глядач обіймає (<see cref="HeldKeyPositionIds"/>).
+/// <c>development.reserve.read</c> (null — дозволу немає), ключові посади, які глядач обіймає (<see cref="HeldKeyPositionIds"/>), і ключові посади, на які
+/// глядач сам має активну номінацію (<see cref="NominatedKeyPositionIds"/>). Обидва набори приховують посаду цілком (<see cref="HiddenKeyPositionIds"/>): інакше
+/// резервіст-HRBP дізнався б з ліміту, архіву чи версії посади про інших наступників і про власну номінацію.
 /// </summary>
-public sealed record ReserveViewer(Guid? EmployeeId, DepartmentScope? Manage, DepartmentScope? Read, IReadOnlySet<Guid> HeldKeyPositionIds)
+public sealed record ReserveViewer(Guid? EmployeeId, DepartmentScope? Manage, DepartmentScope? Read, IReadOnlySet<Guid> HeldKeyPositionIds,
+    IReadOnlySet<Guid>? NominatedKeyPositionIds = null)
 {
+    /// <summary>Посади, яких глядач не бачить ніде (списки, картки, лічильники, вхідні, зміни): обіймає або сам номінований.</summary>
+    public IReadOnlySet<Guid> HiddenKeyPositionIds { get; } =
+        NominatedKeyPositionIds is { Count: > 0 } n ? HeldKeyPositionIds.Union(n).ToHashSet() : HeldKeyPositionIds;
+
     /// <summary>Читання за <c>reserve.read</c> — лише зі зв'язком з особою (fail-closed): без неї неможливо виключити себе й свої посади.</summary>
     public bool CanRead => Read is not null && EmployeeId is not null;
 
@@ -98,20 +105,20 @@ public static class ReserveVisibility
     /// <summary>Ключова посада: ведення — область <c>reserve.manage</c> за підрозділом посади; читання — область <c>reserve.read</c> (зі зв'язком з особою).</summary>
     public static ReserveAccessLevel KeyPosition(ReserveViewer v, Guid keyPositionId, Guid keyPositionDepartmentId)
     {
-        if (v.HeldKeyPositionIds.Contains(keyPositionId)) return ReserveAccessLevel.None;
+        if (v.HiddenKeyPositionIds.Contains(keyPositionId)) return ReserveAccessLevel.None;
         if (v.Manage is { } m && m.Allows(keyPositionDepartmentId)) return ReserveAccessLevel.Manage;
         if (v.CanRead && v.Read!.Allows(keyPositionDepartmentId)) return ReserveAccessLevel.Read;
         return ReserveAccessLevel.None;
     }
 
     /// <summary>
-    /// Номінація: власна (резервіст — глядач) і на посаду, яку обіймає глядач, — ні для кого. Ведення — область <c>reserve.manage</c> за підрозділом
+    /// Номінація: власна (резервіст — глядач), на посаду, яку обіймає глядач, і на посаду, куди номінований сам глядач, — ні для кого. Ведення — область <c>reserve.manage</c> за підрозділом
     /// ключової посади. Читання (керівник) — резервіст або ключова посада в області <c>reserve.read</c>, лише зі зв'язком з особою.
     /// </summary>
     public static ReserveAccessLevel Nomination(ReserveViewer v, Guid keyPositionId, Guid keyPositionDepartmentId, Guid nomineePersonId, Guid nomineeDepartmentId)
     {
         if (v.EmployeeId is { } me && me == nomineePersonId) return ReserveAccessLevel.None;
-        if (v.HeldKeyPositionIds.Contains(keyPositionId)) return ReserveAccessLevel.None;
+        if (v.HiddenKeyPositionIds.Contains(keyPositionId)) return ReserveAccessLevel.None;
         if (v.Manage is { } m && m.Allows(keyPositionDepartmentId)) return ReserveAccessLevel.Manage;
         if (v.CanRead && (v.Read!.Allows(nomineeDepartmentId) || v.Read.Allows(keyPositionDepartmentId))) return ReserveAccessLevel.Read;
         return ReserveAccessLevel.None;
@@ -137,14 +144,15 @@ public static class NominationRules
     public static bool LimitReached(int activeSuccessors, int max) => activeSuccessors >= max;
 
     /// <summary>
-    /// Автозакриття (<c>development-daily</c>): відносини закінчились → <c>employment_ended</c>; основне місце (знімок) збіглося з ключовою посадою →
-    /// <c>appointed</c>; посаду архівовано → <c>key_position_archived</c>; інакше null.
+    /// Автозакриття (<c>development-daily</c>): відносини закінчились → <c>employment_ended</c>; особа обіймає ключову посаду (знімок основного місця або
+    /// чинні відносини Org, зокрема сумісництво, — <paramref name="holdsKeyPosition"/>) → <c>appointed</c>; посаду архівовано → <c>key_position_archived</c>;
+    /// інакше null.
     /// </summary>
-    public static string? AutoCloseReason(bool employmentActive, Guid? seenPositionId, Guid? seenDepartmentId, Guid keyPositionId, Guid keyDepartmentId, bool keyPositionArchived)
+    public static string? AutoCloseReason(bool employmentActive, bool holdsKeyPosition, bool keyPositionArchived)
     {
         if (keyPositionArchived) return NominationCloseReasons.KeyPositionArchived;
         if (!employmentActive) return NominationCloseReasons.EmploymentEnded;
-        if (seenPositionId == keyPositionId && seenDepartmentId == keyDepartmentId) return NominationCloseReasons.Appointed;
+        if (holdsKeyPosition) return NominationCloseReasons.Appointed;
         return null;
     }
 
@@ -164,6 +172,11 @@ public sealed class KeyPosition : Entity
     public string? Note { get; private set; }
     public Guid CreatedByUserId { get; private set; }
 
+    /// <summary>Хто й коли архівував (власний слід змін резерву: у <c>audit.change_log</c> резерв не пишеться).</summary>
+    public Guid? ArchivedByUserId { get; private set; }
+
+    public DateTimeOffset? ArchivedAt { get; private set; }
+
     private KeyPosition() { }
 
     public KeyPosition(Guid positionId, Guid departmentId, string? note, Guid by)
@@ -176,10 +189,12 @@ public sealed class KeyPosition : Entity
 
     public bool IsActive => Status == KeyPositionStatuses.Active;
 
-    public void Archive()
+    public void Archive(Guid by, DateTimeOffset now)
     {
         if (!IsActive) throw new AppException("key_position_invalid", "Ключову посаду вже архівовано.");
         Status = KeyPositionStatuses.Archived;
+        ArchivedByUserId = by;
+        ArchivedAt = now;
     }
 }
 
@@ -211,6 +226,14 @@ public sealed class Nomination : Entity
     public DateOnly NextReviewOn { get; private set; }
     public DateTimeOffset? ClosedAt { get; private set; }
 
+    /// <summary>Хто закрив; null — автоматично (<c>development-daily</c>, архів посади — той, хто архівував). Власний слід змін резерву замість <c>audit.change_log</c>.</summary>
+    public Guid? ClosedByUserId { get; private set; }
+
+    /// <summary>Хто й коли востаннє змінив наставника (власний слід змін; null — не змінювали після номінації або стерто ретенцією чи звільненням).</summary>
+    public Guid? MentorSetByUserId { get; private set; }
+
+    public DateTimeOffset? MentorSetAt { get; private set; }
+
     private Nomination() { }
 
     public Nomination(Guid id, Guid keyPositionId, Guid personId, Guid departmentId, string readiness, Guid? mentorPersonId, string protectedJustification, Guid by,
@@ -236,10 +259,12 @@ public sealed class Nomination : Entity
         if (!IsActive) throw new AppException("nomination_closed", "Номінацію закрито.", 409);
     }
 
-    public void SetMentor(Guid? mentorPersonId)
+    public void SetMentor(Guid? mentorPersonId, Guid by, DateTimeOffset now)
     {
         EnsureActive();
         MentorPersonId = mentorPersonId;
+        MentorSetByUserId = by;
+        MentorSetAt = now;
     }
 
     public void Review(string readiness, DateOnly today, DateOnly nextReviewOn)
@@ -251,18 +276,19 @@ public sealed class Nomination : Entity
     }
 
     /// <summary>Закриття: <c>appointed</c> — статус «призначено», решта причин — «вилучено».</summary>
-    public void Close(string reason, DateTimeOffset now, string protectedComment = "")
+    public void Close(string reason, DateTimeOffset now, Guid? by = null, string protectedComment = "")
     {
         EnsureActive();
         Status = reason == NominationCloseReasons.Appointed ? NominationStatuses.Appointed : NominationStatuses.Removed;
         ClosedReason = reason;
         ClosedAt = now;
+        ClosedByUserId = by;
         CloseComment = protectedComment;
     }
 
     public void SetDepartment(Guid departmentId) => DepartmentId = departmentId;
 
-    /// <summary>Ретенція: наставник звільнився понад строк — запис про наставника стирається.</summary>
+    /// <summary>Наставник звільнився (<c>development-daily</c>) або ретенція — запис про наставника стирається.</summary>
     public void ForgetMentor() => MentorPersonId = null;
 }
 

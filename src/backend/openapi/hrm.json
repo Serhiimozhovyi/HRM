@@ -10352,7 +10352,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Посада має штатну одиницю в підрозділі. Коди: department_not_found (404); key_position_invalid (422, зокрема посада, яку обіймає автор); key_position_exists (409, з keyPositionId).",
+        "description": "Посада має штатну одиницю в підрозділі. Коди: department_not_found (404); key_position_invalid (422, зокрема посада, яку обіймає автор); key_position_exists (409, з keyPositionId; без нього — посада, прихована від користувача). Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).",
         "operationId": "createReserveKeyPosition",
         "requestBody": {
           "content": {
@@ -10383,7 +10383,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Картка з наступниками (рядок журналу доступу reserve_list до відповіді). Коди: key_position_not_found (404), access_log_unavailable (503). Чужа область, власна номінація, номінація на посаду, яку обіймає користувач, і відсутній об'єкт — однаковий 404.",
+        "description": "Картка з наступниками (рядок журналу доступу reserve_list до відповіді). Коди: key_position_not_found (404), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
         "operationId": "getReserveKeyPosition",
         "parameters": [
           {
@@ -10415,7 +10415,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Активні номінації закриваються (key_position_archived). Коди: key_position_not_found (404), key_position_invalid (422, уже в архіві), concurrency (409).",
+        "description": "Активні номінації закриваються (key_position_archived). Коди: key_position_not_found (404), key_position_invalid (422, уже в архіві), concurrency (409). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
         "operationId": "archiveReserveKeyPosition",
         "parameters": [
           {
@@ -10513,7 +10513,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Без подій і повідомлень. Коди: key_position_not_found, person_not_found (404); reserve_person_invalid, reserve_mentor_invalid, readiness_invalid, justification_required, reserve_successors_limit (422); nomination_exists (409, з nominationId), concurrency (409).",
+        "description": "Без подій і повідомлень. Коди: key_position_not_found, person_not_found (404); reserve_person_invalid, reserve_mentor_invalid, readiness_invalid, justification_required, reserve_successors_limit (422); nomination_exists (409, з nominationId), concurrency (409). Рядок reserve_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).",
         "operationId": "createReserveNomination",
         "requestBody": {
           "content": {
@@ -10544,7 +10544,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Картка (рядок журналу доступу reserve_view до відповіді). justification, closeComment, reviews, mentor — лише для reserve.manage. Коди: nomination_not_found (404), access_log_unavailable (503). Чужа область, власна номінація, номінація на посаду, яку обіймає користувач, і відсутній об'єкт — однаковий 404.",
+        "description": "Картка (рядок журналу доступу reserve_view до відповіді). justification, closeComment, reviews, mentor — лише для reserve.manage. Коди: nomination_not_found (404), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
         "operationId": "getReserveNomination",
         "parameters": [
           {
@@ -10576,7 +10576,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Наставник — запис для HR: йому нічого не надсилається. mentorPersonId null — прибрати. Коди: nomination_not_found (404), reserve_mentor_invalid (422), nomination_closed, concurrency (409).",
+        "description": "Наставник — запис для HR: йому нічого не надсилається. mentorPersonId null — прибрати; version обов'язкова. Рядок reserve_view — до збереження. Коди: nomination_not_found (404), reserve_mentor_invalid, version_required (422), nomination_closed, concurrency (409), access_log_unavailable (503, нічого не збережено). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
         "operationId": "setReserveNominationMentor",
         "parameters": [
           {
@@ -10618,7 +10618,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Нова готовність, коментар (шифр), наступний перегляд (за замовчуванням +review-months). Коди: nomination_not_found (404); readiness_invalid, comment_invalid, next_review_invalid (422); nomination_closed, concurrency (409).",
+        "description": "Нова готовність, коментар (шифр), наступний перегляд (за замовчуванням +review-months); version обов'язкова. Рядок reserve_view — до збереження. Коди: nomination_not_found (404); readiness_invalid, comment_invalid, next_review_invalid, version_required (422); nomination_closed, concurrency (409); access_log_unavailable (503, нічого не збережено). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).",
         "operationId": "reviewReserveNomination",
         "parameters": [
           {
@@ -10660,7 +10660,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Закриття вручну (by_hr), коментар необов'язковий (шифр). Коди: nomination_not_found (404), comment_invalid (422), nomination_closed, concurrency (409).",
+        "description": "Закриття вручну (by_hr), коментар необов'язковий (шифр). Рядок reserve_view — до збереження. Коди: nomination_not_found (404), comment_invalid (422), nomination_closed, concurrency (409), access_log_unavailable (503, нічого не збережено). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
         "operationId": "closeReserveNomination",
         "parameters": [
           {
