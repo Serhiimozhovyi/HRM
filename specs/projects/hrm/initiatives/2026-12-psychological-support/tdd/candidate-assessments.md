@@ -368,6 +368,10 @@ public interface IPsychAssessmentStatusSource
   ізольований рівно один дозвіл — `recruiting.psych-conclusion.read`.
 - `hr_admin` має `recruiting.application.move`, але не має дозволу на висновок: заявку з переданою карткою він на
   `offer`/`hired` не переведе (403 `psych_conclusion_permission_required`), інші переходи — як раніше.
+- Під час призначення ролі `recruiting.psych-conclusion.read` не входить у перевірку «права ролі — підмножина прав
+  виконавця» (позначка `Permission.GrantedWithRole`, лише цей дозвіл; див. «Зміни після рев'ю PR 2», п. 1). Наслідок:
+  адміністратор доступу (`hr_admin`), сам не маючи права на висновок, фактично вирішує, хто його бачить, — призначаючи
+  `recruiter` чи `hiring_manager` (Q-195).
 
 Порядок перевірок психологічних ендпоінтів той самий: дозвіл (403) → тогл (404) → доступність (503) → `PsychGate` і
 область (404).
@@ -783,3 +787,38 @@ DTO: `PsychAssessmentQueueItemDto`, `PsychAssessmentDto`, `PsychAssessmentListIt
 Помилки PR 2: 403 `psych_conclusion_permission_required`; 404 `application_not_found`, `not_found`; 409 `psych_conclusion_changed`; 422
 `psych_responsibility_required`, `psych_conclusion_not_conditional`, `validation`; 503 `psych_status_unavailable`; у масовій дії —
 `items[].code` `psych_single_move_required`, `psych_status_unavailable`.
+
+## Зміни після рев'ю PR 2
+
+2026-12-11, рев'ю коду PR 2. Внесено в код і тести (`AccessTests`, `PsychConclusionTests`, `PlatformTests`, архітектурні):
+
+1. **Виняток із перевірки «підмножини» — лише явний.** Відхилення PR 2 № 13 звільняло від перевірки всі ізольовані дозволи ролі,
+   зокрема `psych.*`. Тепер — лише дозволи з позначкою `Permission.GrantedWithRole`; її ставить тільки Recruiting для
+   `recruiting.psych-conclusion.read` (архітектурний тест `PsychologyRules`: позначка рівно в цього дозволу). Роль, яку видає
+   адміністратор, але з ізольованим `psych.*`, як і раніше дає 403 `role_exceeds_permissions` (тест на тимчасовій ролі з
+   `psych.workspace`, роль видаляється у `finally`); `hr_admin` призначає `recruiter`. Наслідок записано в «Права й ролі» і в Q-195:
+   `hr_admin` фактично керує доступом до висновку через призначення `recruiter` і `hiring_manager` (для `hiring_manager` — коли має
+   решту його дозволів).
+2. **AI ↛ прийняття й переміщення.** У `DependencyRules` до заборонених цілей IL-графа від `Application.Ai` додано конструктори
+   `AcceptPsychConclusionResponsibilityCommand` і `MoveApplicationCommand`. Зараз їх створюють лише ендпоінти Recruiting; AI-шляхів
+   немає.
+3. **Журнал перед відмовою.** 422 `psych_conclusion_not_conditional` і 409 `psych_conclusion_changed` розкривають висновок чи
+   редакцію картки, тому перед відмовою рядок `view_status` (id картки) зберігається окремим комітом через `PsychAccessLogger.Write`
+   (fail-closed: збій журналу — 503 замість відмови). Так само для 409 після вичерпаних повторів конфлікту `xmin`. Тест: рядок є після
+   422 і після 409.
+4. **Збої в `AcceptResponsibility`.** Інфраструктурні винятки класифікує той самий `Infrastructure(ex)`, що й читання (503
+   `psych_status_unavailable`). Відповідь будується після коміту (рекомендації розшифровуються лише після збереженого журналу), але
+   збій побудови (тогл, розшифрування) вже не перетворює збережене прийняття на 500 чи 503: порт віддає стан `unavailable`, а
+   повтор тієї самої редакції нічого не змінює.
+5. **Споживачі порту.** `PsychConclusionPortRules` враховує також параметри й типи результату методів (зокрема лямбд), локальні
+   змінні, виклики членів порту в IL (`DependencyRules.Callees`), generic-виклики з портом в аргументі типу (`GetService<T>`) і
+   `typeof` порту (`ldtoken`). Аналіз перевірено на зразках у тесті. Реєстрація реалізації в DI (`PsychologyModule`) — дозволений виняток.
+6. **Стан тестів.** Тимчасовий грант `access.role.write` ролі `it_admin` знімається у `finally`, якщо його не було до тесту; тогли
+   посеред тесту — `WithToggle` з відновленням значення до тесту у `finally` (`DisposeAsync` лишається страховкою).
+7. **Тест повторів outbox — причина нестабільності.** Тест порівнював `next_attempt_at` з `now()` після пачки. Наше повідомлення
+   перше в пачці й отримує затримку 20 с від моменту своєї позначки, але далі в тій самій пачці (до 100 повідомлень) доставляються
+   події, які лишили попередні тести, і це може тривати понад 10 с (у падінні тест тривав 15 с), тож «`now()` + 10 с» уже
+   перевищувало збережений час. Фонового диспетчера в тестовому хості немає (усі класи — в одній колекції, послідовно). Тепер
+   межі рахуються від годинника до й після пачки: `next_attempt_at` ∈ [до + 20 с; після + 20 с] — перевірка точніша й не
+   залежить від тривалості доставки.
+
