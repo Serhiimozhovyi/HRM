@@ -30,7 +30,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [`2026-12-manager-cabinet`](initiatives/2026-12-manager-cabinet/brd.md) · [прототип](initiatives/2026-12-manager-cabinet/assets/mockup/index.html) | Кабінет керівника з питань HR | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-manager-cabinet/tdd/manager-home.md), [TDD зрізу 2](initiatives/2026-12-manager-cabinet/tdd/manager-team-absences.md), [TDD зрізу 3](initiatives/2026-12-manager-cabinet/tdd/manager-requests.md) | BRD draft, TDD in-dev |
 | [`2026-12-people-development`](initiatives/2026-12-people-development/brd.md) · [прототип](initiatives/2026-12-people-development/assets/mockup/index.html) | Кабінет навчання, автопризначення курсів, нагадування, наступники | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-people-development/tdd/learning-assignments.md) | BRD draft, TDD in-dev |
 | [`2026-12-psychological-support`](initiatives/2026-12-psychological-support/brd.md) · [прототип](initiatives/2026-12-psychological-support/assets/mockup/index.html) | Модулі «Психолог» і «Користувач» | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-psychological-support/tdd/psych-consultations.md) | BRD draft, TDD in-dev |
-| [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) · [прототип](initiatives/2026-12-veterans-agent/assets/mockup/index.html) | AI-агент новин для військовослужбовців і ветеранів | BRD, прототип | draft |
+| [`2026-12-veterans-agent`](initiatives/2026-12-veterans-agent/brd.md) · [прототип](initiatives/2026-12-veterans-agent/assets/mockup/index.html) | AI-агент новин для військовослужбовців і ветеранів; супровід ветеранів | BRD, прототип, [TDD зрізу 1](initiatives/2026-12-veterans-agent/tdd/veterans-support.md) | BRD draft, TDD in-dev |
 | [`2026-12-platform-architecture`](initiatives/2026-12-platform-architecture/rfc.md) | Архітектура Talent OS: контекст, модулі, дані, інтеграції, безпека; каркас рішення | RFC, [TDD каркаса](initiatives/2026-12-platform-architecture/tdd/platform-skeleton.md) | RFC closed, TDD in-dev |
 
 ## Рішення (ADR)
@@ -56,6 +56,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0017](adr/0017-military-records-in-hradmin.md) | Військовий облік — дані HR Admin з окремим портом імпорту, а не копія Org; юридичний замок тогла | accepted |
 | [0018](adr/0018-lms-port-in-development.md) | Порт ILmsGateway у модулі Development: HRM володіє призначенням, LMS — курсом і проходженням; ручний адаптер — імпорт і експорт записів | accepted |
 | [0019](adr/0019-platform-idempotency-keys.md) | Ідемпотентність POST через `Idempotency-Key`: платформна таблиця й фільтр ендпоінта, відповідь зберігається зашифрованою | proposed |
+| [0020](adr/0020-military-service-feed-for-veterans.md) | Veterans дізнається про мобілізацію й демобілізацію з HR Admin лише вузьким запитом `IMilitaryServiceFeed` для одного споживача, без статусу в подіях | accepted |
 
 ## Рішення з безпеки (SDR)
 
