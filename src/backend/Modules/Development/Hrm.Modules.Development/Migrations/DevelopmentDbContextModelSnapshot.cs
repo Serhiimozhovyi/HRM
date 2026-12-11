@@ -588,6 +588,72 @@ namespace Hrm.Modules.Development.Migrations
                     b.ToTable("course", "develop");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.KeyPosition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("position_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_key_position");
+
+                    b.HasIndex("DepartmentId", "Status")
+                        .HasDatabaseName("ix_key_position_department_id_status");
+
+                    b.HasIndex("PositionId", "DepartmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_key_position_position_id_department_id")
+                        .HasFilter("status = 'active'");
+
+                    b.ToTable("key_position", "develop");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Development.Domain.LearnerLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -946,6 +1012,185 @@ namespace Hrm.Modules.Development.Migrations
                         .HasDatabaseName("ix_lms_exchange_started_at");
 
                     b.ToTable("lms_exchange", "develop");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.Nomination", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CloseComment")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("close_comment");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("closed_reason");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("Justification")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("justification");
+
+                    b.Property<Guid>("KeyPositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("key_position_id");
+
+                    b.Property<DateOnly>("LastReviewOn")
+                        .HasColumnType("date")
+                        .HasColumnName("last_review_on");
+
+                    b.Property<Guid?>("MentorPersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mentor_person_id");
+
+                    b.Property<DateOnly>("NextReviewOn")
+                        .HasColumnType("date")
+                        .HasColumnName("next_review_on");
+
+                    b.Property<DateTimeOffset>("NominatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("nominated_at");
+
+                    b.Property<Guid>("NominatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("nominated_by_user_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<string>("Readiness")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("readiness");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_nomination");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_nomination_person_id");
+
+                    b.HasIndex("DepartmentId", "Status")
+                        .HasDatabaseName("ix_nomination_department_id_status");
+
+                    b.HasIndex("KeyPositionId", "PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_nomination_key_position_id_person_id")
+                        .HasFilter("status = 'active'");
+
+                    b.HasIndex("Status", "NextReviewOn")
+                        .HasDatabaseName("ix_nomination_status_next_review_on");
+
+                    b.ToTable("nomination", "develop");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.NominationReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("by_user_id");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("NominationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<string>("Readiness")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("readiness");
+
+                    b.Property<DateOnly>("ReviewedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("reviewed_on");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_nomination_review");
+
+                    b.HasIndex("NominationId")
+                        .HasDatabaseName("ix_nomination_review_nomination_id");
+
+                    b.ToTable("nomination_review", "develop");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Development.Domain.PlacementSeenRow", b =>
@@ -1607,6 +1852,26 @@ namespace Hrm.Modules.Development.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_completion_course_course_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.Nomination", b =>
+                {
+                    b.HasOne("Hrm.Modules.Development.Domain.KeyPosition", null)
+                        .WithMany()
+                        .HasForeignKey("KeyPositionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_nomination_key_position_key_position_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.NominationReview", b =>
+                {
+                    b.HasOne("Hrm.Modules.Development.Domain.Nomination", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_nomination_review_nomination_nomination_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Development.Domain.ProgramCourse", b =>

@@ -24,6 +24,9 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<TriggerEvent> TriggerEvents => Set<TriggerEvent>();
     public DbSet<RuleApplication> RuleApplications => Set<RuleApplication>();
     public DbSet<TriggerRerunRequest> TriggerRerunRequests => Set<TriggerRerunRequest>();
+    public DbSet<KeyPosition> KeyPositions => Set<KeyPosition>();
+    public DbSet<Nomination> Nominations => Set<Nomination>();
+    public DbSet<NominationReview> NominationReviews => Set<NominationReview>();
 
     /// <summary>Події тригерів — службові рядки з id (до десятків тисяч за прохід): у журнал змін не пишуться. Знімок і застосування — не <c>Entity</c>.</summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not TriggerEvent;
@@ -209,6 +212,34 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.ToTable("trigger_rerun_request");
             b.HasKey(x => x.Key);
             b.Property(x => x.Key).HasMaxLength(32);
+        });
+        modelBuilder.Entity<KeyPosition>(b =>
+        {
+            b.ToTable("key_position");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Note).HasMaxLength(500);
+            b.HasIndex(x => new { x.PositionId, x.DepartmentId }).IsUnique().HasFilter("status = 'active'");
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+        });
+        modelBuilder.Entity<Nomination>(b =>
+        {
+            b.ToTable("nomination");
+            b.Property(x => x.Readiness).HasMaxLength(16);
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.ClosedReason).HasMaxLength(32);
+            b.HasOne<KeyPosition>().WithMany().HasForeignKey(x => x.KeyPositionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.KeyPositionId, x.PersonId }).IsUnique().HasFilter("status = 'active'");
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+            b.HasIndex(x => new { x.Status, x.NextReviewOn });
+            b.HasIndex(x => x.PersonId);
+        });
+        modelBuilder.Entity<NominationReview>(b =>
+        {
+            b.ToTable("nomination_review");
+            b.Property(x => x.Readiness).HasMaxLength(16);
+            b.HasOne<Nomination>().WithMany().HasForeignKey(x => x.NominationId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.NominationId);
         });
     }
 }

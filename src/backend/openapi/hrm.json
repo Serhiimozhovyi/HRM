@@ -10273,6 +10273,436 @@
         }
       }
     },
+    "/api/v1/development/reserve/summary": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Лічильники резерву області (без своїх посад і себе). Без зв'язку з особою для reserve.read — нулі. Коди: department_not_found (404).",
+        "operationId": "getReserveSummary",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/key-positions": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Активні ключові посади області без тих, які обіймає користувач; coverage — none, not_ready, ready. Коди: department_not_found (404), validation (422).",
+        "operationId": "listReserveKeyPositions",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "coverage",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveKeyPositionPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Посада має штатну одиницю в підрозділі. Коди: department_not_found (404); key_position_invalid (422, зокрема посада, яку обіймає автор); key_position_exists (409, з keyPositionId).",
+        "operationId": "createReserveKeyPosition",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveKeyPositionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveKeyPositionDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/key-positions/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Картка з наступниками (рядок журналу доступу reserve_list до відповіді). Коди: key_position_not_found (404), access_log_unavailable (503). Чужа область, власна номінація, номінація на посаду, яку обіймає користувач, і відсутній об'єкт — однаковий 404.",
+        "operationId": "getReserveKeyPosition",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveKeyPositionDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/key-positions/{id}/archive": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Активні номінації закриваються (key_position_archived). Коди: key_position_not_found (404), key_position_invalid (422, уже в архіві), concurrency (409).",
+        "operationId": "archiveReserveKeyPosition",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveKeyPositionDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/nominations": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Активні номінації: для reserve.manage — ключова посада в області; для reserve.read — резервіст або ключова посада в області (лише зі зв'язком з особою). Без обґрунтування й переглядів. reviewDue — перегляд протягом review-notice-days. Рядки сторінки — у журнал доступу (reserve_list). Коди: department_not_found (404), readiness_invalid (422), access_log_unavailable (503).",
+        "operationId": "listReserveNominations",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "readiness",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewDue",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveNominationPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Без подій і повідомлень. Коди: key_position_not_found, person_not_found (404); reserve_person_invalid, reserve_mentor_invalid, readiness_invalid, justification_required, reserve_successors_limit (422); nomination_exists (409, з nominationId), concurrency (409).",
+        "operationId": "createReserveNomination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveNominationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/nominations/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Картка (рядок журналу доступу reserve_view до відповіді). justification, closeComment, reviews, mentor — лише для reserve.manage. Коди: nomination_not_found (404), access_log_unavailable (503). Чужа область, власна номінація, номінація на посаду, яку обіймає користувач, і відсутній об'єкт — однаковий 404.",
+        "operationId": "getReserveNomination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/nominations/{id}/mentor": {
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Наставник — запис для HR: йому нічого не надсилається. mentorPersonId null — прибрати. Коди: nomination_not_found (404), reserve_mentor_invalid (422), nomination_closed, concurrency (409).",
+        "operationId": "setReserveNominationMentor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveMentorBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/nominations/{id}/reviews": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Нова готовність, коментар (шифр), наступний перегляд (за замовчуванням +review-months). Коди: nomination_not_found (404); readiness_invalid, comment_invalid, next_review_invalid (422); nomination_closed, concurrency (409).",
+        "operationId": "reviewReserveNomination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/nominations/{id}/close": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Закриття вручну (by_hr), коментар необов'язковий (шифр). Коди: nomination_not_found (404), comment_invalid (422), nomination_closed, concurrency (409).",
+        "operationId": "closeReserveNomination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReserveCloseBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/lms/import": {
       "post": {
         "tags": [
@@ -29532,6 +29962,810 @@
           "slotId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ReserveCloseBody": {
+        "required": [
+          "comment",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "ReserveIdpDto": {
+        "required": [
+          "done",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ReserveKeyPositionBody": {
+        "required": [
+          "positionId",
+          "departmentId",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "positionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "departmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ReserveKeyPositionDetailDto": {
+        "required": [
+          "id",
+          "positionId",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "status",
+          "note",
+          "successors",
+          "readyNow",
+          "bestReadiness",
+          "coverage",
+          "nextReviewOn",
+          "canManage",
+          "createdAt",
+          "version",
+          "holders",
+          "successorList"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "successors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "bestReadiness": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservePersonDto"
+            }
+          },
+          "successorList": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveSuccessorDto"
+            }
+          }
+        }
+      },
+      "ReserveKeyPositionDto": {
+        "required": [
+          "id",
+          "positionId",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "status",
+          "note",
+          "successors",
+          "readyNow",
+          "bestReadiness",
+          "coverage",
+          "nextReviewOn",
+          "canManage",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "successors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "bestReadiness": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "ReserveKeyPositionPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveKeyPositionDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ReserveLearningDto": {
+        "required": [
+          "completedYear",
+          "overdue"
+        ],
+        "type": "object",
+        "properties": {
+          "completedYear": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ReserveMentorBody": {
+        "required": [
+          "mentorPersonId",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "mentorPersonId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "ReserveNominationBody": {
+        "required": [
+          "keyPositionId",
+          "personId",
+          "readiness",
+          "justification",
+          "mentorPersonId"
+        ],
+        "type": "object",
+        "properties": {
+          "keyPositionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "readiness": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "justification": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mentorPersonId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ReserveNominationDto": {
+        "required": [
+          "id",
+          "keyPositionId",
+          "positionName",
+          "keyPositionDepartmentId",
+          "keyPositionDepartmentName",
+          "person",
+          "readiness",
+          "mentor",
+          "source",
+          "status",
+          "closedReason",
+          "nominatedAt",
+          "lastReviewOn",
+          "nextReviewOn",
+          "reviewOverdue",
+          "closedAt",
+          "learning",
+          "idp",
+          "canManage",
+          "justification",
+          "closeComment",
+          "reviews",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keyPositionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "keyPositionDepartmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keyPositionDepartmentName": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/ReservePersonDto"
+          },
+          "readiness": {
+            "type": "string"
+          },
+          "mentor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReservePersonDto"
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "closedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nominatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastReviewOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "nextReviewOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "reviewOverdue": {
+            "type": "boolean"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "learning": {
+            "$ref": "#/components/schemas/ReserveLearningDto"
+          },
+          "idp": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReserveIdpDto"
+              }
+            ]
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "justification": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closeComment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviews": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReserveNominationReviewDto"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "ReserveNominationPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveNominationDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ReserveNominationReviewDto": {
+        "required": [
+          "id",
+          "reviewedOn",
+          "readiness",
+          "comment",
+          "byUserName",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "readiness": {
+            "type": "string"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReservePersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "positionName",
+          "departmentName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ReserveReviewBody": {
+        "required": [
+          "readiness",
+          "comment",
+          "nextReviewOn",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "readiness": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "ReserveSuccessorDto": {
+        "required": [
+          "nominationId",
+          "person",
+          "readiness",
+          "mentor",
+          "learning",
+          "idp",
+          "lastReviewOn",
+          "nextReviewOn",
+          "reviewOverdue"
+        ],
+        "type": "object",
+        "properties": {
+          "nominationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "$ref": "#/components/schemas/ReservePersonDto"
+          },
+          "readiness": {
+            "type": "string"
+          },
+          "mentor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReservePersonDto"
+              }
+            ]
+          },
+          "learning": {
+            "$ref": "#/components/schemas/ReserveLearningDto"
+          },
+          "idp": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReserveIdpDto"
+              }
+            ]
+          },
+          "lastReviewOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "nextReviewOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "reviewOverdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ReserveSummaryDto": {
+        "required": [
+          "keyPositions",
+          "covered",
+          "readyNow",
+          "withoutSuccessors",
+          "nominees",
+          "mentors",
+          "reviewOverdue"
+        ],
+        "type": "object",
+        "properties": {
+          "keyPositions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "covered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withoutSuccessors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominees": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mentors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reviewOverdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

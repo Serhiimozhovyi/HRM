@@ -36,6 +36,12 @@ public static class AccessActions
 
     /// <summary>Читання агрегатів військового обліку (лічильники підприємств) джобою знімків Reports (ADR-0017); виконавець — система. Сутність — <c>military_enterprise</c>.</summary>
     public const string MilitaryAggregateRead = "aggregate_read";
+
+    /// <summary>Кадровий резерв (Development): список наступників ключової посади чи сторінка номінацій — по рядку на кожну показану номінацію.</summary>
+    public const string ReserveList = "reserve_list";
+
+    /// <summary>Кадровий резерв (Development): картка номінації (з обґрунтуванням і переглядами для ролей ведення резерву).</summary>
+    public const string ReserveView = "reserve_view";
 }
 
 /// <summary>

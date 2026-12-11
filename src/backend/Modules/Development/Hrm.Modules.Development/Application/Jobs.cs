@@ -67,6 +67,21 @@ internal sealed class DevelopmentJobs(
             if (ids.Count < Batch) break;
             afterEnrolment = ids[^1];
         }
+
+        // 4. Номінації резерву (тогл development.reserve): звільнення → employment_ended, знімок основного місця збігся з ключовою посадою → appointed,
+        //    архів посади → key_position_archived; інакше — оновлення підрозділу-знімка резервіста. Кожна номінація — власний scope.
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct))
+        {
+            var afterNomination = Guid.Empty;
+            while (true)
+            {
+                var ids = await db.Nominations.AsNoTracking().Where(n => n.Id.CompareTo(afterNomination) > 0 && n.Status == NominationStatuses.Active)
+                    .OrderBy(n => n.Id).Select(n => n.Id).Take(Batch).ToListAsync(ct);
+                foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.ReconcileNomination(id, c), ct);
+                if (ids.Count < Batch) break;
+                afterNomination = ids[^1];
+            }
+        }
         return done;
     }
 
@@ -205,7 +220,10 @@ internal sealed class DevelopmentJobs(
         while (true)
         {
             var persons = await db.Assignments.AsNoTracking().Where(a => a.PersonId.CompareTo(after) > 0).Select(a => a.PersonId)
-                .Union(db.Completions.AsNoTracking().Where(c => c.PersonId.CompareTo(after) > 0).Select(c => c.PersonId)).Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
+                .Union(db.Completions.AsNoTracking().Where(c => c.PersonId.CompareTo(after) > 0).Select(c => c.PersonId))
+                .Union(db.Nominations.AsNoTracking().Where(n => n.PersonId.CompareTo(after) > 0).Select(n => n.PersonId))
+                .Union(db.Nominations.AsNoTracking().Where(n => n.MentorPersonId != null && n.MentorPersonId.Value.CompareTo(after) > 0).Select(n => n.MentorPersonId!.Value))
+                .Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
             // Місце роботи всієї сторінки — одним викликом Org; до обробки йдуть лише ті, чий строк минув.
             var before = today.AddYears(-years);
             var placements = await people.Placements(persons, ct);
@@ -415,6 +433,34 @@ internal sealed class DevelopmentWorker(
         db.LearnerLinks.RemoveRange(await db.LearnerLinks.Where(l => l.PersonId == personId).ToListAsync(ct));
         await RemoveAssignments(ids, ct);
         db.Enrolments.RemoveRange(await db.Enrolments.Where(e => e.PersonId == personId).ToListAsync(ct));
+        // Резерв: номінації особи з переглядами (каскад) — 3 роки після звільнення; запис «наставник» звільненого стирається.
+        db.Nominations.RemoveRange(await db.Nominations.Where(n => n.PersonId == personId).ToListAsync(ct));
+        foreach (var n in await db.Nominations.Where(n => n.MentorPersonId == personId && n.PersonId != personId).ToListAsync(ct))
+        {
+            n.ForgetMentor();
+            db.Touch(n);
+        }
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Автозакриття номінації (<see cref="NominationRules.AutoCloseReason"/>): звільнення, призначення на ключову посаду (знімок <c>placement_seen</c>), архів
+    /// посади. Інакше оновлює підрозділ-знімок резервіста (область керівника). Жодних подій.
+    /// </summary>
+    public async Task<bool> ReconcileNomination(Guid id, CancellationToken ct)
+    {
+        var n = await db.Nominations.FirstOrDefaultAsync(x => x.Id == id && x.Status == NominationStatuses.Active, ct);
+        if (n is null) return false;
+        var k = await db.KeyPositions.AsNoTracking().FirstAsync(x => x.Id == n.KeyPositionId, ct);
+        var pl = (await people.Placements([n.PersonId], ct)).GetValueOrDefault(n.PersonId);
+        var seen = await db.PlacementSeen.AsNoTracking().Where(p => p.PersonId == n.PersonId).Select(p => new { p.PositionId, p.DepartmentId }).FirstOrDefaultAsync(ct);
+        // Немає даних Org про особу (pl null) — не закриваємо: порожня відповідь не означає звільнення.
+        var reason = NominationRules.AutoCloseReason(pl?.Active ?? true, seen?.PositionId, seen?.DepartmentId, k.PositionId, k.DepartmentId, !k.IsActive);
+        if (reason is not null) n.Close(reason, time.GetUtcNow());
+        else if (pl?.DepartmentId is { } d && d != n.DepartmentId) n.SetDepartment(d);
+        else return false;
+        db.Touch(n);
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -490,6 +536,12 @@ internal sealed class DevelopmentWorker(
                                                                && !db.Rules.Any(r => r.CourseId == c.Id)).Take(1000).ToListAsync(ct));
         }, ct);
         any |= await Purge("triggers", () => PurgeTriggers(now, ct), ct);
+        any |= await Purge("reserve", async () =>
+        {
+            // Закриті номінації з переглядами (каскад) — 3 роки після закриття (припущення, Q-183).
+            var cutoff = now.AddYears(-DevelopmentSettings.ClosedNominationRetentionYears);
+            db.Nominations.RemoveRange(await db.Nominations.Where(n => n.Status != NominationStatuses.Active && n.ClosedAt != null && n.ClosedAt < cutoff).Take(1000).ToListAsync(ct));
+        }, ct);
         return any;
     }
 

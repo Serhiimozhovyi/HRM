@@ -52,6 +52,17 @@ public static class DevelopmentSettings
     public const int MinTriggerRetentionDays = 30;
     public const int MaxTriggerRetentionDays = 3650;
 
+    // ---- Зріз 2, PR 2: кадровий резерв ----
+    public const string ReserveMaxSuccessors = "development.reserve.max-successors";
+    public const int DefaultReserveMaxSuccessors = 5;
+    public const string ReserveReviewMonths = "development.reserve.review-months";
+    public const int DefaultReserveReviewMonths = 12;
+    public const string ReserveReviewNoticeDays = "development.reserve.review-notice-days";
+    public const int DefaultReserveReviewNoticeDays = 14;
+
+    /// <summary>Закриті номінації з переглядами зберігаються 3 роки після закриття (припущення, Q-183).</summary>
+    public const int ClosedNominationRetentionYears = 3;
+
     /// <summary>Ціле налаштування в межах: некоректне значення (поза межами) — значення за замовчуванням і попередження в журнал (ADR-0006).</summary>
     public static async Task<int> Bounded(ISettings settings, string key, int defaultValue, int min, int max, ILogger logger, CancellationToken ct)
     {
@@ -90,6 +101,14 @@ internal sealed class LearningCrypto(IFieldProtector protector)
 
     public string ProtectAssignmentNote(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), AssignmentContext(id));
     public string ProtectCompletionNote(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), CompletionContext(id));
+    public static string NominationContext(Guid id, string field) => $"develop.nomination:{id}:{field}";
+    public static string NominationReviewContext(Guid id) => $"develop.nomination_review:{id}:comment";
+
+    public string ProtectNomination(Guid id, string field, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), NominationContext(id, field));
+    public string Nomination(Guid id, string field, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, NominationContext(id, field));
+    public string ProtectReviewComment(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), NominationReviewContext(id));
+    public string ReviewComment(Guid id, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, NominationReviewContext(id));
+
     public string AssignmentNote(Assignment a) => string.IsNullOrEmpty(a.Note) ? "" : protector.Unprotect(a.Note, AssignmentContext(a.Id));
     public string CompletionNote(Completion c) => string.IsNullOrEmpty(c.Note) ? "" : protector.Unprotect(c.Note, CompletionContext(c.Id));
 }
@@ -106,6 +125,8 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public static NotFoundException RuleNotFound() => new("rule_not_found", "Правило не знайдено.");
     public static NotFoundException RunNotFound() => new("trigger_run_not_found", "Прохід не знайдено.");
     public static NotFoundException DepartmentNotFound() => new("department_not_found", "Підрозділ не знайдено.");
+    public static NotFoundException KeyPositionNotFound() => new("key_position_not_found", "Ключову посаду не знайдено.");
+    public static NotFoundException NominationNotFound() => new("nomination_not_found", "Номінацію не знайдено.");
 
     public Guid Me => user.UserId ?? throw new ForbiddenException();
     public Guid? Employee => user.EmployeeId;
@@ -117,6 +138,8 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Requests(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RequestHandle, ct);
     public Task<DepartmentScope> Completions(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.CompletionRecord, ct);
     public Task<DepartmentScope> Rules(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RuleManage, ct);
+    public Task<DepartmentScope> ReserveManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveManage, ct);
+    public Task<DepartmentScope> ReserveRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveRead, ct);
 
     /// <summary>Проходи виявлення й рішення щодо них — лише область «все» (як імпорт LMS): інакше 403.</summary>
     public async Task EnsureRulesAll(CancellationToken ct)
