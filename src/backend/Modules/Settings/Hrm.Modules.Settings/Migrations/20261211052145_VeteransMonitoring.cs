@@ -22,13 +22,15 @@ namespace Hrm.Modules.Settings.Migrations
             migrationBuilder.Sql(@"insert into settings.setting (id, key, value, created_at) values (md5('settings.setting:veterans.distribution-max-recipients')::uuid, 'veterans.distribution-max-recipients', '1000', now()) on conflict (key) do nothing;");
             migrationBuilder.Sql(@"insert into settings.setting (id, key, value, created_at) values (md5('settings.setting:veterans.rejected-post-retention-days')::uuid, 'veterans.rejected-post-retention-days', '180', now()) on conflict (key) do nothing;");
             migrationBuilder.Sql(@"insert into settings.setting (id, key, value, created_at) values (md5('settings.setting:veterans.post-retention-days')::uuid, 'veterans.post-retention-days', '1095', now()) on conflict (key) do nothing;");
+            migrationBuilder.Sql(@"insert into settings.setting (id, key, value, created_at) values (md5('settings.setting:veterans.monitoring.max-active-sources')::uuid, 'veterans.monitoring.max-active-sources', '50', now()) on conflict (key) do nothing;");
+            migrationBuilder.Sql(@"insert into settings.setting (id, key, value, created_at) values (md5('settings.setting:veterans.post-mail-retention-days')::uuid, 'veterans.post-mail-retention-days', '30', now()) on conflict (key) do nothing;");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(@"delete from settings.feature_toggle where key in ('veterans.monitoring','veterans.distribution','veterans.telegram-bot');");
-            migrationBuilder.Sql(@"delete from settings.setting where key in ('veterans.monitoring-time','veterans.monitoring.max-items','veterans.monitoring.known-urls-max','veterans.dedupe-days','ai.deadline-minutes.veterans.monitoring','veterans.distribution-max-recipients','veterans.rejected-post-retention-days','veterans.post-retention-days');");
+            migrationBuilder.Sql(@"delete from settings.setting where key in ('veterans.monitoring-time','veterans.monitoring.max-items','veterans.monitoring.known-urls-max','veterans.dedupe-days','ai.deadline-minutes.veterans.monitoring','veterans.distribution-max-recipients','veterans.rejected-post-retention-days','veterans.post-retention-days','veterans.monitoring.max-active-sources','veterans.post-mail-retention-days');");
         }
     }
 }

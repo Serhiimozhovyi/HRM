@@ -1074,6 +1074,10 @@ namespace Hrm.Modules.Veterans.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("person_id");
 
+                    b.Property<DateTimeOffset?>("PostsSubscribedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posts_subscribed_at");
+
                     b.Property<string>("PreferredContact")
                         .IsRequired()
                         .HasMaxLength(16)

@@ -72,7 +72,10 @@ public sealed record VeteranMeetingSoon(Guid CaseId, Guid RecipientUserId, DateO
 [IntegrationEvent("veterans.case-handed-over")]
 public sealed record VeteranCaseHandedOver(Guid CaseId, Guid ToUserId, Guid FromUserId, int Version) : IIntegrationEvent;
 
-/// <summary>Картку стерто за ретенцією: Notifications видаляє свої повідомлення картки й її запитів (ключі <c>veterans:{id}:…</c>).</summary>
+/// <summary>
+/// Картку стерто за ретенцією: Notifications видаляє свої повідомлення картки й її запитів (ключі <c>veterans:{id}:…</c>) і листи й повідомлення розсилки
+/// дописів цій картці (ключі <c>veterans.post:{publicationId}:{caseId}</c>).
+/// </summary>
 [IntegrationEvent("veterans.case-purged")]
 public sealed record VeteranCasePurged(Guid CaseId, IReadOnlyList<Guid> RequestIds) : IIntegrationEvent;
 
@@ -87,6 +90,13 @@ public sealed record VeteranMonitoringFailed(Guid RunId) : IIntegrationEvent;
 /// <summary>Погоджений допис поставлено на розсилку в канал (<c>email</c> чи <c>inapp</c>): Notifications бере зміст і одержувачів через <see cref="IVeteranPostDelivery"/>.</summary>
 [IntegrationEvent("veterans.publication-queued")]
 public sealed record VeteranPublicationQueued(Guid PublicationId, string Channel) : IIntegrationEvent;
+
+/// <summary>
+/// Дописи стерто за ретенцією (PR 3): Notifications видаляє листи й повідомлення розсилки цих публікацій (ключі <c>veterans.post:{publicationId}:…</c>).
+/// Лише id публікацій каналів email і застосунку.
+/// </summary>
+[IntegrationEvent("veterans.post-purged")]
+public sealed record VeteranPostPurged(IReadOnlyList<Guid> PublicationIds) : IIntegrationEvent;
 
 // ---- Порти для Notifications і Worker ----
 
@@ -110,8 +120,11 @@ public interface IVeteranNoticeDirectory
     Task<VeteranNotice?> GetNotice(Guid caseId, Guid? requestId, CancellationToken ct = default);
 }
 
-/// <summary>Одержувач розсилки: лише адреса чи користувач (без ПІБ і категорії); визначається в момент доставки.</summary>
-public sealed record VeteranDeliveryRecipient(string? Email, Guid? UserId);
+/// <summary>
+/// Одержувач розсилки: картка (для ключа дедуплікації <c>veterans.post:{publicationId}:{caseId}</c>, за яким повідомлення стираються разом з карткою) і
+/// адреса чи користувач (без ПІБ і категорії); визначається в момент доставки.
+/// </summary>
+public sealed record VeteranDeliveryRecipient(Guid CaseId, string? Email, Guid? UserId);
 
 /// <summary>
 /// Розсилка погодженого допису: тема й текст (без ПД), посилання на офіційне джерело й одержувачі каналу. <see cref="Allowed"/> = false — розсилку зараз

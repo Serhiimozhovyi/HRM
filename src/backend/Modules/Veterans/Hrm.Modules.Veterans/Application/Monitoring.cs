@@ -20,7 +20,8 @@ namespace Hrm.Modules.Veterans.Application;
 /// <summary>Результат моніторингу: стан кожного джерела, нові матеріали з чернеткою допису (БВ-5) і кількість переглянутого без дії.</summary>
 public sealed record VeteranMonitoringResult
 {
-    [MaxLength(50)] public List<VeteranMonitoringSourceStatus> Sources { get; init; } = [];
+    /// <summary>Межа — <see cref="VeteransSettings.ActiveSourcesCap"/>: активних джерел (і так знімка у вході) більше не буває.</summary>
+    [MaxLength(VeteransSettings.ActiveSourcesCap)] public List<VeteranMonitoringSourceStatus> Sources { get; init; } = [];
 
     /// <summary>Точна межа — <c>veterans.monitoring.max-items</c> (у вході задачі), тут — запобіжник схеми.</summary>
     [MaxLength(100)] public List<VeteranMonitoringItem> Items { get; init; } = [];
@@ -236,6 +237,9 @@ internal sealed class VeteranMonitoringTaskType(VeteransDbContext db, ICurrentUs
     public Task<bool> CanView(AiTaskRef task, CancellationToken ct) =>
         Task.FromResult(user.Has(VeteransPermissionCodes.PostReview) || user.Has(VeteransPermissionCodes.MonitoringManage));
 
+    /// <summary>Скасувати запуск моніторингу може лише керівник моніторингу (<c>veterans.monitoring.manage</c>), а не кожен, хто бачить задачу.</summary>
+    public Task<bool> CanCancel(AiTaskRef task, CancellationToken ct) => Task.FromResult(user.Has(VeteransPermissionCodes.MonitoringManage));
+
     /// <summary>Лише домени джерел зі знімка у вході задачі (договір агента: <c>WebFetch(domain:…)</c> на кожен).</summary>
     public IReadOnlyList<string> WebDomains(AiTaskRef task)
     {
@@ -249,14 +253,61 @@ internal sealed class VeteranMonitoringTaskType(VeteransDbContext db, ICurrentUs
 /// за розкладом — без автора (<c>RequestedBy = null</c>) з ключем <c>veterans.monitoring:{runOn}</c>; ручний — від користувача з ключем
 /// <c>veterans.monitoring:manual</c>, поки активний.
 /// </summary>
-internal sealed class VeteranMonitoringStarter(VeteransDbContext db, IAiTaskQueue queue, ISettings settings, TimeProvider time)
+internal sealed class VeteranMonitoringStarter(VeteransDbContext db, IAiTaskQueue queue, IAiTaskResults results, ISettings settings, TimeProvider time)
 {
     public const int SinceMaxDays = 7;
 
-    /// <summary>Знімок активних джерел (псевдоніми <c>s01…</c> за назвою); порожньо — запускати нічого.</summary>
+    /// <summary>
+    /// Знімок активних джерел (псевдоніми <c>s01…</c> за назвою; не більше <see cref="VeteransSettings.ActiveSourcesCap"/> — межі схеми результату); порожньо —
+    /// запускати нічого.
+    /// </summary>
     public async Task<IReadOnlyList<VeteranMonitoringSourceRef>> ActiveSources(CancellationToken ct) =>
-        (await db.Sources.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Name).ThenBy(s => s.Id).ToListAsync(ct))
+        (await db.Sources.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Name).ThenBy(s => s.Id).Take(VeteransSettings.ActiveSourcesCap).ToListAsync(ct))
         .Select((s, i) => new VeteranMonitoringSourceRef($"s{i + 1:00}", s.Id, s.Name, s.Url, s.Kind, s.Domains)).ToList();
+
+    /// <summary>AI-задача запуску: за <c>ai_task_id</c> або (запуск без прив'язки — збій після постановки) остання задача з предметом-запуском.</summary>
+    public async Task<AiTaskView?> TaskOf(MonitoringRun run, CancellationToken ct) =>
+        run.AiTaskId is { } id
+            ? await results.Get(id, ct)
+            : await results.Latest(VeteranMonitoringTaskType.TypeKey, VeteranMonitoringTaskType.SubjectRun, run.Id, ct);
+
+    /// <summary>
+    /// Завислі запуски (перед «Перевірити зараз» і в джобі): запуск у <c>queued</c>, чия AI-задача завершилась понад <see cref="VeteransSettings.StaleRunMinutes"/>
+    /// хв тому, а подію так і не застосовано, або запуск без задачі, старший за ці хвилини, стає <c>failed</c> (повідомлення <c>veterans.monitoring-failed</c>,
+    /// крім скасування людиною). Запуск без прив'язки, для якого задача є, прив'язується до неї. Сьогоднішній запуск за розкладом без задачі лишається джобі:
+    /// вона ставить задачу повторно тим самим ключем. Паралельна зміна запуску (обробник результату) — пропуск. Повертає кількість позначених.
+    /// </summary>
+    public async Task<int> FailStale(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var edge = now.AddMinutes(-VeteransSettings.StaleRunMinutes);
+        var today = Kyiv.Today(time);
+        var queued = await db.Runs.Where(r => r.Status == MonitoringRunStatuses.Queued).OrderBy(r => r.CreatedAt).Take(100).ToListAsync(ct);
+        var failed = 0;
+        foreach (var run in queued)
+        {
+            var task = await TaskOf(run, ct);
+            if (task is not null && run.AiTaskId is null) run.Queued(task.Id);
+            var stale = task is null
+                ? run.CreatedAt < edge && !(run.Trigger == MonitoringTriggers.Schedule && run.RunOn == today)
+                : AiTaskStatuses.IsFinal(task.Status) && (task.FinishedAt ?? task.CreatedAt) < edge;
+            if (!stale) continue;
+            run.Fail(now, notify: task?.Status != AiTaskStatuses.Cancelled);
+            failed++;
+        }
+        if (!db.ChangeTracker.HasChanges()) return failed;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Обробник результату саме завершив запуск: його стан правильніший.
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+        return failed;
+    }
 
     /// <summary>Ставить AI-задачу для збереженого запуску. Повертає дескриптор задачі (повторна постановка того самого дня повертає наявну).</summary>
     public async Task<AiTaskHandle> Enqueue(MonitoringRun run, IReadOnlyList<VeteranMonitoringSourceRef> sources, CancellationToken ct)

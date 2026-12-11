@@ -486,13 +486,18 @@ public sealed class VeteransMonitoringJob(IVeteransJobs jobs, ILogger<VeteransMo
     }
 }
 
-/// <summary>Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції, оброблених підказок, відхилених і старих опублікованих дописів, знахідок без допису.</summary>
-public sealed class VeteransRetentionJob(IVeteransJobs jobs, ILogger<VeteransRetentionJob> log)
+/// <summary>
+/// Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції, оброблених підказок, відхилених і старих опублікованих дописів, знахідок без
+/// допису; стирання адрес і змісту старих листів розсилки дописів (Notifications, <c>veterans.post-mail-retention-days</c>).
+/// </summary>
+public sealed class VeteransRetentionJob(IVeteransJobs jobs, INotificationJobs notifications, ILogger<VeteransRetentionJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 1800)]
     public async Task Run(CancellationToken ct)
     {
         var count = await jobs.RunRetention(ct);
         if (count > 0) log.LogInformation("Ветеранський напрям: ретенція {Count}", count);
+        var mail = await notifications.RedactVeteranPostMail(ct);
+        if (mail > 0) log.LogInformation("Ветеранський напрям: стерто адрес листів розсилки {Count}", mail);
     }
 }

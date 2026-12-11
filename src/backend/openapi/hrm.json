@@ -11088,7 +11088,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Нове джерело. Адреса — лише https; домени (до 10) за замовчуванням — хост адреси, хост має збігатися з одним із доменів. Лише ці домени отримує агент для читання (WebFetch). Коди: veteran_source_url_invalid (422), validation (422).",
+        "description": "Нове джерело. Адреса — лише https; домени (до 10, IDN — у punycode) за замовчуванням — хост адреси, хост має збігатися з одним із доменів; зона на кшталт gov.ua чи com.ua доменом бути не може. Сторінка Facebook — назва сторінки чи profile.php?id=… (не група, допис чи службова адреса). Лише ці домени отримує агент для читання (WebFetch). Активних джерел — не більше veterans.monitoring.max-active-sources (50). Коди: veteran_source_url_invalid (422), veteran_sources_limit (422, max), validation (422).",
         "operationId": "createVeteranSource",
         "requestBody": {
           "content": {
@@ -11129,7 +11129,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Зміна джерела, часткове тіло (null — без змін); active: false вимикає джерело (історія знахідок лишається). Активний запуск бере знімок джерел на момент постановки в чергу. Коди: veteran_source_not_found (404), veteran_source_url_invalid (422), validation (422).",
+        "description": "Зміна джерела, часткове тіло (null — без змін); active: false вимикає джерело (історія знахідок лишається). Активний запуск бере знімок джерел на момент постановки в чергу. Увімкнення понад veterans.monitoring.max-active-sources — 422 veteran_sources_limit (max). Коди: veteran_source_not_found (404), veteran_source_url_invalid (422), veteran_sources_limit (422), validation (422).",
         "operationId": "updateVeteranSource",
         "parameters": [
           {
@@ -11229,7 +11229,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. Ручний запуск: ставить AI-задачу veterans.monitoring у чергу (виконує агент власника через MCP; вхід — лише джерела й відомі адреси, без персональних даних). Коди: veteran_monitoring_in_progress (409, runId — активний запуск), validation (422, немає активних джерел), ai_* (409/429 — помилки черги AI Tasks).",
+        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. Ручний запуск: ставить AI-задачу veterans.monitoring у чергу (виконує агент власника через MCP; вхід — лише джерела й відомі адреси, без персональних даних). Завислий запуск (задача завершилась без застосування результату чи запуск без задачі понад 5 хв) спершу стає failed. Коди: veteran_monitoring_in_progress (409, runId — активний запуск, і за розкладом), validation (422, немає активних джерел), ai_* (409/429 — помилки черги AI Tasks).",
         "operationId": "startVeteranMonitoringRun",
         "parameters": [
           {
@@ -11289,7 +11289,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Дописи, новіші першими (по 25): status (draft за замовчуванням; approved, published, rejected, all), audience (serving, veterans, both). total — кількість за фільтром. Коди: validation (422).",
+        "description": "Дописи, новіші першими (по 25): status (draft, approved, published, rejected; без параметра — усі), audience (serving, veterans, both). total — кількість за фільтром. Коди: validation (422).",
         "operationId": "listVeteranPosts",
         "parameters": [
           {

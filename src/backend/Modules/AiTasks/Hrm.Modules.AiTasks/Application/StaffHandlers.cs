@@ -62,6 +62,14 @@ internal sealed class AccessToTask(AiDbContext db, ICurrentUser user, AiAvailabi
         if (user.UserId is { } me && task.RequestedBy == me) return true;
         return availability.Find(task.Type) is { } type && await type.CanView(AiTaskQueue.Ref(task), ct);
     }
+
+    /// <summary>Скасувати може автор задачі або той, кому тип дозволяє (<see cref="IAiTaskType.CanCancel"/>); видима, але чужа без дозволу — 403 <c>forbidden</c>.</summary>
+    public async Task EnsureCanCancel(AiTask task, CancellationToken ct)
+    {
+        if (user.UserId is { } me && task.RequestedBy == me) return;
+        if (availability.Find(task.Type) is { } type && await type.CanCancel(AiTaskQueue.Ref(task), ct)) return;
+        throw new ForbiddenException("Скасувати цю AI-задачу може лише її автор або той, хто керує цим видом задач.");
+    }
 }
 
 public sealed record CancelAiTaskCommand(Guid Id) : ICommand<AiTaskDto>;
@@ -71,7 +79,7 @@ internal sealed class CancelAiTaskHandler(AiDbContext db, AccessToTask access, T
 {
     public async Task<AiTaskDto> Handle(CancelAiTaskCommand command, CancellationToken ct)
     {
-        await access.Load(command.Id, ct);
+        await access.EnsureCanCancel(await access.Load(command.Id, ct), ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var task = await transitions.Lock(command.Id, ct) ?? throw new NotFoundException("ai_task_not_found", "AI-задачу не знайдено.");
         task.Cancel(time.GetUtcNow());

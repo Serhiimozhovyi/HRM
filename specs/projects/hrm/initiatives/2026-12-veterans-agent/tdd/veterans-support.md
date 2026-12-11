@@ -507,6 +507,8 @@ Facebook мають `kind = facebook`: агент без входу часто �
 | `ai.deadline-minutes.veterans.monitoring` | налаштування | 120 | Строк AI-задачі | 3 |
 | `veterans.distribution-max-recipients` | налаштування | 1000 | Ліміт одержувачів | 3 |
 | `veterans.rejected-post-retention-days`, `veterans.post-retention-days` | налаштування | 180, 1095 | Ретенція дописів | 3 |
+| `veterans.monitoring.max-active-sources` | налаштування | 50 | Межа активних джерел (не більше межі схеми результату), після рев'ю | 3 |
+| `veterans.post-mail-retention-days` | налаштування | 30 | Стирання адреси й змісту надісланих листів розсилки (Q-154), після рев'ю | 3 |
 
 Адаптер Telegram обирає конфігурація `Veterans:Telegram:Adapter` (`manual` за замовчуванням, `stub` лише в Local і
 Testing, інакше хост не стартує). Без `veterans.support` моніторинг і Telegram працюють, а розсилка email і в
@@ -962,14 +964,59 @@ Testing, інакше хост не стартує). Без `veterans.support` �
   немає полів особи, картки, email і телефону).
 - **Нові відкриті питання:** Q-150…Q-153.
 
+### Зміни після рев'ю PR 3
+
+Записано 2026-12-11. Нова міграція Veterans `20261211055657_VeteranPostSubscription` (`veteran_case.posts_subscribed_at`, наявні підписки — від
+`created_at`); у Settings `20261211052145_VeteransMonitoring` додано `veterans.monitoring.max-active-sources` = 50 і
+`veterans.post-mail-retention-days` = 30 (PR ще не злитий).
+
+- **Ключі розсилки й стирання.** Ключ листа й повідомлення розсилки — `veterans.post:{publicationId}:{caseId}` (одержувач — картка; email однієї
+  адреси для кількох карток — один лист). `VeteranDeliveryRecipient` отримав `CaseId`. Стирання картки (`veterans.case-purged`) видаляє й
+  `veterans.post:…:{caseId}`; стирання дописів ретенцією публікує нову подію `veterans.post-purged` (лише id публікацій email і застосунку) —
+  Notifications видаляє листи (і ще не надіслані) й повідомлення цих публікацій. Листи розсилки, надіслані чи остаточно не надіслані понад
+  `veterans.post-mail-retention-days` (30) тому, стираються джобою `veterans-retention` (`INotificationJobs.RedactVeteranPostMail`): адреса —
+  заглушка `redacted:{id}`, тема й тіло порожні, ключ лишається (повтор події не надсилає листа вдруге) (Q-154).
+- **Перехід у `published`.** Після коміту кожної зміни публікації (позначка Telegram, розсилка, повтор) — один умовний `UPDATE veterans.post …
+  where status = 'approved' and not exists (публікація не done)`: дві публікації, завершені паралельно, не лишають допис `approved` назавжди.
+  Зміна статусу цим оновленням не пишеться в `audit.change_log` (історія допису має `publication_done`).
+- **Завислі запуски.** Перед «Перевірити зараз» і в кожному проході джоби `veterans-monitoring` (кожні 15 хв, ще до часу запуску) запуск у
+  `queued` стає `failed`, якщо його AI-задача завершилась понад 5 хв тому (подію не застосовано) або задачі немає понад 5 хв (сьогоднішній запуск
+  за розкладом без задачі лишається джобі — вона ставить задачу повторно). Повідомлення `veterans.monitoring-failed` — крім скасованої задачі.
+  Запуск без прив'язки, для якого задача є, прив'язується до неї. Якщо постановка кинула виняток, а задачу все ж створено, запуск не видаляється, а
+  прив'язується до неї.
+- **Ручний і за розкладом не перетинаються.** Ручний запуск — 409, поки будь-який запуск (і за розкладом) у `queued`; джоба не ставить запуск дня,
+  поки ручний у `queued`, і пробує знову наступним проходом. Вузьке вікно одночасних натискання й проходу джоби лишається (дві задачі різних
+  ключів), наслідок — лише зайвий запуск, дублі знахідок ловить `url_hash`.
+- **Facebook.** Сторінку визначає перший сегмент шляху; службові сегменти (`groups`, `people`, `pages`, `watch`, `share`, `events`,
+  `story.php`, `permalink.php`, `photo`, `reel`, `sharer`, `l.php`, `login` та інші з `MonitoringRules.FacebookReservedSegments`) не є сторінкою —
+  ні для джерела (422 `veteran_source_url_invalid`), ні для матеріалу; `profile.php` — сторінка за параметром `id`; `/p/{назва}` — за назвою.
+- **Домени.** Зона — латинські літери або punycode (`xn--…`), IDN у тілі (`мінвет.укр`) зберігається в punycode (`IdnMapping`), так само в
+  `AiWebDomains`. Публічні суфікси (`gov.ua`, `com.ua`, `org.ua`, `net.ua`, `in.ua`, `kiev.ua` і невеликий перелік інших) доменом джерела бути не
+  можуть (422 `veteran_source_url_invalid`).
+- **Межа активних джерел.** Не більше `veterans.monitoring.max-active-sources` (50, не більше межі `sources` у схемі результату): створення
+  активного чи ввімкнення понад межу — 422 `veteran_sources_limit` (`max`).
+- **Простий текст.** `Clean` прибирає ще й символи форматування Unicode (Cf: нульової ширини, керування напрямком), перевірка тексту — після них.
+  Поля допису, заголовок знахідки, назва джерела й примітка агента не можуть містити «голий» домен чи email (`mva.gov.ua`, `a@b.org`), які
+  поштові клієнти роблять посиланням; кирилична «зона» (крім `укр`) і цифри не рахуються, тож «м.Київ», «т.д.», «1.5» проходять.
+- **URL.** `sourceUrl` допису й `externalUrl` позначки Telegram зберігаються нормалізованими (`NormalizeUrl`).
+- **Скасування задачі.** `IAiTaskType.CanCancel` (за замовчуванням — як `CanView`, рекрутингові типи не змінились): `cancelAiTask` чужої задачі
+  `veterans.monitoring` — лише з `veterans.monitoring.manage` (інакше 403 `forbidden`); автор задачі скасовує свою завжди.
+- **Одержувачі.** Повтор розсилки виконаної публікації бере лише картки, підписані не пізніше її виконання (`posts_subscribed_at ≤ done_at`).
+  Робочий email з Org — лише поки трудові відносини тривають (`employment_ended_on` порожнє); у застосунку — лише активний обліковий запис;
+  `delivery_email`, що не розшифровується, пропускає лише цю картку (попередження в журналі без даних). Notifications читає шаблон і наявні
+  ключі один раз на розсилку.
+- **Не змінювалось:** синхронний `Validate` (запит хешів), порядок запитів у списку дописів. Перегляд `previewVeteranPost` для `email` і `inapp`
+  показує той самий текст, що й для Telegram (`Render`), а не тему й тіло листа за шаблоном — лишається так.
+
 ### Зміни API для фронтенду (PR 3)
 
 Усі під `/api/v1/veterans`, тогл `veterans`; `Cache-Control: no-store`. Схеми OpenAPI з префіксом `Veteran`.
 
 - `listVeteranSources` — `GET /sources` (`veterans.monitoring.manage` або `veterans.post.review`, тогл `veterans.monitoring`): 200 `VeteranSourceDto[]`.
 - `createVeteranSource` — `POST /sources` `VeteranSourceRequest {name, url, kind, domains, active}` (`veterans.monitoring.manage`): 201, 403, 422
-  `veteran_source_url_invalid` / `validation`.
-- `updateVeteranSource` — `PUT /sources/{id}` (часткове тіло): 200, 403, 404 `veteran_source_not_found`, 422.
+  `veteran_source_url_invalid` / `veteran_sources_limit` (`max`, після рев'ю) / `validation`. Домени IDN повертаються в punycode.
+- `updateVeteranSource` — `PUT /sources/{id}` (часткове тіло): 200, 403, 404 `veteran_source_not_found`, 422 (і `veteran_sources_limit` під час
+  увімкнення).
 - `listVeteranMonitoringRuns` — `GET /monitoring/runs?cursor=` (`manage` або `post.review`): 200 `VeteranMonitoringRunPage {items, nextCursor}`; статус
   `queued`, `running`, `completed`, `failed`; лічильники `reviewedCount`, `newCount`, `draftedCount`, `skippedCount`.
 - `startVeteranMonitoringRun` — `POST /monitoring/runs` (+ `Idempotency-Key`; `manage`; тогли `veterans.monitoring` і `ai.tasks`): 201
@@ -993,6 +1040,9 @@ Testing, інакше хост не стартує). Без `veterans.support` �
 - `getVeteranReference`: доступний і з `veterans.post.review`; нові поля `postAudiences`, `postCategories`, `postStatuses`, `postChannels`.
 - Вхідні: новий вид `veterans.post-review`. Повідомлення: `veterans.drafts-ready`, `veterans.monitoring-failed`, `veterans.post`.
 - Увімкнення тоглу `veterans.telegram-bot` поза Local і Testing: 409 `veterans_telegram_bot_unavailable`.
+- Після рев'ю: `cancelAiTask` для чужої задачі `veterans.monitoring` без `veterans.monitoring.manage` — 403 `forbidden`; `startVeteranMonitoringRun`
+  спершу закриває завислі запуски (`failed`); `sourceUrl` допису й `externalUrl` публікації повертаються нормалізованими; текст із «голим»
+  доменом чи email — 422 `validation`. Нові налаштування: `veterans.monitoring.max-active-sources` (50), `veterans.post-mail-retention-days` (30).
 
 ## Ризики й відкриті питання
 
@@ -1015,8 +1065,8 @@ Testing, інакше хост не стартує). Без `veterans.support` �
     користувач не бачить.
 12. **Q-146…Q-149** (нові з PR 2): перший імпорт уже мобілізованих; одна відкрита підказка на особу; строк зберігання необроблених підказок; категорія при
     демобілізації людини зі статусом ветерана.
-13. **Q-150…Q-153** (нові з PR 3): формати посилань Facebook; посилання в повідомленні про допис; хто отримує повідомлення про чернетки й збій
-    моніторингу; повтор невдалого запуску за розкладом.
+13. **Q-150…Q-154** (нові з PR 3): формати посилань Facebook; посилання в повідомленні про допис; хто отримує повідомлення про чернетки й збій
+    моніторингу; повтор невдалого запуску за розкладом; строк зберігання адрес у листах розсилки.
 14. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
     керівник), Q-06 (висновок юриста щодо військового обліку).
 

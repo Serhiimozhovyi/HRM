@@ -218,6 +218,7 @@ internal sealed class VeteranCaseService(
         await journal.View(id, ct);
         var c = VeteranCase.Create(id, body.PersonId, department, category, stage, coordinator, today, body.ConsentGivenOn, contact, body.NextMeetingOn, body.SubscribePosts ?? false,
             crypto.DeliveryEmail(id, email), source);
+        c.StampSubscription(time.GetUtcNow());
         db.Cases.Add(c);
         beforeSave?.Invoke(c);
         history.Add(id, null, me, CaseEventKinds.Opened,
@@ -320,6 +321,7 @@ internal sealed class VeteranCaseService(
         if (stageChanged) history.Add(c.Id, null, actor, CaseEventKinds.StageChanged, [VeteranHistory.Change("stage", c.Stage, stage)]);
         if (meetingChanged) history.Add(c.Id, null, actor, CaseEventKinds.MeetingSet, [VeteranHistory.Change("nextMeetingOn", c.NextMeetingOn, meeting)]);
         c.Edit(category, stage, contact, meeting, subscribe, emailChanged ? crypto.DeliveryEmail(c.Id, newEmail) : c.DeliveryEmail, consent);
+        c.StampSubscription(time.GetUtcNow());
         c.Bump();
         beforeSave?.Invoke(c, true);
         await SaveVersioned(c, ct);

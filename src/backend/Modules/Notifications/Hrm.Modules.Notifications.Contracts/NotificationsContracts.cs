@@ -106,6 +106,15 @@ public static class DevelopmentTemplateCodes
 /// Шаблони ветеранського напряму (<c>veterans.*</c>): лише код картки (<c>В-017</c>), номер запиту, дати й посилання. Назв запитів, тем, категорій і ПІБ у повідомленнях
 /// немає (SDR-0001, ADR-0020, п. 3): лист — канал витоку статусу.
 /// </summary>
+/// <summary>Налаштування Notifications для розсилки дописів ветеранам (PR 3).</summary>
+public static class VeteranMailSettings
+{
+    /// <summary>Через скільки днів після надсилання в листі розсилки стираються адреса, тема й тіло (ключ дедуплікації лишається).</summary>
+    public const string PostMailRetentionDays = "veterans.post-mail-retention-days";
+
+    public const int DefaultPostMailRetentionDays = 30;
+}
+
 public static class VeteranTemplateCodes
 {
     public const string Prefix = "veterans.";
@@ -153,4 +162,10 @@ public interface INotificationJobs
 {
     /// <summary>Видаляє повідомлення й листи <c>care.*</c> старші за Settings <c>notify.care-retention-days</c> (30). Повертає кількість.</summary>
     Task<int> PurgeCareMessages(CancellationToken ct = default);
+
+    /// <summary>
+    /// Листи розсилки дописів ветеранам (ключі <c>veterans.post:…</c>), надіслані чи остаточно не надіслані понад Settings
+    /// <c>veterans.post-mail-retention-days</c> (30) тому: адреса, тема й тіло стираються, ключ лишається. Повертає кількість.
+    /// </summary>
+    Task<int> RedactVeteranPostMail(CancellationToken ct = default);
 }

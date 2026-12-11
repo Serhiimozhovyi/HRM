@@ -62,6 +62,83 @@ public class VeteransMonitoringTests
         MonitoringRules.IsPlainText("див. www.x.example").ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("Деталі на mva.gov.ua")]
+    [InlineData("Пишіть на help@example.org")]
+    [InlineData("Сайт example.com/apply")]
+    [InlineData("Сайт EXAMPLE.COM")]
+    [InlineData("Портал мінвет.укр")]
+    [InlineData("Портал xn--b1agh1afp.xn--j1amh")]
+    [InlineData("ww\u200Bw.example.org")]
+    [InlineData("htt\u200Bps://example.org")]
+    [InlineData("<\u202Eb>текст")]
+    public void Plain_text_rejects_bare_domains_and_hidden_format_characters(string text) => MonitoringRules.IsPlainText(text).ShouldBeFalse();
+
+    [Theory]
+    [InlineData("Звернутися до ЦНАП у м.Київ, т.д. і т.п.")]
+    [InlineData("Ст. 12 Закону, п.3.1, сума 1.5 млн грн до 31.03.2027")]
+    [InlineData("Програма e-Ветеран і Дія.Освіта для ветеранів")]
+    [InlineData("Нова програма реабілітації: подати заяву до 2027-01-31")]
+    public void Plain_text_accepts_ordinary_ukrainian_text(string text) => MonitoringRules.IsPlainText(text).ShouldBeTrue();
+
+    [Fact]
+    public void Clean_strips_zero_width_and_bidi_characters()
+    {
+        MonitoringRules.Clean("\u200BПіль\u200Dга\u202E \uFEFF").ShouldBe("Пільга");
+        MonitoringRules.Clean("Рядок 1\nРядок 2\u0007").ShouldBe("Рядок 1\nРядок 2");
+    }
+
+    [Fact]
+    public void Domains_accept_punycode_zones_normalize_idn_and_reject_public_suffixes()
+    {
+        MonitoringRules.IsDomain("xn--b1agh1afp.xn--j1amh").ShouldBeTrue();
+        MonitoringRules.NormalizeDomain(" Мінвет.УКР ").ShouldBe(new System.Globalization.IdnMapping().GetAscii("мінвет.укр"));
+        MonitoringRules.IsDomain(MonitoringRules.NormalizeDomain("мінвет.укр")).ShouldBeTrue();
+        MonitoringRules.IsDomain("мінвет.укр").ShouldBeFalse();
+        AiWebDomains.IsValidHost("xn--b1agh1afp.xn--j1amh").ShouldBeTrue();
+        foreach (var zone in new[] { "gov.ua", "com.ua", "org.ua", "net.ua", "in.ua", "kiev.ua" }) MonitoringRules.IsPublicSuffix(zone).ShouldBeTrue(zone);
+        MonitoringRules.IsPublicSuffix("mva.gov.ua").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Facebook_items_must_be_on_the_source_page_not_on_service_addresses()
+    {
+        // Сторінка джерела: дописи, фото й відео самої сторінки.
+        Validate(Result(Item("https://www.facebook.com/veteranfundua/posts/pfbid02", "s02"))).ShouldBeEmpty();
+        Validate(Result(Item("https://m.facebook.com/VeteranFundUA/videos/123", "s02"))).ShouldBeEmpty();
+        // Службові адреси спільного домену не прив'язані до сторінки: не приймаються, навіть з назвою сторінки далі в шляху.
+        foreach (var url in new[]
+                 {
+                     "https://www.facebook.com/permalink.php?story_fbid=1&id=2", "https://www.facebook.com/groups/veteranfundua/posts/1",
+                     "https://www.facebook.com/share/p/abc", "https://www.facebook.com/watch/?v=1", "https://www.facebook.com/people/veteranfundua/1",
+                     "https://www.facebook.com/pages/veteranfundua/1", "https://www.facebook.com/events/1", "https://www.facebook.com/story.php?story_fbid=1&id=2",
+                     "https://www.facebook.com/photo/?fbid=1", "https://www.facebook.com/reel/1", "https://www.facebook.com/sharer/sharer.php?u=x",
+                     "https://www.facebook.com/l.php?u=https%3A%2F%2Fevil.example", "https://www.facebook.com/login", "https://www.facebook.com/profile.php?id=5",
+                     "https://www.facebook.com/", "https://www.facebook.com/otherpage/posts/3"
+                 })
+            Validate(Result(Item(url, "s02"))).ShouldHaveSingleItem(url).ShouldContain("Facebook");
+
+        // Профіль profile.php: сторінку визначає параметр id.
+        var profile = new VeteranMonitoringSourceRef("s03", Guid.NewGuid(), "Профіль", "https://www.facebook.com/profile.php?id=100064", SourceKinds.Facebook, ["facebook.com"]);
+        IReadOnlyList<string> ValidateProfile(string url) =>
+            VeteranMonitoringValidation.Validate(new VeteranMonitoringResult { Items = [Item(url, "s03")] }, [profile], new HashSet<string>(), 30);
+        ValidateProfile("https://www.facebook.com/profile.php?id=100064&sk=posts").ShouldBeEmpty();
+        ValidateProfile("https://www.facebook.com/profile.php?id=999").ShouldHaveSingleItem().ShouldContain("Facebook");
+        ValidateProfile("https://www.facebook.com/profile.php").ShouldHaveSingleItem().ShouldContain("Facebook");
+
+        MonitoringRules.FacebookPage("https://www.facebook.com/veteranfundua").ShouldBe("veteranfundua");
+        MonitoringRules.FacebookPage("https://www.facebook.com/p/Fund-123/").ShouldBe("p/fund-123");
+        MonitoringRules.FacebookPage("https://www.facebook.com/profile.php").ShouldBeNull();
+        MonitoringRules.FacebookPage("https://www.facebook.com/groups/x").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Cancel_permission_defaults_to_view_permission()
+    {
+        IAiTaskType type = new FakeType(personal: false, []);
+        (await type.CanCancel(Ref("x"), CancellationToken.None)).ShouldBeTrue();
+    }
+
     [Fact]
     public void Audience_maps_to_case_categories()
     {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -53,19 +54,81 @@ public static partial class MonitoringRules
     }
 
     /// <summary>
-    /// Сторінка соцмережі (джерело <c>facebook</c>): адреса елемента має бути на тій самій сторінці — перший сегмент шляху збігається з адресою джерела
-    /// (домен facebook.com спільний для всіх сторінок).
+    /// Перші сегменти шляху facebook.com, що не є назвою сторінки (службові адреси, групи, профілі, відео, «поділитися», переходи): з ними адреса
+    /// джерела чи матеріалу не прив'язана до сторінки, тож не приймається. <c>profile.php</c> — окремо: сторінка визначається параметром <c>id</c>.
     /// </summary>
-    public static bool SamePage(string url, string sourceUrl)
+    public static readonly IReadOnlySet<string> FacebookReservedSegments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var item) || !Uri.TryCreate(sourceUrl, UriKind.Absolute, out var source)) return false;
-        var page = source.AbsolutePath.Trim('/').Split('/')[0];
-        if (page.Length == 0) return false;
-        var first = item.AbsolutePath.Trim('/').Split('/')[0];
-        return string.Equals(first, page, StringComparison.OrdinalIgnoreCase);
+        "groups", "people", "pages", "pg", "watch", "share", "sharer", "sharer.php", "events", "story.php", "permalink.php", "photo", "photo.php", "photos",
+        "reel", "reels", "l.php", "login", "login.php", "logout.php", "home.php", "hashtag", "search", "marketplace", "gaming", "video.php", "videos", "media",
+        "stories", "notes", "help", "privacy", "policies", "policy.php", "settings", "messages", "friends", "dialog", "plugins", "ads", "business", "fundraisers",
+        "live", "posts", "permalink", "story", "profile", "checkpoint", "recover", "r.php", "index.php", "bookmarks", "notifications", "places", "jobs", "lite",
+        "public", "directory", "about", "legal", "terms", "careers", "commerce", "games", "apps", "developers", "events.php"
+    };
+
+    /// <summary>
+    /// Ключ сторінки Facebook за адресою: перший сегмент шляху (назва сторінки, нижній регістр), <c>profile.php?id=…</c> — <c>profile.php?id={цифри}</c>,
+    /// новий формат <c>/p/{назва}</c> — <c>p/{назва}</c>. null — службова адреса (<see cref="FacebookReservedSegments"/>), профіль без <c>id</c> чи без шляху.
+    /// </summary>
+    public static string? FacebookPage(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0) return null;
+        var first = Uri.UnescapeDataString(segments[0]).ToLowerInvariant();
+        if (first == "profile.php")
+        {
+            var id = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2))
+                .Where(p => p.Length == 2 && p[0].Equals("id", StringComparison.OrdinalIgnoreCase)).Select(p => p[1]).FirstOrDefault();
+            return id is { Length: > 0 and <= 30 } && id.All(char.IsAsciiDigit) ? $"profile.php?id={id}" : null;
+        }
+        if (first == "p") return segments.Length > 1 ? $"p/{Uri.UnescapeDataString(segments[1]).ToLowerInvariant()}" : null;
+        if (FacebookReservedSegments.Contains(first) || first.Contains('?') || first.Length == 0) return null;
+        return first;
     }
 
-    [GeneratedRegex(@"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// Сторінка соцмережі (джерело <c>facebook</c>): адреса елемента має бути на тій самій сторінці (домен facebook.com спільний для всіх сторінок) — ключ
+    /// <see cref="FacebookPage"/> обох адрес визначений і збігається. Службові адреси (<c>permalink.php</c>, <c>share/…</c>, <c>groups/…</c>) не приймаються.
+    /// </summary>
+    public static bool SamePage(string url, string sourceUrl) =>
+        FacebookPage(sourceUrl) is { } page && string.Equals(FacebookPage(url), page, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Публічні суфікси (зона, де реєструють домени різні власники): такий домен джерела відкрив би агенту всі сайти зони (напр. <c>gov.ua</c>).
+    /// Невеликий перелік поширених зон; одиночна зона (<c>ua</c>, <c>com</c>) і так не проходить <see cref="IsDomain"/>.
+    /// </summary>
+    public static readonly IReadOnlySet<string> PublicSuffixes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "gov.ua", "com.ua", "org.ua", "net.ua", "in.ua", "kiev.ua", "kyiv.ua", "edu.ua", "co.ua", "biz.ua", "pp.ua", "mil.ua", "lviv.ua", "odesa.ua", "dp.ua",
+        "kharkov.ua", "kharkiv.ua", "zp.ua", "if.ua", "lg.ua", "te.ua", "vn.ua", "ck.ua", "cn.ua", "km.ua", "kr.ua", "ks.ua", "lt.ua", "lutsk.ua", "mk.ua",
+        "od.ua", "pl.ua", "rv.ua", "sm.ua", "sumy.ua", "uz.ua", "zt.ua", "cv.ua", "kh.ua", "co.uk", "org.uk", "gov.uk", "ac.uk", "com.pl", "org.pl", "gov.pl",
+        "github.io", "blogspot.com", "appspot.com", "herokuapp.com", "netlify.app", "vercel.app", "pages.dev", "web.app", "firebaseapp.com"
+    };
+
+    /// <summary>Домен — публічний суфікс (<see cref="PublicSuffixes"/>): джерелом бути не може.</summary>
+    public static bool IsPublicSuffix(string domain) => PublicSuffixes.Contains(domain.ToLowerInvariant().TrimEnd('.'));
+
+    /// <summary>
+    /// Домен у вигляді для <see cref="IsDomain"/>: обрізаний, нижній регістр, IDN (напр. <c>мінвет.укр</c>) — у punycode через <see cref="IdnMapping"/>.
+    /// Некоректний IDN повертається як є (його відхилить <see cref="IsDomain"/>).
+    /// </summary>
+    public static string NormalizeDomain(string? value)
+    {
+        var d = (value ?? "").Trim().TrimEnd('.').ToLowerInvariant();
+        if (d.All(char.IsAscii)) return d;
+        try
+        {
+            return new IdnMapping().GetAscii(d).ToLowerInvariant();
+        }
+        catch (ArgumentException)
+        {
+            return d;
+        }
+    }
+
+    // Зона — латинські літери або punycode (xn--…, напр. .укр = xn--j1amh).
+    [GeneratedRegex(@"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$", RegexOptions.CultureInvariant)]
     private static partial Regex DomainPattern();
 
     /// <summary>Домен для <c>WebFetch(domain:…)</c>: ASCII (punycode), нижній регістр, без схеми, шляху, порту й зірочок.</summary>
@@ -74,11 +137,33 @@ public static partial class MonitoringRules
     [GeneratedRegex(@"<\s*[a-zA-Z/!]|\[[^\]]*\]\s*\(|https?://|www\.", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex MarkupPattern();
 
-    /// <summary>Простий текст: без HTML, markdown-посилань і адрес (посилання на джерело — лише окремим полем URL).</summary>
-    public static bool IsPlainText(string? text) => text is null || !MarkupPattern().IsMatch(text);
+    /// <summary>
+    /// «Голий» домен чи email, які поштові клієнти й месенджери самі роблять посиланням (<c>mva.gov.ua</c>, <c>example.com/x</c>, <c>a@b.org</c>): мітки з
+    /// літер, цифр і дефісів через крапку, остання — латинська зона з двох і більше літер, punycode (<c>xn--…</c>) або <c>укр</c>. Звичайний український
+    /// текст («м.Київ», «т.д.», «ст.5», «1.5») не підпадає: кирилична «зона» (крім <c>укр</c>) і цифри не рахуються.
+    /// </summary>
+    [GeneratedRegex(@"(?<![\w-])[\w-]+(\.[\w-]+)*\.([a-z]{2,63}|xn--[a-z0-9-]+|укр)(?![\w-])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex BareDomainPattern();
 
-    /// <summary>Прибирає керівні символи (крім переносу рядка) і пробіли на краях.</summary>
-    public static string Clean(string? text) => new string((text ?? "").Where(c => !char.IsControl(c) || c == '\n').ToArray()).Trim();
+    /// <summary>
+    /// Простий текст: без HTML, markdown-посилань, адрес і «голих» доменів (посилання на джерело — лише окремим полем URL). Перевіряється текст без невидимих
+    /// символів форматування (<see cref="Clean"/>), щоб їх не можна було вставити всередину адреси.
+    /// </summary>
+    public static bool IsPlainText(string? text)
+    {
+        if (text is null) return true;
+        var visible = StripFormat(text);
+        return !MarkupPattern().IsMatch(visible) && !BareDomainPattern().IsMatch(visible);
+    }
+
+    /// <summary>
+    /// Прибирає керівні символи (крім переносу рядка), невидимі символи форматування Unicode (категорія Cf: нульової ширини, керування напрямком тексту,
+    /// м'який перенос) і пробіли на краях.
+    /// </summary>
+    public static string Clean(string? text) => StripFormat(new string((text ?? "").Where(c => !char.IsControl(c) || c == '\n').ToArray())).Trim();
+
+    private static string StripFormat(string text) =>
+        text.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.Format) ? new string(text.Where(c => char.GetUnicodeCategory(c) != UnicodeCategory.Format).ToArray()) : text;
 
     /// <summary>Помилки тексту допису (поле: що не так); порожньо — гаразд.</summary>
     public static IReadOnlyList<string> CheckContent(PostContent c, string prefix = "")

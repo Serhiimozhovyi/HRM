@@ -258,8 +258,10 @@ internal static class VeteransEndpoints
                 return TypedResults.Created($"/api/v1/veterans/sources/{source.Id}", source);
             })
             .WithName("createVeteranSource")
-            .WithDescription("Нове джерело. Адреса — лише https; домени (до 10) за замовчуванням — хост адреси, хост має збігатися з одним із доменів. Лише ці домени отримує " +
-                             "агент для читання (WebFetch). Коди: veteran_source_url_invalid (422), validation (422).")
+            .WithDescription("Нове джерело. Адреса — лише https; домени (до 10, IDN — у punycode) за замовчуванням — хост адреси, хост має збігатися з одним із доменів; " +
+                             "зона на кшталт gov.ua чи com.ua доменом бути не може. Сторінка Facebook — назва сторінки чи profile.php?id=… (не група, допис чи службова адреса). " +
+                             "Лише ці домени отримує агент для читання (WebFetch). Активних джерел — не більше veterans.monitoring.max-active-sources (50). " +
+                             "Коди: veteran_source_url_invalid (422), veteran_sources_limit (422, max), validation (422).")
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireFeature(VeteransFeatureKeys.Monitoring)
             .RequirePermission(VeteransPermissionCodes.MonitoringManage);
@@ -267,7 +269,8 @@ internal static class VeteransEndpoints
         g.MapPut("/sources/{id:guid}", (Guid id, VeteranSourceRequest body, VeteranSourceService s, CancellationToken ct) => s.Update(id, body, ct))
             .WithName("updateVeteranSource")
             .WithDescription("Зміна джерела, часткове тіло (null — без змін); active: false вимикає джерело (історія знахідок лишається). Активний запуск бере знімок джерел " +
-                             "на момент постановки в чергу. Коди: veteran_source_not_found (404), veteran_source_url_invalid (422), validation (422).")
+                             "на момент постановки в чергу. Увімкнення понад veterans.monitoring.max-active-sources — 422 veteran_sources_limit (max). Коди: " +
+                             "veteran_source_not_found (404), veteran_source_url_invalid (422), veteran_sources_limit (422), validation (422).")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireFeature(VeteransFeatureKeys.Monitoring)
@@ -288,7 +291,8 @@ internal static class VeteransEndpoints
             })
             .WithName("startVeteranMonitoringRun")
             .WithDescription(Created + "Ручний запуск: ставить AI-задачу veterans.monitoring у чергу (виконує агент власника через MCP; вхід — лише джерела й відомі адреси, " +
-                             "без персональних даних). Коди: veteran_monitoring_in_progress (409, runId — активний запуск), validation (422, немає активних джерел), " +
+                             "без персональних даних). Завислий запуск (задача завершилась без застосування результату чи запуск без задачі понад 5 хв) спершу стає failed. " +
+                             "Коди: veteran_monitoring_in_progress (409, runId — активний запуск, і за розкладом), validation (422, немає активних джерел), " +
                              "ai_* (409/429 — помилки черги AI Tasks).")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)

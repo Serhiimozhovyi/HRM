@@ -44,6 +44,20 @@ public static class VeteransSettings
     public const int DefaultRejectedPostRetentionDays = 180;
     public const string PostRetentionDays = "veterans.post-retention-days";
     public const int DefaultPostRetentionDays = 1095;
+
+    /// <summary>Межа активних джерел (createVeteranSource, updateVeteranSource): не більша за межу <c>sources</c> у схемі результату моніторингу.</summary>
+    public const string MaxActiveSourcesKey = "veterans.monitoring.max-active-sources";
+    public const int DefaultMaxActiveSources = 50;
+    public const int ActiveSourcesCap = 50;
+
+    public static async Task<int> MaxActiveSources(ISettings settings, CancellationToken ct) =>
+        Math.Clamp(await settings.Get(MaxActiveSourcesKey, DefaultMaxActiveSources, ct), 1, ActiveSourcesCap);
+
+    /// <summary>
+    /// Запуск у <c>queued</c>, чия AI-задача зникла або завершилась (подію могли не застосувати), чи запуск без задачі (збій між збереженням і постановкою) старший
+    /// за стільки хвилин, позначається <c>failed</c> перед «Перевірити зараз» і в джобі моніторингу.
+    /// </summary>
+    public const int StaleRunMinutes = 5;
 }
 
 /// <summary>Календарні дні за Києвом.</summary>

@@ -8,11 +8,12 @@ using Hrm.Modules.Veterans.Infrastructure;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Veterans.Application;
 
 /// <summary>Джерела моніторингу (<c>veterans.monitoring.manage</c>): публічні сайти й сторінки, без ПД і без області.</summary>
-internal sealed class VeteranSourceService(VeteransDbContext db)
+internal sealed class VeteranSourceService(VeteransDbContext db, ISettings settings)
 {
     public async Task<IReadOnlyList<VeteranSourceDto>> List(CancellationToken ct) =>
         (await db.Sources.AsNoTracking().OrderBy(s => s.Name).ThenBy(s => s.Id).ToListAsync(ct)).Select(Dto).ToList();
@@ -20,7 +21,9 @@ internal sealed class VeteranSourceService(VeteransDbContext db)
     public async Task<VeteranSourceDto> Create(VeteranSourceRequest body, CancellationToken ct)
     {
         var (name, url, kind, domains) = Valid(body);
-        var source = new MonitoringSource(name, url, kind, domains, body.Active ?? true);
+        var active = body.Active ?? true;
+        if (active) await EnsureActiveRoom(ct);
+        var source = new MonitoringSource(name, url, kind, domains, active);
         db.Sources.Add(source);
         await db.SaveChangesAsync(ct);
         return Dto(source);
@@ -33,9 +36,23 @@ internal sealed class VeteranSourceService(VeteransDbContext db)
         {
             Name = body.Name ?? source.Name, Url = body.Url ?? source.Url, Kind = body.Kind ?? source.Kind, Domains = body.Domains ?? (body.Url is null ? source.Domains : null)
         });
-        source.Set(name, url, kind, domains, body.Active ?? source.Active);
+        var active = body.Active ?? source.Active;
+        if (active && !source.Active) await EnsureActiveRoom(ct);
+        source.Set(name, url, kind, domains, active);
         await db.SaveChangesAsync(ct);
         return Dto(source);
+    }
+
+    /// <summary>
+    /// Активних джерел не більше <c>veterans.monitoring.max-active-sources</c> (≤ <see cref="VeteransSettings.ActiveSourcesCap"/> — межа схеми результату
+    /// <c>sources</c>), інакше 422 <c>veteran_sources_limit</c> (<c>max</c>): інакше агент не зміг би повернути стан кожного джерела.
+    /// </summary>
+    private async Task EnsureActiveRoom(CancellationToken ct)
+    {
+        var max = await VeteransSettings.MaxActiveSources(settings, ct);
+        if (await db.Sources.CountAsync(s => s.Active, ct) >= max)
+            throw new AppException("veteran_sources_limit", $"Активних джерел не більше {max}: вимкніть інше джерело.", 422,
+                new Dictionary<string, object?> { ["max"] = max });
     }
 
     /// <summary>
@@ -50,12 +67,15 @@ internal sealed class VeteranSourceService(VeteransDbContext db)
         var url = MonitoringRules.NormalizeUrl(body.Url) ?? throw UrlInvalid("Адреса джерела: потрібна абсолютна https-адреса без облікових даних і нестандартного порту.");
         var kind = string.IsNullOrWhiteSpace(body.Kind) ? SourceKinds.Site : VeteranRules.OneOf(body.Kind, SourceKinds.All, "Вид джерела");
         var host = new Uri(url).Host;
-        var domains = (body.Domains is { Count: > 0 } d ? d.Select(x => x.Trim().ToLowerInvariant()) : [host]).Distinct().ToList();
+        // IDN (напр. мінвет.укр) — у punycode, як і хост адреси (NormalizeUrl).
+        var domains = (body.Domains is { Count: > 0 } d ? d.Select(MonitoringRules.NormalizeDomain) : [host]).Distinct().ToList();
         if (domains.Count > MonitoringRules.DomainsMax) throw VeteranRules.Invalid($"Домени: не більше {MonitoringRules.DomainsMax}.");
         if (domains.Any(x => !MonitoringRules.IsDomain(x))) throw UrlInvalid("Домени: лише імена хостів (напр. mva.gov.ua), без схеми, шляху, порту й зірочок.");
+        if (domains.Any(MonitoringRules.IsPublicSuffix))
+            throw UrlInvalid("Домени: не зона на кшталт gov.ua чи com.ua, а домен конкретного сайту (напр. mva.gov.ua).");
         if (!MonitoringRules.HostMatches(host, domains)) throw UrlInvalid("Адреса джерела має належати одному з його доменів.");
-        if (kind == SourceKinds.Facebook && !MonitoringRules.SamePage(url, url))
-            throw UrlInvalid("Сторінка Facebook: адреса має містити назву сторінки (напр. https://www.facebook.com/veteranfundua).");
+        if (kind == SourceKinds.Facebook && MonitoringRules.FacebookPage(url) is null)
+            throw UrlInvalid("Сторінка Facebook: адреса має вести на сторінку (напр. https://www.facebook.com/veteranfundua чи …/profile.php?id=…), а не на групу, допис чи службову адресу.");
         return (name, url, kind, domains);
     }
 
@@ -89,11 +109,13 @@ internal sealed class VeteranRunService(VeteransDbContext db, VeteranMonitoringS
     }
 
     /// <summary>
-    /// «Перевірити зараз»: AI-задача від користувача (ключ <c>veterans.monitoring:manual</c>). Активний запуск — 409 <c>veteran_monitoring_in_progress</c> з
-    /// <c>runId</c>; без активних джерел — 422 <c>validation</c>.
+    /// «Перевірити зараз»: AI-задача від користувача (ключ <c>veterans.monitoring:manual</c>). Спершу завислі запуски стають <c>failed</c>
+    /// (<see cref="VeteranMonitoringStarter.FailStale"/>); будь-який активний запуск (і за розкладом) — 409 <c>veteran_monitoring_in_progress</c> з <c>runId</c>;
+    /// без активних джерел — 422 <c>validation</c>.
     /// </summary>
     public async Task<VeteranMonitoringRunDto> Start(CancellationToken ct)
     {
+        await starter.FailStale(ct);
         await EnsureIdle(ct);
         var sources = await starter.ActiveSources(ct);
         if (sources.Count == 0) throw VeteranRules.Invalid("Немає активних джерел: додайте чи ввімкніть джерело.");
@@ -107,8 +129,7 @@ internal sealed class VeteranRunService(VeteransDbContext db, VeteranMonitoringS
         }
         catch
         {
-            db.Runs.Remove(run);
-            await db.SaveChangesAsync(CancellationToken.None);
+            await Unwind(run);
             throw;
         }
         if (!handle.Created)
@@ -119,9 +140,29 @@ internal sealed class VeteranRunService(VeteransDbContext db, VeteranMonitoringS
             await EnsureIdle(ct);
             throw InProgress(null);
         }
+        // Далі задача вже активна й посилається на запуск (предмет): за збою збереження запуск лишається, FailStale прив'яже його до задачі.
         run.Queued(handle.TaskId);
         await db.SaveChangesAsync(ct);
         return await Dto(run, ct);
+    }
+
+    /// <summary>
+    /// Постановка не вдалась: якщо задачу все ж створено (виняток після коміту AI Tasks), запуск лишається прив'язаним до неї — інакше задача висіла б без
+    /// запуску й ключ <c>veterans.monitoring:manual</c> блокував би нові; задачі немає — запуск видаляється. Власні збої тут не перекривають початковий виняток.
+    /// </summary>
+    private async Task Unwind(MonitoringRun run)
+    {
+        try
+        {
+            if (await starter.TaskOf(run, CancellationToken.None) is { } task) run.Queued(task.Id);
+            else db.Runs.Remove(run);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Запуск лишається queued без задачі: FailStale позначить його failed.
+            db.ChangeTracker.Clear();
+        }
     }
 
     private async Task EnsureIdle(CancellationToken ct)
@@ -288,12 +329,13 @@ internal sealed class VeteranPostService(
             throw new AppException("veteran_publication_not_pending", "Позначити «Опубліковано» можна лише ручну публікацію в Telegram, що очікує.", 409);
         string? url = null;
         if (!string.IsNullOrWhiteSpace(body.ExternalUrl))
-            url = MonitoringRules.NormalizeUrl(body.ExternalUrl) is not null ? body.ExternalUrl.Trim() : throw VeteranRules.Invalid("Посилання: абсолютна https-адреса.");
+            url = MonitoringRules.NormalizeUrl(body.ExternalUrl) ?? throw VeteranRules.Invalid("Посилання: абсолютна https-адреса.");
         var now = time.GetUtcNow();
         publication.Done(access.Me, now, url, null);
         db.PostEvents.Add(new PostEvent(post.Id, now, access.Me, PostEventKinds.PublicationDone, publication.Channel));
-        await PublishIfDone(post, publication, now, ct);
         await Save(ct);
+        await PostPublishing.PublishIfAllDone(db, post.Id, now, ct);
+        await db.Entry(post).ReloadAsync(ct);
         return await Dto(post, ct);
     }
 
@@ -306,14 +348,9 @@ internal sealed class VeteranPostService(
             throw new AppException("veteran_channel_unavailable", "Розсилка email і в застосунку зараз вимкнена.", 422);
         publication.Retry();
         await Save(ct);
+        // Інша публікація могла завершитись паралельно: та сама умовна перевірка, що й після кожного завершення.
+        if (await PostPublishing.PublishIfAllDone(db, post.Id, time.GetUtcNow(), ct) > 0) await db.Entry(post).ReloadAsync(ct);
         return await Dto(post, ct);
-    }
-
-    /// <summary>Допис стає <c>published</c>, коли всі його публікації виконано.</summary>
-    internal async Task PublishIfDone(Post post, Publication done, DateTimeOffset now, CancellationToken ct)
-    {
-        var others = await db.Publications.Where(p => p.PostId == post.Id && p.Id != done.Id).ToListAsync(ct);
-        if (others.All(p => p.IsDone)) post.MarkPublished(now);
     }
 
     private async Task Save(CancellationToken ct)
@@ -356,9 +393,9 @@ internal sealed class VeteranPostService(
             MonitoringRules.Clean(body.WhatYouGet), MonitoringRules.Clean(body.WhatToDo), string.IsNullOrWhiteSpace(body.Deadlines) ? null : MonitoringRules.Clean(body.Deadlines));
         var errors = MonitoringRules.CheckContent(content);
         if (errors.Count > 0) throw VeteranRules.Invalid(string.Join(" ", errors));
-        if (MonitoringRules.NormalizeUrl(body.SourceUrl) is null) throw VeteranRules.Invalid("Посилання на офіційне джерело: абсолютна https-адреса.");
+        var sourceUrl = MonitoringRules.NormalizeUrl(body.SourceUrl) ?? throw VeteranRules.Invalid("Посилання на офіційне джерело: абсолютна https-адреса.");
         var channels = Channels(body.SuggestedChannels, required: false);
-        return (audience, category, content, body.SourceUrl!.Trim(), channels.Count == 0 ? DefaultChannels(audience) : channels);
+        return (audience, category, content, sourceUrl, channels.Count == 0 ? DefaultChannels(audience) : channels);
     }
 
     private async Task<VeteranPostDto> Dto(Post p, CancellationToken ct)
@@ -379,14 +416,38 @@ internal sealed class VeteranPostService(
     }
 }
 
-/// <summary>Одержувачі розсилки: активні картки з <c>subscribe_posts</c> (дата згоди обов'язкова для кожної картки) і категорією аудиторії допису.</summary>
+/// <summary>
+/// Допис стає <c>published</c>, коли всі його публікації виконано. Перевірка — один умовний UPDATE після коміту зміни публікації (ручна позначка Telegram,
+/// розсилка Notifications, повтор): дві публікації, завершені паралельно, у власних транзакціях не бачать одна одну, а умовний UPDATE після коміту бачить обидві —
+/// допис не лишиться <c>approved</c> назавжди. Повторний виклик нічого не змінює (умова <c>status = 'approved'</c>).
+/// </summary>
+internal static class PostPublishing
+{
+    public static Task<int> PublishIfAllDone(VeteransDbContext db, Guid postId, DateTimeOffset now, CancellationToken ct)
+    {
+        string approved = PostStatuses.Approved, published = PostStatuses.Published, done = PublicationStatuses.Done;
+        return db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             update veterans.post set status = {published}, published_at = {now}, updated_at = {now}
+             where id = {postId} and status = {approved}
+               and not exists (select 1 from veterans.publication where post_id = {postId} and status <> {done})
+             """, ct);
+    }
+}
+
+/// <summary>
+/// Одержувачі розсилки: активні картки з <c>subscribe_posts</c> (дата згоди обов'язкова для кожної картки) і категорією аудиторії допису. З
+/// <paramref name="subscribedBy"/> — лише картки, підписані не пізніше (повтор розсилки виконаної публікації не дописує тих, хто підписався після неї).
+/// </summary>
 internal sealed class VeteranRecipients(VeteransDbContext db)
 {
-    public IQueryable<VeteranCase> Cases(string audience)
+    public IQueryable<VeteranCase> Cases(string audience, DateTimeOffset? subscribedBy = null)
     {
         var categories = PostAudiences.CaseCategories(audience).ToList();
         var closed = VeteranStages.Closed;
-        return db.Cases.AsNoTracking().Where(c => c.Stage != closed && c.SubscribePosts && categories.Contains(c.Category));
+        var q = db.Cases.AsNoTracking().Where(c => c.Stage != closed && c.SubscribePosts && categories.Contains(c.Category));
+        if (subscribedBy is { } by) q = q.Where(c => c.PostsSubscribedAt != null && c.PostsSubscribedAt <= by);
+        return q;
     }
 }
 
@@ -396,8 +457,14 @@ internal sealed class VeteranRecipients(VeteransDbContext db)
 /// </summary>
 internal sealed class VeteranPostDeliveryService(
     VeteransDbContext db, VeteransGate gate, VeteranRecipients recipients, VeteranCrypto crypto, IEmployeeDirectory directory, IAccessDirectory users, IAccessLog accessLog,
-    ISettings settings, TimeProvider time) : IVeteranPostDelivery
+    ISettings settings, TimeProvider time, ILogger<VeteranPostDeliveryService> logger) : IVeteranPostDelivery
 {
+    /// <summary>
+    /// Зміст і одержувачі. Одержувач — картка (<see cref="VeteranDeliveryRecipient.CaseId"/>: ключ дедуплікації й стирання повідомлень разом з карткою).
+    /// Email: <c>delivery_email</c> або робочий з Org — робочий лише поки трудові відносини тривають (<c>employment_ended_on</c> порожнє); шифр, який не
+    /// розшифровується, пропускає лише цю картку (попередження в журналі без даних). У застосунку — лише активний обліковий запис особи. Повтор виконаної
+    /// публікації — лише картки, підписані до її виконання.
+    /// </summary>
     public async Task<VeteranPostDelivery?> GetDelivery(Guid publicationId, CancellationToken ct = default)
     {
         var publication = await db.Publications.AsNoTracking().FirstOrDefaultAsync(p => p.Id == publicationId, ct);
@@ -411,7 +478,7 @@ internal sealed class VeteranPostDeliveryService(
         if (post.Status is not (PostStatuses.Approved or PostStatuses.Published)) return Denied("post_not_approved");
         if (!await gate.IsDistributionOn(ct)) return Denied("distribution_disabled");
         var max = Math.Clamp(await settings.Get(VeteransSettings.DistributionMaxRecipients, VeteransSettings.DefaultDistributionMaxRecipients, ct), 1, 100000);
-        var cases = await recipients.Cases(post.Audience).OrderBy(c => c.Id).Take(max + 1).ToListAsync(ct);
+        var cases = await recipients.Cases(post.Audience, publication.DoneAt ?? time.GetUtcNow()).OrderBy(c => c.Id).Take(max + 1).ToListAsync(ct);
         if (cases.Count > max) return Denied("too_many_recipients");
 
         // Fail-closed: адреси учасників реєстру віддаються лише після запису в журнал доступу.
@@ -421,19 +488,36 @@ internal sealed class VeteranPostDeliveryService(
         var list = new List<VeteranDeliveryRecipient>();
         if (publication.Channel == PostChannels.Email)
         {
-            var work = (await directory.GetContacts(cases.Select(c => c.PersonId).Distinct().ToList(), ct)).ToDictionary(c => c.PersonId, c => c.Email);
+            var employed = cases.Where(c => c.EmploymentEndedOn is null).Select(c => c.PersonId).Distinct().ToList();
+            var work = employed.Count == 0 ? new Dictionary<Guid, string?>() : (await directory.GetContacts(employed, ct)).ToDictionary(c => c.PersonId, c => (string?)c.Email);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var skipped = 0;
             foreach (var c in cases)
             {
-                var own = crypto.DeliveryEmail(c);
-                var email = own.Length > 0 ? own : work.GetValueOrDefault(c.PersonId);
-                if (!string.IsNullOrWhiteSpace(email)) list.Add(new VeteranDeliveryRecipient(email.Trim(), null));
+                string own;
+                try
+                {
+                    own = crypto.DeliveryEmail(c);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    skipped++;
+                    continue;
+                }
+                var email = (own.Length > 0 ? own : c.EmploymentEndedOn is null ? work.GetValueOrDefault(c.PersonId) : null)?.Trim();
+                if (!string.IsNullOrWhiteSpace(email) && seen.Add(email)) list.Add(new VeteranDeliveryRecipient(c.Id, email, null));
             }
-            list = list.DistinctBy(r => r.Email!.ToLowerInvariant()).ToList();
+            if (skipped > 0)
+                logger.LogWarning("Розсилка {PublicationId}: email {Count} карток не розшифровано, їх пропущено", publication.Id, skipped);
         }
         else
         {
             var map = await users.FindUsersByEmployees(cases.Select(c => c.PersonId).Distinct().ToList(), ct);
-            list = map.Values.Distinct().Select(u => new VeteranDeliveryRecipient(null, u)).ToList();
+            var active = map.Count == 0 ? [] : (await users.GetActiveUsers(map.Values.Distinct().ToList(), ct)).Select(u => u.UserId).ToHashSet();
+            var seen = new HashSet<Guid>();
+            foreach (var c in cases)
+                if (map.TryGetValue(c.PersonId, out var userId) && active.Contains(userId) && seen.Add(userId))
+                    list.Add(new VeteranDeliveryRecipient(c.Id, null, userId));
         }
         return new VeteranPostDelivery(publication.Id, publication.Channel, true, null, post.Title, MonitoringRules.Body(post.Content), post.SourceUrl, list);
     }
@@ -447,9 +531,8 @@ internal sealed class VeteranPostDeliveryService(
         var now = time.GetUtcNow();
         publication.Done(null, now, null, recipientsCount);
         db.PostEvents.Add(new PostEvent(post.Id, now, null, PostEventKinds.PublicationDone, publication.Channel));
-        var others = await db.Publications.Where(p => p.PostId == post.Id && p.Id != publication.Id).ToListAsync(ct);
-        if (others.All(p => p.IsDone)) post.MarkPublished(now);
         await db.SaveChangesAsync(ct);
+        await PostPublishing.PublishIfAllDone(db, post.Id, now, ct);
     }
 
     public async Task MarkFailed(Guid publicationId, string reason, CancellationToken ct = default)

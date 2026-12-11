@@ -13,7 +13,8 @@ public static partial class AiWebDomains
 {
     public const string ErrorCode = "web_domains_forbidden";
 
-    [GeneratedRegex(@"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$", RegexOptions.CultureInvariant)]
+    // Зона — латинські літери або punycode (xn--…, напр. .укр = xn--j1amh).
+    [GeneratedRegex(@"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$", RegexOptions.CultureInvariant)]
     private static partial Regex HostPattern();
 
     /// <summary>Хост для <c>WebFetch(domain:…)</c>: ASCII (punycode), нижній регістр, без порту, шляху, зірочок і IP.</summary>

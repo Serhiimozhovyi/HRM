@@ -367,7 +367,7 @@ public class ModuleGraphRules
         events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList()
             .ShouldBe(["veterans.case-handed-over", "veterans.case-purged", "veterans.drafts-ready", "veterans.meeting-soon", "veterans.monitoring-failed", "veterans.next-action-due",
-                "veterans.publication-queued"]);
+                "veterans.post-purged", "veterans.publication-queued"]);
         // Рядок дозволено лише як код каналу публікації (telegram, email, inapp): категорії, теми й зміст у подіях немає.
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !(e.Name == nameof(Hrm.Modules.Veterans.Contracts.VeteranPublicationQueued) && p.Name == "Channel"))
