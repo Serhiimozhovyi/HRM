@@ -8,3 +8,8 @@ dist/
 .idea/
 TestResults/
 src/backend/Hosts/Hrm.Web/wwwroot/
+
+# Стенд: реальні публічні резюме не комітимо (персональні дані)
+deploy/stand/seed/*candidates*.json
+deploy/stand/.env
+deploy/stand/.secrets/
