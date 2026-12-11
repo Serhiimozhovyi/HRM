@@ -17,11 +17,12 @@ public static class EmploymentTypes
 
 /// <summary>
 /// Трудові відносини з вимірами на поточний стан Org: штатна одиниця, підрозділ, посада й підприємство за поточною прив'язкою, FTE, дати, тип
-/// зайнятості й нормалізована підстава звільнення 1С. Без окладу й ПІБ.
+/// зайнятості й нормалізована підстава звільнення 1С. Без окладу й ПІБ. <see cref="FirstStart"/> — найраніший початок відносин особи за всю історію
+/// Org (не лише у вікні запиту): стаж не залежить від того, яке вікно місяців будується.
 /// </summary>
 public sealed record MetricSpan(
     Guid EmploymentId, Guid PersonId, Guid StaffingUnitId, Guid DepartmentId, Guid PositionId, Guid EnterpriseId, decimal Fte,
-    DateOnly Start, DateOnly? End, string? EmploymentType, string? ExitBasis);
+    DateOnly Start, DateOnly? End, string? EmploymentType, string? ExitBasis, DateOnly? FirstStart = null);
 
 /// <summary>Сторінка відносин за особами (keyset за id особи): усі відносини однієї особи — на одній сторінці.</summary>
 public sealed record MetricSpanPage(IReadOnlyList<MetricSpan> Items, Guid? NextAfterPersonId);

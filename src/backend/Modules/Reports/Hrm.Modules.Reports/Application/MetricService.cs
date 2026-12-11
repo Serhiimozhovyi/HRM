@@ -57,7 +57,31 @@ internal sealed class MetricService(
 
     // ---------------- Значення ----------------
 
-    public async Task<HrMetricValuesResult> Values(string? metric, string? period, string? anchor, string? cut, HrMetricFilterQuery filters, CancellationToken ct)
+    /// <summary>
+    /// Запити однієї відповіді метрики — в одній транзакції <c>REPEATABLE READ READ ONLY</c>: стан місяців, дерево, «разом», клітинки й доповнення бачать
+    /// один знімок БД, навіть якщо паралельно перебудовується місяць (інакше «разом» і клітинки з різних версій дали б різницю, яка нічого не означає або
+    /// відкриває приховане).
+    /// </summary>
+    private async Task<T> ReadOnly<T>(Func<Task<T>> body, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null) return await body();
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await db.Database.ExecuteSqlRawAsync("set transaction read only", ct);
+        var result = await body();
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
+    public Task<HrMetricValuesResult> Values(string? metric, string? period, string? anchor, string? cut, HrMetricFilterQuery filters, CancellationToken ct) =>
+        ReadOnly(() => ValuesCore(metric, period, anchor, cut, filters, ct), ct);
+
+    public Task<HrMetricSeriesResult> Series(string? metric, string? from, string? to, HrMetricFilterQuery filters, CancellationToken ct) =>
+        ReadOnly(() => SeriesCore(metric, from, to, filters, ct), ct);
+
+    public Task<HrMetricSummaryDto> Summary(string? period, string? anchor, Guid? departmentId, Guid? enterpriseId, CancellationToken ct) =>
+        ReadOnly(() => SummaryCore(period, anchor, departmentId, enterpriseId, ct), ct);
+
+    private async Task<HrMetricValuesResult> ValuesCore(string? metric, string? period, string? anchor, string? cut, HrMetricFilterQuery filters, CancellationToken ct)
     {
         var def = await Authorize(metric, ct);
         var ctx = await Context(ct);
@@ -70,7 +94,7 @@ internal sealed class MetricService(
             computed.Cells, new HrMetricTotalDto(computed.Total));
     }
 
-    public async Task<HrMetricSeriesResult> Series(string? metric, string? from, string? to, HrMetricFilterQuery filters, CancellationToken ct)
+    private async Task<HrMetricSeriesResult> SeriesCore(string? metric, string? from, string? to, HrMetricFilterQuery filters, CancellationToken ct)
     {
         var def = await Authorize(metric, ct);
         var ctx = await Context(ct);
@@ -90,7 +114,7 @@ internal sealed class MetricService(
         return new HrMetricSeriesResult(def.Code, points);
     }
 
-    public async Task<HrMetricSummaryDto> Summary(string? period, string? anchor, Guid? departmentId, Guid? enterpriseId, CancellationToken ct)
+    private async Task<HrMetricSummaryDto> SummaryCore(string? period, string? anchor, Guid? departmentId, Guid? enterpriseId, CancellationToken ct)
     {
         var ctx = await Context(ct);
         var p = ParsePeriod(period, anchor, ctx.Today);
@@ -134,12 +158,16 @@ internal sealed class MetricService(
 
     /// <summary>
     /// «Разом» чутливої метрики для огляду: фільтр підприємства замінюється клітинкою розрізу <c>enterprise</c> (те саме приховування, що в розрізі);
-    /// недозволений фільтр підрозділу — секція null.
+    /// недозволений фільтр підрозділу — секція null. Обидва фільтри: підрозділ цього підприємства (за деревом місяця) — фільтр підрозділу (піддерево
+    /// й так у межах підприємства), іншого підприємства — секція null, а не мовчазне відкидання фільтра підприємства.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, SuppressedValueDto>?> SensitiveTotal(MetricDef def, Period p, MetricFilters f, Ctx ctx, CancellationToken ct, bool kinds = true)
     {
         try
         {
+            if (f is { EnterpriseId: { } both, DepartmentId: { } department }
+                && !await db.DepartmentMonths.AsNoTracking().AnyAsync(d => d.Month == p.Last && d.DepartmentId == department && d.EnterpriseId == both, ct))
+                return null;
             if (f.EnterpriseId is { } enterprise && f.DepartmentId is null)
             {
                 var byEnterprise = await Compute(def, p, "enterprise", new MetricFilters(), ctx, ct, kinds);
@@ -243,6 +271,10 @@ internal sealed class MetricService(
             var allowed = await MilitaryEnterprises(ct);
             if (!allowed.Any || (f.EnterpriseId is { } e && !allowed.Allows(e)))
                 throw new NotFoundException(HrMetricErrors.EnterpriseNotFound, "Підприємство не знайдено.");
+            // Клітинка сегмента з фільтром підприємства — частина сегмента, що разом із сегментом відкриває інші підприємства відніманням.
+            if (cut == "segment" && f.EnterpriseId is not null)
+                throw new AppException(HrMetricErrors.FilterNotAllowed, "Для військових лічильників розріз segment не поєднується з фільтром підприємства.",
+                    StatusCodes.Status400BadRequest);
             return await Military(p, cut, f, ctx, allowed, ct);
         }
 
@@ -353,9 +385,11 @@ internal sealed class MetricService(
                 var hidden = Hide(p, min, counts, complement, reasons, additive: true);
                 foreach (var cell in counts.Select(r => r.Cell).Distinct())
                 {
-                    var all = counts.First(r => r.Cell == cell && r.AllComps).Extra;
+                    var allRow = counts.First(r => r.Cell == cell && r.AllComps);
+                    var all = allRow.Extra;
                     var unknown = counts.FirstOrDefault(r => r.Cell == cell && r.Comp == Undisclosed && !r.ByMonth && !r.ByQuarter && !r.AllComps)?.Extra ?? 0;
-                    Put(cell, "known_share", V(MetricFormulas.Percent(all - unknown, all)));
+                    // Частка відомих причин малої групи звільнених (1…поріг − 1 різних осіб) розкриває, чи вказали причину конкретні люди.
+                    Put(cell, "known_share", SmallCellSuppression.Suppressed(allRow.Subjects, min) ? SuppressedValueDto.Hidden : V(MetricFormulas.Percent(all - unknown, all)));
                     foreach (var reason in reasons)
                     {
                         var n = counts.FirstOrDefault(r => r.Cell == cell && r.Comp == reason && !r.ByMonth && !r.ByQuarter && !r.AllComps)?.Extra;
@@ -388,7 +422,7 @@ internal sealed class MetricService(
                 }
                 var hidden = GridSuppression.Hide(p.Name, p.Start, min,
                     grid.Where(x => x.Key != GridSuppression.Total).ToDictionary(x => x.Key, x => (IReadOnlyDictionary<string, SubjectCounts>)x.Value, StringComparer.Ordinal),
-                    grid.GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(), complement, additive: false);
+                    grid.GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(), complement, additive: false, p.Last);
                 foreach (var (cell, active, days, longCount) in rows)
                 {
                     Put(cell, "rate", hidden.Contains((cell, "rate")) ? SuppressedValueDto.Hidden : V(MetricFormulas.Percent(days, active)));
@@ -480,7 +514,7 @@ internal sealed class MetricService(
             .ToDictionary(x => x.Key, x => (IReadOnlyDictionary<string, SubjectCounts>)x.Value, StringComparer.Ordinal);
         var total = grid.GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>();
         var comp = complement is null ? null : Counts(complement, comps).GetValueOrDefault(GridSuppression.Total);
-        return GridSuppression.Hide(p.Name, p.Start, min, cells, total, comp, additive);
+        return GridSuppression.Hide(p.Name, p.Start, min, cells, total, comp, additive, p.Last);
     }
 
     private async Task<bool> SameScope(DepartmentScope scope, string permission, CancellationToken ct)
@@ -543,6 +577,12 @@ internal sealed class MetricService(
             }
             case "employment_type":
                 return keys.ToDictionary(k => k, k => MetricCatalog.EmploymentTypeLabels.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
+            case "category":
+            {
+                // Ключ — категорія в нижньому регістрі; назва — як в імпорті.
+                var labels = CategoryLabels(await db.PositionMonths.AsNoTracking().Where(x => x.Month == month && x.Category != null).Select(x => x.Category!).ToListAsync(ct));
+                return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : labels.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
+            }
             default:
                 return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : k, StringComparer.Ordinal);
         }
@@ -597,15 +637,25 @@ internal sealed class MetricService(
                 if (!values.TryGetValue(cell, out var d)) values[cell] = d = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
                 d[comp] = isHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(value, false);
             }
+            // Повна ієрархія (без фільтрів): значення вузлів, над якими рахувалось приховування.
+            var segmentSums = visible.GroupBy(Segment).ToDictionary(g => g.Key, g => g.Sum(e => Count(e.EnterpriseId)), StringComparer.Ordinal);
+            var fullTotal = visible.Sum(e => Count(e.EnterpriseId));
+            // Показане значення — того вузла повної ієрархії, якому дорівнює: інакше (фільтр відрізав частину вузла) воно разом із видимими вузлами
+            // відкриває приховане відніманням. Тож ховається, якщо прихований вузол, якщо мале (1…поріг − 1) або якщо відрізняється від значення вузла.
+            bool HideNode(string node, int value, int full) => hidden.Contains(node) || (value > 0 && value < ctx.Config.MinGroup) || value != full;
             var inFilter = visible.Where(e => (f.EnterpriseId is null || e.EnterpriseId == f.EnterpriseId) && (f.Segment is null || Segment(e) == f.Segment)).ToList();
             if (cut == "enterprise")
-                foreach (var e in inFilter) Put(e.EnterpriseId.ToString(), Count(e.EnterpriseId), hidden.Contains(e.EnterpriseId.ToString()));
+                foreach (var e in inFilter) Put(e.EnterpriseId.ToString(), Count(e.EnterpriseId), HideNode(e.EnterpriseId.ToString(), Count(e.EnterpriseId), Count(e.EnterpriseId)));
             if (cut == "segment")
-                foreach (var g in inFilter.GroupBy(Segment)) Put(g.Key, g.Sum(e => Count(e.EnterpriseId)), hidden.Contains("segment:" + g.Key));
+                foreach (var g in inFilter.GroupBy(Segment))
+                {
+                    var value = g.Sum(e => Count(e.EnterpriseId));
+                    Put(g.Key, value, HideNode("segment:" + g.Key, value, segmentSums.GetValueOrDefault(g.Key)));
+                }
             var sum = inFilter.Sum(e => Count(e.EnterpriseId));
-            var totalHidden = f.EnterpriseId is { } fe ? hidden.Contains(fe.ToString())
-                : f.Segment is { } fs ? hidden.Contains("segment:" + fs) || (sum > 0 && sum < ctx.Config.MinGroup)
-                : hidden.Contains(GridSuppression.Total);
+            var totalHidden = f.EnterpriseId is { } fe ? HideNode(fe.ToString(), sum, Count(fe))
+                : f.Segment is { } fs ? HideNode("segment:" + fs, sum, segmentSums.GetValueOrDefault(fs))
+                : HideNode(GridSuppression.Total, sum, fullTotal);
             total[comp] = totalHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(sum, false);
         }
         var names = enterprises.ToDictionary(e => e.EnterpriseId.ToString(), e => e.Name, StringComparer.Ordinal);
@@ -630,7 +680,9 @@ internal sealed class MetricService(
         return new HrMetricSourcesDto(Read("orgImportedAt"), Read("absencesImportedAt"), run.LateMapped);
     }
 
-    public async Task<IReadOnlyList<HrMetricDimensionValueDto>> Dimensions(string? kind, string? q, CancellationToken ct)
+    public Task<IReadOnlyList<HrMetricDimensionValueDto>> Dimensions(string? kind, string? q, CancellationToken ct) => ReadOnly(() => DimensionsCore(kind, q, ct), ct);
+
+    private async Task<IReadOnlyList<HrMetricDimensionValueDto>> DimensionsCore(string? kind, string? q, CancellationToken ct)
     {
         var month = await db.EnterpriseMonths.AsNoTracking().Select(e => (DateOnly?)e.Month).MaxAsync(ct);
         var search = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
@@ -661,11 +713,19 @@ internal sealed class MetricService(
             case "function":
                 return Codes(kind, await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Function != null).Select(e => e.Function!).Distinct().ToListAsync(ct), Match);
             case "category":
-                return Codes(kind, await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Category != null).Select(e => e.Category!).Distinct().ToListAsync(ct), Match);
+                // Ключ (значення фільтра й клітинки розрізу) — у нижньому регістрі, назва — як в імпорті.
+                return CategoryLabels(await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Category != null).Select(e => e.Category!).Distinct().ToListAsync(ct))
+                    .Where(x => Match(x.Value)).OrderBy(x => x.Value, StringComparer.CurrentCulture).Take(limit)
+                    .Select(x => new HrMetricDimensionValueDto(kind, x.Key, x.Value, null, null)).ToList();
             default:
                 throw new AppException("validation", "kind: department, enterprise, position, segment, function, category або employment_type.", StatusCodes.Status400BadRequest);
         }
     }
+
+    /// <summary>Категорія в нижньому регістрі → назва як в імпорті (перша за порядком, якщо регістр різний).</summary>
+    private static Dictionary<string, string> CategoryLabels(IEnumerable<string> categories) =>
+        categories.Where(c => c.Length > 0).GroupBy(c => c.ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.Order(StringComparer.Ordinal).First(), StringComparer.Ordinal);
 
     private static List<HrMetricDimensionValueDto> Codes(string kind, IEnumerable<string> codes, Func<string, bool> match) =>
         codes.Where(match).Order(StringComparer.Ordinal).Take(50).Select(c => new HrMetricDimensionValueDto(kind, c, c, null, null)).ToList();
@@ -732,16 +792,29 @@ internal sealed class MetricService(
             throw new AppException(HrMetricErrors.SnapshotMonthInvalid, "Місяць — YYYY-MM, не в майбутньому й у межах ретенції знімків.", StatusCodes.Status400BadRequest);
         var reason = string.IsNullOrWhiteSpace(body?.Reason) ? null : body.Reason.Trim();
         if (reason is { Length: > 1000 }) throw new AppException("validation", "Причина — до 1000 символів.", StatusCodes.Status400BadRequest);
-        if (!SnapshotBuilder.OpenByDate(m.Value, today, config.CloseDay) && reason is null)
+        // Закритий — за датою або вже збережений закритим (день закриття могли пізніше перенести): потрібна причина.
+        var storedClosed = (await builder.States(ct)).GetValueOrDefault(m.Value)?.Status == SnapshotStatuses.Closed;
+        if ((!SnapshotBuilder.OpenByDate(m.Value, today, config.CloseDay) || storedClosed) && reason is null)
             throw new AppException(HrMetricErrors.SnapshotReasonRequired, "Для перебудови закритого місяця вкажіть причину.", StatusCodes.Status400BadRequest);
-        var since = time.GetUtcNow().AddMinutes(-30);
-        if (await db.Runs.AnyAsync(r => r.Status == SnapshotStatuses.Building && r.StartedAt > since, ct) || await builder.IsRunning(ct))
-            throw new AppException(HrMetricErrors.SnapshotRunning, "Триває інша побудова знімків. Спробуйте пізніше.", StatusCodes.Status409Conflict) { RetryAfterSeconds = 60 };
+        await builder.FailStaleBuilding(ct);
+        if (await db.Runs.AnyAsync(r => r.Status == SnapshotStatuses.Building, ct) || await builder.IsRunning(ct)) throw Running();
 
         var run = new SnapshotRun(m.Value, SnapshotTriggers.Manual, time.GetUtcNow(), user.UserId, reason);
         db.Runs.Add(run);
         db.Publish(new HrSnapshotRebuildRequested(run.Id), time, correlation.Id);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } pg
+                                           && pg.ConstraintName == ReportsDbContext.BuildingRunIndex)
+        {
+            // Паралельний запит встиг поставити свою перебудову між перевіркою й записом: єдиний рядок building гарантує індекс.
+            throw Running();
+        }
         return new HrSnapshotRebuildAccepted(run.Id, m.Value.ToString("yyyy-MM", CultureInfo.InvariantCulture));
     }
+
+    private static AppException Running() =>
+        new(HrMetricErrors.SnapshotRunning, "Триває інша побудова знімків. Спробуйте пізніше.", StatusCodes.Status409Conflict) { RetryAfterSeconds = 60 };
 }

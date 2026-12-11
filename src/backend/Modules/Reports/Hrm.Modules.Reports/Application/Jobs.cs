@@ -25,6 +25,8 @@ internal sealed class ReportsJobs(
 {
     public async Task<int> RunSnapshot(CancellationToken ct = default)
     {
+        // Завислі ручні перебудови закриваються й з вимкненим модулем: рядок building не має висіти вічно.
+        await builder.FailStaleBuilding(ct);
         if (!await ReportsGate.IsOn(toggles, ct)) return 0;
         var result = await builder.Run(new SnapshotRequest(SnapshotScope.Nightly, SnapshotTriggers.Nightly), ct);
         return result.Busy ? -1 : result.Written.Count;

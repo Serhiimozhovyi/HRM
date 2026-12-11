@@ -371,6 +371,11 @@ namespace Hrm.Modules.Reports.Migrations
                     b.HasIndex("StartedAt")
                         .HasDatabaseName("ix_snapshot_run_started_at");
 
+                    b.HasIndex("Status")
+                        .IsUnique()
+                        .HasDatabaseName("ux_snapshot_run_building")
+                        .HasFilter("status = 'building'");
+
                     b.HasIndex("Month", "FinishedAt")
                         .HasDatabaseName("ix_snapshot_run_month_finished_at");
 

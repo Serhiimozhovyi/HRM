@@ -56,17 +56,42 @@ internal sealed class SnapshotBuilder(
     public async Task Unlock() =>
         await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({LockKey})) as \"Value\"").SingleAsync(CancellationToken.None);
 
-    /// <summary>Чи триває побудова зараз (замок зайнятий): пробний захват і негайне звільнення.</summary>
-    public async Task<bool> IsRunning(CancellationToken ct)
+    /// <summary>
+    /// Чи триває побудова зараз (замок зайнятий) — за <c>pg_locks</c>, без захвату замка: пробний захват на мить займав би замок, і нічний прохід чи обробник
+    /// імпорту, що стартують у цю мить, пропустили б роботу. Ключ <c>pg_advisory_lock(bigint)</c> лежить у <c>classid</c> (старші 32 біти) й <c>objid</c>
+    /// (молодші), <c>objsubid = 1</c>.
+    /// </summary>
+    public async Task<bool> IsRunning(CancellationToken ct) =>
+        await db.Database.SqlQuery<bool>($"""
+            select exists (
+                select 1 from pg_locks l
+                where l.locktype = 'advisory' and l.granted and l.objsubid = 1
+                  and l.database = (select oid from pg_database where datname = current_database())
+                  and l.classid::bigint = ((hashtext({LockKey})::bigint >> 32) & 4294967295)
+                  and l.objid::bigint = (hashtext({LockKey})::bigint & 4294967295)) as "Value"
+            """).SingleAsync(ct);
+
+    /// <summary>Рядок <c>building</c>, старший за цей строк, вважається завислим (процес упав до завершення) і закривається як <c>failed</c>.</summary>
+    public static readonly TimeSpan StaleBuilding = TimeSpan.FromMinutes(30);
+
+    public const string StaleErrorCode = "build_timeout";
+
+    /// <summary>
+    /// Завислі ручні перебудови (<c>building</c> старші за <see cref="StaleBuilding"/>) — <c>failed</c> з кодом <see cref="StaleErrorCode"/>: інакше рядок
+    /// назавжди займав би єдине місце <c>building</c> (частковий унікальний індекс) і блокував нові перебудови. Повертає кількість закритих рядків.
+    /// </summary>
+    public async Task<int> FailStaleBuilding(CancellationToken ct)
     {
-        await db.Database.OpenConnectionAsync(ct);
-        try
+        var now = time.GetUtcNow();
+        var edge = now - StaleBuilding;
+        var stale = await db.Runs.Where(r => r.Status == SnapshotStatuses.Building && r.StartedAt < edge).ToListAsync(ct);
+        foreach (var run in stale) run.Fail(StaleErrorCode, now);
+        if (stale.Count > 0)
         {
-            if (!await TryLock(ct)) return true;
-            await Unlock();
-            return false;
+            await db.SaveChangesAsync(ct);
+            log.LogWarning("Знімок HR-метрик: завислих перебудов закрито {Count}", stale.Count);
         }
-        finally { await db.Database.CloseConnectionAsync(); }
+        return stale.Count;
     }
 
     internal async Task<IReadOnlyDictionary<DateOnly, MonthState>> States(CancellationToken ct)
@@ -121,8 +146,9 @@ internal sealed class SnapshotBuilder(
             manualRun = await db.Runs.FirstOrDefaultAsync(r => r.Id == request.ManualRunId, ct);
             if (manualRun is null || manualRun.Status != SnapshotStatuses.Building) return new SnapshotResult(false, [], [], []);
             var m = manualRun.Month;
-            var open = OpenByDate(m, today, config.CloseDay);
             var stored = states.GetValueOrDefault(m);
+            // Збережений закритий місяць лишається закритим, навіть якщо день закриття пізніше перенесли.
+            var open = OpenByDate(m, today, config.CloseDay) && stored?.Status != SnapshotStatuses.Closed;
             // Закритий місяць «з нуля»: довідники заморожуються наново з поточного Org (позначка structure), військові лічильники лишаються.
             var approximate = open ? [] : (stored?.Approximate ?? []).Append(ApproximateFlags.Structure).Distinct().ToList();
             if (!open && stored is null) approximate.Add(ApproximateFlags.MilitaryNoHistory);
@@ -132,7 +158,8 @@ internal sealed class SnapshotBuilder(
         {
             IEnumerable<DateOnly> months;
             if (request.Scope == SnapshotScope.OpenMonths)
-                months = new[] { current.AddMonths(-1), current }.Where(m => OpenByDate(m, today, config.CloseDay) && m >= oldest);
+                months = new[] { current.AddMonths(-1), current }
+                    .Where(m => OpenByDate(m, today, config.CloseDay) && m >= oldest && states.GetValueOrDefault(m)?.Status != SnapshotStatuses.Closed);
             else
             {
                 // Перший прохід (збережено лише відкриті місяці, напр. після імпорту Org) — бекфіл; далі — від найстаршого збереженого місяця
@@ -145,8 +172,9 @@ internal sealed class SnapshotBuilder(
             }
             foreach (var m in months)
             {
-                var open = OpenByDate(m, today, config.CloseDay);
                 var stored = states.GetValueOrDefault(m);
+                // Збережений закритий місяць лишається закритим (лише датовані факти), навіть якщо день закриття пізніше перенесли.
+                var open = OpenByDate(m, today, config.CloseDay) && stored?.Status != SnapshotStatuses.Closed;
                 if (open) plans.Add(new Plan(m, Mode.Full, false, true, [], true, null, false));
                 else if (stored is null)
                     plans.Add(new Plan(m, Mode.Full, true, true, [ApproximateFlags.MilitaryNoHistory, ApproximateFlags.Structure], false, null, false, Backfill: true));
@@ -162,7 +190,6 @@ internal sealed class SnapshotBuilder(
         var from = plans.Min(p => p.Month);
         var to = SnapshotCalculator.EffectiveEnd(plans.Max(p => p.Month), today);
         var spans = await LoadSpans(from, to, ct);
-        var absences = await LoadAbsences(from, to, today, config.LongAbsenceDays, ct);
         var separations = (await exitFacts.ListSeparations(from, to, ct))
             .Select(s => new Separation(s.EmploymentId, s.PersonId, s.LastDay, s.Category, s.ReasonCode, s.LegalBasis)).ToList();
         var vacancies = (await vacancyFacts.List(from, to, ct))
@@ -195,6 +222,8 @@ internal sealed class SnapshotBuilder(
                 // IsLeaving і RealHires бачать усі відносини особи (сусідні місяці), тож передаємо всі відносини осіб місяця.
                 var persons = monthSpans.Select(s => s.PersonId).ToHashSet();
                 var personSpans = spans.Where(s => persons.Contains(s.PersonId)).ToList();
+                // Відсутності — лише за місяць плану (Org агрегує дні в SQL): у пам'яті не тримається все вікно відсутностей.
+                var absences = await LoadAbsences(plan.Month, plan.Month, today, config.LongAbsenceDays, ct);
                 var facts = SnapshotCalculator.Compute(plan.Month, today, personSpans, frozen, dictionaries, currentOrg.Dictionaries, separations, absences, vacancies, config.Maps);
                 if (plan.Mode == Mode.FactsOnly && plan.StoredHash == facts.FactsHash)
                 {

@@ -281,4 +281,142 @@ public class HrMetricsTests
         segments.ShouldContain("segment:retail", "щодо «разом» прихований рівно один сегмент — ховається ще найменший");
         segments.ShouldNotContain("segment:food");
     }
+
+    // ---------------- Після рев'ю PR 1 ----------------
+
+    private static Dictionary<string, SubjectCounts> Comps(params (string Comp, int N)[] comps) =>
+        comps.ToDictionary(c => c.Comp, c => SubjectCounts.Single(c.N), StringComparer.Ordinal);
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, SubjectCounts>> Grid(params (string Cell, Dictionary<string, SubjectCounts> Comps)[] cells) =>
+        cells.ToDictionary(c => c.Cell, c => (IReadOnlyDictionary<string, SubjectCounts>)c.Comps, StringComparer.Ordinal);
+
+    /// <summary>Жодна група (стовпець складової; для адитивних — і рядок клітинки) не має рівно однієї прихованої непорожньої клітинки.</summary>
+    private static void NoGroupWithExactlyOneHidden(IReadOnlyDictionary<string, IReadOnlyDictionary<string, SubjectCounts>> grid,
+        IReadOnlySet<(string Cell, string Comp)> hidden, bool additive)
+    {
+        var comps = grid.Values.SelectMany(v => v.Keys).Distinct().ToList();
+        int N(string cell, string comp) => grid[cell].TryGetValue(comp, out var c) ? c.Period : 0;
+        // Рівно одна прихована допустима лише тоді, коли видимих непорожніх у групі немає (відняти нічого).
+        static bool Leaks(IReadOnlyList<(int N, bool Hidden)> group) => group.Count(g => g.N > 0 && g.Hidden) == 1 && group.Any(g => g.N > 0 && !g.Hidden);
+        foreach (var comp in comps)
+            Leaks(grid.Keys.Select(c => (N(c, comp), hidden.Contains((c, comp)))).ToList()).ShouldBeFalse(comp);
+        if (additive)
+            foreach (var cell in grid.Keys)
+                Leaks(comps.Select(k => (N(cell, k), hidden.Contains((cell, k)))).ToList()).ShouldBeFalse(cell);
+    }
+
+    [Fact]
+    public void The_rest_cell_of_turnover_kinds_is_a_hidden_participant_so_total_minus_cells_reveals_nothing()
+    {
+        // Двоє звільнились із самого підрозділу фільтра (поза клітинками): «разом − Σ клітинок» = 2, якщо всі клітинки видимі.
+        var grid = Grid(("A", Comps(("voluntary", 6), ("involuntary", 6))), ("B", Comps(("voluntary", 7), ("involuntary", 8))),
+            (GridSuppression.Rest, Comps(("voluntary", 2))));
+        var total = Comps(("voluntary", 15), ("involuntary", 14));
+        var hidden = GridSuppression.Hide("month", Nov, 5, grid, total, null, additive: true);
+        hidden.ShouldContain((GridSuppression.Rest, "voluntary"));
+        hidden.ShouldContain(("A", "voluntary"), "решта прихована — ховається ще найменша видима клітинка стовпця");
+        NoGroupWithExactlyOneHidden(grid, hidden, additive: true);
+    }
+
+    [Fact]
+    public void The_rest_cell_of_exit_reasons_is_a_hidden_participant()
+    {
+        var grid = Grid(("A", Comps(("relocation", 6), ("salary", 9))), ("B", Comps(("relocation", 8), ("salary", 7))), (GridSuppression.Rest, Comps(("salary", 3))));
+        var hidden = GridSuppression.Hide("month", Nov, 5, grid, Comps(("relocation", 14), ("salary", 19)), null, additive: true);
+        hidden.ShouldContain((GridSuppression.Rest, "salary"));
+        hidden.ShouldContain(("B", "salary"));
+        NoGroupWithExactlyOneHidden(grid, hidden, additive: true);
+    }
+
+    [Fact]
+    public void The_rest_cell_of_absence_and_early_turnover_is_a_hidden_participant()
+    {
+        var absence = Grid(("A", Comps(("rate", 6), ("long", 5))), ("B", Comps(("rate", 9), ("long", 7))), (GridSuppression.Rest, Comps(("rate", 2), ("long", 1))));
+        var hidden = GridSuppression.Hide("month", Nov, 5, absence, Comps(("rate", 17), ("long", 13)), null, additive: false);
+        hidden.ShouldContain((GridSuppression.Rest, "rate"));
+        hidden.ShouldContain(("A", "rate"));
+        hidden.ShouldContain(("A", "long"));
+        hidden.ShouldNotContain(("B", "rate"));
+        NoGroupWithExactlyOneHidden(absence, hidden, additive: false);
+
+        var early = Grid(("A", Comps(("rate", 8))), ("B", Comps(("rate", 12))), (GridSuppression.Rest, Comps(("rate", 1))));
+        var hiddenEarly = GridSuppression.Hide("month", Nov, 5, early, Comps(("rate", 21)), null, additive: false);
+        hiddenEarly.ShouldBe(new HashSet<(string, string)> { (GridSuppression.Rest, "rate"), ("A", "rate") }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void A_quarter_component_is_hidden_when_its_month_is_hidden_by_additive_secondary_suppression()
+    {
+        // Рев'ю PR 1: у M3 мимовільних 2 (приховано), тож у клітинці ховається ще найменша складова — добровільні 6. У кварталі добровільних 20, а M1 і M2
+        // по 7 видимі: без перевірки сітки місяця квартал відкрив би 20 − 7 − 7 = 6.
+        var q = new DateOnly(2027, 1, 1);
+        DateOnly M(int i) => q.AddMonths(i);
+        SubjectCounts C(int m1, int m2, int m3)
+        {
+            var months = new Dictionary<DateOnly, int>();
+            if (m1 > 0) months[M(0)] = m1;
+            if (m2 > 0) months[M(1)] = m2;
+            if (m3 > 0) months[M(2)] = m3;
+            return new SubjectCounts(m1 + m2 + m3, months, new Dictionary<DateOnly, int> { [q] = m1 + m2 + m3 });
+        }
+        var x = new Dictionary<string, SubjectCounts> { ["voluntary"] = C(7, 7, 6), ["involuntary"] = C(6, 6, 2), ["unknown"] = C(0, 0, 7) };
+        var grid = Grid(("X", x));
+
+        var month = GridSuppression.Hide("month", M(2), 5, Grid(("X", x.ToDictionary(c => c.Key, c => SubjectCounts.Single(c.Value.Months.GetValueOrDefault(M(2)))))),
+            x.ToDictionary(c => c.Key, c => SubjectCounts.Single(c.Value.Months.GetValueOrDefault(M(2)))), null, additive: true);
+        month.ShouldContain(("X", "involuntary"));
+        month.ShouldContain(("X", "voluntary"), "у M3 добровільні — найменша видима складова клітинки");
+
+        var quarter = GridSuppression.Hide("quarter", q, 5, grid, x, null, additive: true);
+        quarter.ShouldContain(("X", "voluntary"), "місяць M3 прихований відповіддю за місяць — квартал не має його відкривати");
+        quarter.ShouldContain(("X", "involuntary"));
+
+        // Той самий квартал, але M3 добровільних не ховає жодна відповідь за місяць — квартал видимий.
+        var safe = new Dictionary<string, SubjectCounts> { ["voluntary"] = C(7, 7, 6), ["involuntary"] = C(6, 6, 9), ["unknown"] = C(0, 0, 7) };
+        GridSuppression.Hide("quarter", q, 5, Grid(("X", safe)), safe, null, additive: true).ShouldNotContain(("X", "voluntary"));
+    }
+
+    [Fact]
+    public void A_month_hidden_by_its_own_response_hides_the_quarter_even_when_it_is_not_small()
+    {
+        var q = new DateOnly(2027, 1, 1);
+        var counts = new SubjectCounts(30, new Dictionary<DateOnly, int> { [q] = 10, [q.AddMonths(1)] = 10, [q.AddMonths(2)] = 10 }, new Dictionary<DateOnly, int>());
+        SmallCellSuppression.Hidden("quarter", q, 5, counts).ShouldBeFalse();
+        SmallCellSuppression.Hidden("quarter", q, 5, counts, m => m == q.AddMonths(1)).ShouldBeTrue();
+        var year = new DateOnly(2027, 1, 1);
+        var yearCounts = new SubjectCounts(120, Enumerable.Range(0, 12).ToDictionary(i => year.AddMonths(i), _ => 10),
+            Enumerable.Range(0, 4).ToDictionary(i => year.AddMonths(i * 3), _ => 30));
+        SmallCellSuppression.Hidden("year", year, 5, yearCounts).ShouldBeFalse();
+        SmallCellSuppression.Hidden("year", year, 5, yearCounts, quarterHidden: x => x == year.AddMonths(6)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Year_suppression_runs_month_and_quarter_grids_without_changing_safe_cells()
+    {
+        var y = new DateOnly(2027, 1, 1);
+        SubjectCounts Flat(int perMonth) => new(perMonth * 12, Enumerable.Range(0, 12).ToDictionary(i => y.AddMonths(i), _ => perMonth),
+            Enumerable.Range(0, 4).ToDictionary(i => y.AddMonths(i * 3), _ => perMonth * 3));
+        var grid = Grid(("A", new Dictionary<string, SubjectCounts> { ["rate"] = Flat(10), ["long"] = SubjectCounts.Single(8) }),
+            ("B", new Dictionary<string, SubjectCounts> { ["rate"] = Flat(12), ["long"] = SubjectCounts.Single(9) }));
+        var total = new Dictionary<string, SubjectCounts> { ["rate"] = Flat(22), ["long"] = SubjectCounts.Single(17) };
+        GridSuppression.Hide("year", y, 5, grid, total, null, additive: false, last: y.AddMonths(11)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Tenure_start_is_the_first_start_of_the_person_regardless_of_the_window()
+    {
+        var person = Guid.NewGuid();
+        var span = Span(person, UnitA, DeptA, new(2025, 1, 1)) with { FirstStart = new DateOnly(2012, 3, 4) };
+        Compute([span]).Employments.Single().TenureStart.ShouldBe(new DateOnly(2012, 3, 4));
+        Compute([span with { FirstStart = null }]).Employments.Single().TenureStart.ShouldBe(new DateOnly(2025, 1, 1));
+    }
+
+    [Fact]
+    public void Facts_hash_is_the_sha256_of_the_canonical_text()
+    {
+        var unit = new StaffingMonth { Month = Nov, StaffingUnitId = UnitA, DepartmentId = DeptA, PositionId = Position, Rate = 2, FilledFte = 1.5m };
+        var text = $"S{UnitA}|{DeptA}|{Position}|2|1.5\n";
+        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+        SnapshotCalculator.Hash([], [unit], []).ShouldBe(expected, "інкрементний хеш дає той самий результат, що й хеш усього тексту");
+    }
 }

@@ -59,18 +59,24 @@ public static class SmallCellSuppression
         return hidden;
     }
 
-    /// <summary>Група за лічильниками прихована: непорожня й менша за поріг або її прихований підперіод виводиться відніманням.</summary>
-    public static bool Hidden(string period, DateOnly start, int min, SubjectCounts counts)
+    /// <summary>
+    /// Група за лічильниками прихована: непорожня й менша за поріг або її прихований підперіод виводиться відніманням.
+    /// <paramref name="monthHidden"/> і <paramref name="quarterHidden"/> — чи ховає підперіод відповідь за цей підперіод з тими самими розрізом і фільтрами
+    /// з будь-якої причини (поріг, додаткове приховування між клітинками чи складовими): такий підперіод теж вважається прихованим, інакше
+    /// «період мінус видимі підперіоди» відкриє його значення.
+    /// </summary>
+    public static bool Hidden(
+        string period, DateOnly start, int min, SubjectCounts counts, Func<DateOnly, bool>? monthHidden = null, Func<DateOnly, bool>? quarterHidden = null)
     {
         if (counts.Period <= 0) return false;
         if (Suppressed(counts.Period, min)) return true;
         if (period == "month") return false;
         var months = Enumerable.Range(0, period == "quarter" ? 3 : 12).Select(i => start.AddMonths(i)).ToList();
         int Month(DateOnly m) => counts.Months.TryGetValue(m, out var n) ? n : 0;
-        bool MonthVisible(DateOnly m) => Month(m) == 0 || !Suppressed(Month(m), min);
+        bool MonthVisible(DateOnly m) => Month(m) == 0 || (!Suppressed(Month(m), min) && monthHidden?.Invoke(m) != true);
         var quarters = period == "year" ? Enumerable.Range(0, 4).Select(i => start.AddMonths(i * 3)).ToList() : [];
         int Quarter(DateOnly q) => counts.Quarters.TryGetValue(q, out var n) ? n : Enumerable.Range(0, 3).Sum(i => Month(q.AddMonths(i)));
-        bool QuarterVisible(DateOnly q) => Quarter(q) == 0 || !Suppressed(Quarter(q), min);
+        bool QuarterVisible(DateOnly q) => Quarter(q) == 0 || (!Suppressed(Quarter(q), min) && quarterHidden?.Invoke(q) != true);
 
         bool Tileable(HashSet<DateOnly> rest)
         {

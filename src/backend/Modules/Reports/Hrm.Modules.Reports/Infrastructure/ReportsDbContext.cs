@@ -13,6 +13,10 @@ namespace Hrm.Modules.Reports.Infrastructure;
 public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options) : HrmDbContext(options, "reports")
 {
     public DbSet<SnapshotRun> Runs => Set<SnapshotRun>();
+
+    /// <summary>Частковий унікальний індекс: щонайбільше один рядок <c>snapshot_run</c> зі статусом <c>building</c>.</summary>
+    public const string BuildingRunIndex = "ux_snapshot_run_building";
+
     public DbSet<EnterpriseMonth> EnterpriseMonths => Set<EnterpriseMonth>();
     public DbSet<DepartmentMonth> DepartmentMonths => Set<DepartmentMonth>();
     public DbSet<PositionMonth> PositionMonths => Set<PositionMonth>();
@@ -38,6 +42,8 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
             b.Property(x => x.Sources).HasColumnType("jsonb");
             b.HasIndex(x => new { x.Month, x.FinishedAt });
             b.HasIndex(x => x.StartedAt);
+            // Не більше однієї ручної перебудови в черзі: паралельні POST /rebuild між перевіркою й записом отримують порушення унікальності → 409.
+            b.HasIndex(x => x.Status).IsUnique().HasFilter("status = 'building'").HasDatabaseName(BuildingRunIndex);
         });
         modelBuilder.Entity<EnterpriseMonth>(b =>
         {

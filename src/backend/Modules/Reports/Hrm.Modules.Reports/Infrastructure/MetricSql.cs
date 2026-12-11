@@ -65,21 +65,42 @@ internal sealed class MetricSql(ReportsDbContext db)
 
     public static string Hex(Guid id) => id.ToString("N");
 
+    /// <summary>
+    /// Ключ текстового виміру: нижній регістр, порожнє — <c>unknown</c>. Категорія посади зберігається як в імпорті (з великої літери), коди сегмента й
+    /// функції — у нижньому регістрі; фільтр приходить у нижньому регістрі (<c>MetricService</c>), тож порівняння однакове для всіх.
+    /// </summary>
+    private static string TextKey(MetricBase b, string dim) => $"lower(coalesce({Dim(b, dim)}, 'unknown'))";
+
     /// <summary>Ключ клітинки «разом» (<see cref="Domain.GridSuppression.Total"/>).</summary>
     private const string Total = "'" + Domain.GridSuppression.Total + "'";
 
-    /// <summary>CTE <c>r</c>: рядки набору з колонкою <c>cell</c>.</summary>
+    /// <summary>Ключ клітинки «решта» (<see cref="Domain.GridSuppression.Rest"/>).</summary>
+    private const string Rest = "'" + Domain.GridSuppression.Rest + "'";
+
+    /// <summary>
+    /// CTE <c>r</c>: рядки набору з колонкою <c>cell</c>. Розріз <c>department</c>: спершу маленька мапа (місяць, підрозділ) → клітинка з дерева місяця
+    /// (<c>cm</c>, LIKE лише над <c>department_month</c> місяців запиту), далі хеш-з'єднання рядків знімка за (місяць, підрозділ). Рядки поза клітинками —
+    /// клітинка <see cref="Domain.GridSuppression.Rest"/>. Текстові виміри порівнюються й групуються без урахування регістру (<c>lower</c>).
+    /// </summary>
     private static string Cte(RowSet s, List<NpgsqlParameter> p)
     {
         var sb = new StringBuilder();
+        var byDepartment = !s.Complement && s.Cut == "department";
         var cell = s.Complement ? Total : s.Cut switch
         {
             "none" => Total,
             "enterprise" or "position" => $"{Dim(s.Base, s.Cut)}::text",
-            "department" => "c.id::text",
-            "segment" or "function" or "category" or "employment_type" => $"coalesce({Dim(s.Base, s.Cut)}, 'unknown')",
+            "department" => $"coalesce(cm.cell_id::text, {Rest})",
+            "segment" or "function" or "category" or "employment_type" => TextKey(s.Base, s.Cut),
             _ => throw new ArgumentException("cut")
         };
+        if (byDepartment)
+        {
+            sb.Append("cm as (select dm.month, dm.department_id, c.id as cell_id from reports.department_month dm ")
+              .Append("join unnest(@cids, @chex) as c(id, hex) on dm.path like '%/' || c.hex || '/%' where dm.month = any(@months)), ");
+            p.Add(new NpgsqlParameter("cids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = s.Cells!.Select(c => c.Id).ToArray() });
+            p.Add(new NpgsqlParameter("chex", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = s.Cells!.Select(c => Hex(c.Id)).ToArray() });
+        }
         sb.Append("r as (select b.*, ").Append(cell).Append(" as cell from ").Append(Table(s.Base)).Append(" b ");
         sb.Append("left join reports.department_month dm on dm.month = b.month and dm.department_id = b.department_id ");
         if (s.Base == MetricBase.Staffing)
@@ -87,12 +108,7 @@ internal sealed class MetricSql(ReportsDbContext db)
               .Append("left join reports.enterprise_month en on en.month = b.month and en.enterprise_id = dm.enterprise_id ");
         if (s.Base == MetricBase.Vacancy)
             sb.Append("left join reports.enterprise_month en on en.month = b.month and en.enterprise_id = b.enterprise_id ");
-        if (!s.Complement && s.Cut == "department")
-        {
-            sb.Append("join unnest(@cids, @chex) as c(id, hex) on coalesce(dm.path, '') like '%/' || c.hex || '/%' ");
-            p.Add(new NpgsqlParameter("cids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = s.Cells!.Select(c => c.Id).ToArray() });
-            p.Add(new NpgsqlParameter("chex", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = s.Cells!.Select(c => Hex(c.Id)).ToArray() });
-        }
+        if (byDepartment) sb.Append("left join cm on cm.month = b.month and cm.department_id = b.department_id ");
         sb.Append("where b.month = any(@months) and (@unr or b.department_id = any(@scope)) ");
         p.Add(new NpgsqlParameter("months", NpgsqlDbType.Array | NpgsqlDbType.Date) { Value = s.Months.ToArray() });
         p.Add(new NpgsqlParameter("unr", NpgsqlDbType.Boolean) { Value = s.Unrestricted });
@@ -114,7 +130,7 @@ internal sealed class MetricSql(ReportsDbContext db)
         void Text(string? value, string dim, string name)
         {
             if (value is null) return;
-            conditions.Add($"coalesce({Dim(s.Base, dim)}, 'unknown') = @{name}");
+            conditions.Add($"{TextKey(s.Base, dim)} = @{name}");
             p.Add(new NpgsqlParameter(name, NpgsqlDbType.Text) { Value = value });
         }
         Uuid(f.EnterpriseId, "enterprise", "fent");

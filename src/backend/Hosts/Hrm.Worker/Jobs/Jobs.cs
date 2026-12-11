@@ -509,12 +509,30 @@ public sealed class VeteransRetentionJob(IVeteransJobs jobs, INotificationJobs n
 /// </summary>
 public sealed class ReportsSnapshotJob(IReportsJobs jobs, ILogger<ReportsSnapshotJob> log)
 {
+    /// <summary>Спроб, якщо замок побудови зайнятий (ручна перебудова чи імпорт Org): нічний прохід не пропускає ніч, а чекає.</summary>
+    public const int Attempts = 6;
+
+    public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
+
     [DisableConcurrentExecution(timeoutInSeconds: 3600)]
     public async Task Run(CancellationToken ct)
     {
-        var written = await jobs.RunSnapshot(ct);
-        if (written < 0) log.LogInformation("HR-метрики: триває інша побудова знімків, пропуск");
+        var written = await RunWithRetry(jobs, Attempts, RetryDelay, ct);
+        if (written < 0) log.LogWarning("HR-метрики: замок побудови знімків зайнятий після {Attempts} спроб, прохід пропущено", Attempts);
         else if (written > 0) log.LogInformation("HR-метрики: записано місяців {Count}", written);
+    }
+
+    /// <summary>Нічний прохід з повторами, поки замок зайнятий (−1); повертає результат останньої спроби.</summary>
+    public static async Task<int> RunWithRetry(IReportsJobs jobs, int attempts, TimeSpan delay, CancellationToken ct)
+    {
+        var written = -1;
+        for (var i = 0; i < attempts; i++)
+        {
+            if (i > 0) await Task.Delay(delay, ct);
+            written = await jobs.RunSnapshot(ct);
+            if (written >= 0) break;
+        }
+        return written;
     }
 }
 

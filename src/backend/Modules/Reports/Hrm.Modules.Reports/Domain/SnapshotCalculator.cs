@@ -135,7 +135,9 @@ public static class SnapshotCalculator
     {
         var end = EffectiveEnd(month, today);
         var byPerson = spans.ToLookup(s => s.PersonId);
-        var tenure = spans.GroupBy(s => s.PersonId).ToDictionary(g => g.Key, g => g.Min(s => s.Start));
+        // Стаж — від найранішого початку відносин особи за всю історію Org (FirstStart), а не лише серед відносин вікна: інакше вужче вікно (ретенція,
+        // перебудова одного місяця) змінювало б tenure_start і хеш фактів закритих місяців.
+        var tenure = spans.GroupBy(s => s.PersonId).ToDictionary(g => g.Key, g => g.Min(s => s.FirstStart is { } f && f < s.Start ? f : s.Start));
         var sepByEmployment = separations.Where(s => s.EmploymentId is not null).GroupBy(s => s.EmploymentId!.Value)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.LastDay).First());
         var sepByPerson = separations.Where(s => s.PersonId is not null).GroupBy(s => (s.PersonId!.Value, s.LastDay)).ToDictionary(g => g.Key, g => g.First());
@@ -219,24 +221,42 @@ public static class SnapshotCalculator
         return new MonthFacts(rows, staffing, vacancyRows, late, Hash(rows, staffing, vacancyRows));
     }
 
-    /// <summary>Хеш рядків місяця (SHA-256 канонічного тексту): закритий місяць без змін не перезаписується.</summary>
+    /// <summary>
+    /// Хеш рядків місяця (SHA-256 канонічного тексту): закритий місяць без змін не перезаписується. Текст подається в <see cref="IncrementalHash"/> рядок за
+    /// рядком (без одного великого рядка на весь місяць); результат той самий, що й від SHA-256 усього тексту.
+    /// </summary>
     public static string Hash(IEnumerable<EmploymentMonth> employments, IEnumerable<StaffingMonth> staffing, IEnumerable<VacancyMonth> vacancies)
     {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var sb = new StringBuilder();
+        void Flush()
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(sb.ToString()));
+            sb.Clear();
+        }
         static string D(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-";
         static string N(decimal v) => v.ToString("0.####", CultureInfo.InvariantCulture);
         foreach (var r in employments.OrderBy(r => r.EmploymentId))
+        {
             sb.Append('E').Append(r.EmploymentId).Append('|').Append(r.StaffingUnitId).Append('|').Append(N(r.Fte)).Append('|').Append(r.EmploymentType).Append('|')
                 .Append(r.DepartmentId).Append('|').Append(r.EnterpriseId).Append('|').Append(r.PositionId).Append('|').Append(r.Segment).Append('|').Append(r.Function).Append('|')
                 .Append(r.Category).Append('|').Append(r.PersonId).Append('|').Append(D(r.ActiveFrom)).Append('|').Append(D(r.ActiveTo)).Append('|').Append(r.ActiveEnd).Append('|')
                 .Append(D(r.HiredOn)).Append('|').Append(D(r.TenureStart)).Append('|').Append(D(r.LeftOn)).Append('|').Append(r.ExitKind).Append('|').Append(r.ExitReason).Append('|')
                 .Append(r.AbsentDays).Append('|').Append(r.LongAbsenceEnd).Append('|').Append(r.LateMapped).Append('\n');
+            Flush();
+        }
         foreach (var s in staffing.OrderBy(s => s.StaffingUnitId))
+        {
             sb.Append('S').Append(s.StaffingUnitId).Append('|').Append(s.DepartmentId).Append('|').Append(s.PositionId).Append('|').Append(N(s.Rate)).Append('|').Append(N(s.FilledFte)).Append('\n');
+            Flush();
+        }
         foreach (var v in vacancies.OrderBy(v => v.VacancyId))
+        {
             sb.Append('V').Append(v.VacancyId).Append('|').Append(v.DepartmentId).Append('|').Append(v.EnterpriseId).Append('|').Append(v.Openings).Append('|').Append(v.Hired).Append('|')
                 .Append(D(v.OpenedOn)).Append('|').Append(D(v.ClosedOn)).Append('|').Append(v.OpenEnd).Append('|').Append(v.AgeDaysEnd).Append('\n');
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
+            Flush();
+        }
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
     /// <summary>Глибина підрозділу від кореня підприємства за матеріалізованим шляхом <c>/id/id/</c> (корінь = 0).</summary>

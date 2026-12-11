@@ -29,7 +29,8 @@ internal sealed class MetricFacts(OrgDbContext db) : IMetricFacts, IAbsenceFacts
             join d in db.Departments on s.DepartmentId equals d.Id
             where ids.Contains(e.PersonId)
             orderby e.PersonId, e.StartDate, e.Id
-            select new MetricSpan(e.Id, e.PersonId, s.Id, s.DepartmentId, s.PositionId, d.EnterpriseId, e.Fte, e.StartDate, e.EndDate, e.EmploymentType, e.ExitBasis))
+            select new MetricSpan(e.Id, e.PersonId, s.Id, s.DepartmentId, s.PositionId, d.EnterpriseId, e.Fte, e.StartDate, e.EndDate, e.EmploymentType, e.ExitBasis,
+                db.Employments.Where(x => x.PersonId == e.PersonId).Min(x => (DateOnly?)x.StartDate)))
             .ToListAsync(ct);
         return new MetricSpanPage(items, ids.Count < take ? null : ids[^1]);
     }
