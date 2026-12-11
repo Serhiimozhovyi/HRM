@@ -59,7 +59,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
     ports:
-      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:28080:8080"
     volumes:
       - ./.secrets/realm:/opt/keycloak/data/import:ro
     healthcheck:
@@ -73,7 +73,7 @@ services:
     image: axllent/mailpit:latest
     env_file: [.secrets/mailpit.env]
     ports:
-      - "127.0.0.1:18025:8025"
+      - "127.0.0.1:28025:8025"
     restart: unless-stopped
 
   migrator:
@@ -103,7 +103,7 @@ services:
       Urls: http://+:5080
       ASPNETCORE_WEBROOT: /app/www/talent-os
     ports:
-      - "127.0.0.1:5080:5080"
+      - "127.0.0.1:15080:5080"
     depends_on:
       migrator: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
@@ -118,7 +118,7 @@ services:
       Public__Urls: http://+:5090
       ASPNETCORE_WEBROOT: /app/www/candidate-portal
     ports:
-      - "127.0.0.1:5090:5090"
+      - "127.0.0.1:15090:5090"
     depends_on:
       migrator: { condition: service_completed_successfully }
 

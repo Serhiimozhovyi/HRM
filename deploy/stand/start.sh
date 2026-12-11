@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Тестовий стенд HRM AgriChain. Потрібен лише Docker Desktop.
 #   ./deploy/stand/start.sh          — публічні https-адреси через тунелі Cloudflare (trycloudflare.com)
-#   ./deploy/stand/start.sh --local  — лише цей комп'ютер (http://localhost:5080), без тунелів
+#   ./deploy/stand/start.sh --local  — лише цей комп'ютер (http://localhost:15080), без тунелів
 #   ./deploy/stand/start.sh --stop   — зупинити (дані лишаються)
 # Логіни й паролі для тестувальників після запуску: deploy/stand/.secrets/users.md
 set -euo pipefail
@@ -17,7 +17,7 @@ docker info >/dev/null 2>&1 || { echo "Docker не запущено: відкр�
 mkdir -p .secrets/realm
 $PY init
 touch .secrets/urls.env
-[[ -f .env ]] || echo "AUTH_URL=http://localhost:18080" > .env
+[[ -f .env ]] || echo "AUTH_URL=http://localhost:28080" > .env
 
 url_of() { # остання адреса trycloudflare з логу тунелю
   for _ in $(seq 1 60); do
@@ -29,7 +29,7 @@ url_of() { # остання адреса trycloudflare з логу тунелю
 }
 
 if [[ "${1:-}" == "--local" ]]; then
-  APP=http://localhost:5080; AUTH=http://localhost:18080; PORTAL=http://localhost:5090; MAIL=http://localhost:18025; SECURE=false
+  APP=http://localhost:15080; AUTH=http://localhost:28080; PORTAL=http://localhost:15090; MAIL=http://localhost:28025; SECURE=false
   docker compose --profile tunnel stop tunnel-app tunnel-auth tunnel-portal tunnel-mail >/dev/null 2>&1 || true
 else
   $DC up -d tunnel-app tunnel-auth tunnel-portal tunnel-mail
@@ -47,7 +47,7 @@ $DC up -d --force-recreate --no-deps web public worker
 
 echo "Чекаю, поки застосунок підніметься…"
 for _ in $(seq 1 90); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5080/health/ready 2>/dev/null || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:15080/health/ready 2>/dev/null || true)
   [[ "$code" == "200" ]] && break
   sleep 5
 done
