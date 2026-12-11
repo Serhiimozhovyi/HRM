@@ -44,8 +44,15 @@ public static class LearningTriggers
     public static readonly IReadOnlyList<string> Guarded = [Transfer, Manager];
 
     public static string HireRef(Guid employmentId) => $"hire:{employmentId}";
-    public static string TransferRef(Guid employmentId, Guid positionId) => $"transfer:{employmentId}:{positionId}";
-    public static string ManagerRef(Guid employmentId) => $"manager:{employmentId}";
+
+    /// <summary>
+    /// Переведення з датою виявлення (за Києвом): повтор A→B→A→B у межах ретенції — нова подія; дублі в межах доби (імпорт і 07:00) відкидає
+    /// унікальний <c>source_ref</c>.
+    /// </summary>
+    public static string TransferRef(Guid employmentId, Guid positionId, DateOnly detectedOn) => $"transfer:{employmentId}:{positionId}:{detectedOn:yyyy-MM-dd}";
+
+    /// <summary>Призначення керівником з датою виявлення (за Києвом): повторне «став керівником» після зняття — нова подія, у межах доби — одна.</summary>
+    public static string ManagerRef(Guid employmentId, DateOnly detectedOn) => $"manager:{employmentId}:{detectedOn:yyyy-MM-dd}";
 }
 
 public static class RuleTargets
@@ -156,15 +163,15 @@ public static class TriggerDiff
         if (seen is null)
         {
             if (hire is not null && now.IsManager)
-                events.Add(new DetectedTrigger(LearningTriggers.Manager, LearningTriggers.ManagerRef(now.EmploymentId), now.PersonId, now.EmploymentId, now.DepartmentId, now.PositionId,
+                events.Add(new DetectedTrigger(LearningTriggers.Manager, LearningTriggers.ManagerRef(now.EmploymentId, today), now.PersonId, now.EmploymentId, now.DepartmentId, now.PositionId,
                     null, today));
             return new TriggerDiffResult(events, snapshot, true);
         }
         if (seen.PositionId != now.PositionId)
-            events.Add(new DetectedTrigger(LearningTriggers.Transfer, LearningTriggers.TransferRef(now.EmploymentId, now.PositionId), now.PersonId, now.EmploymentId, now.DepartmentId,
+            events.Add(new DetectedTrigger(LearningTriggers.Transfer, LearningTriggers.TransferRef(now.EmploymentId, now.PositionId, today), now.PersonId, now.EmploymentId, now.DepartmentId,
                 now.PositionId, seen.PositionId, today));
         if (now.IsManager && !seen.IsManager)
-            events.Add(new DetectedTrigger(LearningTriggers.Manager, LearningTriggers.ManagerRef(now.EmploymentId), now.PersonId, now.EmploymentId, now.DepartmentId, now.PositionId,
+            events.Add(new DetectedTrigger(LearningTriggers.Manager, LearningTriggers.ManagerRef(now.EmploymentId, today), now.PersonId, now.EmploymentId, now.DepartmentId, now.PositionId,
                 null, today));
         return new TriggerDiffResult(events, snapshot, seen != snapshot);
     }
@@ -176,6 +183,13 @@ public static class TriggerGuard
     public const int DefaultThreshold = 50;
 
     public static bool Holds(int transfers, int managers, int threshold, bool anyActiveGuardedRule) => anyActiveGuardedRule && transfers + managers > threshold;
+
+    /// <summary>
+    /// Прохід чекає рішення адміністратора: утриманий запобіжником (<c>held</c>) або невдалий (<c>failed</c>), що встиг записати необроблені
+    /// <c>transfer</c>/<c>manager</c> (<paramref name="pendingGuarded"/>). Невдалий прохід обробляється як утриманий: одна вхідна дія, confirm/discard.
+    /// </summary>
+    public static bool AwaitsDecision(string runStatus, bool pendingGuarded) =>
+        runStatus == TriggerRunStatuses.Held || (runStatus == TriggerRunStatuses.Failed && pendingGuarded);
 
     /// <summary>
     /// Чи застосовувати подію проходу: лише з завершених; <c>transfer</c>/<c>manager</c> — з <c>finished</c> чи <c>confirmed</c>; <c>hire</c> — з будь-якого
@@ -452,14 +466,31 @@ public sealed class TriggerRun : Entity
         FinishedAt = at;
     }
 
-    /// <summary>Рішення щодо утриманого проходу: лише з <c>held</c>, інакше 409 <c>trigger_run_decided</c>.</summary>
-    public void Decide(bool confirm, Guid by, DateTimeOffset at)
+    /// <summary>
+    /// Рішення щодо проходу, що чекає рішення (<see cref="TriggerGuard.AwaitsDecision"/>: <c>held</c> або <c>failed</c> з необробленими
+    /// <c>transfer</c>/<c>manager</c> — <paramref name="pendingGuarded"/>), інакше 409 <c>trigger_run_decided</c>.
+    /// </summary>
+    public void Decide(bool confirm, Guid by, DateTimeOffset at, bool pendingGuarded = false)
     {
-        if (Status != TriggerRunStatuses.Held) throw new AppException("trigger_run_decided", "Рішення щодо проходу вже ухвалено або прохід не чекає підтвердження.", 409);
+        if (!TriggerGuard.AwaitsDecision(Status, pendingGuarded)) throw new AppException("trigger_run_decided", "Рішення щодо проходу вже ухвалено або прохід не чекає підтвердження.", 409);
         Status = confirm ? TriggerRunStatuses.Confirmed : TriggerRunStatuses.Discarded;
         DecidedByUserId = by;
         DecidedAt = at;
     }
+}
+
+/// <summary>
+/// Запит повторного проходу (один рядок на ключ): <c>org.imported</c>, що застав замок зайнятим, лишає його, а власник замка після звільнення
+/// запускає прохід ще раз — імпорт не губиться до 07:00.
+/// </summary>
+public sealed class TriggerRerunRequest
+{
+    public const string TriggersKey = "triggers";
+
+    public string Key { get; private set; } = TriggersKey;
+    public DateTimeOffset RequestedAt { get; private set; }
+
+    private TriggerRerunRequest() { }
 }
 
 /// <summary>Подія тригера: <see cref="SourceRef"/> унікальний (повторний прохід чи імпорт дублів не дає). Лише id.</summary>

@@ -23,6 +23,7 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<TriggerRun> TriggerRuns => Set<TriggerRun>();
     public DbSet<TriggerEvent> TriggerEvents => Set<TriggerEvent>();
     public DbSet<RuleApplication> RuleApplications => Set<RuleApplication>();
+    public DbSet<TriggerRerunRequest> TriggerRerunRequests => Set<TriggerRerunRequest>();
 
     /// <summary>Події тригерів — службові рядки з id (до десятків тисяч за прохід): у журнал змін не пишуться. Знімок і застосування — не <c>Entity</c>.</summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not TriggerEvent;
@@ -202,6 +203,12 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.HasOne<TriggerEvent>().WithMany().HasForeignKey(x => x.TriggerEventId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => new { x.RuleId, x.At });
             b.HasIndex(x => x.TriggerEventId);
+        });
+        modelBuilder.Entity<TriggerRerunRequest>(b =>
+        {
+            b.ToTable("trigger_rerun_request");
+            b.HasKey(x => x.Key);
+            b.Property(x => x.Key).HasMaxLength(32);
         });
     }
 }

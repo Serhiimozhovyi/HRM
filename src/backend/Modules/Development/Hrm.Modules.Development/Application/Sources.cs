@@ -29,6 +29,9 @@ internal sealed class DevelopmentActionSource(
 {
     public string Module => "Development";
 
+    /// <summary>Строк рішення щодо утриманого чи невдалого проходу: дні від початку проходу (власна константа, не строк запитів HR).</summary>
+    public const int HeldRunDueDays = 3;
+
     public async Task<PendingActionPage> ForCurrentUser(int max, CancellationToken ct)
     {
         if (user.UserId is null || max <= 0 || !await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return PendingActionPage.Empty;
@@ -79,18 +82,23 @@ internal sealed class DevelopmentActionSource(
         }
         if (user.Has(DevelopmentPermissionCodes.RuleManage) && await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct) && (await access.Rules(ct)).Unrestricted)
         {
-            var q = db.TriggerRuns.AsNoTracking().Where(r => r.Status == TriggerRunStatuses.Held);
+            // Утриманий запобіжником або невдалий прохід, що встиг записати необроблені transfer/manager (обробляється як утриманий).
+            var guarded = LearningTriggers.Guarded.ToList();
+            var q = db.TriggerRuns.AsNoTracking().Where(r => r.Status == TriggerRunStatuses.Held
+                                                             || (r.Status == TriggerRunStatuses.Failed
+                                                                 && db.TriggerEvents.Any(e => e.RunId == r.Id && e.ProcessedAt == null && guarded.Contains(e.Trigger))));
             var total = await q.CountAsync(ct);
             if (total > 0)
             {
-                var days = await settings.Get(DevelopmentSettings.RequestDays, DevelopmentSettings.DefaultRequestDays, ct);
-                var rows = await q.OrderBy(r => r.StartedAt).ThenBy(r => r.Id).Take(max).Select(r => new { r.Id, r.StartedAt, r.Transfers, r.Managers }).ToListAsync(ct);
+                var rows = await q.OrderBy(r => r.StartedAt).ThenBy(r => r.Id).Take(max).Select(r => new { r.Id, r.StartedAt, r.Status, r.Transfers, r.Managers }).ToListAsync(ct);
                 var items = rows.Select(r =>
                 {
-                    var due = Kyiv.DateOf(r.StartedAt).AddDays(days);
-                    return new PendingAction($"{DevelopmentActionKinds.RulesRunHeld}:{r.Id}", Module, DevelopmentActionKinds.RulesRunHeld,
-                        $"Автопризначення: {r.Transfers} переведень і {r.Managers} керівників чекають підтвердження", "Автопризначення", null, due, due < today,
-                        $"/development/trigger-runs/{r.Id}");
+                    var due = Kyiv.DateOf(r.StartedAt).AddDays(HeldRunDueDays);
+                    var title = r.Status == TriggerRunStatuses.Failed
+                        ? $"Автопризначення: прохід завершився помилкою, {r.Transfers} переведень і {r.Managers} керівників чекають підтвердження"
+                        : $"Автопризначення: {r.Transfers} переведень і {r.Managers} керівників чекають підтвердження";
+                    return new PendingAction($"{DevelopmentActionKinds.RulesRunHeld}:{r.Id}", Module, DevelopmentActionKinds.RulesRunHeld, title, "Автопризначення", null, due,
+                        due < today, $"/development/trigger-runs/{r.Id}");
                 }).ToList();
                 parts.Add((items, total, items.Count(i => i.Overdue)));
             }

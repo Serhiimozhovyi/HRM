@@ -6,6 +6,8 @@ using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Domain;
 using Hrm.Modules.Org.Infrastructure;
 using Hrm.Platform.Security;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Npgsql;
 
 namespace Hrm.IntegrationTests;
@@ -30,14 +32,19 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
 
     private Task MoveTo(Employee e, StaffingUnit unit) => fx.Exec($"update org.employment set staffing_unit_id = '{unit.Id}' where id = '{e.Employment.Id}'");
 
-    private async Task<Guid> RunTriggers()
+    /// <summary>Прохід за розкладом; повертає перший прохід, створений цим викликом (повторний прохід за запитом імпорту — наступний).</summary>
+    private async Task<Guid> RunTriggers(WebApplicationFactory<Program>? factory = null)
     {
-        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var since = await Now();
+        await using var scope = (factory ?? fx.Factory).Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunTriggers();
-        return await LatestRun();
+        return await fx.Sql<Guid>($"select id from develop.trigger_run where started_at >= '{since}'::timestamptz order by started_at, id limit 1");
     }
 
-    private Task<Guid> LatestRun() => fx.Sql<Guid>("select id from develop.trigger_run order by id desc limit 1");
+    private Task<string> Now() => fx.Sql<string>("select now()::text");
+
+    private Task<int> RunsSince(string since, string? reason = null) =>
+        Count($"develop.trigger_run where started_at >= '{since}'::timestamptz{(reason is null ? "" : $" and reason = '{reason}'")}");
 
     private async Task Sync()
     {
@@ -102,9 +109,34 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
     {
         foreach (var id in _rules)
             await fx.Exec($"update develop.assignment_rule set status = 'archived' where id = '{id}'");
-        // Утриманий прохід, який тест міг лишити після збою, не повинен висіти у вхідних інших тестів.
-        await fx.Exec("update develop.trigger_event set processed_at = now() where processed_at is null and trigger in ('transfer','manager') and run_id in (select id from develop.trigger_run where status = 'held')");
-        await fx.Exec("update develop.trigger_run set status = 'discarded', decided_at = now() where status = 'held'");
+        // Утриманий чи невдалий прохід, який лишив цей тест, не повинен висіти у вхідних інших тестів. Чужі проходи не чіпаємо.
+        await fx.Exec($"""
+            update develop.trigger_event set processed_at = now() where processed_at is null and trigger in ('transfer','manager')
+              and run_id in (select id from develop.trigger_run where status in ('held', 'failed') and started_at >= '{Started}'::timestamptz)
+            """);
+        await fx.Exec($"update develop.trigger_run set status = 'discarded', decided_at = now() where status = 'held' and started_at >= '{Started}'::timestamptz");
+        await fx.Exec("delete from develop.trigger_rerun_request");
+    }
+
+    /// <summary>
+    /// Перший прохід на порожньому знімку: знімок усіх осіб зберігається в окрему таблицю й відновлюється після дії, щоб інші тести бачили той самий
+    /// знімок, що й до цього тесту.
+    /// </summary>
+    private async Task WithEmptySnapshot(Func<Task> action)
+    {
+        var backup = $"public.placement_seen_backup_{Guid.NewGuid():N}";
+        await fx.Exec($"create table {backup} as select * from develop.placement_seen");
+        try
+        {
+            await fx.Exec("delete from develop.placement_seen");
+            await action();
+        }
+        finally
+        {
+            await fx.Exec("delete from develop.placement_seen");
+            await fx.Exec($"insert into develop.placement_seen select * from {backup}");
+            await fx.Exec($"drop table {backup}");
+        }
     }
 
     [Fact]
@@ -115,10 +147,9 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
         var e = await NewEmployee(w);
         try
         {
-            await WithThreshold(5000, async () =>
+            await WithThreshold(5000, () => WithEmptySnapshot(async () =>
             {
-                // Перший прохід: знімок порожній. Таблиця належить Development і заповнюється з Org наступним проходом.
-                await fx.Exec("delete from develop.placement_seen");
+                // Перший прохід: знімок порожній (знімок інших осіб відновлюється після тесту).
                 await fx.Exec($"update org.department set head_person_id = '{e.Person.Id}' where id = '{w.Dept.Id}'");
                 var first = await RunTriggers();
                 (await RunStatus(first)).ShouldBe("finished");
@@ -131,7 +162,7 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
                 var second = await RunTriggers();
                 (await Count($"develop.trigger_event where run_id = '{second}' and person_id = '{e.Person.Id}' and trigger = 'transfer' and prev_position_id = '{w.Pos.Id}' and position_id = '{m.Pos2.Id}'"))
                     .ShouldBe(1);
-            });
+            }));
         }
         finally
         {
@@ -328,7 +359,7 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
     }
 
     [Fact]
-    public async Task Org_imported_starts_a_run_and_a_busy_lock_skips_it()
+    public async Task Org_imported_starts_a_run_and_a_busy_lock_leaves_a_rerun_request()
     {
         await using var w = await NewWorld();
         var m = await NewMoves(w);
@@ -339,29 +370,79 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
             {
                 await RunTriggers();
                 await MoveTo(e, m.Unit2);
-                await fx.Exec("update platform.outbox_message set next_attempt_at = now() where status = 'pending' and next_attempt_at > now()");
-                await using (var scope = fx.Factory.Services.CreateAsyncScope())
-                {
-                    var org = scope.ServiceProvider.GetRequiredService<OrgDbContext>();
-                    org.Publish(new OrgImported(Guid.NewGuid(), w.Org.Source, 1, 0), TimeProvider.System);
-                    await org.SaveChangesAsync();
-                }
-                await fx.Drain();
-                var run = await LatestRun();
-                (await fx.Sql<string>($"select reason from develop.trigger_run where id = '{run}'")).ShouldBe("org_imported");
-                (await Count($"develop.trigger_event where run_id = '{run}' and person_id = '{e.Person.Id}' and trigger = 'transfer'")).ShouldBe(1);
+                var since = await Now();
+                await PublishOrgImported(w);
+                (await RunsSince(since, "org_imported")).ShouldBeGreaterThanOrEqualTo(1);
+                (await Count($"""
+                    develop.trigger_event ev join develop.trigger_run r on r.id = ev.run_id
+                    where ev.person_id = '{e.Person.Id}' and ev.trigger = 'transfer' and r.reason = 'org_imported' and r.started_at >= '{since}'::timestamptz
+                    """)).ShouldBe(1);
 
-                // Замок зайнятий іншим проходом — пропуск: нового рядка проходу немає.
+                // Замок зайнятий іншим проходом — імпорт лишає запит повтору, нового рядка проходу немає.
                 await using var holder = new NpgsqlConnection(fx.AdminConnectionString);
                 await holder.OpenAsync();
                 await using (var cmd = new NpgsqlCommand("select pg_advisory_lock(hashtext('develop.triggers'))", holder)) await cmd.ExecuteScalarAsync();
+                var busy = await Now();
+                await PublishOrgImported(w);
                 await using (var scope = fx.Factory.Services.CreateAsyncScope())
                     (await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunTriggers()).ShouldBe(0);
-                (await LatestRun()).ShouldBe(run);
+                (await RunsSince(busy)).ShouldBe(0);
+                (await Count("develop.trigger_rerun_request")).ShouldBe(1, "імпорт, що застав замок зайнятим, не губиться");
                 await using (var cmd = new NpgsqlCommand("select pg_advisory_unlock(hashtext('develop.triggers'))", holder)) await cmd.ExecuteScalarAsync();
+
+                // Наступний прохід покриває запит і прибирає його; повтору без нового запиту немає.
+                var next = await Now();
+                await RunTriggers();
+                (await RunsSince(next)).ShouldBe(1);
+                (await Count("develop.trigger_rerun_request")).ShouldBe(0);
             });
         }
         finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task An_import_during_a_run_triggers_one_more_run_after_the_lock_is_released()
+    {
+        await using var w = await NewWorld();
+        var m = await NewMoves(w);
+        var e = await NewEmployee(w);
+        var requested = 0;
+        // Імпорт «надходить» посеред проходу: обробник org.imported застав би замок зайнятим і лишив запит повтору.
+        await using var factory = WithFacts(new FactsHooks
+        {
+            BeforeHires = async () =>
+            {
+                if (Interlocked.Increment(ref requested) == 1)
+                    await fx.Exec("insert into develop.trigger_rerun_request (key, requested_at) values ('triggers', now()) on conflict (key) do update set requested_at = now()");
+            }
+        });
+        try
+        {
+            await WithThreshold(5000, async () =>
+            {
+                await RunTriggers();
+                await MoveTo(e, m.Unit2);
+                var since = await Now();
+                await RunTriggers(factory);
+                (await RunsSince(since)).ShouldBe(2);
+                (await RunsSince(since, "org_imported")).ShouldBe(1, "повторний прохід — за запитом імпорту");
+                (await Count("develop.trigger_rerun_request")).ShouldBe(0);
+                (await Events(e.Person.Id, "transfer")).ShouldBe(1);
+            });
+        }
+        finally { await Cleanup(); }
+    }
+
+    private async Task PublishOrgImported(World w)
+    {
+        await fx.Exec("update platform.outbox_message set next_attempt_at = now() where status = 'pending' and next_attempt_at > now()");
+        await using (var scope = fx.Factory.Services.CreateAsyncScope())
+        {
+            var org = scope.ServiceProvider.GetRequiredService<OrgDbContext>();
+            org.Publish(new OrgImported(Guid.NewGuid(), w.Org.Source, 1, 0), TimeProvider.System);
+            await org.SaveChangesAsync();
+        }
+        await fx.Drain();
     }
 
     [Fact]
@@ -575,5 +656,252 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
             (await w.Admin.Get($"{Api}/trigger-runs")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
             (await InboxKeys(w.Admin)).ShouldNotContain(k => k.StartsWith("development.rules-run-held", StringComparison.Ordinal));
         });
+    }
+
+    // ---- Зміни після рев'ю PR 1 ----
+
+    [Fact]
+    public async Task A_failed_run_with_transfers_waits_for_a_decision_like_a_held_one_and_hires_still_apply()
+    {
+        await using var w = await NewWorld();
+        var m = await NewMoves(w);
+        var a = await NewEmployee(w);
+        var b = await NewEmployee(w);
+        var transferCourse = await NewCourse(w.Admin, "Вигаданий курс невдалого проходу");
+        var hireCourse = await NewCourse(w.Admin, "Вигаданий курс прийому невдалого проходу");
+        // Org падає після останньої сторінки: усі сторінки (з подіями) вже записано, прохід — failed.
+        await using var faulty = WithFacts(new FactsHooks { Page = page => page.LastPersonId is null ? throw new InvalidOperationException("Вигаданий збій Org") : page });
+        try
+        {
+            await WithThreshold(5000, async () =>
+            {
+                var transferRule = await NewRule(w.Admin, "transfer", transferCourse, [w.Dept.Id], [m.Pos2.Id]);
+                var hireRule = await NewRule(w.Admin, "hire", hireCourse, [w.Dept.Id]);
+                await RunTriggers();
+
+                await MoveTo(a, m.Unit2);
+                await MoveTo(b, m.Unit2);
+                var newcomer = await w.Org.Person("Прийнятий", "Невдалий");
+                await w.Org.Employ(newcomer, w.Unit, Today().AddDays(-2));
+                var run = await RunTriggers(faulty);
+                (await RunStatus(run)).ShouldBe("failed");
+                (await Count($"develop.trigger_event where run_id = '{run}' and person_id in ('{a.Person.Id}', '{b.Person.Id}') and trigger = 'transfer'")).ShouldBe(2);
+                (await InboxKeys(w.Admin)).Count(k => k == $"development.rules-run-held:{run}").ShouldBe(1, "невдалий прохід з переведеннями — одна вхідна дія, як утриманий");
+                var dto = (await w.Admin.GetJson($"{Api}/trigger-runs?status=failed"))["items"]!.AsArray().Single(i => i!["id"]!.GetValue<Guid>() == run)!;
+                dto["awaitingDecision"]!.GetValue<bool>().ShouldBeTrue();
+
+                await Sync();
+                (await RuleAssignments(newcomer.Id, hireRule)).ShouldBe(1, "прийоми невдалого проходу застосовуються");
+                (await RuleAssignments(a.Person.Id, transferRule)).ShouldBe(0, "переведення чекають рішення");
+
+                // До рішення b знову переведено (на посаду поза фільтром): підтвердження застосовує a, b — skipped_stale.
+                await MoveTo(b, m.Unit3);
+                await RunTriggers();
+                var confirm = await w.Admin.Post($"{Api}/trigger-runs/{run}/confirm", new { version = dto["version"]!.GetValue<uint>() });
+                confirm.StatusCode.ShouldBe(HttpStatusCode.OK, await confirm.Content.ReadAsStringAsync());
+                (await RunStatus(run)).ShouldBe("confirmed");
+                await Sync();
+                (await RuleAssignments(a.Person.Id, transferRule)).ShouldBe(1);
+                (await RuleAssignments(b.Person.Id, transferRule)).ShouldBe(0);
+                (await fx.Sql<string>($"select outcome from develop.rule_application ra join develop.trigger_event e on e.id = ra.trigger_event_id where e.run_id = '{run}' and e.person_id = '{b.Person.Id}'"))
+                    .ShouldBe("skipped_stale");
+                (await InboxKeys(w.Admin)).ShouldNotContain($"development.rules-run-held:{run}");
+                (await w.Admin.Post($"{Api}/trigger-runs/{run}/discard", new { })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            });
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Retention_purges_stale_events_of_failed_runs_keeps_courses_of_programs_and_rules_and_survives_a_failing_category()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var programCourse = await NewCourse(w.Admin);
+        var ruleCourse = await NewCourse(w.Admin);
+        var lonely = await NewCourse(w.Admin);
+        await NewProgram(w.Admin, (programCourse, "mandatory", null));
+        await NewRule(w.Admin, "hire", ruleCourse, [w.Dept.Id], activate: false);
+        foreach (var c in new[] { programCourse, ruleCourse, lonely })
+        {
+            (await w.Admin.Post($"{Api}/courses/{c}/archive")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await fx.Exec($"update develop.course set updated_at = now() - interval '4000 days' where id = '{c}'");
+        }
+        Guid oldFailed = Guid.NewGuid(), freshFailed = Guid.NewGuid();
+        foreach (var (run, age) in new[] { (oldFailed, 400), (freshFailed, 1) })
+        {
+            await fx.Exec($"""
+                insert into develop.trigger_run (id, reason, started_at, finished_at, status, hires, transfers, managers, created_at)
+                values ('{run}', 'schedule', now() - interval '{age} days', now() - interval '{age} days', 'failed', 0, 1, 0, now() - interval '{age} days')
+                """);
+            await fx.Exec($"""
+                insert into develop.trigger_event (id, run_id, trigger, source_ref, person_id, employment_id, department_id, position_id, occurred_on, detected_at, created_at)
+                values (gen_random_uuid(), '{run}', 'transfer', 'transfer:{e.Employment.Id}:{run}', '{e.Person.Id}', '{e.Employment.Id}', '{w.Dept.Id}', '{w.Pos.Id}',
+                        current_date - {age}, now() - interval '{age} days', now() - interval '{age} days')
+                """);
+        }
+        // Чужий зовнішній ключ на архівний курс: категорія «курси» падає, решта категорій чиститься.
+        var blocker = $"public.course_blocker_{Guid.NewGuid():N}";
+        await fx.Exec($"create table {blocker} (course_id uuid references develop.course (id))");
+        try
+        {
+            await fx.Exec($"insert into {blocker} values ('{lonely}')");
+            await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunRetention();
+            (await Count($"develop.trigger_run where id = '{oldFailed}'")).ShouldBe(0, "необроблені події невдалого проходу старші за строк видаляються разом з проходом");
+            (await Count($"develop.trigger_event where run_id = '{oldFailed}'")).ShouldBe(0);
+            (await Count($"develop.trigger_event where run_id = '{freshFailed}'")).ShouldBe(1);
+            (await Count($"develop.course where id = '{lonely}'")).ShouldBe(1);
+
+            await fx.Exec($"drop table {blocker}");
+            await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunRetention();
+            (await Count($"develop.course where id = '{lonely}'")).ShouldBe(0);
+            (await Count($"develop.course where id in ('{programCourse}', '{ruleCourse}')")).ShouldBe(2, "курс програми чи правила не видаляється");
+        }
+        finally
+        {
+            await fx.Exec($"drop table if exists {blocker}");
+            await fx.Exec($"update develop.trigger_event set processed_at = now() where run_id = '{freshFailed}' and processed_at is null");
+            await Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Rule_assignments_and_program_enrolments_follow_the_main_employment_not_a_later_part_time_job()
+    {
+        await using var w = await NewWorld();
+        var m = await NewMoves(w);
+        var e = await NewEmployee(w);
+        await fx.Exec($"update org.employment set employment_type = 'main' where id = '{e.Employment.Id}'");
+        var partTimeUnit = await w.Org.Unit(w.Other, await w.Org.Position("Сумісник Навчання"), 1m);
+        var partTime = await w.Org.Employ(e.Person, partTimeUnit, Today().AddDays(-10));
+        await fx.Exec($"update org.employment set employment_type = 'internal_part_time' where id = '{partTime.Id}'");
+        var course = await NewCourse(w.Admin, "Вигаданий курс основного місця");
+        var programId = (await NewProgram(w.Admin, (await NewCourse(w.Admin), "mandatory", null)))["id"]!.GetValue<Guid>();
+        var scoped = fx.ClientFor(await fx.CreateUser("learning_admin", ScopeKind.Subtree, w.Dept.Id));
+        try
+        {
+            await WithThreshold(5000, async () =>
+            {
+                var rule = await NewRule(w.Admin, "transfer", course, [w.Dept.Id], [m.Pos2.Id]);
+                await RunTriggers();
+                await MoveTo(e, m.Unit2);
+                await RunTriggers();
+                (await Count($"develop.trigger_event where person_id = '{e.Person.Id}' and trigger = 'transfer' and employment_id = '{e.Employment.Id}' and department_id = '{w.Dept.Id}'"))
+                    .ShouldBe(1);
+                await Sync();
+                var placement = $"select department_id::text || ':' || employment_id::text from develop.assignment where person_id = '{e.Person.Id}' and source = 'rule' and source_ref = '{rule}'";
+                (await fx.Sql<string>(placement)).ShouldBe($"{w.Dept.Id}:{e.Employment.Id}", "призначення — на основне місце, а не на пізніше сумісництво");
+
+                var enrol = await scoped.Post($"{Api}/programs/{programId}/enrolments", new { personIds = new[] { e.Person.Id } });
+                enrol.StatusCode.ShouldBe(HttpStatusCode.OK, "область запису — за основним місцем");
+                var enrolment = (await scoped.Read<JsonNode>(enrol))["enrolmentIds"]![0]!.GetValue<Guid>();
+                (await fx.Sql<Guid>($"select department_id from develop.program_enrolment where id = '{enrolment}'")).ShouldBe(w.Dept.Id);
+
+                // Нічна звірка не перескакує на сумісництво.
+                await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                    await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunDaily();
+                (await fx.Sql<string>(placement)).ShouldBe($"{w.Dept.Id}:{e.Employment.Id}");
+                (await fx.Sql<Guid>($"select department_id from develop.program_enrolment where id = '{enrolment}'")).ShouldBe(w.Dept.Id);
+            });
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Persons_skipped_by_org_keep_their_snapshot_and_an_all_skipped_page_does_not_end_the_run()
+    {
+        await using var w = await NewWorld();
+        var m = await NewMoves(w);
+        var skipped = await NewEmployee(w);
+        var mover = await NewEmployee(w);
+        Guid? first = null;
+        await using var factory = WithFacts(new FactsHooks
+        {
+            ListMain = async (inner, after, take, today, ct) =>
+            {
+                if (after is null)
+                {
+                    // Перша сторінка — одна особа, і Org її пропустив: прохід не обривається й не стирає знімок.
+                    var one = await inner.ListMainPlacements(null, 1, today, ct);
+                    first = one.LastPersonId;
+                    return new MainPlacementPage([], one.Items.Select(i => i.PersonId).Concat(one.SkippedPersonIds).ToList(), one.LastPersonId);
+                }
+                var page = await inner.ListMainPlacements(after, take, today, ct);
+                return new MainPlacementPage(page.Items.Where(i => i.PersonId != skipped.Person.Id).ToList(),
+                    page.SkippedPersonIds.Concat(page.Items.Where(i => i.PersonId == skipped.Person.Id).Select(i => i.PersonId)).ToList(), page.LastPersonId);
+            }
+        });
+        try
+        {
+            await WithThreshold(5000, async () =>
+            {
+                await RunTriggers();
+                await MoveTo(skipped, m.Unit2);
+                await MoveTo(mover, m.Unit2);
+                var run = await RunTriggers(factory);
+                first.ShouldNotBeNull();
+                first.ShouldNotBe(mover.Person.Id);
+                first.ShouldNotBe(skipped.Person.Id);
+                (await RunStatus(run)).ShouldBe("finished");
+                (await Count($"develop.placement_seen where person_id = '{first}'")).ShouldBe(1, "особа повністю пропущеної сторінки лишається в знімку");
+                (await Events(mover.Person.Id, "transfer")).ShouldBe(1, "сторінки після повністю пропущеної обробляються");
+                (await Events(skipped.Person.Id, "transfer")).ShouldBe(0);
+                (await fx.Sql<Guid>($"select position_id from develop.placement_seen where person_id = '{skipped.Person.Id}'")).ShouldBe(w.Pos.Id, "пропущена особа — у знімку без змін");
+
+                // Наступний звичайний прохід бачить її переведення.
+                await RunTriggers();
+                (await Events(skipped.Person.Id, "transfer")).ShouldBe(1);
+            });
+        }
+        finally { await Cleanup(); }
+    }
+
+    /// <summary>Підміна фактів Org у окремій фабриці: збій, пропущені особи, «імпорт посеред проходу».</summary>
+    private sealed class FactsHooks
+    {
+        public Func<Task>? BeforeHires { get; init; }
+        public Func<MainPlacementPage, MainPlacementPage>? Page { get; init; }
+        public Func<IEmploymentFacts, Guid?, int, DateOnly, CancellationToken, Task<MainPlacementPage>>? ListMain { get; init; }
+    }
+
+    private WebApplicationFactory<Program> WithFacts(FactsHooks hooks) =>
+        fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            var original = services.Last(d => d.ServiceType == typeof(IEmploymentFacts));
+            services.Remove(original);
+            services.Add(new ServiceDescriptor(typeof(IEmploymentFacts),
+                sp => new HookedFacts((IEmploymentFacts)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!)), hooks),
+                original.Lifetime));
+        }));
+
+    private sealed class HookedFacts(IEmploymentFacts inner, FactsHooks hooks) : IEmploymentFacts
+    {
+        public async Task<MainPlacementPage> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default)
+        {
+            var page = hooks.ListMain is { } list ? await list(inner, afterPersonId, take, today, ct) : await inner.ListMainPlacements(afterPersonId, take, today, ct);
+            return hooks.Page is { } map ? map(page) : page;
+        }
+
+        public async Task<IReadOnlyList<NewHire>> ListNewHires(DateOnly from, DateOnly to, CancellationToken ct = default)
+        {
+            if (hooks.BeforeHires is { } before) await before();
+            return await inner.ListNewHires(from, to, ct);
+        }
+
+        public Task<IReadOnlyList<TermEnd>> ListTermEnds(DateOnly from, DateOnly to, DateOnly activeOn, CancellationToken ct = default) => inner.ListTermEnds(from, to, activeOn, ct);
+        public Task<EmploymentFactPage> ListEmploymentFacts(Guid? afterPersonId, int take, CancellationToken ct = default) => inner.ListEmploymentFacts(afterPersonId, take, ct);
+        public Task<IReadOnlyList<ActiveEmployment>> ListActiveEmployments(IReadOnlyCollection<Guid> departmentIds, IReadOnlyCollection<Guid>? positionIds, Guid? afterEmploymentId, int take,
+            CancellationToken ct = default) => inner.ListActiveEmployments(departmentIds, positionIds, afterEmploymentId, take, ct);
+        public Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default) => inner.GetPlacements(personIds, today, ct);
+        public Task<IReadOnlyList<PersonPlacement>> GetMainPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default) =>
+            inner.GetMainPlacements(personIds, today, ct);
+        public Task<IReadOnlyList<AbsenceAfterEnd>> ListAbsencesAfterEnd(CancellationToken ct = default) => inner.ListAbsencesAfterEnd(ct);
+        public Task<IReadOnlyList<MaternityReturn>> ListMaternityReturns(DateOnly from, DateOnly to, CancellationToken ct = default) => inner.ListMaternityReturns(from, to, ct);
+        public Task<IReadOnlySet<Guid>> ListAbsentPersons(IReadOnlyCollection<Guid> personIds, DateOnly date, CancellationToken ct = default) => inner.ListAbsentPersons(personIds, date, ct);
+        public Task<IReadOnlyList<ImportRejectionFact>> ListImportRejections(CancellationToken ct = default) => inner.ListImportRejections(ct);
+        public Task<IReadOnlyDictionary<Guid, string>> GetDepartmentNames(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default) => inner.GetDepartmentNames(departmentIds, ct);
+        public Task<IReadOnlyDictionary<Guid, string>> GetPositionNames(IReadOnlyCollection<Guid> positionIds, CancellationToken ct = default) => inner.GetPositionNames(positionIds, ct);
     }
 }

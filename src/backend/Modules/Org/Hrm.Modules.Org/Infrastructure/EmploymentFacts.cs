@@ -162,7 +162,13 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         return rows.Select(x => new ActiveEmployment(x.Id, x.PersonId, x.DepartmentId, x.PositionId)).ToList();
     }
 
-    public async Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default)
+    public Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default) =>
+        Placements(personIds, today, mainFirst: false, ct);
+
+    public Task<IReadOnlyList<PersonPlacement>> GetMainPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default) =>
+        Placements(personIds, today, mainFirst: true, ct);
+
+    private async Task<IReadOnlyList<PersonPlacement>> Placements(IReadOnlyCollection<Guid> personIds, DateOnly today, bool mainFirst, CancellationToken ct)
     {
         var ids = personIds.Distinct().ToList();
         if (ids.Count == 0) return [];
@@ -171,7 +177,8 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
             join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
             join d in db.Departments on s.DepartmentId equals d.Id
             where ids.Contains(e.PersonId)
-            select new { e.PersonId, EmploymentId = e.Id, e.StartDate, e.EndDate, DepartmentId = s.DepartmentId, e.ManagerPersonId, Head = d.HeadPersonId }).ToListAsync(ct);
+            select new { e.PersonId, EmploymentId = e.Id, e.EmploymentType, e.StartDate, e.EndDate, DepartmentId = s.DepartmentId, e.ManagerPersonId, Head = d.HeadPersonId })
+            .ToListAsync(ct);
         return ids.Select(id =>
         {
             var mine = rows.Where(r => r.PersonId == id).ToList();
@@ -179,8 +186,14 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
             var lastEnd = mine.Where(r => r.EndDate != null).Select(r => r.EndDate).DefaultIfEmpty().Max();
             if (active.Count > 0)
             {
-                var main = active[0];
-                return new PersonPlacement(id, true, main.EmploymentId, main.DepartmentId, main.ManagerPersonId, main.Head, lastEnd, active.Min(r => r.StartDate));
+                // GetMainPlacements — правило MainPlacement (тригери розвитку), GetPlacements — найпізніший початок.
+                var main = mainFirst
+                    ? active.First(r => r.EmploymentId == MainPlacementRules.Pick(active.Select(a => new PlacementCandidate(a.EmploymentId, a.EmploymentType, a.StartDate)))!.EmploymentId)
+                    : active[0];
+                return new PersonPlacement(id, true, main.EmploymentId, main.DepartmentId, main.ManagerPersonId, main.Head, lastEnd, active.Min(r => r.StartDate))
+                {
+                    ActiveEmploymentIds = active.Select(r => r.EmploymentId).ToList()
+                };
             }
             // Не працює: останнє місце (за найпізнішим початком) лишається для маршруту й області.
             var latest = mine.OrderByDescending(r => r.StartDate).ThenBy(r => r.EmploymentId).FirstOrDefault();
@@ -188,7 +201,7 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<MainPlacement>> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default)
+    public async Task<MainPlacementPage> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default)
     {
         take = Math.Clamp(take, 1, MaxPersonsPerPage);
         var active = db.Employments.AsNoTracking().Where(e => e.StartDate <= today && (e.EndDate == null || e.EndDate >= today));
@@ -196,7 +209,7 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         if (afterPersonId is { } after) persons = persons.Where(p => p.CompareTo(after) > 0);
         // Порядок і межі сторінки — з PostgreSQL (uuid): той самий порядок бачить видалення знімка під keyset у Development.
         var ids = await persons.Distinct().OrderBy(p => p).Take(take).ToListAsync(ct);
-        if (ids.Count == 0) return [];
+        if (ids.Count == 0) return new MainPlacementPage([], [], null);
         var rows = await (
             from e in active
             join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
@@ -206,14 +219,20 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
             select new { e.Id, e.PersonId, e.EmploymentType, e.StartDate, s.DepartmentId, s.PositionId, p.Category, Head = d.HeadPersonId }).ToListAsync(ct);
         var byPerson = rows.GroupBy(r => r.PersonId).ToDictionary(g => g.Key, g => g.ToList());
         var result = new List<MainPlacement>(ids.Count);
+        var skipped = new List<Guid>();
         foreach (var id in ids)
         {
-            if (!byPerson.TryGetValue(id, out var mine)) continue;
+            // Відносини закінчились чи змінились між двома запитами: особу пропускаємо, але курсор і межі сторінки — за вибраними id.
+            if (!byPerson.TryGetValue(id, out var mine))
+            {
+                skipped.Add(id);
+                continue;
+            }
             var pick = MainPlacementRules.Pick(mine.Select(r => new PlacementCandidate(r.Id, r.EmploymentType, r.StartDate)))!;
             var r = mine.First(x => x.Id == pick.EmploymentId);
             result.Add(new MainPlacement(id, r.Id, r.DepartmentId, r.PositionId, r.Category, r.Head == id, r.StartDate));
         }
-        return result;
+        return new MainPlacementPage(result, skipped, ids[^1]);
     }
 
     public async Task<IReadOnlyList<NewHire>> ListNewHires(DateOnly rangeFrom, DateOnly to, CancellationToken ct = default) =>
@@ -277,5 +296,12 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         var ids = departmentIds.Distinct().ToList();
         if (ids.Count == 0) return new Dictionary<Guid, string>();
         return await db.Departments.AsNoTracking().Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> GetPositionNames(IReadOnlyCollection<Guid> positionIds, CancellationToken ct = default)
+    {
+        var ids = positionIds.Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<Guid, string>();
+        return await db.Positions.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
     }
 }

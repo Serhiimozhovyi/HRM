@@ -49,6 +49,8 @@ public static class DevelopmentSettings
     public const string ManagerCategories = "development.rules.manager-categories";
     public const string TriggerRetentionDays = "development.rules.trigger-retention-days";
     public const int DefaultTriggerRetentionDays = 365;
+    public const int MinTriggerRetentionDays = 30;
+    public const int MaxTriggerRetentionDays = 3650;
 
     /// <summary>Ціле налаштування в межах: некоректне значення (поза межами) — значення за замовчуванням і попередження в журнал (ADR-0006).</summary>
     public static async Task<int> Bounded(ISettings settings, string key, int defaultValue, int min, int max, ILogger logger, CancellationToken ct)

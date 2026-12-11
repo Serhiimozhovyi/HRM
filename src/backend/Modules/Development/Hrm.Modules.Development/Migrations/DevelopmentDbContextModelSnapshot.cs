@@ -1318,6 +1318,23 @@ namespace Hrm.Modules.Development.Migrations
                     b.ToTable("trigger_event", "develop");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.TriggerRerunRequest", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.HasKey("Key")
+                        .HasName("pk_trigger_rerun_request");
+
+                    b.ToTable("trigger_rerun_request", "develop");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Development.Domain.TriggerRun", b =>
                 {
                     b.Property<Guid>("Id")

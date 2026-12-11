@@ -257,17 +257,17 @@ internal static class DevelopmentEndpoints
         // ---- Проходи виявлення (область «все», інакше 403) ----
         var runs = g.MapGroup("/trigger-runs").RequireFeature(DevelopmentFeatureKeys.Rules);
         runs.MapGet("/", (string? status, string? cursor, LearningRules r, CancellationToken ct) => r.Runs(status, cursor, ct))
-            .WithName("listLearningTriggerRuns").WithDescription("Лише область «все» (інакше 403).").RequirePermission(DevelopmentPermissionCodes.RuleManage);
+            .WithName("listLearningTriggerRuns").WithDescription("Лише область «все» (інакше 403). awaitingDecision — прохід чекає confirm/discard.").RequirePermission(DevelopmentPermissionCodes.RuleManage);
         runs.MapGet("/{id:guid}/events", (Guid id, string? trigger, string? cursor, LearningRules r, CancellationToken ct) => r.Events(id, trigger, cursor, ct))
             .WithName("listLearningTriggerRunEvents").WithDescription("Лише область «все» (інакше 403). Коди: trigger_run_not_found (404).")
             .RequirePermission(DevelopmentPermissionCodes.RuleManage);
         runs.MapPost("/{id:guid}/confirm", (Guid id, LearningVersionBody? body, LearningRules r, CancellationToken ct) => r.Decide(id, true, body, ct))
             .WithName("confirmLearningTriggerRun")
-            .WithDescription("Утриманий прохід: переведення й керівників застосує development-sync з повторною перевіркою. Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).")
+            .WithDescription("Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівників застосує development-sync з повторною перевіркою. Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).")
             .RequirePermission(DevelopmentPermissionCodes.RuleManage);
         runs.MapPost("/{id:guid}/discard", (Guid id, LearningVersionBody? body, LearningRules r, CancellationToken ct) => r.Decide(id, false, body, ct))
             .WithName("discardLearningTriggerRun")
-            .WithDescription("Утриманий прохід: переведення й керівники проходу оброблені без застосувань (прийоми — ні). Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).")
+            .WithDescription("Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівники проходу оброблені без застосувань (прийоми — ні). Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).")
             .RequirePermission(DevelopmentPermissionCodes.RuleManage);
     }
 }

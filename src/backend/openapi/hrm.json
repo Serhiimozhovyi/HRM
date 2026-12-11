@@ -10099,7 +10099,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Лише область «все» (інакше 403).",
+        "description": "Лише область «все» (інакше 403). awaitingDecision — прохід чекає confirm/discard.",
         "operationId": "listLearningTriggerRuns",
         "parameters": [
           {
@@ -10182,7 +10182,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Утриманий прохід: переведення й керівників застосує development-sync з повторною перевіркою. Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).",
+        "description": "Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівників застосує development-sync з повторною перевіркою. Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).",
         "operationId": "confirmLearningTriggerRun",
         "parameters": [
           {
@@ -10230,7 +10230,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Утриманий прохід: переведення й керівники проходу оброблені без застосувань (прийоми — ні). Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).",
+        "description": "Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівники проходу оброблені без застосувань (прийоми — ні). Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).",
         "operationId": "discardLearningTriggerRun",
         "parameters": [
           {
@@ -25687,7 +25687,8 @@
           "managers",
           "activeRules",
           "decidedAt",
-          "version"
+          "version",
+          "awaitingDecision"
         ],
         "type": "object",
         "properties": {
@@ -25758,6 +25759,9 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "awaitingDecision": {
+            "type": "boolean"
           }
         }
       },

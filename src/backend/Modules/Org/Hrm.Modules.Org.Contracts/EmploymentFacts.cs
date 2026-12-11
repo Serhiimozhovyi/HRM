@@ -37,9 +37,16 @@ public sealed record EmploymentFact(
 /// <summary>Сторінка фактів за особами (keyset за id особи): усі трудові відносини однієї особи — на одній сторінці.</summary>
 public sealed record EmploymentFactPage(IReadOnlyList<EmploymentFact> Items, Guid? NextAfterPersonId);
 
-/// <summary>Де особа працює на дату: чи є активні трудові відносини, основне місце (найпізніший початок) і керівники.</summary>
+/// <summary>
+/// Де особа працює на дату: чи є активні трудові відносини, основне місце і керівники. Основне — за правилом методу: <see cref="IEmploymentFacts.GetPlacements"/> —
+/// найпізніший початок, <see cref="IEmploymentFacts.GetMainPlacements"/> — спершу <c>EmploymentType = main</c> (як <see cref="MainPlacement"/>).
+/// </summary>
 public sealed record PersonPlacement(
-    Guid PersonId, bool Active, Guid? EmploymentId, Guid? DepartmentId, Guid? ManagerPersonId, Guid? DepartmentHeadPersonId, DateOnly? LastEnd, DateOnly? ActiveSince);
+    Guid PersonId, bool Active, Guid? EmploymentId, Guid? DepartmentId, Guid? ManagerPersonId, Guid? DepartmentHeadPersonId, DateOnly? LastEnd, DateOnly? ActiveSince)
+{
+    /// <summary>Усі активні на дату трудові відносини особи (основне серед них); додано з <c>init</c>, щоб не ламати позиційних викликачів.</summary>
+    public IReadOnlyList<Guid> ActiveEmploymentIds { get; init; } = [];
+}
 
 /// <summary>Активні трудові відносини для масових призначень: без ПІБ і окладу.</summary>
 public sealed record ActiveEmployment(Guid EmploymentId, Guid PersonId, Guid DepartmentId, Guid PositionId);
@@ -51,6 +58,13 @@ public sealed record ActiveEmployment(Guid EmploymentId, Guid PersonId, Guid Dep
 /// </summary>
 public sealed record MainPlacement(
     Guid PersonId, Guid EmploymentId, Guid DepartmentId, Guid PositionId, string? PositionCategory, bool IsDepartmentHead, DateOnly StartDate);
+
+/// <summary>
+/// Сторінка <see cref="IEmploymentFacts.ListMainPlacements"/>: <see cref="LastPersonId"/> — курсор (остання вибрана особа сторінки, null — осіб більше
+/// немає), <see cref="SkippedPersonIds"/> — особи сторінки, для яких місце роботи не зібралося (відносини закінчились між запитами тощо): вони не зникли
+/// з активних, споживач не повинен вважати їх звільненими.
+/// </summary>
+public sealed record MainPlacementPage(IReadOnlyList<MainPlacement> Items, IReadOnlyList<Guid> SkippedPersonIds, Guid? LastPersonId);
 
 /// <summary>Новоприйнятий: трудові відносини, що почались у вікні, коли в особи не було інших активних.</summary>
 public sealed record NewHire(Guid EmploymentId, Guid PersonId, Guid DepartmentId, DateOnly StartDate);
@@ -90,10 +104,17 @@ public interface IEmploymentFacts
     Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default);
 
     /// <summary>
-    /// Основні місця роботи осіб з активними на <paramref name="today"/> трудовими відносинами, keyset за id особи (порядок PostgreSQL <c>uuid</c>):
-    /// до <paramref name="take"/> осіб після <paramref name="afterPersonId"/>. Одна особа — один рядок (<see cref="MainPlacement"/>).
+    /// Як <see cref="GetPlacements"/>, але основне активне місце — за правилом <see cref="MainPlacement"/> (спершу <c>EmploymentType = main</c>, далі
+    /// найпізніший початок, далі менший id): той самий вибір, що бачать тригери розвитку.
     /// </summary>
-    Task<IReadOnlyList<MainPlacement>> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default);
+    Task<IReadOnlyList<PersonPlacement>> GetMainPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default);
+
+    /// <summary>
+    /// Основні місця роботи осіб з активними на <paramref name="today"/> трудовими відносинами, keyset за id особи (порядок PostgreSQL <c>uuid</c>):
+    /// до <paramref name="take"/> осіб після <paramref name="afterPersonId"/>. Одна особа — один рядок (<see cref="MainPlacement"/>); курсор наступної
+    /// сторінки — <see cref="MainPlacementPage.LastPersonId"/>, а не остання особа серед <see cref="MainPlacementPage.Items"/>.
+    /// </summary>
+    Task<MainPlacementPage> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default);
 
     Task<IReadOnlyList<NewHire>> ListNewHires(DateOnly from, DateOnly to, CancellationToken ct = default);
 
@@ -108,4 +129,7 @@ public interface IEmploymentFacts
 
     /// <summary>Назви підрозділів за id (відсутні пропускаються).</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetDepartmentNames(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
+
+    /// <summary>Назви посад за id (відсутні пропускаються).</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetPositionNames(IReadOnlyCollection<Guid> positionIds, CancellationToken ct = default);
 }

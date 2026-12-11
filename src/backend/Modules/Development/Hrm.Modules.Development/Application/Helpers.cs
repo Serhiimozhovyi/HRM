@@ -12,12 +12,16 @@ namespace Hrm.Modules.Development.Application;
 /// <summary>Довідкові дані Org й Access для призначень: місце роботи, обліковий запис, ключ учня LMS, імена. Прав не перевіряє.</summary>
 internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory access, IEmployeeDirectory directory, IConfiguration configuration, TimeProvider time)
 {
+    /// <summary>
+    /// Місце роботи осіб: основне — за правилом <see cref="MainPlacement"/> (спершу <c>EmploymentType = main</c>), тим самим, що бачить детектор тригерів.
+    /// Так призначення, запис на програму й нічна звірка не перескакують на пізніше сумісництво.
+    /// </summary>
     public async Task<Dictionary<Guid, PersonPlacement>> Placements(IEnumerable<Guid> personIds, CancellationToken ct)
     {
         var result = new Dictionary<Guid, PersonPlacement>();
         var today = Kyiv.Today(time);
         foreach (var chunk in personIds.Distinct().Chunk(500))
-            foreach (var p in await facts.GetPlacements(chunk, today, ct)) result[p.PersonId] = p;
+            foreach (var p in await facts.GetMainPlacements(chunk, today, ct)) result[p.PersonId] = p;
         return result;
     }
 

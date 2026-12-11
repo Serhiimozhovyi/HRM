@@ -18,6 +18,9 @@ public abstract class DevelopmentHarness(HrmFixture fixture) : IAsyncLifetime
 
     private string _started = "";
 
+    /// <summary>Час початку тесту за годинником БД (<c>now()::text</c>): відбір рядків, створених тестом.</summary>
+    private protected string Started => _started;
+
     public async ValueTask InitializeAsync() => _started = await fx.Sql<string>("select now()::text");
 
     /// <summary>Листи розвитку, створені за час тесту, прибираються: колекція послідовна, чужих тут немає.</summary>

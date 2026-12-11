@@ -674,18 +674,26 @@ detected_at`. Прийоми за час вимкнення виявляться
 | 1 | Склад програми береться з `program_course` | `program_enrolment` додатково зберігає знімок `course_ids uuid[]` і `mandatory_course_ids uuid[]` на момент запису. Інакше зміна складу програми (Q-177: діє лише на нові записи) змінила б прогрес і завершення чинних записів |
 | 2 | «Кожна особа — у власному DI-scope» (детектор) | Детектор обробляє сторінку з 500 осіб в одній явній транзакції: знімок, `insert … on conflict (source_ref) do nothing` і видалення під keyset разом. Збій сторінки не лишає знімка без подій. Застосування подій — як у дизайні: подія — власний scope і транзакція |
 | 3 | `trigger_event` — звичайна сутність | `trigger_event` не пишеться в `audit.change_log` (технічний журнал, сотні рядків за прохід). `placement_seen`, `program_course`, `rule_application` — прості таблиці без `xmin` і аудиту |
-| 4 | Ретенція подій тригерів — 365 днів | Строк винесено в налаштування `development.rules.trigger-retention-days` (365, міграція Settings); чистить `development-retention` |
+| 4 | Ретенція подій тригерів — 365 днів | Строк винесено в налаштування `development.rules.trigger-retention-days` (365, межі 30…3650, поза межами — 365 і попередження в журнал; міграція Settings); чистить `development-retention`. Крім оброблених подій, чистить і необроблені події проходів `failed`/`discarded`, завершених раніше за строк (рішення так і не ухвалили, прийом не вдалося застосувати), разом із застосуваннями й самими проходами; `held` не чиститься |
 | 5 | Коди помилок з таблиці | Додатково: 422 `rule_title_invalid` (назва 1…200), 422 `started_on_invalid` (`startedOn` від сьогодні − 30 до сьогодні + 365 днів, Q-187), 409 `enrolment_status_invalid` (скасування завершеного чи скасованого запису). Запис не знайдено — 404 `program_not_found` |
 | 6 | 409 `program_already_enrolled` з `enrolmentId` | З `enrolmentId` — лише коли в запиті одна особа і вона вже в програмі. У пакеті такі особи йдуть в `alreadyEnrolled`. Паралельний запис (конфлікт унікального індексу) — 409 без `enrolmentId`, повтор запиту дає `alreadyEnrolled` |
 | 7 | `getMyLearning` отримує `programs[]` | `programs` заповнюється лише з увімкненим `development.rules`; вимкнено — порожній масив |
 | 8 | `person_not_found` у записі | Якщо хоч однієї особи немає чи вона поза областю — 404 на весь запит, нічого не створюється. Неактивні особи — в `inactive`, без помилки |
-| 9 | Невдалий прохід (`failed`) | Прийоми з невдалого проходу застосовуються (як із будь-якого завершеного), `transfer`/`manager` — ні: лишаються необробленими до ретенції (Q-185) |
+| 9 | Невдалий прохід (`failed`) | Прийоми з невдалого проходу застосовуються (як із будь-якого завершеного). Якщо прохід до збою записав `transfer`/`manager`, він обробляється як утриманий: одна вхідна дія `development.rules-run-held` (заголовок «Автопризначення: прохід завершився помилкою, N переведень і M керівників чекають підтвердження»), `confirm` → `confirmed` (застосування з повторною перевіркою, `skipped_stale`), `discard` → `discarded`. Якщо активних правил `transfer`/`manager` у момент збою немає, ці події одразу позначаються обробленими (правило, увімкнене пізніше, їх однаково не отримає: `activated_at > detected_at`). Без рішення — видаляються ретенцією (#4). Те саме — для рядків `running`, які наступний прохід закриває як `failed` (#15). Q-185 |
 | 10 | `GET /trigger-runs…` з областю не «все» | 403, а не порожній список (як рішення щодо проходу) |
 | 11 | LocalSeeder: «одне вигадане переведення між двома імпортами» | Сід запускає детектор, змінює штатну одиницю одного вигаданого відношення напряму в Org (`Employment.Update`) і запускає детектор ще раз, потім `development-sync`. Двох файлів імпорту в сіді немає; результат той самий — подія `transfer` і призначення за правилом |
 | 12 | Ретенція записів на програми | Записи видаляються разом з призначеннями особи (3 роки після звільнення). Події на кшталт `plans-purged` для повідомлень `development.program-assigned` немає: повідомлення лишаються за ретенцією Notifications (Q-186) |
 | 13 | Прогрес програми | Курс зараховано, якщо є проходження чи пройдене призначення з `completed_on >= started_on` запису; рахуються лише обов'язкові курси знімка (#1) |
+| 14 | `source_ref` подій: `transfer:{employmentId}:{positionId}`, `manager:{employmentId}` (ADR-0023, п. 3) | `transfer:{employmentId}:{positionId}:{дата виявлення за Києвом}`, `manager:{employmentId}:{дата}`; `hire:{employmentId}` без змін. Інакше повторне A→B→A→B чи повторне «став керівником» у межах ретенції подій не дало б (унікальний `source_ref`). Дублі в межах доби (імпорт і 07:00) відкидає той самий унікальний індекс. Уточнення формату з ADR-0023 |
+| 15 | Рядок `running`, старший за 30 хв, наступний запуск ставить у `failed` | Замок наш — отже, будь-який інший рядок `running` мертвий: закривається як `failed` одразу, без порогу 30 хв. Скасування проходу (зупинка процесу) теж позначає прохід `failed` (з `CancellationToken.None`), після чого скасування прокидається далі |
+| 16 | `org.imported` при зайнятому замку — пропуск до 07:00 | Обробник спершу пише запит повтору в `develop.trigger_rerun_request` (один рядок, `key = triggers`), потім пробує замок. Власник замка видаляє запит на початку проходу, а після звільнення замка перевіряє, чи з'явився новий: так — ще один прохід (причина `org_imported`), до 3 проходів за виклик. Порядок «запит → замок» і «звільнення → перевірка» не лишає вікна, у якому імпорт губиться |
+| 17 | Повторна перевірка: «особа неактивна (`GetPlacements`)»; призначення й запис — на основне місце `GetPlacements` (найпізніший початок) | Основне місце в Development скрізь — за правилом `MainPlacement` (спершу `EmploymentType = main`): новий метод Org `IEmploymentFacts.GetMainPlacements` (той самий `MainPlacementRules`, що й `ListMainPlacements`) для запису на програму, призначень, нічної звірки призначень і записів (`SetDepartment`), ретенції. Інакше детектор бачив основне місце, а застосування й звірка — пізніше сумісництво. `RuleApplier` додатково бере відносини й підрозділ події (`employment_id`, `department_id`), поки ці відносини активні (`PersonPlacement.ActiveEmploymentIds`): правило відібрало подію саме за ними; далі нічна звірка веде призначення за основним місцем |
+| 18 | `ListMainPlacements` повертає список `MainPlacement` | Повертає `MainPlacementPage(Items, SkippedPersonIds, LastPersonId)`: курсор — остання вибрана особа сторінки, а не останнє зібране місце. Особа, для якої місце не зібралося (відносини закінчились між двома запитами Org), не вважається звільненою: її рядок знімка не видаляється, а сторінка, де пропущено всіх, не обриває прохід |
+| 19 | Строк вхідної дії `development.rules-run-held` — `started_at` + `development.request-days` | `started_at` + 3 дні (константа `DevelopmentActionSource.HeldRunDueDays`): строк запитів HR тут ні до чого |
+| 20 | Ретенція: архівні курси без призначень | Курс, на який посилається `program_course` чи `assignment_rule` (навіть архівних), не видаляється. Кожна категорія ретенції (обміни, запити HR, курси, тригери) — окремий `SaveChanges`: збій однієї не зупиняє решту |
 
-Контракти: `IEmploymentFacts.ListMainPlacements` і `MainPlacement` (Org.Contracts); `ILearningNoticeDirectory.Program`,
+Контракти: `IEmploymentFacts.ListMainPlacements` → `MainPlacementPage`, `MainPlacement`, `IEmploymentFacts.GetMainPlacements`,
+`IEmploymentFacts.GetPositionNames`, `PersonPlacement.ActiveEmploymentIds` (`init`) (Org.Contracts); `ILearningNoticeDirectory.Program`,
 `LearningProgramNotice`, подія `LearningProgramAssigned`, `IDevelopmentJobs.RunTriggers` (Development.Contracts).
 
 ## Зміни API для фронтенду (PR 1)
@@ -696,7 +704,28 @@ detected_at`. Прийоми за час вимкнення виявляться
 | `GET /me` (`getMyLearning`) | Нове поле `programs[]` (`MyLearningProgramDto`: `enrolmentId`, `title`, `startedOn`, `status`, `mandatoryDone`, `mandatoryTotal`, `courses[]` з `courseId`, `title`, `kind`, `done`, `assignmentId?`, `status?`, `dueOn?`). Порожнє з вимкненим `development.rules` |
 | `POST /programs/{id}/enrolments` | Відповідь `LearningProgramEnrolResultDto { created, enrolmentIds[], alreadyEnrolled, inactive, skippedCourses, existingAssignments }` (лічильники). Коди — див. відхилення 5, 6, 8 |
 | `LearningRuleDto` | `firstActivatedAt`, `activatedAt`, `version`; після першої активації `trigger` і ціль незмінні (422 `rule_locked`) |
-| `LearningTriggerRunDto` | `activeRules` (кількість активних правил `transfer`/`manager` зараз), `decidedAt`, `version` |
-| Вхідні | Нова дія `development.rules-run-held` з посиланням `/development/trigger-runs/{id}` |
+| `LearningTriggerRunDto` | `activeRules` (кількість активних правил `transfer`/`manager` зараз), `decidedAt`, `version`, `awaitingDecision` (прохід чекає `confirm`/`discard`: `held` або `failed` з необробленими `transfer`/`manager`). Кнопки рішення показувати за `awaitingDecision`, а не за `status = held` |
+| `confirm`/`discard` проходу | Діють і для `failed` з `awaitingDecision = true` (відхилення 9); інакше 409 `trigger_run_decided` |
+| Вхідні | Нова дія `development.rules-run-held` з посиланням `/development/trigger-runs/{id}`; і для невдалого проходу, що чекає рішення (інший заголовок), строк — `started_at` + 3 дні |
 | Повідомлення | Новий шаблон `development.program-assigned` (email, in-app): одне на запис замість листа на кожен курс |
 | `assignment.source` | Нові значення `rule`, `program`; `cancelReason` — `program_cancelled` |
+
+## Зміни після рев'ю PR 1
+
+Незалежне рев'ю коду PR 1, 2026-12-11. Виправлено (тести — unit `DevelopmentTriggerTests`, інтеграційні
+`DevelopmentRulesTests`):
+
+- **Події невдалого проходу не губляться:** невдалий прохід з `transfer`/`manager` чекає рішення, як утриманий;
+  ретенція чистить необроблені події `failed`/`discarded` проходів (відхилення 4, 9; Q-185).
+- **Одне основне місце:** `GetMainPlacements` для застосування, запису й звірки; `RuleApplier` — на відносини події,
+  поки вони активні (відхилення 17).
+- **Ретенція:** курси програм і правил не видаляються; категорії чистяться незалежно (відхилення 20); межі
+  `trigger-retention-days` (відхилення 4).
+- **Детектор:** інші `running` після взяття замка — `failed` одразу, скасування теж `failed` (15); дата виявлення в
+  `source_ref` (14); курсор сторінки Org окремо від зібраних місць (18); запит повтору для `org.imported` при
+  зайнятому замку (16).
+- **Інше:** строк вхідної дії — власна константа (19); назви посад подій — одним запитом
+  (`IEmploymentFacts.GetPositionNames`) замість запиту на кожну посаду.
+- **Тести:** перевірки — за власними особами й проходами з часу початку тесту, без «останнього проходу»; тест першого
+  проходу зберігає й відновлює знімок інших осіб; прибирання відкидає лише проходи свого тесту.
+- Міграція Development `TriggerRerunRequest` (таблиця `develop.trigger_rerun_request`).

@@ -14,8 +14,10 @@ public sealed record TriggerRunResult(bool Busy, Guid? RunId, string? Status, in
 
 /// <summary>
 /// Прохід виявлення тригерів (ADR-0023, TDD «Правила й тригери»). Замок <c>pg_try_advisory_lock(develop.triggers)</c> на з'єднанні контексту на весь прохід
-/// (як знімки Reports): зайнято — пропуск, наступний запуск наздожене. Знімок <c>placement_seen</c> оновлюється завжди (з тоглом <c>development</c>), події
-/// пишуться лише з <c>development.rules</c>. Сторінки Org по 500 осіб; кожна сторінка — одна транзакція (знімок, події, видалення під keyset).
+/// (як знімки Reports): зайнято — пропуск, наступний запуск наздожене; <c>org.imported</c> при зайнятому замку лишає запит повтору
+/// (<see cref="TriggerRerunRequest"/>), і власник замка після звільнення проходить ще раз. Знімок <c>placement_seen</c> оновлюється завжди (з тоглом
+/// <c>development</c>), події пишуться лише з <c>development.rules</c>. Сторінки Org по 500 осіб; кожна сторінка — одна транзакція (знімок, події, видалення
+/// під keyset).
 /// </summary>
 internal sealed class TriggerDetector(
     DevelopmentDbContext db, IEmploymentFacts facts, IFeatureToggles toggles, ISettings settings, TimeProvider time, ILogger<TriggerDetector> log)
@@ -23,32 +25,58 @@ internal sealed class TriggerDetector(
     public const string LockKey = "develop.triggers";
     public const int PageSize = 500;
 
-    /// <summary>Рядок <c>running</c>, старший за цей строк, наступний запуск закриває як <c>failed</c> (процес упав до завершення).</summary>
-    public static readonly TimeSpan StaleRunning = TimeSpan.FromMinutes(30);
+    /// <summary>Скільки проходів поспіль робить один виклик, якщо під час проходу надходять запити повтору (захист від нескінченного циклу).</summary>
+    public const int MaxRounds = 3;
 
     public async Task<TriggerRunResult> Run(string reason, CancellationToken ct)
     {
         if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return new TriggerRunResult(false, null, null, 0, 0, 0);
-        await db.Database.OpenConnectionAsync(ct);
-        try
+        // Імпорт Org: спершу запит повтору, потім спроба замка. Якщо замок зайнятий, власник побачить запит уже після звільнення замка.
+        if (reason == TriggerRunReasons.OrgImported) await RequestRerun(ct);
+        TriggerRunResult? result = null;
+        for (var round = 0; round < MaxRounds; round++)
         {
-            if (!await db.Database.SqlQuery<bool>($"select pg_try_advisory_lock(hashtext({LockKey})) as \"Value\"").SingleAsync(ct))
+            await db.Database.OpenConnectionAsync(ct);
+            try
             {
-                log.LogInformation("Тригери розвитку: триває інший прохід, пропуск ({Reason})", reason);
-                return new TriggerRunResult(true, null, null, 0, 0, 0);
+                if (!await db.Database.SqlQuery<bool>($"select pg_try_advisory_lock(hashtext({LockKey})) as \"Value\"").SingleAsync(ct))
+                {
+                    log.LogInformation("Тригери розвитку: триває інший прохід, пропуск ({Reason})", reason);
+                    return result ?? new TriggerRunResult(true, null, null, 0, 0, 0);
+                }
+                try
+                {
+                    // Прохід читає Org після цього рядка: усі запити повтору, що вже є, він покриває.
+                    await db.Database.ExecuteSqlAsync($"delete from develop.trigger_rerun_request where key = {TriggerRerunRequest.TriggersKey}", ct);
+                    result = await RunLocked(round == 0 ? reason : TriggerRunReasons.OrgImported, ct);
+                }
+                finally { await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({LockKey})) as \"Value\"").SingleAsync(CancellationToken.None); }
             }
-            try { return await RunLocked(reason, ct); }
-            finally { await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({LockKey})) as \"Value\"").SingleAsync(CancellationToken.None); }
+            finally { await db.Database.CloseConnectionAsync(); }
+            // Перевірка після звільнення замка: імпорт, що не взяв замок, записав запит раніше за спробу — тут він уже видний.
+            if (!await db.TriggerRerunRequests.AnyAsync(ct)) break;
+            log.LogInformation("Тригери розвитку: під час проходу надійшов імпорт Org — ще один прохід");
         }
-        finally { await db.Database.CloseConnectionAsync(); }
+        return result!;
     }
+
+    private Task RequestRerun(CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        insert into develop.trigger_rerun_request (key, requested_at) values ({TriggerRerunRequest.TriggersKey}, {time.GetUtcNow()})
+        on conflict (key) do update set requested_at = excluded.requested_at
+        """, ct);
 
     private async Task<TriggerRunResult> RunLocked(string reason, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var today = Kyiv.DateOf(now);
-        foreach (var stale in await db.TriggerRuns.Where(r => r.Status == TriggerRunStatuses.Running && r.StartedAt < now - StaleRunning).ToListAsync(ct))
-            stale.Fail(now);
+        // Замок наш: будь-який інший рядок running — мертвий (процес упав або з'єднання обірвалось посеред проходу).
+        var dead = await db.TriggerRuns.Where(r => r.Status == TriggerRunStatuses.Running).ToListAsync(ct);
+        foreach (var d in dead) d.Fail(now);
+        if (dead.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
+            foreach (var d in dead) await SettleFailed(d.Id, ct);
+        }
         var emit = await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct);
         var lookback = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.HireLookbackDays, DevelopmentSettings.DefaultHireLookbackDays, 1, 120, log, ct);
         var threshold = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.ConfirmAbove, DevelopmentSettings.DefaultConfirmAbove, 1, 5000, log, ct);
@@ -65,9 +93,10 @@ internal sealed class TriggerDetector(
             while (true)
             {
                 var page = await facts.ListMainPlacements(after, PageSize, today, ct);
-                if (page.Count == 0)
+                // Курсор — остання вибрана особа сторінки, а не останнє зібране місце: сторінка з пропущеними особами (навіть уся) не обриває прохід.
+                if (page.LastPersonId is not { } last)
                 {
-                    if (after is { } last) await DeleteAfter(last, ct);
+                    if (after is { } prev) await DeleteAfter(prev, ct);
                     else if (!firstRun)
                     {
                         // Порожня відповідь Org не стирає знімок: прохід — failed, знімок не чіпаємо.
@@ -78,9 +107,9 @@ internal sealed class TriggerDetector(
                     }
                     break;
                 }
-                var (h, t, m) = await Page(run.Id, page, after ?? Guid.Empty, hires, categories, firstRun, emit, today, ct);
+                var (h, t, m) = await Page(run.Id, page, after ?? Guid.Empty, last, hires, categories, firstRun, emit, today, ct);
                 run.Count(h, t, m);
-                after = page[^1].PersonId;
+                after = last;
             }
             var guarded = LearningTriggers.Guarded.ToList();
             var anyGuarded = await db.Rules.AnyAsync(r => r.Status == RuleStatuses.Active && guarded.Contains(r.Trigger), ct);
@@ -89,31 +118,50 @@ internal sealed class TriggerDetector(
             log.LogInformation("Тригери розвитку: прохід {RunId} {Status}: прийомів {Hires}, переведень {Transfers}, керівників {Managers}", run.Id, run.Status, run.Hires,
                 run.Transfers, run.Managers);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
+            // І скасування (зупинка процесу) позначає прохід failed: рядок не висить у running до наступного проходу.
             log.LogError("Тригери розвитку: прохід {RunId} упав ({ErrorType})", run.Id, ex.GetType().Name);
             db.ChangeTracker.Clear();
             var failed = await db.TriggerRuns.FirstAsync(r => r.Id == run.Id, CancellationToken.None);
             failed.Count(run.Hires - failed.Hires, run.Transfers - failed.Transfers, run.Managers - failed.Managers);
             failed.Fail(time.GetUtcNow());
             await db.SaveChangesAsync(CancellationToken.None);
+            await SettleFailed(run.Id, CancellationToken.None);
+            if (ex is OperationCanceledException) throw;
             return new TriggerRunResult(false, run.Id, failed.Status, failed.Hires, failed.Transfers, failed.Managers);
         }
         return new TriggerRunResult(false, run.Id, run.Status, run.Hires, run.Transfers, run.Managers);
     }
 
     /// <summary>
-    /// Сторінка з межами <c>(prev, last]</c>: звірка кожної особи, запис подій <c>on conflict (source_ref) do nothing</c> і видалення рядків знімка осіб, яких
-    /// у межах сторінки вже немає серед активних. Усе — одна транзакція: знімок не оновиться без подій.
+    /// Невдалий прохід, що встиг записати <c>transfer</c>/<c>manager</c>, обробляється як утриманий: чекає рішення адміністратора (вхідна дія,
+    /// confirm/discard з повторною перевіркою). Якщо активних правил <c>transfer</c>/<c>manager</c> немає, події нікому застосовувати (правило, увімкнене
+    /// пізніше, події не отримає: <c>activated_at &gt; detected_at</c>) — вони позначаються обробленими одразу, без вхідної дії.
     /// </summary>
-    private async Task<(int Hires, int Transfers, int Managers)> Page(Guid runId, IReadOnlyList<MainPlacement> page, Guid prev, Dictionary<Guid, NewHire> hires,
+    private async Task SettleFailed(Guid runId, CancellationToken ct)
+    {
+        var guarded = LearningTriggers.Guarded.ToList();
+        if (await db.Rules.AnyAsync(r => r.Status == RuleStatuses.Active && guarded.Contains(r.Trigger), ct)) return;
+        // Службові рядки без аудиту (як вставка подій детектором): одним параметризованим оновленням.
+        await db.Database.ExecuteSqlAsync(
+            $"update develop.trigger_event set processed_at = {time.GetUtcNow()} where run_id = {runId} and processed_at is null and trigger = any({guarded.ToArray()})", ct);
+    }
+
+    /// <summary>
+    /// Сторінка з межами <c>(prev, last]</c>: звірка кожної особи, запис подій <c>on conflict (source_ref) do nothing</c> і видалення рядків знімка осіб, яких
+    /// у межах сторінки вже немає серед активних. Особи, яких Org пропустив (<see cref="MainPlacementPage.SkippedPersonIds"/>), лишаються в знімку без змін.
+    /// Усе — одна транзакція: знімок не оновиться без подій.
+    /// </summary>
+    private async Task<(int Hires, int Transfers, int Managers)> Page(Guid runId, MainPlacementPage page, Guid prev, Guid last, Dictionary<Guid, NewHire> hires,
         IReadOnlySet<string> categories, bool firstRun, bool emit, DateOnly today, CancellationToken ct)
     {
-        var ids = page.Select(p => p.PersonId).ToArray();
+        var ids = page.Items.Select(p => p.PersonId).ToArray();
+        var keep = ids.Concat(page.SkippedPersonIds).ToArray();
         var seen = await db.PlacementSeen.Where(s => ids.Contains(s.PersonId)).ToDictionaryAsync(s => s.PersonId, ct);
         var now = time.GetUtcNow();
         var events = new List<DetectedTrigger>();
-        foreach (var p in page)
+        foreach (var p in page.Items)
         {
             var observed = new ObservedPlacement(p.PersonId, p.EmploymentId, p.DepartmentId, p.PositionId, TriggerDiff.IsManager(p.IsDepartmentHead, p.PositionCategory, categories));
             var hire = hires.TryGetValue(p.PersonId, out var h) ? new HireInfo(h.EmploymentId, h.StartDate) : null;
@@ -142,9 +190,8 @@ internal sealed class TriggerDetector(
                     default: managers++; break;
                 }
             }
-            var last = ids[^1];
             await db.Database.ExecuteSqlAsync(
-                $"delete from develop.placement_seen where person_id > {prev} and person_id <= {last} and person_id <> all({ids})", ct);
+                $"delete from develop.placement_seen where person_id > {prev} and person_id <= {last} and person_id <> all({keep})", ct);
             await tx.CommitAsync(ct);
         }
         foreach (var entry in db.ChangeTracker.Entries<PlacementSeenRow>().ToList()) entry.State = EntityState.Detached;
@@ -200,7 +247,12 @@ internal sealed class RuleApplier(
 
         if (matching.Count > 0)
         {
-            var placement = (await people.Placements([ev.PersonId], ct)).GetValueOrDefault(ev.PersonId);
+            var main = (await people.Placements([ev.PersonId], ct)).GetValueOrDefault(ev.PersonId);
+            // Правило відібрало подію за її підрозділом і посадою: поки відносини події активні, призначення — на них, а не на інше активне місце.
+            // Нічна звірка далі веде призначення за основним місцем (те саме правило, що бачить детектор).
+            var placement = main is { Active: true } && main.EmploymentId != ev.EmploymentId && main.ActiveEmploymentIds.Contains(ev.EmploymentId)
+                ? main with { EmploymentId = ev.EmploymentId, DepartmentId = ev.DepartmentId }
+                : main;
             var seen = await db.PlacementSeen.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == ev.PersonId, ct);
             var stale = RuleRecheck.IsStale(ev.Trigger, ev.PositionId, seen?.Snapshot);
             Guid? user = null;
@@ -272,12 +324,11 @@ internal sealed class RuleApplier(
     }
 }
 
-/// <summary>Імпорт Org (<c>org.imported</c>) → прохід виявлення того ж дня. Замок зайнятий — пропуск (07:00 наздожене). Ідемпотентно: повтор дублів не дає.</summary>
-internal sealed class OrgImportedTriggersHandler(DevelopmentDbContext db, TriggerDetector detector) : IIntegrationEventHandler<OrgImported>
+/// <summary>
+/// Імпорт Org (<c>org.imported</c>) → прохід виявлення того ж дня. Замок зайнятий — запит повтору: власник замка пройде ще раз після свого проходу.
+/// Ідемпотентно: повтор дублів не дає.
+/// </summary>
+internal sealed class OrgImportedTriggersHandler(TriggerDetector detector) : IIntegrationEventHandler<OrgImported>
 {
-    public async Task Handle(OrgImported integrationEvent, CancellationToken ct)
-    {
-        _ = db;
-        await detector.Run(TriggerRunReasons.OrgImported, ct);
-    }
+    public Task Handle(OrgImported integrationEvent, CancellationToken ct) => detector.Run(TriggerRunReasons.OrgImported, ct);
 }

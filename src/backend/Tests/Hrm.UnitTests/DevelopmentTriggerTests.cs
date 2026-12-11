@@ -41,7 +41,7 @@ public class DevelopmentTriggerTests
         var r = TriggerDiff.Detect(Now(position: Agronomist), Seen(position: Assistant), null, false, Today);
         var e = r.Events.ShouldHaveSingleItem();
         e.Trigger.ShouldBe(LearningTriggers.Transfer);
-        e.SourceRef.ShouldBe($"transfer:{Emp}:{Agronomist}");
+        e.SourceRef.ShouldBe($"transfer:{Emp}:{Agronomist}:2026-12-15", "дата виявлення в ключі: повтор A→B→A→B — нова подія, у межах доби — одна");
         e.PrevPositionId.ShouldBe(Assistant);
         e.PositionId.ShouldBe(Agronomist);
         e.OccurredOn.ShouldBe(Today, "дата переведення — день виявлення");
@@ -65,7 +65,7 @@ public class DevelopmentTriggerTests
     public void Becoming_a_department_head_gives_a_manager_event_and_losing_it_only_updates_the_snapshot()
     {
         var became = TriggerDiff.Detect(Now(position: Assistant, manager: true), Seen(position: Assistant), null, false, Today);
-        became.Events.ShouldHaveSingleItem().SourceRef.ShouldBe($"manager:{Emp}");
+        became.Events.ShouldHaveSingleItem().SourceRef.ShouldBe($"manager:{Emp}:2026-12-15");
         var lost = TriggerDiff.Detect(Now(position: Assistant, manager: false), Seen(position: Assistant, manager: true), null, false, Today);
         lost.Events.ShouldBeEmpty();
         lost.Snapshot.IsManager.ShouldBeFalse();
@@ -178,6 +178,38 @@ public class DevelopmentTriggerTests
         run.Decide(confirm: false, Guid.NewGuid(), DateTimeOffset.UtcNow);
         run.Status.ShouldBe(TriggerRunStatuses.Discarded);
         Should.Throw<AppException>(() => run.Decide(true, Guid.NewGuid(), DateTimeOffset.UtcNow)).Code.ShouldBe("trigger_run_decided");
+    }
+
+    [Fact]
+    public void A_failed_run_with_pending_transfers_or_managers_waits_for_a_decision_like_a_held_one()
+    {
+        TriggerGuard.AwaitsDecision(TriggerRunStatuses.Held, false).ShouldBeTrue();
+        TriggerGuard.AwaitsDecision(TriggerRunStatuses.Failed, true).ShouldBeTrue();
+        TriggerGuard.AwaitsDecision(TriggerRunStatuses.Failed, false).ShouldBeFalse("невдалий прохід без переведень і керівників рішення не потребує");
+        TriggerGuard.AwaitsDecision(TriggerRunStatuses.Finished, true).ShouldBeFalse();
+        TriggerGuard.Applicable(LearningTriggers.Hire, TriggerRunStatuses.Failed, DateTimeOffset.UtcNow).ShouldBeTrue("прийоми невдалого проходу застосовуються");
+        TriggerGuard.Applicable(LearningTriggers.Transfer, TriggerRunStatuses.Failed, DateTimeOffset.UtcNow).ShouldBeFalse("переведення чекають рішення");
+
+        var nothing = new TriggerRun(TriggerRunReasons.Schedule, DateTimeOffset.UtcNow);
+        nothing.Fail(DateTimeOffset.UtcNow);
+        Should.Throw<AppException>(() => nothing.Decide(true, Guid.NewGuid(), DateTimeOffset.UtcNow, pendingGuarded: false)).Code.ShouldBe("trigger_run_decided");
+        var pending = new TriggerRun(TriggerRunReasons.Schedule, DateTimeOffset.UtcNow);
+        pending.Fail(DateTimeOffset.UtcNow);
+        pending.Decide(confirm: true, Guid.NewGuid(), DateTimeOffset.UtcNow, pendingGuarded: true);
+        pending.Status.ShouldBe(TriggerRunStatuses.Confirmed);
+        TriggerGuard.Applicable(LearningTriggers.Transfer, pending.Status, pending.FinishedAt).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Repeated_transfers_and_manager_toggles_on_different_days_have_different_source_refs()
+    {
+        var day1 = TriggerDiff.Detect(Now(position: Agronomist), Seen(position: Assistant), null, false, Today).Events.Single().SourceRef;
+        var day3 = TriggerDiff.Detect(Now(position: Agronomist), Seen(position: Assistant), null, false, Today.AddDays(2)).Events.Single().SourceRef;
+        day3.ShouldNotBe(day1, "A→B, B→A, знову A→B — нова подія");
+        TriggerDiff.Detect(Now(position: Agronomist), Seen(position: Assistant), null, false, Today).Events.Single().SourceRef.ShouldBe(day1, "у межах доби — той самий ключ");
+        var m1 = TriggerDiff.Detect(Now(position: Assistant, manager: true), Seen(position: Assistant), null, false, Today).Events.Single().SourceRef;
+        var m2 = TriggerDiff.Detect(Now(position: Assistant, manager: true), Seen(position: Assistant), null, false, Today.AddDays(30)).Events.Single().SourceRef;
+        m2.ShouldNotBe(m1);
     }
 
     [Fact]

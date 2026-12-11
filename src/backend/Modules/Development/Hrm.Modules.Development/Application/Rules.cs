@@ -27,10 +27,13 @@ public sealed record LearningRuleApplicationDto(
 
 public sealed record LearningRuleApplicationPageDto(IReadOnlyList<LearningRuleApplicationDto> Items, string? NextCursor);
 
-/// <summary>Прохід виявлення: <c>ActiveRules</c> — кількість активних правил <c>transfer</c>/<c>manager</c> зараз (на них діє рішення щодо проходу).</summary>
+/// <summary>
+/// Прохід виявлення: <c>ActiveRules</c> — кількість активних правил <c>transfer</c>/<c>manager</c> зараз (на них діє рішення щодо проходу);
+/// <c>AwaitingDecision</c> — прохід чекає confirm/discard: <c>held</c> або <c>failed</c> з необробленими <c>transfer</c>/<c>manager</c>.
+/// </summary>
 public sealed record LearningTriggerRunDto(
     Guid Id, string Reason, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string Status, int Hires, int Transfers, int Managers, int ActiveRules,
-    DateTimeOffset? DecidedAt, uint Version);
+    DateTimeOffset? DecidedAt, uint Version, bool AwaitingDecision);
 
 public sealed record LearningTriggerRunPageDto(IReadOnlyList<LearningTriggerRunDto> Items, string? NextCursor);
 
@@ -198,14 +201,27 @@ internal sealed class LearningRules(
         var rows = await q.OrderByDescending(r => r.Id).Take(take + 1).Select(r => new { r, V = EF.Property<uint>(r, "xmin") }).ToListAsync(ct);
         var page = rows.Take(take).ToList();
         var active = await ActiveGuardedRules(ct);
-        return new LearningTriggerRunPageDto(page.Select(x => RunDto(x.r, x.V, active)).ToList(), rows.Count > take ? cursors.Protect(new IdCursor(page[^1].r.Id)) : null);
+        var failed = page.Where(x => x.r.Status == TriggerRunStatuses.Failed).Select(x => x.r.Id).ToList();
+        var guarded = LearningTriggers.Guarded.ToList();
+        var pending = failed.Count == 0 ? []
+            : (await db.TriggerEvents.AsNoTracking().Where(e => failed.Contains(e.RunId) && e.ProcessedAt == null && guarded.Contains(e.Trigger))
+                .Select(e => e.RunId).Distinct().ToListAsync(ct)).ToHashSet();
+        return new LearningTriggerRunPageDto(page.Select(x => RunDto(x.r, x.V, active, pending.Contains(x.r.Id))).ToList(),
+            rows.Count > take ? cursors.Protect(new IdCursor(page[^1].r.Id)) : null);
+    }
+
+    private Task<bool> PendingGuarded(Guid runId, CancellationToken ct)
+    {
+        var guarded = LearningTriggers.Guarded.ToList();
+        return db.TriggerEvents.AsNoTracking().AnyAsync(e => e.RunId == runId && e.ProcessedAt == null && guarded.Contains(e.Trigger), ct);
     }
 
     private Task<int> ActiveGuardedRules(CancellationToken ct) =>
         db.Rules.AsNoTracking().CountAsync(r => r.Status == RuleStatuses.Active && (r.Trigger == LearningTriggers.Transfer || r.Trigger == LearningTriggers.Manager), ct);
 
-    private static LearningTriggerRunDto RunDto(TriggerRun r, uint version, int activeRules) =>
-        new(r.Id, r.Reason, r.StartedAt, r.FinishedAt, r.Status, r.Hires, r.Transfers, r.Managers, activeRules, r.DecidedAt, version);
+    private static LearningTriggerRunDto RunDto(TriggerRun r, uint version, int activeRules, bool pendingGuarded) =>
+        new(r.Id, r.Reason, r.StartedAt, r.FinishedAt, r.Status, r.Hires, r.Transfers, r.Managers, activeRules, r.DecidedAt, version,
+            TriggerGuard.AwaitsDecision(r.Status, pendingGuarded));
 
     public async Task<LearningTriggerEventPageDto> Events(Guid runId, string? trigger, string? cursor, CancellationToken ct)
     {
@@ -219,9 +235,8 @@ internal sealed class LearningRules(
         var page = rows.Take(take).ToList();
         var cards = await people.Cards(page.Select(e => e.PersonId), ct);
         var depts = await facts.GetDepartmentNames(page.Select(e => e.DepartmentId).Distinct().ToList(), ct);
-        var positions = new Dictionary<Guid, string?>();
-        foreach (var p in page.Select(e => e.PositionId).Concat(page.Where(e => e.PrevPositionId != null).Select(e => e.PrevPositionId!.Value)).Distinct())
-            positions[p] = await org.GetPositionName(p, ct);
+        var positions = await facts.GetPositionNames(
+            page.Select(e => e.PositionId).Concat(page.Where(e => e.PrevPositionId != null).Select(e => e.PrevPositionId!.Value)).Distinct().ToList(), ct);
         var items = page.Select(e => new LearningTriggerEventDto(e.Id, e.Trigger, new LearningRefDto(e.PersonId, cards.TryGetValue(e.PersonId, out var card) ? card.FullName : null),
             new LearningRefDto(e.DepartmentId, depts.GetValueOrDefault(e.DepartmentId)), new LearningRefDto(e.PositionId, positions.GetValueOrDefault(e.PositionId)),
             e.PrevPositionId is { } prev ? new LearningRefDto(prev, positions.GetValueOrDefault(prev)) : null, e.OccurredOn, e.DetectedAt, e.ProcessedAt)).ToList();
@@ -229,8 +244,9 @@ internal sealed class LearningRules(
     }
 
     /// <summary>
-    /// Рішення щодо утриманого проходу: <c>confirm</c> — події <c>transfer</c>/<c>manager</c> застосує <c>development-sync</c> (з повторною перевіркою);
-    /// <c>discard</c> — цим подіям ставиться <c>processed_at</c> без застосувань. Повторне рішення — 409 <c>trigger_run_decided</c>.
+    /// Рішення щодо утриманого проходу (або невдалого з необробленими <c>transfer</c>/<c>manager</c> — як утриманого): <c>confirm</c> — події
+    /// <c>transfer</c>/<c>manager</c> застосує <c>development-sync</c> (з повторною перевіркою); <c>discard</c> — цим подіям ставиться <c>processed_at</c> без
+    /// застосувань. Повторне рішення — 409 <c>trigger_run_decided</c>.
     /// </summary>
     public async Task<LearningTriggerRunDto> Decide(Guid id, bool confirm, LearningVersionBody? body, CancellationToken ct)
     {
@@ -238,7 +254,7 @@ internal sealed class LearningRules(
         var run = await db.TriggerRuns.FirstOrDefaultAsync(r => r.Id == id, ct) ?? throw LearningAccess.RunNotFound();
         if (body?.Version is { } v) db.Entry(run).Property<uint>("xmin").OriginalValue = v;
         var now = time.GetUtcNow();
-        run.Decide(confirm, access.Me, now);
+        run.Decide(confirm, access.Me, now, run.Status == TriggerRunStatuses.Failed && await PendingGuarded(id, ct));
         db.Touch(run);
         if (!confirm)
         {
@@ -248,6 +264,6 @@ internal sealed class LearningRules(
         }
         await db.SaveChangesAsync(ct);
         var version = await db.TriggerRuns.AsNoTracking().Where(r => r.Id == id).Select(r => EF.Property<uint>(r, "xmin")).FirstAsync(ct);
-        return RunDto(run, version, await ActiveGuardedRules(ct));
+        return RunDto(run, version, await ActiveGuardedRules(ct), false);
     }
 }
