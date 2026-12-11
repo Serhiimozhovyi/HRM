@@ -50,10 +50,17 @@ internal sealed partial class CompensationQueries(
 
     public async Task<SalaryRangeImportRunPage> Imports(string? cursor, int? limit, CancellationToken ct)
     {
-        if (!(await access.Enterprises(CompensationPermissionCodes.Import, ct)).Any)
-            throw new ForbiddenException("Журнал імпортів діапазонів: потрібна область «вся компанія» або «підприємство».");
+        var scope = await access.Enterprises(CompensationPermissionCodes.Import, ct);
+        if (!scope.Any) throw new ForbiddenException("Журнал імпортів діапазонів: потрібна область «вся компанія» або «підприємство».");
         var take = Math.Clamp(limit ?? 50, 1, 200);
         var query = db.Imports.AsNoTracking().AsQueryable();
+        // Область «підприємство» бачить лише імпорти, що замінювали діапазони її підприємств (усі підприємства запуску — в області). Запуски з областю
+        // «все» (усе джерело, enterprise_ids = null) і заглушка — лише для області «все»: їхні помилки стосуються всіх підприємств.
+        if (!scope.All)
+        {
+            var mine = scope.Ids.ToArray();
+            query = query.Where(r => r.EnterpriseIds != null && r.EnterpriseIds.All(e => mine.Contains(e)));
+        }
         if (cursor is not null)
         {
             var (at, id) = Cursors.Read(cursor);
@@ -99,7 +106,9 @@ internal sealed partial class CompensationQueries(
                 "Клітинка — посада × підприємство: cut=position з enterpriseId або cut=enterprise з positionId (інших фільтрів і «разом» немає).", StatusCodes.Status400BadRequest);
         var month = ParseMonth(asOf);
         var allowed = await access.Enterprises(CompensationPermissionCodes.SalaryStats, ct);
-        if (!allowed.Any || (enterpriseId is { } e && !allowed.Allows(e)))
+        var enterprises = await employees.ListEnterprises(ct);
+        // Відсутнє підприємство — 404 для будь-якої області, як і чуже: відповідь не відрізняє «немає» від «не ваше».
+        if (!allowed.Any || (enterpriseId is { } e && (!allowed.Allows(e) || enterprises.All(x => x.Id != e))))
             throw new NotFoundException(CompErrors.EnterpriseNotFound, "Підприємство не знайдено.");
         var config = await settings.Read(ct);
 
@@ -107,7 +116,7 @@ internal sealed partial class CompensationQueries(
         if (!allowed.All) rows = rows.Where(r => c == "position" || allowed.Ids.Contains(Guid.Parse(r.Cell))).ToList();
         var labels = c == "position"
             ? (await metricFacts.ListPositions(ct)).ToDictionary(x => x.Id.ToString(), x => x.Name)
-            : (await employees.ListEnterprises(ct)).ToDictionary(x => x.Id.ToString(), x => x.Name);
+            : enterprises.ToDictionary(x => x.Id.ToString(), x => x.Name);
         var cells = rows.Select(r =>
             {
                 var v = SalaryStatsRules.Cell(r.N, r.Mean, r.Median, r.Min, r.Max, r.Below, config.MinGroup);
@@ -124,23 +133,40 @@ internal sealed partial class CompensationQueries(
 
     private sealed record StatsRow(
         string Cell, int N, [property: Sensitive] decimal? Mean, [property: Sensitive] decimal? Median, [property: Sensitive] decimal? Min,
-        [property: Sensitive] decimal? Max, int Below);
+        [property: Sensitive] decimal? Max, int Below)
+    {
+        // Автоматичний ToString запису надрукував би суми.
+        private bool PrintMembers(System.Text.StringBuilder builder)
+        {
+            builder.Append("Cell = ").Append(Cell).Append(", N = ").Append(N);
+            return true;
+        }
+    }
 
-    /// <summary>Агрегати клітинок у SQL (рядки окладів у пам'ять не читаються): суми округлено до 100 грн (<c>round(x / 100) * 100</c>).</summary>
+    /// <summary>
+    /// Агрегати клітинок у SQL (рядки окладів у пам'ять не читаються): спершу один оклад на особу в клітинці — відносини з найбільшою ставкою (далі за id
+    /// відносин, детерміновано), щоб сумісник чи особа з кількома відносинами не важила більше за інших; «нижче діапазону» — особа, в якої нижче хоч одні
+    /// відносини клітинки. Суми округлено до 100 грн (<c>round(x / 100) * 100</c>).
+    /// </summary>
     private async Task<List<StatsRow>> StatsSql(DateOnly month, string cut, Guid? enterpriseId, Guid? positionId, CancellationToken ct)
     {
         var cell = cut == "position" ? "position_id" : "enterprise_id";
         var filter = cut == "position" ? "enterprise_id = @f" : "position_id = @f";
         var sql = $"""
-            select {cell}::text, count(distinct person_id)::int,
+            with people as (
+                select distinct on ({cell}, person_id) {cell} as cell, person_id, salary_full_rate,
+                       bool_or(below_range) over (partition by {cell}, person_id) as below
+                from comp.salary_month
+                where month = @m and salary_full_rate is not null and {filter}
+                order by {cell}, person_id, fte desc, employment_id)
+            select cell::text, count(*)::int,
                    round(avg(salary_full_rate) / 100) * 100,
                    round((percentile_cont(0.5) within group (order by salary_full_rate))::numeric / 100) * 100,
                    round(min(salary_full_rate) / 100) * 100,
                    round(max(salary_full_rate) / 100) * 100,
-                   (count(distinct person_id) filter (where below_range))::int
-            from comp.salary_month
-            where month = @m and salary_full_rate is not null and {filter}
-            group by {cell}
+                   (count(*) filter (where below))::int
+            from people
+            group by cell
             """;
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync(ct);

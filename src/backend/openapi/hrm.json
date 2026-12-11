@@ -12148,7 +12148,7 @@
         "tags": [
           "Compensation"
         ],
-        "description": "Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум.",
+        "description": "Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.",
         "operationId": "importSalaryRanges",
         "parameters": [
           {
@@ -12235,7 +12235,7 @@
         "tags": [
           "Compensation"
         ],
-        "description": "Журнал імпортів діапазонів (нові першими): адаптер, джерело, хто, dryRun, вставлено, замінено, відхилено, помилки рядків (рядок, код). Область «все» або «підприємство», інакше 403.",
+        "description": "Журнал імпортів діапазонів (нові першими): адаптер, джерело, хто, dryRun, вставлено, замінено, відхилено, помилки рядків (рядок, код). Область «все» бачить усі імпорти; «підприємство» — лише імпорти, що замінювали діапазони її підприємств (без імпортів області «все» й заглушки); інакше 403.",
         "operationId": "listSalaryRangeImports",
         "parameters": [
           {
@@ -12379,7 +12379,7 @@
         "tags": [
           "Compensation"
         ],
-        "description": "Статистика окладів за повну ставку з знімка місяця asOf (YYYY-MM; без нього — поточний): клітинка — посада × підприємство. cut=position з обов'язковим enterpriseId або cut=enterprise з обов'язковим positionId; рядка «разом» немає. n — різні особи; mean, median, min, max округлено до 100 грн; клітинка з n < platform.analytics-min-group прихована повністю. Область «все» або «підприємство». Перегляд пишеться в журнал доступу (comp_aggregate) до відповіді. Коди: comp_salary_stats_invalid (400), comp_enterprise_not_found (404, підприємство поза областю), access_log_unavailable (503).",
+        "description": "Статистика окладів за повну ставку з знімка місяця asOf (YYYY-MM; без нього — поточний): клітинка — посада × підприємство. cut=position з обов'язковим enterpriseId або cut=enterprise з обов'язковим positionId; рядка «разом» немає. n — різні особи; mean, median, min, max округлено до 100 грн (один оклад на особу — відносини з найбільшою ставкою); клітинка з n < platform.analytics-min-group прихована повністю. Область «все» або «підприємство». Перегляд пишеться в журнал доступу (comp_aggregate) до відповіді. Коди: comp_salary_stats_invalid (400), comp_enterprise_not_found (404, підприємство поза областю чи відсутнє), access_log_unavailable (503).",
         "operationId": "getSalaryStats",
         "parameters": [
           {
@@ -13243,7 +13243,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "«Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. Дозвіл reports.alert.handle (below-salary-range — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і status).",
+        "description": "«Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. Дозвіл reports.alert.handle (below-salary-range — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і alertStatus).",
         "operationId": "acknowledgeHrMetricAlert",
         "parameters": [
           {

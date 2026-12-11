@@ -1,11 +1,19 @@
+using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 
 namespace Hrm.Modules.Org.Contracts;
 
 public sealed record StaffingUnitInfo(
     Guid Id, Guid DepartmentId, string DepartmentName, string PositionName,
-    decimal? Salary, decimal Rate, Guid? ManagerPersonId, string? ManagerName)
+    [property: Sensitive] decimal? Salary, decimal Rate, Guid? ManagerPersonId, string? ManagerName)
 {
+    // Автоматичний ToString запису надрукував би оклад.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Id = ").Append(Id);
+        return true;
+    }
+
     /// <summary>Посада штатної одиниці (довідник Org); додано в зрізі 4 з <c>init</c>, щоб не ламати позиційних викликачів.</summary>
     public Guid? PositionId { get; init; }
 }

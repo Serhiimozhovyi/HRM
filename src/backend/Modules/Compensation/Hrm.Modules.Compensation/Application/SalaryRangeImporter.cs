@@ -15,7 +15,8 @@ public sealed record SalaryRangeApplyOptions(bool DryRun, bool ConfirmDeletes, G
 /// Єдиний записувач діапазонів (файл, заглушка, згодом 1С): одна транзакція з замком джерела, один <c>import_run</c>. Файл повністю замінює чинні діапазони
 /// джерела (у межах підприємств імпортера): старі отримують <c>replaced_at</c>. Втрата понад <c>comp.delete-max-percent</c> чинних ключів без
 /// <c>confirmDeletes</c> — 409 <c>confirmation_required</c>, нічого не змінено. Пробний запуск лише пише журнал імпорту. Після заміни відповідність діапазону
-/// перераховується для всіх збережених місяців знімка (пізній файл з минулою датою змінює й закриті місяці). Сум немає ні в звіті, ні в логах.
+/// перераховується в усіх збережених місяцях знімка (пізній файл з минулою датою змінює й закриті місяці), але лише для рядків змінених ключів (посада,
+/// підприємство замінених і нових діапазонів). Сум немає ні в звіті, ні в логах; ключ у помилці — лише схожий на код (<see cref="SalaryRangeRules.SafeExtRef"/>).
 /// </summary>
 internal sealed class SalaryRangeImporter(
     CompensationDbContext db, CompBulkWriter writer, IEmployeeDirectory employees, CompSettings settings, TimeProvider time, ILogger<SalaryRangeImporter> log)
@@ -29,7 +30,7 @@ internal sealed class SalaryRangeImporter(
         var batch = await adapter.Fetch(ct);
         var source = adapter.Source;
         var config = await settings.Read(ct);
-        var report = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var (report, touched) = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -81,7 +82,8 @@ internal sealed class SalaryRangeImporter(
             var existing = await existingQuery.ToListAsync(ct);
             var lost = existing.Count(r => !fresh.ContainsKey(new Key(r.PositionId, r.PositionId is null ? r.Grade : null, r.EnterpriseId, r.ValidFrom)));
             var dto = new SalaryRangeImportReportDto(importId, source, adapter.Name, options.DryRun, resolved.Count, existing.Count,
-                errors.Select(e => e.Row).Distinct().Count(), lost, errors.OrderBy(e => e.Row).Select(e => new SalaryRangeRowErrorDto(e.Row, e.ExtRef, e.Code)).ToList());
+                errors.Select(e => e.Row).Distinct().Count(), lost,
+                errors.OrderBy(e => e.Row).Select(e => new SalaryRangeRowErrorDto(e.Row, SalaryRangeRules.SafeExtRef(e.ExtRef), e.Code)).ToList());
 
             if (!options.DryRun && !options.ConfirmDeletes && existing.Count > 0 && lost * 100L > (long)config.DeleteMaxPercent * existing.Count)
             {
@@ -92,7 +94,8 @@ internal sealed class SalaryRangeImporter(
                     new Dictionary<string, object?> { ["lost"] = lost, ["existing"] = existing.Count, ["maxPercent"] = config.DeleteMaxPercent });
             }
 
-            var run = new ImportRun(importId, adapter.Name, source, now, options.ByUserId, options.DryRun);
+            var run = new ImportRun(importId, adapter.Name, source, now, options.ByUserId, options.DryRun,
+                options.EnterpriseLimit?.Order().ToArray());
             if (!options.DryRun)
             {
                 // Спершу заміна чинних (частковий унікальний індекс лише над чинними), потім нові — окремими збереженнями в одній транзакції.
@@ -106,11 +109,16 @@ internal sealed class SalaryRangeImporter(
             db.Imports.Add(run);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return dto;
+            // Ключі знімка, яких торкнулась заміна: загальний діапазон (без підприємства) — усі підприємства посади (Guid.Empty).
+            var keys = options.DryRun
+                ? []
+                : existing.Select(r => (r.PositionId, r.EnterpriseId)).Concat(resolved.Select(x => (x.Key.PositionId, x.Key.EnterpriseId)))
+                    .Where(k => k.PositionId is not null).Select(k => (k.PositionId!.Value, k.EnterpriseId ?? Guid.Empty)).ToHashSet();
+            return (dto, keys);
         });
         if (!options.DryRun)
         {
-            var changed = await writer.RecomputeRanges(ct);
+            var changed = await writer.RecomputeRanges(touched, ct);
             log.LogInformation("Діапазони окладів ({Adapter}): нових {Inserted}, замінено {Replaced}, відхилено {Rejected}, перераховано рядків знімка {Changed}",
                 report.Adapter, report.Inserted, report.Replaced, report.Rejected, changed);
         }

@@ -60,6 +60,8 @@ public class CompensationTests
     [InlineData("P-1", "", "", "2026-01-01", "10000", "16000", "15000", SalaryRangeErrorCodes.RangeOrder)]
     [InlineData("P-1", "", "", "2026-01-01", "0", "", "15000", SalaryRangeErrorCodes.RangeOrder)]
     [InlineData("P-1", "", "", "2026-01-01", "10000", "", "1000000000", SalaryRangeErrorCodes.RangeOrder)]
+    [InlineData("P-1", "", "", "2026-01-01", "1.2e4", "1.5E4", "18000", null)]
+    [InlineData("P-1", "", "", "2026-01-01", "-1e4", "", "18000", SalaryRangeErrorCodes.RangeOrder)]
     public void Range_rows_are_validated(string position, string grade, string enterprise, string from, string min, string mid, string max, string? error)
     {
         var (row, code) = SalaryRangeRules.Parse(7, position, grade, enterprise, from, min, mid, max);
@@ -83,6 +85,34 @@ public class CompensationTests
         row.Key.ShouldBe("G3");
         row.ToString().ShouldNotContain("10000");
     }
+
+    [Fact]
+    public void Json_numbers_in_exponent_notation_are_amounts()
+    {
+        SalaryRangeRules.TryAmount("1.25e4", out var v).ShouldBeTrue();
+        v.ShouldBe(12500m);
+        SalaryRangeRules.TryAmount("12 500,5", out var w).ShouldBeTrue();
+        w.ShouldBe(12500.5m);
+    }
+
+    [Theory]
+    [InlineData("P-1", "P-1")]
+    [InlineData("ПОС/12.А_3", "ПОС/12.А_3")]
+    [InlineData("000123-A", "000123-A")]
+    [InlineData("25000", "")]
+    [InlineData("25000.50", "")]
+    [InlineData("25000,50", "")]
+    [InlineData("1.2e4", "")]
+    [InlineData("12 000", "")]
+    [InlineData("код з пробілом", "")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void Error_keys_are_kept_only_when_they_look_like_a_code_and_not_like_an_amount(string? key, string expected) =>
+        SalaryRangeRules.SafeExtRef(key).ShouldBe(expected);
+
+    [Fact]
+    public void Error_key_longer_than_64_characters_is_dropped() =>
+        SalaryRangeRules.SafeExtRef(new string('A', 65)).ShouldBe("");
 
     [Fact]
     public void Stub_ranges_are_deterministic_ordered_and_fictional()

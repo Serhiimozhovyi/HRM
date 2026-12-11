@@ -7,19 +7,26 @@ namespace Hrm.Modules.Compensation.Infrastructure;
 
 /// <summary>
 /// Єдине місце масового сирого SQL Compensation (ADR-0021, архітектурний тест): параметризований <c>delete</c> місяця знімка окладів і Npgsql <c>COPY</c> в
-/// одній транзакції, перерахунок відповідності діапазону для всіх збережених місяців і ретенція. Значення сум у лог не потрапляють.
+/// одній транзакції разом з відповідністю діапазону цього місяця, перерахунок відповідності для змінених ключів (посада, підприємство) чи всіх місяців і
+/// ретенція. Значення сум у лог не потрапляють.
 /// </summary>
 internal sealed class CompBulkWriter(CompensationDbContext db)
 {
-    /// <summary>Замінює рядки місяця (відкритий місяць чи закриття): delete + COPY в одній транзакції.</summary>
+    /// <summary>Замок рядків знімка: побудова місяця й перерахунок відповідності діапазону не перетинаються.</summary>
+    private const string MonthLock = "comp.salary_month";
+
+    /// <summary>
+    /// Замінює рядки місяця (відкритий місяць чи закриття): delete + COPY + <c>range_min</c> і <c>below_range</c> місяця в одній транзакції. Тож читачі
+    /// (сигнали алертів, статистика) ніколи не бачать місяця без відповідності діапазону.
+    /// </summary>
     public async Task ReplaceMonth(DateOnly month, IReadOnlyList<SalaryMonth> rows, CancellationToken ct)
     {
         await db.Database.OpenConnectionAsync(ct);
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            // Паралельні побудови того самого місяця (нічна джоба й ручний запуск) не перетинаються: delete + COPY під замком транзакції.
-            await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('comp.salary_month'))", ct);
+            // Паралельні побудови того самого місяця (нічна джоба й ручний запуск) і перерахунок після імпорту не перетинаються: усе під замком транзакції.
+            await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext({MonthLock}))", ct);
             await db.Database.ExecuteSqlAsync($"delete from comp.salary_month where month = {month}", ct);
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await using (var writer = await connection.BeginBinaryImportAsync(
@@ -43,32 +50,77 @@ internal sealed class CompBulkWriter(CompensationDbContext db)
                 }
                 await writer.CompleteAsync(ct);
             }
+            await Ranges(month, null, ct);
             await tx.CommitAsync(ct);
         }
         finally { await db.Database.CloseConnectionAsync(); }
     }
 
     /// <summary>
-    /// Мінімум діапазону й ознака «нижче діапазону» для всіх збережених місяців (TDD «Знімок окладів»): чинний діапазон посади — спершу підприємства, потім
-    /// загальний — з найпізнішою датою початку не пізніше кінця місяця. Оновлюються лише змінені рядки. Повертає їх кількість.
+    /// Перерахунок <c>range_min</c> і <c>below_range</c> для всіх збережених місяців (<paramref name="keys"/> = null, нічна джоба) або лише для рядків змінених
+    /// ключів (посада, підприємство; <see cref="Guid.Empty"/> замість підприємства — загальний діапазон посади, тобто всі підприємства) після імпорту.
+    /// Окрема транзакція під замком знімка. Повертає кількість змінених рядків.
     /// </summary>
-    public Task<int> RecomputeRanges(CancellationToken ct) =>
-        db.Database.ExecuteSqlRawAsync("""
-            with m as (
-                select s.month, s.employment_id,
-                       (select r.min from comp.salary_range r
-                        where r.replaced_at is null and r.position_id = s.position_id
-                          and (r.enterprise_id = s.enterprise_id or r.enterprise_id is null)
-                          and r.valid_from <= (s.month + interval '1 month' - interval '1 day')::date
-                        order by (r.enterprise_id is null), r.valid_from desc
-                        limit 1) as range_min
-                from comp.salary_month s)
+    public async Task<int> RecomputeRanges(IReadOnlyCollection<(Guid PositionId, Guid EnterpriseId)>? keys, CancellationToken ct)
+    {
+        if (keys is { Count: 0 }) return 0;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext({MonthLock}))", ct);
+            var changed = await Ranges(null, keys, ct);
+            await tx.CommitAsync(ct);
+            return changed;
+        });
+    }
+
+    /// <summary>
+    /// Набором (без корельованого підзапиту на рядок): спершу чинний діапазон на кожну трійку (місяць, посада, підприємство) — <c>distinct on</c>, діапазон
+    /// підприємства раніше за загальний, найпізніша <c>valid_from</c> не пізніше кінця місяця (TDD «Знімок окладів»); далі з'єднання з рядками знімка.
+    /// Оновлюються лише змінені рядки.
+    /// </summary>
+    private Task<int> Ranges(DateOnly? month, IReadOnlyCollection<(Guid PositionId, Guid EnterpriseId)>? keys, CancellationToken ct)
+    {
+        var parameters = new List<object>();
+        var filter = new List<string>();
+        if (month is { } m)
+        {
+            parameters.Add(new NpgsqlParameter("month", NpgsqlDbType.Date) { Value = m });
+            filter.Add("s.month = @month");
+        }
+        var keysCte = "";
+        if (keys is not null)
+        {
+            var list = keys.Distinct().ToList();
+            parameters.Add(new NpgsqlParameter("positions", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = list.Select(k => k.PositionId).ToArray() });
+            parameters.Add(new NpgsqlParameter("enterprises", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = list.Select(k => k.EnterpriseId).ToArray() });
+            keysCte = "keys as (select * from unnest(@positions, @enterprises) as k(position_id, enterprise_id)),";
+            filter.Add("exists (select 1 from keys k where k.position_id = s.position_id " +
+                       "and (k.enterprise_id = '00000000-0000-0000-0000-000000000000'::uuid or k.enterprise_id = s.enterprise_id))");
+        }
+        var where = filter.Count == 0 ? "" : "where " + string.Join(" and ", filter);
+        var sql = $"""
+            with {keysCte}
+            cells as (
+                select distinct s.month, s.position_id, s.enterprise_id
+                from comp.salary_month s
+                {where}),
+            eff as (
+                select distinct on (c.month, c.position_id, c.enterprise_id) c.month, c.position_id, c.enterprise_id, r.min
+                from cells c
+                left join comp.salary_range r
+                    on r.replaced_at is null and r.position_id = c.position_id
+                   and (r.enterprise_id = c.enterprise_id or r.enterprise_id is null)
+                   and r.valid_from <= (c.month + interval '1 month' - interval '1 day')::date
+                order by c.month, c.position_id, c.enterprise_id, (r.enterprise_id is null), r.valid_from desc, r.id desc)
             update comp.salary_month s
-            set range_min = m.range_min, below_range = coalesce(s.salary_full_rate < m.range_min, false)
-            from m
-            where s.month = m.month and s.employment_id = m.employment_id
-              and (s.range_min is distinct from m.range_min or s.below_range <> coalesce(s.salary_full_rate < m.range_min, false))
-            """, ct);
+            set range_min = eff.min, below_range = coalesce(s.salary_full_rate < eff.min, false)
+            from eff
+            where s.month = eff.month and s.position_id = eff.position_id and s.enterprise_id = eff.enterprise_id
+              and (s.range_min is distinct from eff.min or s.below_range <> coalesce(s.salary_full_rate < eff.min, false))
+            """;
+        return db.Database.ExecuteSqlRawAsync(sql, parameters, ct);
+    }
 
     /// <summary>Ретенція знімка: місяці до <paramref name="before"/> (виключно). Повертає кількість місяців.</summary>
     public async Task<int> PurgeMonthsBefore(DateOnly before, CancellationToken ct)

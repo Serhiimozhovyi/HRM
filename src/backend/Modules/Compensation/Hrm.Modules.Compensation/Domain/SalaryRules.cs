@@ -37,7 +37,7 @@ public sealed record SalaryRangeRow(
 public sealed record SalaryRangeError(int Row, string ExtRef, string Code);
 
 /// <summary>Розбір і перевірка рядка діапазону (TDD «Оклади»): <c>0 &lt; min ≤ mid ≤ max &lt; 10⁹</c>, дата початку дії, посада або грейд.</summary>
-public static class SalaryRangeRules
+public static partial class SalaryRangeRules
 {
     public const decimal Ceiling = 1_000_000_000m;
     public const int MaxKeyLength = 100;
@@ -69,6 +69,20 @@ public static class SalaryRangeRules
         return v.Length == 0 ? null : v;
     }
 
+    /// <summary>
+    /// Ключ рядка для звіту й журналу імпорту: лише схожий на код — літери, цифри, <c>-_./</c>, до 64 символів — і не число. Інакше порожньо: у зсунутому
+    /// рядку на місці ext_ref може опинитись сума (<c>25000</c>), а сум у звіті й журналі бути не повинно.
+    /// </summary>
+    public static string SafeExtRef(string? key)
+    {
+        var k = (key ?? "").Trim();
+        if (!CodeLike().IsMatch(k)) return "";
+        return decimal.TryParse(k.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out _) ? "" : k;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[\p{L}\p{N}\-_./]{1,64}$")]
+    private static partial System.Text.RegularExpressions.Regex CodeLike();
+
     public static bool TryDate(string text, out DateOnly value)
     {
         value = default;
@@ -80,13 +94,16 @@ public static class SalaryRangeRules
         return true;
     }
 
-    /// <summary>Сума: порожньо — null; пробіли (розряди) ігноруються, кома чи крапка — десятковий роздільник.</summary>
+    /// <summary>
+    /// Сума: порожньо — null; пробіли (розряди) ігноруються, кома чи крапка — десятковий роздільник; експоненційний запис (<c>1.5e4</c>, як буває в JSON)
+    /// приймається. Знак дозволено розібрати, а від'ємні відкидає <see cref="InOrder"/>.
+    /// </summary>
     public static bool TryAmount(string text, out decimal? value)
     {
         value = null;
         var t = (text ?? "").Trim().Replace(" ", "").Replace(" ", "").Replace(',', '.');
         if (t.Length == 0) return true;
-        if (!decimal.TryParse(t, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var v)) return false;
+        if (!decimal.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) return false;
         value = v;
         return true;
     }

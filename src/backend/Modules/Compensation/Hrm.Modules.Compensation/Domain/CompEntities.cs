@@ -57,6 +57,13 @@ public sealed class ImportRun : Entity
     public DateTimeOffset? FinishedAt { get; private set; }
     public Guid? ByUserId { get; private set; }
     public bool DryRun { get; private set; }
+
+    /// <summary>
+    /// Підприємства, діапазони яких замінював імпортер з областю «підприємство»; null — імпорт з областю «все» (усе джерело). Журнал імпортів показує рядок
+    /// користувачу з областю «підприємство», лише якщо всі ці підприємства в його області.
+    /// </summary>
+    public Guid[]? EnterpriseIds { get; private set; }
+
     public int Inserted { get; private set; }
     public int Replaced { get; private set; }
     public int Rejected { get; private set; }
@@ -69,8 +76,9 @@ public sealed class ImportRun : Entity
 
     private ImportRun() { }
 
-    public ImportRun(Guid id, string adapter, string source, DateTimeOffset startedAt, Guid? byUserId, bool dryRun)
+    public ImportRun(Guid id, string adapter, string source, DateTimeOffset startedAt, Guid? byUserId, bool dryRun, Guid[]? enterpriseIds = null)
     {
+        EnterpriseIds = enterpriseIds;
         Id = id;
         Adapter = adapter;
         Source = source;

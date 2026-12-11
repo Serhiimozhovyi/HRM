@@ -4,6 +4,7 @@ using Hrm.Modules.Compensation.Infrastructure;
 using Hrm.Modules.Org.Contracts.Salary;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Compensation.Application;
@@ -11,11 +12,12 @@ namespace Hrm.Modules.Compensation.Application;
 /// <summary>
 /// Нічні джоби Compensation. Знімок окладів (TDD «Знімок окладів»): відкриті місяці — поточний і попередній до дня закриття
 /// (<c>platform.analytics-month-close-day</c>) — будуються з поточного Org; у день закриття попередній будується востаннє й заморожується (<c>closed</c>), далі
-/// не перебудовується. Відповідність діапазону перераховується для всіх збережених місяців. Ретенція працює й з вимкненими тоглами.
+/// не перебудовується. Відповідність діапазону місяця рахується в транзакції його побудови, а далі вночі — набором для всіх збережених місяців (пізній
+/// файл діапазонів з минулою датою). Ретенція працює й з вимкненими тоглами.
 /// </summary>
 internal sealed class CompensationJobs(
     CompensationDbContext db, CompBulkWriter writer, ISalaryFacts facts, CompSettings settings, IFeatureToggles toggles, SalaryRangeImporter importer,
-    IServiceProvider services, TimeProvider time, ILogger<CompensationJobs> log) : ICompensationJobs
+    IServiceProvider services, IConfiguration configuration, IHostEnvironment environment, TimeProvider time, ILogger<CompensationJobs> log) : ICompensationJobs
 {
     public const int PageSize = 2000;
 
@@ -37,7 +39,7 @@ internal sealed class CompensationJobs(
         }
         await Build(current, today, close: false, ct);
         written++;
-        var changed = await writer.RecomputeRanges(ct);
+        var changed = await writer.RecomputeRanges(null, ct);
         log.LogInformation("Знімок окладів: записано місяців {Months}, перераховано відповідність діапазону рядків {Changed}", written, changed);
         return written;
     }
@@ -83,6 +85,9 @@ internal sealed class CompensationJobs(
 
     public async Task<int> LoadStubRanges(CancellationToken ct = default)
     {
+        // Migrator не запускає hosted-сервісів (CompensationAdapterStartupCheck), тож та сама перевірка — тут: заглушка поза Local, CI, Testing чи без
+        // Compensation:AllowStub=true — виняток, вигадані діапазони не потрапляють у робоче середовище.
+        CompAdapters.Validate(CompSourceSettings.Adapter(configuration), environment.EnvironmentName, CompSourceSettings.AllowStub(configuration));
         if (services.GetService<ISalaryRangeSource>() is not { Name: CompAdapters.Stub } stub) return 0;
         // Повторний запуск сідера нічого не змінює: діапазони заглушки вже є.
         if (await db.Ranges.AsNoTracking().AnyAsync(r => r.Source == stub.Source && r.ReplacedAt == null, ct)) return 0;
@@ -91,12 +96,17 @@ internal sealed class CompensationJobs(
     }
 }
 
-/// <summary>Сигнали для алертів Reports: лише кількість окладів нижче мінімуму за підрозділом, без сум і осіб.</summary>
+/// <summary>
+/// Сигнали для алертів Reports: лише кількість окладів нижче мінімуму за підрозділом, без сум і осіб. Місяця ще немає в знімку (новий місяць до нічної
+/// побудови, тогли вимкнено) — null, «даних немає», а не «нікого нижче діапазону»: алерти не закриваються. Рядки місяця з'являються лише разом з
+/// відповідністю діапазону (одна транзакція побудови), тож наявні рядки — завершена побудова.
+/// </summary>
 internal sealed class CompensationSignals(CompensationDbContext db, IFeatureToggles toggles) : ICompensationSignals
 {
-    public async Task<IReadOnlyList<BelowRangeCount>> BelowRangeCounts(DateOnly month, CancellationToken ct = default)
+    public async Task<IReadOnlyList<BelowRangeCount>?> BelowRangeCounts(DateOnly month, CancellationToken ct = default)
     {
-        if (!await CompGate.IsOn(toggles, ct)) return [];
+        if (!await CompGate.IsOn(toggles, ct)) return null;
+        if (!await db.SalaryMonths.AsNoTracking().AnyAsync(s => s.Month == month, ct)) return null;
         return await db.SalaryMonths.AsNoTracking().Where(s => s.Month == month && s.BelowRange)
             .GroupBy(s => new { s.DepartmentId, s.EnterpriseId })
             .Select(g => new BelowRangeCount(g.Key.DepartmentId, g.Key.EnterpriseId, g.Count()))

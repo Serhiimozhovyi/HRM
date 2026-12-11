@@ -52,6 +52,10 @@ namespace Hrm.Modules.Compensation.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("dry_run");
 
+                    b.PrimitiveCollection<Guid[]>("EnterpriseIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("enterprise_ids");
+
                     b.Property<string>("Errors")
                         .IsRequired()
                         .HasColumnType("jsonb")

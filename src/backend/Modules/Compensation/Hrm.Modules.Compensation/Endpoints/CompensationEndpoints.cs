@@ -37,7 +37,8 @@ internal static class CompensationEndpoints
                              "підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. " +
                              "dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, " +
                              "comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, " +
-                             "повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум.")
+                             "повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref " +
+                             "лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.")
             .WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxImportBytes })
             .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
@@ -49,7 +50,8 @@ internal static class CompensationEndpoints
         g.MapGet("/salary-ranges/imports", (string? cursor, int? limit, CompensationQueries q, CancellationToken ct) => q.Imports(cursor, limit, ct))
             .WithName("listSalaryRangeImports")
             .WithDescription("Журнал імпортів діапазонів (нові першими): адаптер, джерело, хто, dryRun, вставлено, замінено, відхилено, помилки рядків (рядок, код). " +
-                             "Область «все» або «підприємство», інакше 403.")
+                             "Область «все» бачить усі імпорти; «підприємство» — лише імпорти, що замінювали діапазони її підприємств (без імпортів області «все» й заглушки); " +
+                             "інакше 403.")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .RequirePermission(CompensationPermissionCodes.Import);
@@ -72,8 +74,8 @@ internal static class CompensationEndpoints
             .WithName("getSalaryStats")
             .WithDescription("Статистика окладів за повну ставку з знімка місяця asOf (YYYY-MM; без нього — поточний): клітинка — посада × підприємство. cut=position з " +
                              "обов'язковим enterpriseId або cut=enterprise з обов'язковим positionId; рядка «разом» немає. n — різні особи; mean, median, min, max округлено " +
-                             "до 100 грн; клітинка з n < platform.analytics-min-group прихована повністю. Область «все» або «підприємство». Перегляд пишеться в журнал " +
-                             "доступу (comp_aggregate) до відповіді. Коди: comp_salary_stats_invalid (400), comp_enterprise_not_found (404, підприємство поза областю), " +
+                             "до 100 грн (один оклад на особу — відносини з найбільшою ставкою); клітинка з n < platform.analytics-min-group прихована повністю. Область «все» або «підприємство». Перегляд пишеться в журнал " +
+                             "доступу (comp_aggregate) до відповіді. Коди: comp_salary_stats_invalid (400), comp_enterprise_not_found (404, підприємство поза областю чи відсутнє), " +
                              "access_log_unavailable (503).")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)

@@ -76,6 +76,30 @@ public class CompensationRules
         new BelowSalaryRangeRowDto(Guid.Empty, Guid.Empty, "Вигаданий Тест", Guid.Empty, "Посада", Guid.Empty, "Відділ", 12345.67m, 15000m, 2654.33m)
             .ToString().ShouldNotContain("12345");
         new SalaryRangeRow(1, "P-1", null, null, new DateOnly(2026, 1, 1), 11111m, null, 22222m).ToString().ShouldNotContain("11111");
+
+        // Внутрішній рядок статистики (SQL → клітинка): суми не друкуються.
+        var statsRow = Compensation.GetType("Hrm.Modules.Compensation.Application.CompensationQueries+StatsRow", throwOnError: true)!;
+        var row = Activator.CreateInstance(statsRow, "cell", 7, (decimal?)13579m, (decimal?)13579m, (decimal?)13579m, (decimal?)13579m, 1)!;
+        row.ToString()!.ShouldNotContain("13579");
+
+        // Контракти Org з окладом (знімок окладів Compensation, штатна одиниця): оклад — [Sensitive] і не друкується.
+        var org = typeof(Hrm.Modules.Org.Contracts.Salary.ISalaryFacts).Assembly;
+        var salaryProperties = org.GetTypes()
+            .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(p => (Type: t, Property: p)))
+            .Where(x => (x.Property.PropertyType == typeof(decimal) || x.Property.PropertyType == typeof(decimal?))
+                        && x.Property.Name.Contains("Salary", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        salaryProperties.Select(x => x.Type.Name).ShouldContain(nameof(Hrm.Modules.Org.Contracts.Salary.SalaryFact));
+        foreach (var (type, property) in salaryProperties)
+        {
+            property.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull($"{type.Name}.{property.Name}: оклад без [Sensitive]");
+            // Записи: синтезований PrintMembers перевизначено (інакше ToString надрукує суму).
+            if (type.GetMethod("<Clone>$") is not null)
+                type.GetMethod("PrintMembers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetCustomAttribute<System.Runtime.CompilerServices.CompilerGeneratedAttribute>()
+                    .ShouldBeNull($"{type.Name}: ToString друкує оклад");
+        }
+        new Hrm.Modules.Org.Contracts.Salary.SalaryFact(Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, 1m, 24680m).ToString().ShouldNotContain("24680");
+        new Hrm.Modules.Org.Contracts.StaffingUnitInfo(Guid.Empty, Guid.Empty, "Відділ", "Посада", 24680m, 1m, null, null).ToString().ShouldNotContain("24680");
     }
 
     [Fact]

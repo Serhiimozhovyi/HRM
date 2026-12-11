@@ -1,3 +1,4 @@
+using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Reports.Contracts;
 using Hrm.Modules.Reports.Domain;
@@ -23,14 +24,17 @@ public static class HrAlertErrors
 /// <summary>
 /// Хто бачить алерт за дозволом: алерт підрозділу — область дозволу охоплює <c>department_id</c> за поточним деревом (<see cref="IDataScope"/>); алерт
 /// підприємства — лише область «все» або «підприємство» цього підприємства (піддерево, навіть з кореня підприємства, не дає нічого).
+/// <see cref="Required"/> — область додаткового дозволу (для алерту окладів — <c>comp.salary.read</c>), яка теж має охоплювати підрозділ.
 /// </summary>
-internal sealed record AlertView(DepartmentScope Departments, bool AllEnterprises, IReadOnlySet<Guid> Enterprises)
+internal sealed record AlertView(DepartmentScope Departments, bool AllEnterprises, IReadOnlySet<Guid> Enterprises, DepartmentScope? Required = null)
 {
     public static readonly AlertView None = new(DepartmentScope.None, false, new HashSet<Guid>());
 
     public bool Sees(MetricAlert a) => HrMetricAlertCodes.IsEnterpriseLevel(a.Code)
         ? AllEnterprises || Enterprises.Contains(a.EnterpriseId)
-        : a.DepartmentId is { } d && Departments.Allows(d);
+        : a.DepartmentId is { } d && Departments.Allows(d) && (Required?.Allows(d) ?? true);
+
+    public bool AllowsDepartment(Guid d) => Departments.Allows(d) && (Required?.Allows(d) ?? true);
 }
 
 internal sealed class AlertAccess(ICurrentUser user, IDataScope dataScope, IMetricFacts metricFacts)
@@ -53,7 +57,11 @@ internal sealed class AlertAccess(ICurrentUser user, IDataScope dataScope, IMetr
             var enterprises = new HashSet<Guid>();
             if (!all && roots.Count > 0)
                 enterprises = (await metricFacts.ListDepartments(ct)).Where(d => roots.Contains(d.Id)).Select(d => d.EnterpriseId).ToHashSet();
-            view = new AlertView(await dataScope.DepartmentIds(permission, ct), all, enterprises);
+            // reports.alert.pay сам по собі окладів не відкриває: алерт окладів бачить лише той, чия область comp.salary.read теж охоплює підрозділ.
+            var required = permission == ReportsPermissionCodes.AlertPay
+                ? user.Has(CompensationPermissionCodes.SalaryRead) ? await dataScope.DepartmentIds(CompensationPermissionCodes.SalaryRead, ct) : DepartmentScope.None
+                : null;
+            view = new AlertView(await dataScope.DepartmentIds(permission, ct), all, enterprises, required);
         }
         _views[permission] = view;
         return view;
@@ -122,7 +130,7 @@ internal sealed class AlertService(ReportsDbContext db, AlertAccess access, Aler
 
         var read = await access.View(ReportsPermissionCodes.AlertRead, ct);
         var pay = await access.View(ReportsPermissionCodes.AlertPay, ct);
-        if (departmentId is { } fd && !read.Departments.Allows(fd) && !pay.Departments.Allows(fd))
+        if (departmentId is { } fd && !read.Departments.Allows(fd) && !pay.AllowsDepartment(fd))
             throw new NotFoundException(HrMetricErrors.DepartmentNotFound, "Підрозділ не знайдено.");
 
         // З відстеженням: версія (xmin) — тіньова властивість, без відстеження її значення немає.
@@ -216,7 +224,10 @@ internal sealed class MetricAlertDirectory(ReportsDbContext db, AlertLabels labe
         return new HrMetricAlertNotice(a.Id, a.Code, a.Status, HrMetricAlertCodes.ReadPermission(a.Code), a.EnterpriseId,
             enterprises.GetValueOrDefault((a.Month, a.EnterpriseId)) ?? "—", a.DepartmentId,
             a.DepartmentId is { } d ? departments.GetValueOrDefault((a.Month, d)) ?? "—" : null,
-            AlertDetails.Read(a.Details).GetValueOrDefault("function"), a.Value, a.Threshold, a.Month, AlertTexts.Link(a.Id));
+            AlertDetails.Read(a.Details).GetValueOrDefault("function"), a.Value, a.Threshold, a.Month, AlertTexts.Link(a.Id))
+        {
+            AlsoRequired = a.Code == HrMetricAlertCodes.BelowSalaryRange ? [CompensationPermissionCodes.SalaryRead] : []
+        };
     }
 }
 

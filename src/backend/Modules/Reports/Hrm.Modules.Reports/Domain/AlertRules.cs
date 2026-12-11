@@ -89,6 +89,17 @@ public static class AlertRules
             .Select(c => c.ToLowerInvariant()).Where(c => c.Length is > 0 and <= 64).ToHashSet(StringComparer.Ordinal);
 }
 
+/// <summary>Вікно плинності r12 для алертів.</summary>
+public static class AlertWindow
+{
+    /// <summary>
+    /// Дні наявних місяців вікна: повні місяці, а поточний <paramref name="current"/> — до <paramref name="asOf"/> включно. Місяці без знімка (пропуск)
+    /// у знаменник середньої чисельності не входять.
+    /// </summary>
+    public static int Days(IEnumerable<DateOnly> months, DateOnly current, DateOnly asOf) =>
+        months.Sum(m => m == current ? asOf.DayNumber - m.DayNumber + 1 : DateTime.DaysInMonth(m.Year, m.Month));
+}
+
 /// <summary>Результат оцінки одного правила: вимкнено, збій (алерти не чіпаємо) або умови, що виконуються.</summary>
 public sealed record RuleOutcome(string Code, bool Disabled, bool Failed, IReadOnlyList<AlertCandidate> Candidates)
 {

@@ -4,6 +4,7 @@ using Hrm.Modules.Reports.Domain;
 using Hrm.Modules.Reports.Infrastructure;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Reports.Application;
@@ -17,8 +18,9 @@ internal static class AlertsGate
 
 /// <summary>
 /// Оцінка правил алертів над поточним місяцем знімка (TDD «Алерти»). Агрегати рахує SQL знімка (<see cref="MetricSql"/>, без імен і сум), оклади — лише
-/// лічильники <see cref="ICompensationSignals"/>. Кожне правило — окремо: збій одного не закриває його алертів. Зміни — однією транзакцією під
-/// <c>pg_advisory_xact_lock</c>: паралельні оцінки (нічна джоба й подія знімка) не відкривають дублів.
+/// лічильники <see cref="ICompensationSignals"/>. Кожне правило — окремо (у власній точці збереження транзакції): збій одного не закриває його алертів.
+/// Оцінка правил і зміни алертів — однією транзакцією під <c>pg_advisory_xact_lock</c>: паралельні оцінки (нічна джоба й подія знімка) не відкривають
+/// дублів і не закривають алертів за застарілими результатами. Конфлікт версії з паралельним «узято до відома» — одна повторна спроба з нуля.
 /// </summary>
 internal sealed class AlertEvaluator(
     ReportsDbContext db, MetricSql sql, SnapshotBuilder builder, ReportsSettings settings, ICompensationSignals compensation, IFeatureToggles toggles,
@@ -29,61 +31,82 @@ internal sealed class AlertEvaluator(
     public async Task<int> Run(CancellationToken ct)
     {
         if (!await AlertsGate.IsOn(toggles, ct)) return 0;
+        try
+        {
+            return await Attempt(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Алерт змінився між читанням і збереженням (паралельне «узято до відома»): ще раз з чистим трекером — правила й плани заново.
+            db.ChangeTracker.Clear();
+            log.LogWarning("Алерти HR-метрик: конфлікт версії, повторна оцінка");
+            return await Attempt(ct);
+        }
+    }
+
+    private Task<int> Attempt(CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    {
+        db.ChangeTracker.Clear();
         var today = builder.Today();
         var current = SnapshotBuilder.MonthOf(today);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext({LockKey}))", ct);
         var states = await builder.States(ct);
-        if (!states.ContainsKey(current)) return 0;
+        if (!states.ContainsKey(current))
+        {
+            await tx.CommitAsync(ct);
+            return 0;
+        }
 
         var config = await settings.Read(ct);
         var alerts = await settings.ReadAlerts(ct);
         var outcomes = new List<RuleOutcome>
         {
-            await Rule(HrMetricAlertCodes.StaffingCritical, alerts, () => StaffingCritical(current, alerts, ct)),
-            await Rule(HrMetricAlertCodes.EarlyTurnover, alerts, () => EarlyTurnover(current, today, config.EarlyLeaveDays, alerts, ct)),
-            await Rule(HrMetricAlertCodes.TurnoverAboveAverage, alerts, () => TurnoverAboveAverage(current, today, states, alerts, ct)),
-            await Rule(HrMetricAlertCodes.BelowSalaryRange, alerts, () => BelowSalaryRange(current, ct))
+            await Rule(tx, HrMetricAlertCodes.StaffingCritical, alerts, () => StaffingCritical(current, alerts, ct), ct),
+            await Rule(tx, HrMetricAlertCodes.EarlyTurnover, alerts, () => EarlyTurnover(current, today, config.EarlyLeaveDays, alerts, ct), ct),
+            await Rule(tx, HrMetricAlertCodes.TurnoverAboveAverage, alerts, () => TurnoverAboveAverage(current, today, states, alerts, ct), ct),
+            await Rule(tx, HrMetricAlertCodes.BelowSalaryRange, alerts, () => BelowSalaryRange(current, ct), ct)
         };
 
-        var changed = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var active = await db.Alerts.Where(a => a.Status != AlertStatuses.Closed).ToListAsync(ct);
+        var plan = AlertLifecycle.Plan(active.Select(a => new ActiveAlert(a.Id, a.Code, a.SubjectKey)).ToList(), outcomes);
+        var byId = active.ToDictionary(a => a.Id);
+        var now = time.GetUtcNow();
+        var count = 0;
+        foreach (var c in plan.Open)
         {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext({LockKey}))", ct);
-            var active = await db.Alerts.Where(a => a.Status != AlertStatuses.Closed).ToListAsync(ct);
-            var plan = AlertLifecycle.Plan(active.Select(a => new ActiveAlert(a.Id, a.Code, a.SubjectKey)).ToList(), outcomes);
-            var byId = active.ToDictionary(a => a.Id);
-            var now = time.GetUtcNow();
-            var count = 0;
-            foreach (var c in plan.Open)
-            {
-                db.Alerts.Add(new MetricAlert(c, current, today));
-                count++;
-            }
-            foreach (var (id, c) in plan.Refresh)
-                if (byId[id].Refresh(c, current, today)) count++;
-            foreach (var (id, reason) in plan.Close)
-            {
-                byId[id].Close(reason, now);
-                count++;
-            }
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-            if (plan.Open.Count + plan.Close.Count > 0)
-                log.LogInformation("Алерти HR-метрик: відкрито {Opened}, закрито {Closed}, триває {Refreshed}", plan.Open.Count, plan.Close.Count, plan.Refresh.Count);
-            return count;
-        });
-        return changed;
-    }
+            db.Alerts.Add(new MetricAlert(c, current, today));
+            count++;
+        }
+        foreach (var (id, c) in plan.Refresh)
+            if (byId[id].Refresh(c, current, today)) count++;
+        foreach (var (id, reason) in plan.Close)
+        {
+            byId[id].Close(reason, now);
+            count++;
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if (plan.Open.Count + plan.Close.Count > 0)
+            log.LogInformation("Алерти HR-метрик: відкрито {Opened}, закрито {Closed}, триває {Refreshed}", plan.Open.Count, plan.Close.Count, plan.Refresh.Count);
+        return count;
+    });
 
-    private async Task<RuleOutcome> Rule(string code, AlertConfig alerts, Func<Task<RuleOutcome>> evaluate)
+    /// <summary>Правило в точці збереження: збій SQL не обриває транзакції оцінки, решта правил і зміни алертів ідуть далі.</summary>
+    private async Task<RuleOutcome> Rule(IDbContextTransaction tx, string code, AlertConfig alerts, Func<Task<RuleOutcome>> evaluate, CancellationToken ct)
     {
         if (alerts.Disabled.Contains(code)) return RuleOutcome.Off(code);
+        var savepoint = "rule_" + code.Replace('-', '_');
+        await tx.CreateSavepointAsync(savepoint, ct);
         try
         {
-            return await evaluate();
+            var outcome = await evaluate();
+            await tx.ReleaseSavepointAsync(savepoint, ct);
+            return outcome;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            await tx.RollbackToSavepointAsync(savepoint, ct);
             // Лише тип винятку: повідомлення може містити значення параметрів.
             log.LogError("Алерти HR-метрик: збій правила {Code} ({Error}), його алерти без змін", code, ex.GetType().Name);
             return RuleOutcome.Error(code);
@@ -129,7 +152,8 @@ internal sealed class AlertEvaluator(
     {
         var months = Enumerable.Range(0, 12).Select(i => current.AddMonths(-11 + i)).Where(states.ContainsKey).ToList();
         var asOf = SnapshotCalculator.EffectiveEnd(current, today);
-        var days = asOf.DayNumber - months[0].DayNumber + 1;
+        // Знаменник середньої чисельності — дні лише наявних місяців знімка (пропуск у середині вікна не роздуває знаменника).
+        var days = AlertWindow.Days(months, current, asOf);
 
         async Task<Dictionary<string, (decimal Avg, decimal? Rate)>> Rates(RowSet set)
         {
@@ -158,7 +182,13 @@ internal sealed class AlertEvaluator(
         // Compensation вимкнено — правило вимкнено (а не «умова зникла»): відкриті алерти закриваються з rule_disabled.
         if (!await toggles.IsEnabled(CompensationFeatureKeys.Module, ct) || !await toggles.IsEnabled(CompensationFeatureKeys.Salary, ct))
             return RuleOutcome.Off(HrMetricAlertCodes.BelowSalaryRange);
+        // Місяця ще немає в знімку окладів (новий місяць до нічної побудови) — «даних немає», не «умова зникла»: алерти без змін.
         var counts = await compensation.BelowRangeCounts(current, ct);
+        if (counts is null)
+        {
+            log.LogWarning("Алерти HR-метрик: знімка окладів місяця {Month} ще немає, правило {Code} пропущено", current.ToString("yyyy-MM"), HrMetricAlertCodes.BelowSalaryRange);
+            return RuleOutcome.Error(HrMetricAlertCodes.BelowSalaryRange);
+        }
         return RuleOutcome.Of(HrMetricAlertCodes.BelowSalaryRange,
             AlertRules.BelowSalaryRange(counts.Select(c => new BelowRangeFact(c.DepartmentId, c.EnterpriseId, c.Count))));
     }

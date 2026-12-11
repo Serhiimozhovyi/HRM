@@ -89,7 +89,14 @@ public sealed record HrMetricAlertClosed(Guid AlertId) : IIntegrationEvent;
 /// </summary>
 public sealed record HrMetricAlertNotice(
     Guid Id, string Code, string Status, string Permission, Guid EnterpriseId, string EnterpriseName, Guid? DepartmentId, string? DepartmentName,
-    string? Function, decimal Value, decimal Threshold, DateOnly Month, string Link);
+    string? Function, decimal Value, decimal Threshold, DateOnly Month, string Link)
+{
+    /// <summary>
+    /// Додаткові дозволи адресата з тією самою областю, що й <see cref="Permission"/> (усі обов'язкові): алерт окладів отримує лише той, хто бачить і
+    /// поіменні оклади підрозділу (<c>comp.salary.read</c>).
+    /// </summary>
+    public IReadOnlyList<string> AlsoRequired { get; init; } = [];
+}
 
 /// <summary>Довідник алертів для Notifications. Прав не перевіряє (викликач — обробник події).</summary>
 public interface IMetricAlertDirectory

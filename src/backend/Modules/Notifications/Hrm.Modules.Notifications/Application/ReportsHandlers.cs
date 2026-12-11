@@ -34,6 +34,14 @@ internal sealed class HrMetricAlertOpenedHandler(
             var users = a.DepartmentId is { } d
                 ? await access.FindUsersByPermission(a.Permission, d, ct)
                 : await access.FindUsersByPermissionForEnterprise(a.Permission, a.EnterpriseId, ct);
+            // Додаткові дозволи (алерт окладів — comp.salary.read) з тією самою областю: адресат — лише той, хто має всі.
+            foreach (var extra in a.AlsoRequired)
+            {
+                var holders = (a.DepartmentId is { } dd
+                    ? await access.FindUsersByPermission(extra, dd, ct)
+                    : await access.FindUsersByPermissionForEnterprise(extra, a.EnterpriseId, ct)).Select(u => u.UserId).ToHashSet();
+                users = users.Where(u => holders.Contains(u.UserId)).ToList();
+            }
             var code = ReportsTemplateCodes.ForAlert(a.Code);
             var model = Model(a);
             ReportsTemplateCodes.EnsureModel(code, model.Keys);
@@ -60,13 +68,16 @@ internal sealed class HrMetricAlertOpenedHandler(
     }
 }
 
-/// <summary>Алерт закрито → непрочитані повідомлення алерту прибираються (прочитані лишаються в історії).</summary>
-internal sealed class HrMetricAlertClosedHandler(NotificationsDbContext db) : IIntegrationEventHandler<HrMetricAlertClosed>
+/// <summary>
+/// Алерт закрито → непрочитані повідомлення алерту прибираються (прочитані лишаються в історії); їхнім адресатам — <c>inboxChanged</c> у реальному часі
+/// (лічильник непрочитаних змінився), як і при доставці.
+/// </summary>
+internal sealed class HrMetricAlertClosedHandler(NotificationsDbContext db, IRealtimePublisher realtime) : IIntegrationEventHandler<HrMetricAlertClosed>
 {
     public async Task Handle(HrMetricAlertClosed evt, CancellationToken ct)
     {
         var key = ReportsAlertKeys.For(evt.AlertId);
         db.InboxItems.RemoveRange(await db.InboxItems.Where(i => i.DedupeKey == key && i.ReadAt == null).ToListAsync(ct));
-        await db.SaveChangesAsync(ct);
+        await InboxSaver.Save(db, realtime, ct);
     }
 }

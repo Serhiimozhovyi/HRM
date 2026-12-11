@@ -6,14 +6,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Hrm.Modules.Notifications.Application;
 
 /// <summary>
-/// Зберігає нові повідомлення в застосунку й у тій самій транзакції публікує <c>inboxChanged</c> (SignalR через LISTEN/NOTIFY):
-/// дзвіночок оновлюється без опитування, а повідомлення йде лише після коміту.
+/// Зберігає нові (і прибрані) повідомлення в застосунку й у тій самій транзакції публікує <c>inboxChanged</c> їхнім адресатам (SignalR через
+/// LISTEN/NOTIFY): дзвіночок оновлюється без опитування, а повідомлення йде лише після коміту.
 /// </summary>
 internal static class InboxSaver
 {
     public static async Task Save(NotificationsDbContext db, IRealtimePublisher realtime, CancellationToken ct)
     {
-        var users = db.ChangeTracker.Entries<InboxItem>().Where(e => e.State == EntityState.Added)
+        var users = db.ChangeTracker.Entries<InboxItem>().Where(e => e.State is EntityState.Added or EntityState.Deleted)
             .Select(e => e.Entity.UserId).Distinct().ToList();
         if (users.Count == 0)
         {

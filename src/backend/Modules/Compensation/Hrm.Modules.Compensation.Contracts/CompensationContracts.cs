@@ -29,12 +29,15 @@ public sealed record BelowRangeCount(Guid DepartmentId, Guid EnterpriseId, int C
 
 /// <summary>
 /// Сигнали Compensation для інших модулів (ADR-0021: назовні лише агрегати). Прав не перевіряє: викликач — нічна джоба алертів Reports. Тогли
-/// <c>comp</c> і <c>comp.salary</c> вимкнено — порожньо.
+/// <c>comp</c> і <c>comp.salary</c> вимкнено — null.
 /// </summary>
 public interface ICompensationSignals
 {
-    /// <summary>Підрозділи з окладами нижче мінімуму діапазону в знімку місяця <paramref name="month"/> (перше число): лише ненульові.</summary>
-    Task<IReadOnlyList<BelowRangeCount>> BelowRangeCounts(DateOnly month, CancellationToken ct = default);
+    /// <summary>
+    /// Підрозділи з окладами нижче мінімуму діапазону в знімку місяця <paramref name="month"/> (перше число): лише ненульові. null — даних немає (місяць ще
+    /// не побудовано чи тогли вимкнено): це не «умова зникла», викликач не закриває алертів.
+    /// </summary>
+    Task<IReadOnlyList<BelowRangeCount>?> BelowRangeCounts(DateOnly month, CancellationToken ct = default);
 }
 
 /// <summary>Нічні джоби Compensation (Worker). Тогли перевіряються на кожному тіку; ретенція працює завжди.</summary>
@@ -42,7 +45,7 @@ public interface ICompensationJobs
 {
     /// <summary>
     /// Знімок окладів (<c>comp-salary-snapshot</c>): відкриті місяці з поточного Org, закриття в день <c>platform.analytics-month-close-day</c>, перерахунок
-    /// <c>range_min</c> і <c>below_range</c> для всіх збережених місяців. Повертає кількість записаних місяців.
+    /// <c>range_min</c> і <c>below_range</c> (місяця — у транзакції побудови, усіх збережених — набором після неї). Повертає кількість записаних місяців.
     /// </summary>
     Task<int> RunSalarySnapshot(CancellationToken ct = default);
 

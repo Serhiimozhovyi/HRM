@@ -120,6 +120,20 @@ public class HrMetricAlertsTests
     }
 
     [Fact]
+    public void Turnover_window_days_count_only_present_months_and_the_current_month_up_to_today()
+    {
+        var current = new DateOnly(2026, 12, 1);
+        var today = new DateOnly(2026, 12, 10);
+        // Повне вікно: 11 повних місяців (2026-01…2026-11 = 334 дні) + 10 днів грудня.
+        var all = Enumerable.Range(0, 12).Select(i => current.AddMonths(-11 + i)).ToList();
+        AlertWindow.Days(all, current, today).ShouldBe(334 + 10);
+        // Пропуск у середині (немає червня й липня 2026) — без їхніх 61 дня, а не від першого місяця до сьогодні.
+        var gaps = all.Where(m => m.Month is not (6 or 7) || m.Year != 2026).ToList();
+        AlertWindow.Days(gaps, current, today).ShouldBe(334 + 10 - 61);
+        AlertWindow.Days([current], current, today).ShouldBe(10);
+    }
+
+    [Fact]
     public void Same_subject_of_another_rule_is_a_separate_alert()
     {
         var existing = Guid.NewGuid();
