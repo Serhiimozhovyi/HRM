@@ -75,6 +75,9 @@ internal sealed class RemindExitAssigneesHandler(
         var recipientIds = new HashSet<Guid>();
         var skippedNoRecipient = 0;
         var names = await UserNames.Load(directory, open.Select(t => t.AssigneeUserId), ct);
+        // Вимкнений обліковий запис (керівник чи працівник після останнього дня) не рахуємо адресатом: сповіщення йому не піде.
+        var activeUsers = (await directory.GetActiveUsers(open.Where(t => t.AssigneeKind != AssigneeKinds.Role && t.AssigneeUserId != null)
+            .Select(t => t.AssigneeUserId!.Value).Distinct().ToList(), ct)).Select(u => u.UserId).ToHashSet();
 
         foreach (var group in open.GroupBy(t => (t.AssigneeKind, Role: t.AssigneeKind == AssigneeKinds.Role ? t.AssigneeRole : null,
                      User: t.AssigneeKind == AssigneeKinds.Role ? null : t.AssigneeUserId)))
@@ -89,7 +92,7 @@ internal sealed class RemindExitAssigneesHandler(
                 recipients = members.Count;
                 foreach (var m in members) recipientIds.Add(m.UserId);
             }
-            else if (user is { } id && (kind == AssigneeKinds.Leaver || id != c.LeaverUserId))
+            else if (user is { } id && activeUsers.Contains(id) && (kind == AssigneeKinds.Leaver || id != c.LeaverUserId))
             {
                 recipients = 1;
                 recipientIds.Add(id);

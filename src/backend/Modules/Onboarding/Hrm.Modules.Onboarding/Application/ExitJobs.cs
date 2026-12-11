@@ -113,8 +113,7 @@ internal sealed partial class OnboardingJobs
     private async Task<int> PurgeExit(DateTimeOffset now, CancellationToken ct)
     {
         var total = 0;
-        var cancelledDays = await settings.Get(OffboardingSettings.CancelledRetentionDays, OffboardingSettings.DefaultCancelledRetentionDays, ct);
-        var cancelledBefore = now.AddDays(-Math.Max(1, cancelledDays));
+        var cancelledBefore = now.AddDays(-await OffboardingSettings.ReadCancelledRetentionDays(settings, ct));
         Guid? after = null;
         while (true)
         {
@@ -137,8 +136,7 @@ internal sealed partial class OnboardingJobs
             }
         }
 
-        var interviewDays = await settings.Get(OffboardingSettings.InterviewRetentionDays, OffboardingSettings.DefaultInterviewRetentionDays, ct);
-        var lastDayBefore = Kyiv.Today(time).AddDays(-Math.Max(1, interviewDays));
+        var lastDayBefore = Kyiv.Today(time).AddDays(-await OffboardingSettings.ReadInterviewRetentionDays(settings, ct));
         while (true)
         {
             var batch = await (from i in db.ExitInterviews

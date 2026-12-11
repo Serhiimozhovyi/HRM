@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Hrm.Platform.Security;
 
 namespace Hrm.IntegrationTests;
@@ -33,6 +34,12 @@ public partial class OnboardingTests
 
     private Task<string?> ReminderText(Guid caseId, Guid userId) =>
         fx.Sql<string?>($"select string_agg(title || ' | ' || body, ' ## ') as \"Value\" from notify.inbox_item where user_id = '{userId}' and dedupe_key like 'offboarding.assignees-reminded:{caseId}:%'");
+
+    private Task<string?> MailText(Guid caseId, Guid userId) =>
+        fx.Sql<string?>($"select string_agg(subject || ' | ' || body, ' ## ') as \"Value\" from notify.email_outbox where user_id = '{userId}' and dedupe_key like 'offboarding.assignees-reminded:{caseId}:%'");
+
+    private Task<string?> ReminderLink(Guid caseId, Guid userId) =>
+        fx.Sql<string?>($"select min(link) as \"Value\" from notify.inbox_item where user_id = '{userId}' and dedupe_key like 'offboarding.assignees-reminded:{caseId}:%'");
 
     private Task<int> HistoryReminders(Guid caseId) => Count($"onboard.exit_case_event where case_id = '{caseId}' and kind = 'assignees_reminded'");
 
@@ -97,9 +104,14 @@ public partial class OnboardingTests
         {
             text.ShouldNotContain(SecretReason);
             text.ShouldNotContain(SecretRehire);
-            text.ShouldNotContain("voluntary");
-            text.ShouldNotContain("pay |");
+            // Код категорії й причини не з'являється як окреме слово (а не підрядок кириличного тексту).
+            Regex.IsMatch(text, @"\b(voluntary|involuntary|pay|rehire)\b", RegexOptions.IgnoreCase).ShouldBeFalse(text);
         }
+        // Шаблони беруть лише дозволені поля моделі: жодного поля причини, коментаря чи рекомендації.
+        var templates = await fx.Sql<string>(
+            "select string_agg(subject || ' ' || body, ' ') as \"Value\" from notify.template where code = 'offboarding.assignees-reminded'");
+        var keys = Regex.Matches(templates, @"\{\{\s*([A-Za-z_][A-Za-z0-9_.]*)").Select(m => m.Groups[1].Value).Distinct().Order().ToList();
+        keys.ShouldBe(["count", "department", "last_day", "leaver_name", "link", "position", "tasks"]);
         mail.ShouldContain("сформовано автоматично");
         (await Count($"notify.email_outbox where user_id = '{l.User.Id}' and dedupe_key like 'offboarding.assignees-reminded:{id}:%'")).ShouldBe(1);
 
@@ -152,8 +164,16 @@ public partial class OnboardingTests
         (await unknown.Code()).ShouldBe("remind_task_unknown");
         // Пункт чужої справи не відрізняється від неіснуючого.
         var foreignTask = ExitTaskOf(other, "access_revoke")["id"]!.GetValue<Guid>();
-        (await Remind(w.Hr, id, new { taskIds = new[] { foreignTask } })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await Remind(w.Hr, id, new { taskIds = Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToArray() })).IsSuccessStatusCode.ShouldBeFalse();
+        var foreign = await Remind(w.Hr, id, new { taskIds = new[] { foreignTask } });
+        foreign.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await foreign.Code()).ShouldBe("remind_task_unknown");
+        var tooMany = await Remind(w.Hr, id, new { taskIds = Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToArray() });
+        tooMany.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await tooMany.Code()).ShouldBe("validation");
+        JsonNode.Parse(await tooMany.Content.ReadAsStringAsync())!["errors"]!["TaskIds"]![0]!.GetValue<string>().ShouldContain("Не більше 100");
+        var empty = await Remind(w.Hr, id, new { taskIds = new[] { Guid.Empty } });
+        empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await empty.Code()).ShouldBe("validation");
 
         // Усі пункти закрито: нічого надсилати, а ліміт не витрачається.
         await fx.Exec($"update onboard.exit_task set status = 'done' where case_id = '{id}'");
@@ -229,6 +249,19 @@ public partial class OnboardingTests
             int.Parse(soon.Headers.GetValues("Retry-After").Single()).ShouldBeInRange(1, 1800);
             await fx.Exec($"update onboard.exit_case set last_reminded_at = now() - interval '90 minutes' where id = '{id}'");
             (await Remind(w.Hr, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // Значення в БД поза межами 1–72 (правка в обхід API) приводиться до меж: 500 → 72 год, 0 → 1 год.
+            await fx.Exec("update settings.setting set value = '500' where key = 'offboarding.remind-cooldown-hours'");
+            await fx.Exec($"update onboard.exit_case set last_reminded_at = now() - interval '10 hours' where id = '{id}'");
+            var capped = await Remind(w.Hr, id);
+            capped.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+            int.Parse(capped.Headers.GetValues("Retry-After").Single()).ShouldBeInRange(61 * 3600, 62 * 3600);
+            await fx.Exec("update settings.setting set value = '0' where key = 'offboarding.remind-cooldown-hours'");
+            await fx.Exec($"update onboard.exit_case set last_reminded_at = now() - interval '90 minutes' where id = '{id}'");
+            var floored = await Remind(w.Hr, id);
+            floored.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var window = (await w.Hr.Read<JsonNode>(floored));
+            (window["nextAllowedAt"]!.GetValue<DateTimeOffset>() - window["sentAt"]!.GetValue<DateTimeOffset>()).ShouldBe(TimeSpan.FromHours(1));
         }
         finally { await fx.Exec($"update settings.setting set value = '{cooldownWas}' where key = 'offboarding.remind-cooldown-hours'"); }
     }
@@ -290,5 +323,118 @@ public partial class OnboardingTests
         var kinds = result["assignees"]!.AsArray().Select(a => a!["kind"]!.GetValue<string>()).ToList();
         kinds.ShouldNotContain("manager");
         kinds.ShouldNotContain("leaver");
+    }
+
+    [Fact]
+    public async Task Two_parallel_reminds_for_one_case_let_exactly_one_through_with_one_history_row_and_one_message_per_recipient()
+    {
+        await using var w = await NewExitWorld();
+        var id = (await CreateExit(w, await NewExitLeaver(w), 10))["id"]!.GetValue<Guid>();
+        var it = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        var hr2 = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, w.Dept.Id));
+
+        var responses = await Task.WhenAll(Remind(w.Hr, id), Remind(hr2, id));
+
+        responses.Select(r => r.StatusCode).Order().ToList().ShouldBe(new List<HttpStatusCode> { HttpStatusCode.OK, HttpStatusCode.TooManyRequests },
+            customMessage: string.Join(" | ", await Task.WhenAll(responses.Select(r => r.Content.ReadAsStringAsync()))));
+        await DrainOutbox();
+        (await HistoryReminders(id)).ShouldBe(1);
+        (await Reminded(id, it.Id)).ShouldBe(1);
+        (await Reminded(id, w.ManagerUser.Id)).ShouldBe(1);
+        (await Count($"notify.email_outbox where user_id = '{it.Id}' and dedupe_key like 'offboarding.assignees-reminded:{id}:%'")).ShouldBe(1);
+        (await Count($"notify.inbox_item where dedupe_key like 'offboarding.assignees-reminded:{id}:%'"))
+            .ShouldBe(await Count($"(select distinct user_id from notify.inbox_item where dedupe_key like 'offboarding.assignees-reminded:{id}:%') u"));
+    }
+
+    [Fact]
+    public async Task A_task_closed_after_the_request_but_before_delivery_is_skipped_by_the_notification()
+    {
+        await using var w = await NewExitWorld();
+        var card = await CreateExit(w, await NewExitLeaver(w), 10);
+        var id = card["id"]!.GetValue<Guid>();
+        var it = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        var access = ExitTaskOf(card, "access_revoke")["id"]!.GetValue<Guid>();
+        await DrainOutbox();
+
+        (await Remind(w.Hr, id, new { taskIds = new[] { access } })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Виконавець закрив пункт між запитом і доставкою події.
+        await fx.Exec($"update onboard.exit_task set status = 'done' where id = '{access}'");
+        await DrainOutbox();
+
+        (await Reminded(id, it.Id)).ShouldBe(0);
+        (await Count($"notify.email_outbox where dedupe_key like 'offboarding.assignees-reminded:{id}:%'")).ShouldBe(0);
+        (await HistoryReminders(id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Deactivated_accounts_are_neither_counted_nor_notified_whether_role_members_the_manager_or_the_leaver()
+    {
+        await using var w = await NewExitWorld();
+        var l = await NewExitLeaver(w);
+        var id = (await CreateExit(w, l, 10))["id"]!.GetValue<Guid>();
+        var active = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        var gone = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        await fx.Exec($"update access.\"user\" set is_active = false where id in ('{gone.Id}', '{w.ManagerUser.Id}', '{l.User.Id}')");
+
+        var response = await Remind(w.Hr, id);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var result = await w.Hr.Read<JsonNode>(response);
+        // ІТ: w.It й active; вимкнений gone не рахується.
+        Group(result, "role", "it_admin")["recipients"]!.GetValue<int>().ShouldBe(2);
+        result["assignees"]!.AsArray().Select(a => a!["kind"]!.GetValue<string>()).ShouldNotContain("manager");
+        result["assignees"]!.AsArray().Select(a => a!["kind"]!.GetValue<string>()).ShouldNotContain("leaver");
+        result["skippedNoRecipient"]!.GetValue<int>().ShouldBeGreaterThan(0);
+
+        await DrainOutbox();
+        (await Reminded(id, active.Id)).ShouldBe(1);
+        (await Reminded(id, gone.Id)).ShouldBe(0);
+        (await Reminded(id, w.ManagerUser.Id)).ShouldBe(0);
+        (await Reminded(id, l.User.Id)).ShouldBe(0);
+        (await Count($"notify.email_outbox where user_id in ('{gone.Id}', '{w.ManagerUser.Id}', '{l.User.Id}') and dedupe_key like 'offboarding.assignees-reminded:{id}:%'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_link_depends_on_the_kinds_of_tasks_a_person_has_and_a_mixed_person_gets_the_case()
+    {
+        await using var w = await NewExitWorld();
+        var l = await NewExitLeaver(w);
+        var id = (await CreateExit(w, l, 10))["id"]!.GetValue<Guid>();
+        var it = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        // Керівник справи ще й виконавець за роллю ІТ: його пункти двох видів.
+        await fx.Grant(w.ManagerUser, "it_admin", ScopeKind.Subtree, w.Dept.Id);
+
+        (await Remind(w.Hr, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await DrainOutbox();
+
+        (await ReminderLink(id, it.Id)).ShouldBe("/onboarding/tasks");
+        (await ReminderLink(id, l.User.Id)).ShouldBe("/my-exit");
+        (await ReminderLink(id, w.ManagerUser.Id)).ShouldBe($"/offboarding/{id}");
+    }
+
+    [Fact]
+    public async Task Emails_carry_only_template_task_titles_while_hr_added_tasks_show_a_neutral_label_and_the_app_shows_the_title()
+    {
+        await using var w = await NewExitWorld();
+        var card = await CreateExit(w, await NewExitLeaver(w), 10);
+        var id = card["id"]!.GetValue<Guid>();
+        var it = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        var free = $"Вільний текст кадровика {Guid.NewGuid():N}"[..40];
+        var added = await w.Hr.Post($"{ExitApi}/cases/{id}/tasks", new { phase = "last_day", category = "other", title = free, assigneeKind = "role", assigneeRole = "it_admin" });
+        added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        await DrainOutbox();
+
+        (await Remind(w.Hr, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await DrainOutbox();
+
+        var inApp = (await ReminderText(id, it.Id))!;
+        var mail = (await MailText(id, it.Id))!;
+        inApp.ShouldContain(free);
+        mail.ShouldNotContain(free);
+        mail.ShouldContain("Додаткова задача");
+        // Назви з шаблону лишаються в листі.
+        var templateTitle = card["tasks"]!.AsArray().First(t => t!["assigneeRole"]?.GetValue<string>() == "it_admin" && t["status"]!.GetValue<string>() == "open")!["title"]!.GetValue<string>();
+        mail.ShouldContain(templateTitle);
+        inApp.ShouldContain(templateTitle);
     }
 }

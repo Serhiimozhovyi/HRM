@@ -11,6 +11,9 @@ public static class SettingsPermissions
 {
     public const string ToggleRead = "settings.toggle.read";
     public const string ToggleWrite = "settings.toggle.write";
+
+    /// <summary>Налаштування кадрової політики (<see cref="SettingDefinition.HrPolicyPermission"/>): кадровик, а не ІТ-адміністратор.</summary>
+    public const string SettingWrite = SettingDefinition.HrPolicyPermission;
 }
 
 public static class SettingsFeatureKeys
@@ -33,7 +36,8 @@ public sealed class SettingsModule : ModuleBase
     public override IReadOnlyList<Permission> Permissions =>
     [
         new(SettingsPermissions.ToggleRead, "Перегляд тоглів функцій"),
-        new(SettingsPermissions.ToggleWrite, "Вмикання й вимикання тоглів функцій")
+        new(SettingsPermissions.ToggleWrite, "Вмикання й вимикання тоглів функцій і зміна технічних налаштувань"),
+        new(SettingsPermissions.SettingWrite, "Зміна налаштувань кадрової політики (пороги, строки нагадувань, обов'язковість коментаря) через пакетне збереження")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)

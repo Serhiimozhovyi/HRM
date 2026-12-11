@@ -344,7 +344,8 @@ public sealed record LeaverContact(
     Guid CaseId, Guid DepartmentId, string FullName, string PositionName, string DepartmentName, DateOnly LastDay, Guid? LeaverUserId,
     Guid? ManagerUserId);
 
-public sealed record LeaverTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);
+/// <param name="FromTemplate">Пункт із шаблону обхідного листа; <c>false</c> — доданий кадровиком вручну (назва — вільний текст, у листи не йде).</param>
+public sealed record LeaverTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate, bool FromTemplate = true);
 
 /// <summary>Виконавець відкритого пункту: <see cref="Kind"/> — <c>role</c> (тоді <see cref="Role"/>), <c>manager</c> чи <c>leaver</c>.</summary>
 public sealed record LeaverTaskAssignee(string Kind, string? Role, Guid? UserId);

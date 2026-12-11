@@ -5,13 +5,16 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
+using Hrm.Platform.Security;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Settings.Application;
 
-/// <summary>Налаштування з оголошення модуля й поточним значенням; <see cref="IsDefault"/> — рядка в БД немає, діє <see cref="Default"/>.</summary>
+/// <summary>Налаштування з оголошення модуля й поточним значенням; <see cref="Editable"/> — чи має поточний користувач дозвіл змінювати його; <see cref="IsDefault"/> — рядка в БД немає, діє <see cref="Default"/>.</summary>
 public sealed record SettingDto(
-    string Key, string Title, string Module, string Type, string Value, string Default, bool IsDefault, decimal? Min, decimal? Max, uint Version);
+    string Key, string Title, string Module, string Type, string Value, string Default, bool IsDefault, decimal? Min, decimal? Max, uint Version,
+    bool Editable = true);
 
 public sealed record SettingsOverviewDto(IReadOnlyList<ToggleDto> Toggles, IReadOnlyList<SettingDto> Settings);
 
@@ -29,11 +32,12 @@ internal static class SettingsViews
         _ => "text"
     };
 
-    public static SettingDto Dto(SettingDefinition d, SettingCatalog catalog, string? value, uint version) =>
-        new(d.Key, d.Title, catalog.ModuleByKey.GetValueOrDefault(d.Key, ""), TypeName(d.Type), value ?? d.Default, d.Default, value is null, d.Min, d.Max, version);
+    public static SettingDto Dto(SettingDefinition d, SettingCatalog catalog, string? value, uint version, ICurrentUser user) =>
+        new(d.Key, d.Title, catalog.ModuleByKey.GetValueOrDefault(d.Key, ""), TypeName(d.Type), value ?? d.Default, d.Default, value is null, d.Min, d.Max, version,
+            user.Has(d.RequiredPermission));
 }
 
-internal sealed class ListSettingsHandler(SettingsDbContext db, FeatureCatalog features, SettingCatalog settings)
+internal sealed class ListSettingsHandler(SettingsDbContext db, FeatureCatalog features, SettingCatalog settings, ICurrentUser user)
     : IQueryHandler<ListSettingsQuery, SettingsOverviewDto>
 {
     public async Task<SettingsOverviewDto> Handle(ListSettingsQuery query, CancellationToken ct)
@@ -45,7 +49,7 @@ internal sealed class ListSettingsHandler(SettingsDbContext db, FeatureCatalog f
         var toggles = features.All.OrderBy(d => d.Key).Select(d =>
             new ToggleDto(d.Key, d.Ticket, d.Title, d.Purpose, toggleRows.TryGetValue(d.Key, out var r) && r.Enabled, toggleRows.TryGetValue(d.Key, out var v) ? v.Version : 0)).ToList();
         var values = settings.All.OrderBy(d => d.Key).Select(d =>
-            SettingsViews.Dto(d, settings, settingRows.TryGetValue(d.Key, out var r) ? r.Value : null, settingRows.TryGetValue(d.Key, out var v) ? v.Version : 0)).ToList();
+            SettingsViews.Dto(d, settings, settingRows.TryGetValue(d.Key, out var r) ? r.Value : null, settingRows.TryGetValue(d.Key, out var v) ? v.Version : 0, user)).ToList();
         return new SettingsOverviewDto(toggles, values);
     }
 }
@@ -73,7 +77,7 @@ public sealed record ApplySettingsBatchCommand(IReadOnlyList<SettingsBatchToggle
 /// Журнал змін (<c>audit.change_log</c>) пише аудит-перехоплювач по кожному зміненому рядку; незмінені елементи не пишуться.
 /// </summary>
 internal sealed class ApplySettingsBatchHandler(
-    SettingsDbContext db, FeatureCatalog features, SettingCatalog settings, IEnumerable<IFeatureGuard> guards)
+    SettingsDbContext db, FeatureCatalog features, SettingCatalog settings, IEnumerable<IFeatureGuard> guards, ICurrentUser user)
     : ICommandHandler<ApplySettingsBatchCommand, SettingsBatchResult>
 {
     public const int MaxItems = 100;
@@ -95,6 +99,8 @@ internal sealed class ApplySettingsBatchHandler(
         {
             if (string.IsNullOrWhiteSpace(t.Key) || !features.All.Any(d => d.Key == t.Key))
                 errors.Add(new("toggle", t.Key, "toggle_not_found", $"Тогл «{t.Key}» не знайдено."));
+            else if (!user.Has(SettingDefinition.DefaultPermission))
+                errors.Add(new("toggle", t.Key, "toggle_not_editable", "Змінювати тогли може лише адміністратор із дозволом settings.toggle.write."));
             else if (!toggleKeys.Add(t.Key)) errors.Add(new("toggle", t.Key, "duplicate_key", "Ключ повторюється."));
         }
         var settingKeys = new HashSet<string>();
@@ -102,6 +108,8 @@ internal sealed class ApplySettingsBatchHandler(
         {
             var definition = string.IsNullOrWhiteSpace(v.Key) ? null : settings.All.FirstOrDefault(d => d.Key == v.Key);
             if (definition is null) errors.Add(new("setting", v.Key, "setting_not_found", $"Налаштування «{v.Key}» не знайдено або воно не редагується через API."));
+            else if (!user.Has(definition.RequiredPermission))
+                errors.Add(new("setting", v.Key, "setting_not_editable", $"Це налаштування змінює лише користувач із дозволом {definition.RequiredPermission}."));
             else if (!settingKeys.Add(definition.Key)) errors.Add(new("setting", v.Key, "duplicate_key", "Ключ повторюється."));
             else if (SettingValues.Validate(definition, v.Value) is { } bad) errors.Add(new("setting", v.Key, bad.Code, bad.Message));
             else normalized[v.Key] = SettingValues.Normalize(definition, v.Value);
@@ -143,8 +151,9 @@ internal sealed class ApplySettingsBatchHandler(
                 new Dictionary<string, object?> { ["conflicts"] = conflicts });
 
         // ---- 3. Застосування одним SaveChanges ----
+        // Рядки змінюємо в порядку ключів: два паралельні пакети беруть блокування в однаковому порядку й рідше дають взаємне блокування (40P01).
         var changed = 0;
-        foreach (var t in toggles)
+        foreach (var t in toggles.OrderBy(t => t.Key, StringComparer.Ordinal))
         {
             var definition = features.All.First(d => d.Key == t.Key);
             if (!toggleRows.TryGetValue(t.Key, out var row))
@@ -163,7 +172,7 @@ internal sealed class ApplySettingsBatchHandler(
                 changed++;
             }
         }
-        foreach (var v in values)
+        foreach (var v in values.OrderBy(v => v.Key, StringComparer.Ordinal))
         {
             var value = normalized[v.Key];
             if (!settingRows.TryGetValue(v.Key, out var row))
@@ -188,9 +197,11 @@ internal sealed class ApplySettingsBatchHandler(
         {
             throw new AppException("settings_version_conflict", "Налаштування змінено паралельно. Оновіть сторінку й повторіть. Жодну зміну не застосовано.", 409);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure })
         {
-            // Рядок, якого не було за версією 0, створили паралельно.
+            // Рядок, якого не було за версією 0, створили паралельно (23505), або база обрала жертвою взаємне блокування (40P01) чи
+            // збій серіалізації (40001) двох паралельних пакетів: для клієнта це та сама відповідь, що й застаріла версія.
             throw new AppException("settings_version_conflict", "Налаштування змінено паралельно. Оновіть сторінку й повторіть. Жодну зміну не застосовано.", 409);
         }
 
@@ -201,7 +212,7 @@ internal sealed class ApplySettingsBatchHandler(
                 ? new ToggleDto(d.Key, d.Ticket, d.Title, d.Purpose, row.Enabled, Version(row))
                 : new ToggleDto(d.Key, d.Ticket, d.Title, d.Purpose, false, 0);
         }).ToList();
-        var settingResult = values.Select(v => SettingsViews.Dto(settings.All.First(d => d.Key == v.Key), settings, settingRows[v.Key].Value, Version(settingRows[v.Key]))).ToList();
+        var settingResult = values.Select(v => SettingsViews.Dto(settings.All.First(d => d.Key == v.Key), settings, settingRows[v.Key].Value, Version(settingRows[v.Key]), user)).ToList();
         return new SettingsBatchResult(toggleResult, settingResult, changed);
     }
 
@@ -213,6 +224,13 @@ public static class SettingValues
 {
     public sealed record Problem(string Code, string Message);
 
+    /// <summary>Знак і десяткова крапка; без роздільників тисяч («1,000» не 1000: кома в IntList — роздільник) і без експоненти.</summary>
+    private const NumberStyles DecimalStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+
+    /// <summary>Десяткове без зайвих нулів у дробовій частині: <c>1.50</c> → <c>1.5</c>, <c>007.0</c> → <c>7</c>, <c>-0.0</c> → <c>0</c>.</summary>
+    private static string CanonicalDecimal(decimal number) =>
+        number == 0 ? "0" : number.ToString("0.############################", CultureInfo.InvariantCulture);
+
     public static Problem? Validate(SettingDefinition d, string? raw)
     {
         var value = raw?.Trim() ?? "";
@@ -222,7 +240,7 @@ public static class SettingValues
                 if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return new("setting_invalid_value", "Очікується ціле число.");
                 return Range(d, i);
             case SettingValueType.Decimal:
-                if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var m)) return new("setting_invalid_value", "Очікується число.");
+                if (!decimal.TryParse(value, DecimalStyles, CultureInfo.InvariantCulture, out var m)) return new("setting_invalid_value", "Очікується число.");
                 return Range(d, m);
             case SettingValueType.Bool:
                 return value.Equals("true", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)
@@ -249,14 +267,14 @@ public static class SettingValues
         return null;
     }
 
-    /// <summary>Канонічний запис значення (після <see cref="Validate"/>): без пробілів, <c>true</c>/<c>false</c> малими, число без зайвих нулів.</summary>
+    /// <summary>Канонічний запис значення (після <see cref="Validate"/>): без пробілів, <c>true</c>/<c>false</c> малими, число без зайвих нулів (десяткові — див. <see cref="CanonicalDecimal"/>).</summary>
     public static string Normalize(SettingDefinition d, string? raw)
     {
         var value = raw?.Trim() ?? "";
         return d.Type switch
         {
             SettingValueType.Int => int.Parse(value, NumberStyles.Integer, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
-            SettingValueType.Decimal => decimal.Parse(value, NumberStyles.Number, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+            SettingValueType.Decimal => CanonicalDecimal(decimal.Parse(value, DecimalStyles, CultureInfo.InvariantCulture)),
             SettingValueType.Bool => value.ToLowerInvariant(),
             SettingValueType.IntList => string.Join(",", value.Split(',', StringSplitOptions.TrimEntries).Select(p => int.Parse(p, CultureInfo.InvariantCulture))),
             _ => value

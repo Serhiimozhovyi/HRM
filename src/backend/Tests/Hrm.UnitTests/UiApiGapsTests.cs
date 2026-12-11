@@ -5,7 +5,6 @@ using Hrm.Modules.Settings.Application;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
 using Hrm.Platform.Modules;
-using NSubstitute;
 using Shouldly;
 
 namespace Hrm.UnitTests;
@@ -35,8 +34,31 @@ public class UiApiGapsTests
         evt.CaseId.ShouldBe(c.Id);
         evt.ReminderId.ShouldBe(reminder);
         evt.Targets.ShouldBe([target]);
-        // Подія несе лише id, роль і коди: ні ПІБ, ні причин.
-        typeof(OffboardingAssigneesReminded).GetProperties().Select(p => p.PropertyType).ShouldAllBe(t => t != typeof(string));
+        // Подія несе лише id, дати й коди: ні ПІБ, ні назв пунктів, ні причин (рекурсивно, зокрема елементи колекцій).
+        var strings = new List<string>();
+        CollectStringFields(typeof(OffboardingAssigneesReminded), "", strings, []);
+        strings.Order().ShouldBe(["Targets.AssigneeKind", "Targets.AssigneeRole"]);
+    }
+
+    private static readonly HashSet<Type> SafeScalars = [typeof(Guid), typeof(int), typeof(bool), typeof(DateTimeOffset), typeof(DateOnly)];
+
+    /// <summary>Обходить властивості типу рекурсивно (вкладені записи, <c>T?</c>, елементи колекцій); дозволені лише <see cref="SafeScalars"/>, а рядки збирає (мають бути відомими кодами).</summary>
+    private static void CollectStringFields(Type type, string path, List<string> strings, HashSet<Type> visiting)
+    {
+        if (!visiting.Add(type)) return;
+        foreach (var property in type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                     .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract"))
+        {
+            var t = property.PropertyType;
+            var name = path.Length == 0 ? property.Name : $"{path}.{property.Name}";
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)) t = t.GetGenericArguments()[0];
+            t = Nullable.GetUnderlyingType(t) ?? t;
+            if (t == typeof(string)) strings.Add(name);
+            else if (SafeScalars.Contains(t)) continue;
+            else if (t.IsClass && t.Namespace?.StartsWith("Hrm.", StringComparison.Ordinal) == true) CollectStringFields(t, name, strings, visiting);
+            else Assert.Fail($"{name}: тип {t} не дозволений у події (лише Guid, int, bool, DateTimeOffset, DateOnly, вкладені записи та коди-рядки)");
+        }
+        visiting.Remove(type);
     }
 
     [Fact]
@@ -46,20 +68,6 @@ public class UiApiGapsTests
         c.Cancel("Вигадана причина", DateTimeOffset.UtcNow);
         var ex = Should.Throw<AppException>(() => c.RemindAssignees(DateTimeOffset.UtcNow, Guid.NewGuid(), []));
         ex.Code.ShouldBe("case_closed");
-    }
-
-    [Theory]
-    [InlineData(null, 4)]
-    [InlineData(0, 1)]
-    [InlineData(-5, 1)]
-    [InlineData(6, 6)]
-    [InlineData(500, 72)]
-    public async Task The_cooldown_comes_from_settings_with_hard_bounds(int? configured, int expected)
-    {
-        var settings = Substitute.For<ISettings>();
-        settings.Get(OffboardingSettings.RemindCooldownHours, OffboardingSettings.DefaultRemindCooldownHours, Arg.Any<CancellationToken>())
-            .Returns(configured ?? OffboardingSettings.DefaultRemindCooldownHours);
-        (await OffboardingSettings.ReadRemindCooldownHours(settings, CancellationToken.None)).ShouldBe(expected);
     }
 
     // ---- Значення налаштувань ----
@@ -75,6 +83,9 @@ public class UiApiGapsTests
     [InlineData(SettingValueType.Int, "1.5", null, null, false)]
     [InlineData(SettingValueType.Decimal, "0.6", 0, 1, true)]
     [InlineData(SettingValueType.Decimal, "1.1", 0, 1, false)]
+    [InlineData(SettingValueType.Decimal, "1,000", null, null, false)]
+    [InlineData(SettingValueType.Decimal, "1e3", null, null, false)]
+    [InlineData(SettingValueType.Decimal, "1 000", null, null, false)]
     [InlineData(SettingValueType.Bool, "TRUE", null, null, true)]
     [InlineData(SettingValueType.Bool, "так", null, null, false)]
     [InlineData(SettingValueType.Time, "00:15", null, null, true)]
@@ -105,11 +116,21 @@ public class UiApiGapsTests
 
     [Theory]
     [InlineData(SettingValueType.Int, " 007 ", "7")]
-    [InlineData(SettingValueType.Decimal, "0.60", "0.60")]
+    [InlineData(SettingValueType.Decimal, "0.60", "0.6")]
+    [InlineData(SettingValueType.Decimal, " 007.50 ", "7.5")]
+    [InlineData(SettingValueType.Decimal, "-0.0", "0")]
+    [InlineData(SettingValueType.Decimal, "100", "100")]
     [InlineData(SettingValueType.Bool, " TRUE", "true")]
     [InlineData(SettingValueType.IntList, "30, 14 ,7", "30,14,7")]
     [InlineData(SettingValueType.Time, "00:15", "00:15")]
     [InlineData(SettingValueType.Text, "  текст ", "текст")]
     public void Normalization_gives_the_canonical_form(SettingValueType type, string raw, string expected) =>
         SettingValues.Normalize(Def(type), raw).ShouldBe(expected);
+
+    [Fact]
+    public void A_setting_without_its_own_permission_needs_the_technical_one()
+    {
+        Def(SettingValueType.Int).RequiredPermission.ShouldBe("settings.toggle.write");
+        (Def(SettingValueType.Int) with { Permission = SettingDefinition.HrPolicyPermission }).RequiredPermission.ShouldBe("settings.setting.write");
+    }
 }

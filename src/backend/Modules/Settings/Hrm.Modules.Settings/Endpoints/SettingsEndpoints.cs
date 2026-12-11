@@ -37,7 +37,7 @@ internal static class SettingsEndpoints
             .WithName("applySettingsBatch")
             .WithSummary("Атомарно зберегти кілька тоглів і налаштувань: усе або нічого.")
             .WithDescription(
-                "Кожен елемент несе version з GET /settings/values (оптимістичне блокування). Дозвіл settings.toggle.write. Спершу перевіряються всі елементи " +
+                "Кожен елемент несе version з GET /settings/values (оптимістичне блокування). Дозволи: тогли й технічні налаштування — settings.toggle.write, налаштування кадрової політики — settings.setting.write (кожен елемент перевіряється окремо: інакше 422 з кодом toggle_not_editable чи setting_not_editable по ключу). Спершу перевіряються всі елементи " +
                 "(ключ, тип, межі, перевірки вмикання тоглів): помилка хоча б одного — 422 settings_batch_invalid з errors[{kind, key, code, message}], " +
                 "нічого не змінено. Потім версії: розбіжність — 409 settings_version_conflict з conflicts[{kind, key, expectedVersion, currentVersion}], " +
                 "нічого не змінено. Інакше всі зміни в одній транзакції, у журналі змін по запису на кожен змінений елемент; незмінені елементи " +
@@ -46,7 +46,7 @@ internal static class SettingsEndpoints
             .Produces<SettingsBatchResult>()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .RequireFeature(SettingsFeatureKeys.Batch).RequirePermission(SettingsPermissions.ToggleWrite)
+            .RequireFeature(SettingsFeatureKeys.Batch).RequireAnyPermission(SettingsPermissions.ToggleWrite, SettingsPermissions.SettingWrite)
             .WithIdempotency(required: false);
     }
 }

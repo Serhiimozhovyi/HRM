@@ -27,9 +27,24 @@ public enum SettingValueType
 /// Налаштування, яке можна змінювати через API Settings (<c>POST /settings/batch</c>). Модуль оголошує лише ті ключі, які має редагувати
 /// адміністратор; решта лишається в <c>settings.setting</c> міграцією. <see cref="Min"/> і <see cref="Max"/> — жорсткі межі (нижня межа
 /// захисту, напр. поріг малих груп не нижче 5), а не підказка.
+/// <para>
+/// <see cref="Permission"/> — дозвіл, потрібний для зміни значення (за замовчуванням <c>settings.toggle.write</c>, ІТ-адміністратор).
+/// Налаштування кадрової політики (<see cref="HrPolicyPermission"/>) змінює кадровик, а не ІТ. Налаштування з необоротними наслідками
+/// (строки стирання даних) не оголошуємо взагалі: їх змінює лише міграція.
+/// </para>
 /// </summary>
 public sealed record SettingDefinition(
-    string Key, string Title, SettingValueType Type, string Default, decimal? Min = null, decimal? Max = null, int MaxLength = 500);
+    string Key, string Title, SettingValueType Type, string Default, decimal? Min = null, decimal? Max = null, int MaxLength = 500,
+    string? Permission = null)
+{
+    /// <summary>Дозвіл на зміну налаштувань кадрової політики (<c>hr_admin</c>); реєструє його модуль Settings.</summary>
+    public const string HrPolicyPermission = "settings.setting.write";
+
+    /// <summary>Дозвіл за замовчуванням: той самий, що для тоглів.</summary>
+    public const string DefaultPermission = "settings.toggle.write";
+
+    public string RequiredPermission => Permission ?? DefaultPermission;
+}
 
 public interface IModule
 {

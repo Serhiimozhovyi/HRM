@@ -2,6 +2,7 @@ using Hrm.Platform.Security;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Npgsql;
 
 namespace Hrm.IntegrationTests;
 
@@ -36,7 +37,13 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
         await fx.Exec($"delete from settings.setting where key = '{ViewsMax}'");
     }
 
-    private async Task<ApiClient> Admin() => fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.All, null));
+    /// <summary>Користувач із обома дозволами (ІТ і кадровик): може змінювати тогли й усі оголошені налаштування.</summary>
+    private async Task<ApiClient> Admin()
+    {
+        var user = await fx.CreateUser("it_admin", ScopeKind.All, null);
+        await fx.Grant(user, "hr_admin", ScopeKind.All, null);
+        return fx.ClientFor(user);
+    }
 
     private static async Task<JsonNode> Overview(ApiClient admin) => await admin.Read<JsonNode>(await admin.Get($"{Api}/values"));
 
@@ -48,6 +55,8 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
     private async Task<int> AuditRows(string entityType, string key, string action) =>
         await fx.Sql<int>($"select count(*)::int as \"Value\" from audit.change_log where entity_type = '{entityType}' and action = '{action}' and entity_id = " +
                           $"(select id from settings.{(entityType == "Setting" ? "setting" : "feature_toggle")} where key = '{key}')");
+
+    private Task<int> Count(string sql) => fx.Sql<int>($"select count(*)::int as \"Value\" from {sql}");
 
     private async Task<string?> ValueOf(string key) => await fx.Sql<string?>($"select value as \"Value\" from settings.setting where key = '{key}'");
 
@@ -61,15 +70,22 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
         return await client.Http.SendAsync(request);
     }
 
-    private static object Item(JsonNode overview, bool enabled, string minGroup, string cooldown) => new
+    private static object Item(JsonNode overview, bool enabled, string minGroup, string cooldown, bool reversed = false)
     {
-        toggles = new[] { new { key = Toggle, enabled, version = ToggleVersion(overview, Toggle) } },
-        settings = new[]
+        var settings = new[]
         {
             new { key = MinGroup, value = minGroup, version = Setting(overview, MinGroup)["version"]!.GetValue<uint>() },
             new { key = Cooldown, value = cooldown, version = Setting(overview, Cooldown)["version"]!.GetValue<uint>() }
-        }
-    };
+        };
+        return new
+        {
+            toggles = new[] { new { key = Toggle, enabled, version = ToggleVersion(overview, Toggle) } },
+            settings = reversed ? settings.Reverse().ToArray() : settings
+        };
+    }
+
+    private static string[] ErrorCodes(JsonNode problem, string key) =>
+        problem["errors"]!.AsArray().Where(e => e!["key"]!.GetValue<string>() == key).Select(e => e!["code"]!.GetValue<string>()).ToArray();
 
     [Fact]
     public async Task The_overview_lists_toggles_and_editable_settings_with_bounds_and_versions_for_the_settings_admin_only()
@@ -173,11 +189,15 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
         await fx.Exec($"update settings.feature_toggle set enabled = false where key = '{Toggle}'");
         var overview = await Overview(a);
         var first = Item(overview, true, "6", "6");
-        var second = Item(overview, false, "8", "8");
+        // Елементи в зворотному порядку: пакети обробляють рядки за ключами, тож взаємного блокування (500) немає.
+        var second = Item(overview, false, "8", "8", reversed: true);
 
         var responses = await Task.WhenAll(Batch(a, first), Batch(b, second));
 
-        responses.Select(r => r.StatusCode).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        responses.Select(r => r.StatusCode).Order().ToList().ShouldBe(new List<HttpStatusCode> { HttpStatusCode.OK, HttpStatusCode.Conflict }, customMessage: string.Join(" | ", await Task.WhenAll(responses.Select(r => r.Content.ReadAsStringAsync()))));
+        // Програвший отримує той самий код і за перевіркою версій, і за збоєм запису.
+        var loser = responses.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        (await loser.Code()).ShouldBe("settings_version_conflict");
         var winnerIsFirst = responses[0].StatusCode == HttpStatusCode.OK;
         (await EnabledOf(Toggle)).ShouldBe(winnerIsFirst);
         (await ValueOf(MinGroup)).ShouldBe(winnerIsFirst ? "6" : "8");
@@ -228,6 +248,7 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
     public async Task A_guard_that_refuses_one_toggle_rolls_back_the_whole_batch()
     {
         var admin = await fx.CreateUser("it_admin", ScopeKind.All, null);
+        await fx.Grant(admin, "hr_admin", ScopeKind.All, null);
         await using var locked = fx.Factory.WithWebHostBuilder(b => b.UseSetting("AiTasks:CandidatePersonalData:Enforce", "true"));
         var client = HrmFixture.ClientOn(locked, admin);
         var overview = await Overview(client);
@@ -297,5 +318,146 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
             (await Batch(admin, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
         }
         finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'settings.batch'"); }
+    }
+
+    [Fact]
+    public async Task Two_parallel_batches_creating_the_same_missing_row_let_exactly_one_win_the_other_gets_409()
+    {
+        var a = await Admin();
+        var b = await Admin();
+        await fx.Exec($"delete from settings.setting where key = '{ViewsMax}'");
+        object Create(string value) => new { settings = new[] { new { key = ViewsMax, value, version = 0u } } };
+
+        var responses = await Task.WhenAll(Batch(a, Create("11")), Batch(b, Create("22")));
+
+        responses.Select(r => r.StatusCode).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var winner = responses[0].StatusCode == HttpStatusCode.OK ? "11" : "22";
+        (await ValueOf(ViewsMax)).ShouldBe(winner);
+        (await Count($"settings.setting where key = '{ViewsMax}'")).ShouldBe(1);
+        (await AuditRows("Setting", ViewsMax, "create")).ShouldBe(1);
+    }
+
+    /// <summary>Другий запис конфлікту: версії збіглися на перевірці, а рядок змінили до самого запису, тож конфлікт дає не перевірка версій, а запис.</summary>
+    [Fact]
+    public async Task A_row_changed_between_the_version_check_and_the_write_still_gives_409_and_changes_nothing()
+    {
+        var admin = await Admin();
+        var overview = await Overview(admin);
+        var version = Setting(overview, MinGroup)["version"]!.GetValue<uint>();
+        await using var conn = new NpgsqlConnection(fx.AdminConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        // Чужа незакомічена зміна тримає блокування рядка: перевірка версій її ще не бачить, а UPDATE пакета чекає.
+        await using (var lockRow = new NpgsqlCommand($"update settings.setting set value = '10' where key = '{MinGroup}'", conn, tx)) await lockRow.ExecuteNonQueryAsync();
+
+        var pending = Batch(admin, new { settings = new[] { new { key = MinGroup, value = "8", version } } });
+        for (var i = 0; i < 100 && await fx.Sql<int>("select count(*)::int as \"Value\" from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%settings%setting%'") == 0; i++)
+            await Task.Delay(100);
+        pending.IsCompleted.ShouldBeFalse("запис має чекати блокування рядка");
+        await tx.CommitAsync();
+
+        var response = await pending;
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        var problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        problem["code"]!.GetValue<string>().ShouldBe("settings_version_conflict");
+        problem["conflicts"].ShouldBeNull("конфлікт стався під час запису, а не на перевірці версій");
+        (await ValueOf(MinGroup)).ShouldBe("10");
+    }
+
+    [Fact]
+    public async Task A_missing_row_created_between_the_version_check_and_the_insert_still_gives_409()
+    {
+        var admin = await Admin();
+        await fx.Exec($"delete from settings.setting where key = '{ViewsMax}'");
+        await using var conn = new NpgsqlConnection(fx.AdminConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        await using (var insert = new NpgsqlCommand(
+                         $"insert into settings.setting (id, key, value, created_at) values (gen_random_uuid(), '{ViewsMax}', '30', now())", conn, tx))
+            await insert.ExecuteNonQueryAsync();
+
+        var pending = Batch(admin, new { settings = new[] { new { key = ViewsMax, value = "12", version = 0u } } });
+        for (var i = 0; i < 100 && await fx.Sql<int>("select count(*)::int as \"Value\" from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%settings%setting%'") == 0; i++)
+            await Task.Delay(100);
+        pending.IsCompleted.ShouldBeFalse("вставка має чекати унікального ключа");
+        await tx.CommitAsync();
+
+        var response = await pending;
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        (await response.Code()).ShouldBe("settings_version_conflict");
+        (await ValueOf(ViewsMax)).ShouldBe("30");
+    }
+
+    [Fact]
+    public async Task Hr_policy_settings_need_the_hr_permission_so_the_it_admin_gets_a_per_key_422_and_hr_can_save_them()
+    {
+        var it = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.All, null));
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var overview = await Overview(it);
+        var min = Setting(overview, MinGroup)["version"]!.GetValue<uint>();
+        var cooldown = Setting(overview, Cooldown)["version"]!.GetValue<uint>();
+
+        // Що кожен бачить редагованим.
+        Setting(overview, MinGroup)["editable"]!.GetValue<bool>().ShouldBeFalse();
+        Setting(overview, ViewsMax)["editable"]!.GetValue<bool>().ShouldBeTrue();
+        var hrOverview = await Overview(hr);
+        Setting(hrOverview, MinGroup)["editable"]!.GetValue<bool>().ShouldBeTrue();
+        Setting(hrOverview, ViewsMax)["editable"]!.GetValue<bool>().ShouldBeFalse();
+
+        // ІТ: кадрова політика недоступна, нічого не зберігається, навіть технічне налаштування з того ж пакета.
+        var refused = await Batch(it, new
+        {
+            settings = new[]
+            {
+                new { key = MinGroup, value = "7", version = min }, new { key = Cooldown, value = "6", version = cooldown },
+                new { key = "offboarding.rehire-comment-required-on-no", value = "false", version = 0u },
+                new { key = ViewsMax, value = "12", version = 0u }
+            }
+        });
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync());
+        var problem = JsonNode.Parse(await refused.Content.ReadAsStringAsync())!;
+        problem["code"]!.GetValue<string>().ShouldBe("settings_batch_invalid");
+        ErrorCodes(problem, MinGroup).ShouldBe(["setting_not_editable"]);
+        ErrorCodes(problem, Cooldown).ShouldBe(["setting_not_editable"]);
+        ErrorCodes(problem, "offboarding.rehire-comment-required-on-no").ShouldBe(["setting_not_editable"]);
+        ErrorCodes(problem, ViewsMax).ShouldBeEmpty();
+        (await ValueOf(MinGroup)).ShouldBe(_minGroupWas);
+        (await ValueOf(Cooldown)).ShouldBe(_cooldownWas);
+        (await ValueOf(ViewsMax)).ShouldBeNull();
+
+        // Строки зберігання (необоротне стирання) не редагуються нікому: ключів немає в каталозі, лише міграція.
+        foreach (var client in new[] { it, hr })
+        {
+            var retention = await Batch(client, new
+            {
+                settings = new[]
+                {
+                    new { key = "offboarding.interview-retention-days", value = "30", version = 0u },
+                    new { key = "offboarding.cancelled-retention-days", value = "30", version = 0u }
+                }
+            });
+            retention.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            var p = JsonNode.Parse(await retention.Content.ReadAsStringAsync())!;
+            ErrorCodes(p, "offboarding.interview-retention-days").ShouldBe(["setting_not_found"]);
+            ErrorCodes(p, "offboarding.cancelled-retention-days").ShouldBe(["setting_not_found"]);
+            (await Overview(client))["settings"]!.AsArray().ShouldNotContain(x => x!["key"]!.GetValue<string>().Contains("retention"));
+        }
+
+        // Кадровик зберігає кадрову політику, але не тогли й не технічні налаштування.
+        var ok = await Batch(hr, new { settings = new[] { new { key = MinGroup, value = "7", version = min }, new { key = Cooldown, value = "6", version = cooldown } } });
+        ok.StatusCode.ShouldBe(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        (await ValueOf(MinGroup)).ShouldBe("7");
+        (await ValueOf(Cooldown)).ShouldBe("6");
+        var toggles = await Batch(hr, new { toggles = new[] { new { key = Toggle, enabled = !_toggleWas, version = ToggleVersion(overview, Toggle) } } });
+        toggles.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        ErrorCodes(JsonNode.Parse(await toggles.Content.ReadAsStringAsync())!, Toggle).ShouldBe(["toggle_not_editable"]);
+        var technical = await Batch(hr, new { settings = new[] { new { key = ViewsMax, value = "12", version = 0u } } });
+        technical.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        ErrorCodes(JsonNode.Parse(await technical.Content.ReadAsStringAsync())!, ViewsMax).ShouldBe(["setting_not_editable"]);
+        (await EnabledOf(Toggle)).ShouldBe(_toggleWas);
+
+        // ІТ змінює технічне.
+        (await Batch(it, new { settings = new[] { new { key = ViewsMax, value = "12", version = 0u } } })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ValueOf(ViewsMax)).ShouldBe("12");
     }
 }

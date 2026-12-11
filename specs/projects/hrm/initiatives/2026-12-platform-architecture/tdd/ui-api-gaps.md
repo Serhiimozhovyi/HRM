@@ -44,7 +44,7 @@ updated: 2026-12-11
 
 - Редагування всіх 108 налаштувань: у зрізі модулі оголошують лише ті, що потрібні екрану налаштувань (див. нижче);
   решту додають у тому ж PR, що й екран.
-- Окремі дозволи `settings.setting.read/write` і `offboarding.case.remind` (Q-140, Q-142): беремо наявні.
+- Окремі дозволи `settings.setting.read` і `offboarding.case.remind` (Q-140, Q-142): беремо наявні. `settings.setting.write` з'явився після рев'ю (див. «Зміни після рев'ю»).
 - Нагадування кандидатам, новачкам чи користувачам поза звільненням; нагадування погоджувачам пунктів у статусі
   «чекає погодження» (Q-141).
 - Зміна `PUT /settings/toggles/{key}` (лишається як є, зворотна сумісність).
@@ -60,12 +60,12 @@ updated: 2026-12-11
 | Дозвіл | `offboarding.case.manage` в області підрозділу справи (`ExitAccess.LoadForManage`). Чужа чи неіснуюча справа — 404; без дозволу — 403; працівник справи — 404 (самодії заборонені) |
 | Тіло | `{ taskIds?: guid[] }`; порожнє чи `null` — усі відкриті пункти; до 100 id |
 | Ідемпотентність | `.WithIdempotency(required: false)`: повтор із тим самим `Idempotency-Key` віддає ту саму відповідь. Природний захист (ADR-0019, п. 7) — ліміт частоти й `xmin` справи |
-| Ліміт | Не частіше ніж раз на `offboarding.remind-cooldown-hours` (Settings, 4 за замовчуванням, межі 1–72) **на справу**, а не на кадровика. Інакше 429 `remind_rate_limited` із `Retry-After` (секунди) і `nextAllowedAt` |
+| Ліміт | Не частіше ніж раз на `offboarding.remind-cooldown-hours` (Settings, 4 за замовчуванням, межі 1–72; значення в БД поза межами читається приведеним до меж) **на справу**, а не на кадровика. Інакше 429 `remind_rate_limited` із `Retry-After` (секунди) і `nextAllowedAt` |
 | Помилки | 409 `case_closed` (справу закрито чи скасовано); 409 `remind_nothing_to_send` (немає відкритих пунктів із виконавцем; ліміт не витрачається); 422 `remind_task_unknown` (серед `taskIds` є пункт не цієї справи: чужий не відрізняється від неіснуючого) |
 
 **Кого вважаємо виконавцем.** Лише пункти зі статусом `open`. Роль → користувачі ролі в підрозділі справи (`IAccessDirectory`),
 **без працівника, що звільняється**, навіть коли він має ту саму роль. Керівник → `manager_user_id` пункту. Працівник →
-лише його власні пункти (`assignee_kind = leaver`). Пункт без адресата (немає користувачів ролі, не призначено керівника
+лише його власні пункти (`assignee_kind = leaver`). Лише **активні** облікові записи: вимкнені (звільнений керівник, працівник після останнього дня, колишній член ролі) не рахуються й не отримують сповіщень. Пункт без адресата (немає активних користувачів ролі, не призначено керівника
 чи обліковий запис працівника) рахується в `skippedNoRecipient`, не відкритий — у `skippedNotOpen`.
 
 **Відповідь `200`** (`ExitReminderResultDto`): `reminderId`, `sentAt`, `nextAllowedAt`, `tasksReminded`, `assigneesReminded`,
@@ -81,12 +81,13 @@ updated: 2026-12-11
 (`OffboardingAssigneesReminded`: `CaseId`, `DepartmentId`, `ReminderId`, `Targets[]` = `TaskId`, `AssigneeKind`,
 `AssigneeRole?`, `AssigneeUserId?`) в outbox тієї ж транзакції. Подія несе лише id й коди. Підписник у Notifications
 (`OffboardingAssigneesRemindedHandler`) через `ILeaverContactDirectory` бере ПІБ, посаду, підрозділ, останній день і лише
-досі відкриті пункти (новий метод `OpenTasks`), визначає адресатів так само, як вище (роль без працівника), групує пункти
+досі відкриті пункти (новий метод `OpenTasks`; пункт, закритий між запитом і доставкою, пропускається), визначає адресатів так само, як вище (роль без працівника), групує пункти
 по людині й шле **одне повідомлення на людину** (шаблон `offboarding.assignees-reminded`, канали `inapp` і `email`,
 міграція Notifications `OffboardingReminders`). Ключ дедуплікації `offboarding.assignees-reminded:{caseId}:{reminderId}`
 містить id справи, тож ретенція скасованої справи (`OffboardingCasePurged`) прибирає ці повідомлення. У тексті немає
 категорії й коду причини, коментарів, рекомендації щодо повторного найму й відповідей анкет (SDR-0001); назви пунктів
-беруться з шаблону обхідного листа.
+беруться з шаблону обхідного листа; назви пунктів, доданих кадровиком вручну (вільний текст), у лист не йдуть: там «Додаткова задача»,
+а в застосунку — справжня назва.
 
 ### 2. Атомарне збереження налаштувань
 
@@ -96,16 +97,16 @@ updated: 2026-12-11
 **Оголошення.** `IModule.Settings` (за замовчуванням порожній) повертає `SettingDefinition(Key, Title, Type, Default, Min?,
 Max?, MaxLength)`; хост збирає `SettingCatalog`. Типи: `Int`, `Decimal`, `Bool`, `Time` (`HH:mm`), `Text`, `IntList`
 (`30,14,7`). `Min`/`Max` — жорсткі межі, а не підказка (так поріг малих груп звільнення не опускається нижче 5, а
-`recruiting.bulk-max` не перевищує 500). Через API редагуються лише оголошені ключі; решта лишається в БД (помилка `setting_not_found` по ключу в пакеті). У зрізі оголошено: `offboarding.*` (6 ключів, у т. ч. новий
+`recruiting.bulk-max` не перевищує 500). Через API редагуються лише оголошені ключі; решта лишається в БД (помилка `setting_not_found` по ключу в пакеті). У зрізі оголошено: `offboarding.*` (4 ключі, у т. ч. новий
 `offboarding.remind-cooldown-hours`), `onboarding.remind-before-days`, `onboarding.escalate-after-days`,
-`recruiting.bulk-max`, `recruiting.views-max-per-user`. Архітектурний тест вимагає унікальних ключів, назви й проходження
+`recruiting.bulk-max`, `recruiting.views-max-per-user`. Строків ретенції (`offboarding.*-retention-days`) у переліку немає (див. «Зміни після рев'ю»). Архітектурний тест вимагає унікальних ключів, назви й проходження
 власної перевірки значенням за замовчуванням.
 
 **Читання.** `GET /api/v1/settings/values` (`listSettings`, `settings.toggle.read`) → `{ toggles[], settings[] }`. Тогли
 як у `GET /settings/toggles` плюс `version`. Налаштування: `key`, `title`, `module`, `type`, `value`, `default`,
-`isDefault` (рядка немає), `min`, `max`, `version`. `GET /settings/toggles` теж віддає `version`.
+`isDefault` (рядка немає), `min`, `max`, `version`, `editable` (чи має поточний користувач дозвіл змінювати це налаштування). `GET /settings/toggles` теж віддає `version`.
 
-**Пакет.** `POST /api/v1/settings/batch` (`applySettingsBatch`, тогл `settings.batch` (увімкнено за замовчуванням, архітектурне правило вимагає `RequireFeature`), `settings.toggle.write`, `.WithIdempotency(required: false)`).
+**Пакет.** `POST /api/v1/settings/batch` (`applySettingsBatch`, тогл `settings.batch` (увімкнено за замовчуванням, архітектурне правило вимагає `RequireFeature`), `settings.toggle.write` або `settings.setting.write` (кожен елемент перевіряється окремо), `.WithIdempotency(required: false)`).
 
 ```json
 { "toggles":  [ { "key": "recruiting.bulk", "enabled": true, "version": 3 } ],
@@ -117,7 +118,7 @@ Max?, MaxLength)`; хост збирає `SettingCatalog`. Типи: `Int`, `Dec
 1. **Перевірка кожного елемента без змін у БД:** ключ відомий, ключ не повторюється, тип і межі значення, а для тоглів, що
    вмикаються (стан змінюється), — усі `IFeatureGuard` (юридичний замок AI Tasks, заглушки BPMS і LMS, військовий облік).
    Будь-яка помилка → **422 `settings_batch_invalid`** з `errors[]` = `{ kind: toggle|setting, key, code, message }`
-   (коди: `toggle_not_found`, `setting_not_found`, `duplicate_key`, `setting_invalid_value`, `setting_below_min`,
+   (коди: `toggle_not_found`, `toggle_not_editable`, `setting_not_found`, `setting_not_editable`, `duplicate_key`, `setting_invalid_value`, `setting_below_min`,
    `setting_above_max`, `setting_too_long` і коди замків, наприклад `ai_pd_not_approved`). Нічого не змінено.
 2. **Версії:** розбіжність хоча б одного елемента → **409 `settings_version_conflict`** з
    `conflicts[]` = `{ kind, key, expectedVersion, currentVersion }`. Нічого не змінено, навіть несуперечливі елементи.
@@ -135,9 +136,10 @@ Max?, MaxLength)`; хост збирає `SettingCatalog`. Типи: `Int`, `Dec
 
 | Що | Де |
 |---|---|
-| Нові дозволи | немає; `offboarding.case.manage`, `settings.toggle.read`, `settings.toggle.write` |
+| Дозволи | `offboarding.case.manage`, `settings.toggle.read`, `settings.toggle.write`; новий `settings.setting.write` (кадрова політика, `hr_admin`; міграція Access `SettingSettingWrite`, ідемпотентна) |
 | Міграція Onboarding `ExitReminders` | `exit_case.last_reminded_at` |
 | Міграція Notifications `OffboardingReminders` | шаблони `offboarding.assignees-reminded` (`inapp`, `email`) |
+| Міграція Access `SettingSettingWrite` | видає `settings.setting.write` ролі `hr_admin` (`on conflict do nothing`) |
 | Міграція Settings `SettingsBatchSeed` | `offboarding.remind-cooldown-hours = 4` і тогл `settings.batch` (`on conflict do nothing`) |
 | Нові тогли | `settings.batch` (seed міграцією Settings, увімкнено): вимикає лише пакетний ендпоінт; `PUT /settings/toggles/{key}` лишається. Для нагадування діють `onboarding` і `offboarding` |
 
@@ -156,8 +158,8 @@ Max?, MaxLength)`; хост збирає `SettingCatalog`. Типи: `Int`, `Dec
 ## Де дизайн відходить від вимоги
 
 - Пакет — `POST`, не `PUT` (ADR-0019).
-- Дозволи для налаштувань і нагадування наявні (Q-140, Q-142): окремих `settings.setting.write` і `offboarding.case.remind`
-  немає.
+- Нагадування користується наявним `offboarding.case.manage` (Q-140): окремого `offboarding.case.remind` немає. Для налаштувань після
+  рев'ю додано `settings.setting.write` (Q-142, Q-143).
 - Нагадування не отримують пункти, що чекають погодження керівника (Q-141).
 
 ## Розгортання і відкат
@@ -177,10 +179,29 @@ Max?, MaxLength)`; хост збирає `SettingCatalog`. Типи: `Int`, `Dec
   закрита справа, ключ ідемпотентності, відсутність причин у тексті й історії.
 - Інтеграція `SettingsBatchTests`: все або нічого, 409 за застарілою версією (нічого не змінено), паралельні збереження
   (рівно один успіх), валідація по ключах, відмова замка відкочує весь пакет, журнал зміни по кожному зміненому рядку,
-  повтор із ключем, права.
+  повтор із ключем, права; після рев'ю: ІТ не змінює кадрову політику (422 по ключу), кадровик змінює лише її, ключів ретенції немає,
+  паралельна вставка того самого рядка (версія 0) — один 200 і один 409, конфлікт під час запису (блокування рядка) дає 409.
 
 ## Ризики й відкриті питання
 
 Питання винесено в [open-questions.md](../../../open-questions.md), розділ «API для інтерфейсу v4»: Q-140 (окремий
 дозвіл нагадування, право керівника справи), Q-141 (вікно 4 години й нагадування погоджувачам), Q-142 (дозволи
-й перелік налаштувань, що редагуються з UI).
+й перелік налаштувань, що редагуються з UI), Q-143 (хто змінює кадрову політику), Q-144 (межі ретенції як політика), Q-145 (вільний текст у решті листів звільнення).
+
+## Зміни після рев'ю
+
+Рев'ю гілки `feat/hrm-ui-api-gaps` (2026-12-11). Нові питання — Q-143…Q-145 у [open-questions.md](../../../open-questions.md).
+
+| № | Серйозність | Знахідка | Що змінено |
+|---|---|---|---|
+| 1 | Висока | Адміністратор ІТ (`settings.toggle.write`) міг через пакет змінити строки ретенції звільнення (необоротне стирання відповідей і справ) і налаштування кадрової політики | Ключі `offboarding.interview-retention-days` і `offboarding.cancelled-retention-days` прибрано з оголошених (лише міграція). У `SettingDefinition` з'явилося поле `Permission` (за замовчуванням `settings.toggle.write`); кадрова політика (поріг малих груп, коментар до «повторний найм: ні», вікно нагадувань, `onboarding.remind-before-days`, `onboarding.escalate-after-days`) потребує нового `settings.setting.write` (роль `hr_admin`, міграція Access `SettingSettingWrite`, ідемпотентна). Елемент без дозволу — 422 `settings_batch_invalid` з `setting_not_editable` (для тоглів без `settings.toggle.write` — `toggle_not_editable`) по ключу, нічого не змінено; ендпоінт відкритий власнику будь-якого з двох дозволів. `GET /settings/values` віддає `editable` для поточного користувача. Читання ретенції в `ExitJobs` піднімає значення до межі політики: 1095 днів для відповідей анкет (Q-69) і 180 днів для скасованих справ |
+| 2 | Середня | Вимкнені облікові записи входили в лічильник нагадування й отримували сповіщення | `IAccessDirectory.FindUsersByRole` повертає лише активних (як `FindUsersByPermission`), новий `GetActiveUsers` для адресатів за id; їх беруть лічильник нагадування й `OnboardingNotifier.Users`. `GetUsers` лишається для підписів в історії (в тому числі вимкнених) |
+| 3 | Середня | Тест «подія без рядків» дивився лише властивості верхнього рівня | Тест обходить типи властивостей рекурсивно (вкладені записи, `T?`, колекції): дозволені лише `Guid`, `int`, `bool`, `DateTimeOffset`, `DateOnly`; рядки лише в переліку кодів `Targets.AssigneeKind` і `Targets.AssigneeRole` |
+| 4 | Середня | Не було тестів гонок | Два паралельні нагадування: один 200, один 429, один запис історії, одне повідомлення на адресата. Паралельна вставка того самого рядка (версія 0): один 200, один 409. Пункт, закритий між запитом і доставкою, пропускається |
+| 5 | Низька | Слабкі перевірки в тестах | Код причини шукається як окреме слово (`\b…\b`); шаблони нагадування можуть брати лише дозволені поля моделі; 101 id → 400 `validation` із помилкою `TaskIds`; чужий пункт → 422 `remind_task_unknown`; тест ліміту з моками замінено інтеграційною перевіркою меж 1–72 на значеннях у БД; конфлікт під час запису (рядок змінено між перевіркою версій і `UPDATE`, чи створено між перевіркою і `INSERT`) відтворено блокуванням рядка в іншій транзакції — 409 без `conflicts` |
+| 6 | Низька | Посилання нагадування брало вид першого пункту; невідомий вид вів на `/my-exit` | Люди з пунктами різних видів (керівник, що ще й у ролі) отримують посилання на справу `/offboarding/{id}`; невідомий вид веде на справу, а не на екран працівника |
+| 7 | Низька | Назви пунктів, доданих кадровиком вручну (вільний текст), потрапляли в email | У листі лише назви з шаблону обхідного листа; доданий вручну пункт — «Додаткова задача» (кілька — «Додаткова задача (N)»). У застосунку справжня назва. Позначка в `LeaverTaskInfo.FromTemplate` (`item_id` не порожній). Сповіщення про призначення, строк і прострочення (`task-assigned`, `task-due-soon`, `task-overdue`) не змінено: Q-145 |
+| 8 | Низька | `SettingValues.Normalize` для десяткових: коментар обіцяв «без зайвих нулів», а код лишав `0.60`; `1,000` проходило як тисяча | Десяткові приймаються лише зі знаком і крапкою (`AllowLeadingSign`, `AllowDecimalPoint`: ні роздільників тисяч, ні експоненти), нормалізуються без зайвих нулів (`0.60` → `0.6`, `-0.0` → `0`) |
+| 9 | Низька | Взаємне блокування (`40P01`) і збій серіалізації (`40001`) двох паралельних пакетів давали 500 | Обидва коди (як і `23505`) дають 409 `settings_version_conflict`; зміни застосовуються в порядку ключів (спершу тогли, потім значення), щоб паралельні пакети брали блокування однаково |
+
+Зміни API (`openapi/hrm.json`): `SettingDto.editable`; нові коди помилок пакета `toggle_not_editable`, `setting_not_editable`; перелік `GET /settings/values` без двох ключів ретенції; ендпоінт `POST /settings/batch` відкритий і за `settings.setting.write`.
