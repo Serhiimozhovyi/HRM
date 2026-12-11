@@ -13,7 +13,7 @@ namespace Hrm.Modules.Veterans;
 /// <summary>
 /// Ветеранський напрям (схема <c>veterans</c>), зріз 1 (PR 1 «Супровід»): картка супроводу з кодом без ПІБ, запити з наступною дією (хто, до коли), історія, передача,
 /// закриття, нотатки, нагадування, вхідні, журнал доступу fail-closed. Ім'я особи відкривається окремою дією із записом у журнал (SDR-0001).
-/// Підказки з військового обліку й AI-моніторинг — окремі PR.
+/// PR 2: підказки з військового обліку зі стрічки HR Admin (ADR-0020). AI-моніторинг — окремий PR.
 /// </summary>
 public sealed class VeteransModule : ModuleBase
 {
@@ -31,18 +31,25 @@ public sealed class VeteransModule : ModuleBase
         "Вмикає джобу нагадувань: у день строку наступної дії й наступного дня, а також за veterans.meeting-reminder-days до зустрічі (повідомлення в застосунку й лист; лише код і номер). " +
         "Потребує veterans і veterans.support. Вимкнено — нагадувань немає.");
 
+    public static readonly FeatureDefinition MilitaryLinkFeature = new(
+        VeteransFeatureKeys.MilitaryLink, "—", "Підказки з військового обліку",
+        "Вмикає джобу veterans-military-link і ендпоінти /veterans/suggestions: координатор бачить підказку «запропонувати супровід» чи «оновити категорію», коли HR Admin фіксує " +
+        "мобілізацію чи демобілізацію (ADR-0020). Потребує veterans, veterans.support і hr-military. Поза Local, CI і Testing вмикається лише з висновком юриста: " +
+        "Veterans:MilitaryLink:Approval у перевіреній конфігурації (інакше 409 veterans_military_link_not_approved). Вимкнено — ендпоінти підказок 404, джоба нічого не робить.");
+
     public override string Name => "Veterans";
     public override string Schema => "veterans";
     public override Type DbContextType => typeof(VeteransDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, SupportFeature, RemindersFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, SupportFeature, RemindersFeature, MilitaryLinkFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
         new(VeteransPermissionCodes.CaseRead, "Ветерани: список і картка за кодами (без ПІБ), історія справи (кожен перегляд пишеться в журнал доступу)"),
         new(VeteransPermissionCodes.CaseWrite, "Ветерани: створення й зміна карток, запитів, наступних дій і нотаток; передача своєї картки, закриття, повторне відкриття"),
         new(VeteransPermissionCodes.CaseReveal, "Ветерани: відкрити ПІБ, підрозділ, посаду й контакти картки (кожне відкриття пишеться в журнал доступу)"),
-        new(VeteransPermissionCodes.CaseAssign, "Ветерани: передача будь-якої картки в області й призначення координатора при створенні")
+        new(VeteransPermissionCodes.CaseAssign, "Ветерани: передача будь-якої картки в області й призначення координатора при створенні"),
+        new(VeteransPermissionCodes.SuggestionHandle, "Ветерани: підказки з військового обліку в області (мобілізація, демобілізація) — перегляд, прийняття за згодою людини, відхилення")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -60,6 +67,8 @@ public sealed class VeteransModule : ModuleBase
         services.AddScoped<VeteranHistory>();
         services.AddScoped<VeteranCaseService>();
         services.AddScoped<VeteranRequestService>();
+        services.AddScoped<VeteranSuggestionService>();
+        services.AddScoped<VeteranMilitaryLink>();
         services.AddScoped<VeteransWorker>();
         services.AddScoped<IVeteransJobs, VeteransJobs>();
         services.AddScoped<IVeteranNoticeDirectory, VeteranNoticeDirectory>();

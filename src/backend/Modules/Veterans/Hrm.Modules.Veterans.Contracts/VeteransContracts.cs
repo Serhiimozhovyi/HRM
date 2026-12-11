@@ -15,6 +15,12 @@ public static class VeteransFeatureKeys
 
     /// <summary>Джоба нагадувань.</summary>
     public const string Reminders = "veterans.reminders";
+
+    /// <summary>
+    /// Підказки з військового обліку (ADR-0020): стрічка HR Admin, джоба <c>veterans-military-link</c>, ендпоінти підказок. Потребує <c>veterans.support</c> і
+    /// <c>hr-military</c>; поза Local, CI і Testing — лише з <c>Veterans:MilitaryLink:Approval</c>.
+    /// </summary>
+    public const string MilitaryLink = "veterans.military-link";
 }
 
 public static class VeteransPermissionCodes
@@ -23,6 +29,7 @@ public static class VeteransPermissionCodes
     public const string CaseWrite = "veterans.case.write";
     public const string CaseReveal = "veterans.case.reveal";
     public const string CaseAssign = "veterans.case.assign";
+    public const string SuggestionHandle = "veterans.suggestion.handle";
 }
 
 /// <summary>Код картки в повідомленнях: <c>В-017</c> (кирилична «В»). Єдине місце формату для Veterans і Notifications.</summary>
@@ -85,6 +92,9 @@ public interface IVeteransJobs
     /// <summary><c>veterans-sync</c> (05:30): підрозділ і кінець трудових відносин з Org.</summary>
     Task<int> RunSync(CancellationToken ct = default);
 
-    /// <summary><c>veterans-retention</c> (03:45): стирання закритих карток за строком (з подією <see cref="VeteranCasePurged"/>).</summary>
+    /// <summary><c>veterans-retention</c> (03:45): стирання закритих карток за строком (з подією <see cref="VeteranCasePurged"/>) і оброблених підказок.</summary>
     Task<int> RunRetention(CancellationToken ct = default);
+
+    /// <summary><c>veterans-military-link</c> (06:30): підказки зі стрічки статусу служби HR Admin (ADR-0020). Повертає кількість нових підказок.</summary>
+    Task<int> RunMilitaryLink(CancellationToken ct = default);
 }

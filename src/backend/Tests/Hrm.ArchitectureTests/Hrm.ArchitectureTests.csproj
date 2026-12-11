@@ -16,5 +16,6 @@
     <ProjectReference Include="../../Platform/Hrm.Platform.Web/Hrm.Platform.Web.csproj" />
     <ProjectReference Include="../../Hosts/Hrm.Web/Hrm.Web.csproj" />
     <ProjectReference Include="../../Hosts/Hrm.Public/Hrm.Public.csproj" Aliases="publichost" />
+    <ProjectReference Include="../../Hosts/Hrm.Worker/Hrm.Worker.csproj" Aliases="workerhost" />
   </ItemGroup>
 </Project>

@@ -175,7 +175,13 @@ internal sealed class VeteranCaseService(
 
     // ---- Створення ----
 
-    public async Task<VeteranCaseDto> Create(VeteranCaseCreateRequest body, CancellationToken ct)
+    public Task<VeteranCaseDto> Create(VeteranCaseCreateRequest body, CancellationToken ct) => Create(body, VeteranCaseSources.Manual, null, ct);
+
+    /// <summary>
+    /// Створення картки. <paramref name="beforeSave"/> змінює інші відстежувані сутності (прийнята підказка) у тій самій транзакції, що й нова картка;
+    /// <paramref name="source"/> — <c>manual</c> або <c>military_suggestion</c>.
+    /// </summary>
+    internal async Task<VeteranCaseDto> Create(VeteranCaseCreateRequest body, string source, Action<VeteranCase>? beforeSave, CancellationToken ct)
     {
         var scope = await access.Write(ct);
         var me = access.Me;
@@ -207,8 +213,9 @@ internal sealed class VeteranCaseService(
         // Fail-closed: картка у відповіді — перегляд; без запису в журнал нічого не створюється (503).
         await journal.View(id, ct);
         var c = VeteranCase.Create(id, body.PersonId, department, category, stage, coordinator, today, body.ConsentGivenOn, contact, body.NextMeetingOn, body.SubscribePosts ?? false,
-            crypto.DeliveryEmail(id, email), VeteranCaseSources.Manual);
+            crypto.DeliveryEmail(id, email), source);
         db.Cases.Add(c);
+        beforeSave?.Invoke(c);
         history.Add(id, null, me, CaseEventKinds.Opened,
         [
             VeteranHistory.Change("category", null, category), VeteranHistory.Change("stage", null, stage), VeteranHistory.Change("coordinator", null, coordinator.ToString()),
@@ -260,7 +267,11 @@ internal sealed class VeteranCaseService(
 
     // ---- Зміна ----
 
-    public async Task<VeteranCaseDto> Update(Guid id, VeteranCaseUpdateRequest body, CancellationToken ct)
+    /// <param name="beforeSave">
+    /// Зміна інших відстежуваних сутностей у тій самій транзакції (прийнята підказка <c>update_category</c>), навіть якщо картка не змінилась; другий аргумент —
+    /// чи змінилась картка.
+    /// </param>
+    public async Task<VeteranCaseDto> Update(Guid id, VeteranCaseUpdateRequest body, CancellationToken ct, Action<VeteranCase, bool>? beforeSave = null)
     {
         var c = await Find(id, await access.Write(ct), ct);
         await journal.View(c.Id, ct);
@@ -290,7 +301,15 @@ internal sealed class VeteranCaseService(
         if (emailChanged) general.Add(VeteranHistory.Changed("deliveryEmail"));
         var stageChanged = stage != c.Stage;
         var meetingChanged = meeting != c.NextMeetingOn;
-        if (general.Count == 0 && !stageChanged && !meetingChanged) return await views.Card(c, ct);
+        if (general.Count == 0 && !stageChanged && !meetingChanged)
+        {
+            if (beforeSave is not null)
+            {
+                beforeSave(c, false);
+                await db.SaveChangesAsync(ct);
+            }
+            return await views.Card(c, ct);
+        }
 
         var actor = access.Me;
         if (general.Count > 0) history.Add(c.Id, null, actor, CaseEventKinds.Updated, general);
@@ -298,18 +317,22 @@ internal sealed class VeteranCaseService(
         if (meetingChanged) history.Add(c.Id, null, actor, CaseEventKinds.MeetingSet, [VeteranHistory.Change("nextMeetingOn", c.NextMeetingOn, meeting)]);
         c.Edit(category, stage, contact, meeting, subscribe, emailChanged ? crypto.DeliveryEmail(c.Id, newEmail) : c.DeliveryEmail, consent);
         c.Bump();
+        beforeSave?.Invoke(c, true);
         await SaveVersioned(c, ct);
         return await views.Card(c, ct);
     }
 
-    /// <summary>Паралельна зміна (xmin) між читанням і записом — той самий 409, що й застаріла версія.</summary>
+    /// <summary>
+    /// Паралельна зміна картки (xmin) між читанням і записом — той самий 409, що й застаріла версія. Конфлікт іншої сутності тієї самої транзакції (підказка, яку
+    /// паралельно відхилили чи закрила джоба) не видається за конфлікт картки: виняток іде далі, і викликач відповідає своїм кодом.
+    /// </summary>
     private async Task SaveVersioned(VeteranCase c, CancellationToken ct)
     {
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.All(e => e.Entity is VeteranCase))
         {
             db.ChangeTracker.Clear();
             var current = await db.Cases.AsNoTracking().FirstOrDefaultAsync(x => x.Id == c.Id, ct) ?? throw VeteransAccess.CaseNotFound();

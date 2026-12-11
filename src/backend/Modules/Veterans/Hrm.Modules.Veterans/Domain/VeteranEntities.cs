@@ -265,3 +265,84 @@ public sealed class ReminderStep : Entity
         At = at;
     }
 }
+
+/// <summary>
+/// Підказка з військового обліку (ADR-0020): особа, вид, зміна статусу служби й дата — більше нічого (ні ТЦК, ні бронювання, ні реквізитів). Картку не створює:
+/// координатор приймає підказку за згодою людини або відхиляє. Усі поля, крім id і службових міток, <c>[Sensitive]</c>: навіть пара «особа + зміна» не виходить у
+/// <c>audit.change_log</c>.
+/// </summary>
+public sealed class MilitarySuggestion : Entity
+{
+    /// <summary>Id зміни в журналі HR Admin: унікальний, повторний запуск джоби не дублює підказку.</summary>
+    [Sensitive] public Guid FeedChangeId { get; private set; }
+
+    [Sensitive] public Guid PersonId { get; private set; }
+    [Sensitive] public string Kind { get; private set; } = SuggestionKinds.OfferSupport;
+    [Sensitive] public string Change { get; private set; } = SuggestionChanges.Demobilized;
+    [Sensitive] public DateOnly ChangedOn { get; private set; }
+
+    /// <summary>Знімок основного місця роботи з Org на момент підказки: область.</summary>
+    [Sensitive] public Guid? DepartmentId { get; private set; }
+
+    /// <summary>Активна картка особи (<c>update_category</c>) або картка, створена прийняттям підказки.</summary>
+    [Sensitive] public Guid? CaseId { get; private set; }
+
+    [Sensitive] public string Status { get; private set; } = SuggestionStatuses.Open;
+    [Sensitive] public string? DismissReason { get; private set; }
+
+    /// <summary>Хто вирішив; null — система (стару відкриту підказку особи замінила нова).</summary>
+    [Sensitive] public Guid? HandledBy { get; private set; }
+
+    [Sensitive] public DateTimeOffset? HandledAt { get; private set; }
+
+    private MilitarySuggestion() { }
+
+    public static MilitarySuggestion Create(Guid feedChangeId, Guid personId, string kind, string change, DateOnly changedOn, Guid? departmentId, Guid? caseId) =>
+        new() { FeedChangeId = feedChangeId, PersonId = personId, Kind = kind, Change = change, ChangedOn = changedOn, DepartmentId = departmentId, CaseId = caseId };
+
+    public bool IsOpen => Status == SuggestionStatuses.Open;
+
+    public void EnsureOpen()
+    {
+        if (!IsOpen) throw new AppException("veteran_suggestion_handled", "Підказку вже оброблено.", 409);
+    }
+
+    public void Accept(Guid caseId, Guid by, DateTimeOffset at)
+    {
+        EnsureOpen();
+        Status = SuggestionStatuses.Accepted;
+        CaseId = caseId;
+        HandledBy = by;
+        HandledAt = at;
+    }
+
+    public void Dismiss(string reason, Guid? by, DateTimeOffset at)
+    {
+        EnsureOpen();
+        Status = SuggestionStatuses.Dismissed;
+        DismissReason = reason;
+        HandledBy = by;
+        HandledAt = at;
+    }
+}
+
+/// <summary>Курсор стрічки HR Admin (<c>key = 'military'</c>): зберігається в тій самій транзакції, що й підказки сторінки.</summary>
+public sealed class FeedState : Entity
+{
+    public const string MilitaryKey = "military";
+
+    [Sensitive] public string Key { get; private set; } = MilitaryKey;
+
+    /// <summary>Непрозорий курсор <c>IMilitaryServiceFeed</c>.</summary>
+    [Sensitive] public string Cursor { get; private set; } = "";
+
+    private FeedState() { }
+
+    public FeedState(string key, string cursor)
+    {
+        Key = key;
+        Cursor = cursor;
+    }
+
+    public void MoveTo(string cursor) => Cursor = cursor;
+}

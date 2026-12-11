@@ -6,6 +6,7 @@ using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 
 namespace Hrm.Modules.Veterans.Endpoints;
 
@@ -187,6 +188,91 @@ internal static class VeteransEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite);
+
+        // ---- Підказки з військового обліку (PR 2, ADR-0020) ----
+
+        g.MapGet("/suggestions", (string? status, string? cursor, VeteranSuggestionService s, CancellationToken ct) => s.List(status, cursor, ct))
+            .WithName("listVeteranSuggestions")
+            .WithDescription("Підказки з військового обліку в області (veterans.suggestion.handle): вид (offer_support, serving, update_category), зміна (mobilized, demobilized), " +
+                             "дата й підрозділ — без ПІБ, ТЦК, бронювання й реквізитів. status: open (за замовчуванням), accepted, dismissed; від нових до старих, сторінки по 25. " +
+                             "Рядок журналу доступу (veteran_suggestion, list) зберігається до відповіді: збій журналу — 503 access_log_unavailable без даних. 422 validation — невідомий статус.")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireMilitaryLink().RequirePermission(VeteransPermissionCodes.SuggestionHandle);
+
+        g.MapPost("/suggestions/{id:guid}/person/read", (Guid id, VeteranSuggestionService s, CancellationToken ct) => s.ReadPerson(id, ct))
+            .WithName("readVeteranSuggestionPerson")
+            .WithDescription("Ім'я, підрозділ, посада й робочий email особи підказки окремою дією (veterans.case.reveal і veterans.suggestion.handle; область — їх перетин). " +
+                             "Чужа й неіснуюча — однаковий 404 veteran_suggestion_not_found. Рядок журналу доступу (view_person) зберігається до читання імені: " +
+                             "збій журналу — 503 access_log_unavailable без імені.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireMilitaryLink().RequirePermission(VeteransPermissionCodes.SuggestionHandle).RequirePermission(VeteransPermissionCodes.CaseReveal);
+
+        g.MapPost("/suggestions/{id:guid}/accept", (Guid id, VeteranSuggestionAcceptRequest body, [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey,
+                VeteranSuggestionService s, CancellationToken ct) => s.Accept(id, body, ct))
+            .WithName("acceptVeteranSuggestion")
+            .WithDescription("Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 200 із заголовком Idempotency-Replayed: true і нічого не змінює. " +
+                             "offer_support і serving: тіло як у createVeteranCase, картка створюється лише з датою згоди (без неї 400 validation), source = military_suggestion, " +
+                             "категорія за замовчуванням — demobilized чи serving. update_category: version картки обов'язкова (400), змінюється лише категорія. " +
+                             "Коди: veteran_suggestion_not_found (404), veteran_suggestion_handled (409), veteran_person_not_found (404), veteran_case_not_found (404), " +
+                             "veteran_case_exists (409), veteran_case_closed (409), veteran_case_version_conflict (409), veteran_coordinator_invalid (422), validation (400, 422), " +
+                             "access_log_unavailable (503).")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireMilitaryLink().RequirePermission(VeteransPermissionCodes.SuggestionHandle).RequirePermission(VeteransPermissionCodes.CaseWrite)
+            .LogSuggestionBeforeReplay()
+            .WithIdempotency(required: false);
+
+        g.MapPost("/suggestions/{id:guid}/dismiss", (Guid id, VeteranSuggestionDismissRequest body, VeteranSuggestionService s, CancellationToken ct) => s.Dismiss(id, body, ct))
+            .WithName("dismissVeteranSuggestion")
+            .WithDescription("Відхилення підказки з причиною (not_needed, declined, duplicate, other). Коди: veteran_suggestion_not_found (404), veteran_suggestion_handled (409), " +
+                             "validation (422), access_log_unavailable (503).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireMilitaryLink().RequirePermission(VeteransPermissionCodes.SuggestionHandle);
+    }
+
+    /// <summary>
+    /// Перед фільтром ідемпотентності прийняття підказки: лише коли сховище (ADR-0019) уже має завершену відповідь на (виконавець, <c>Idempotency-Key</c>) цієї
+    /// операції — область підказки (404) і рядки журналу доступу (підказка, картка з відповіді, якщо користувач її бачить) до повтору збереженої відповіді.
+    /// Перший запит із ключем журнал пише сам обробник.
+    /// </summary>
+    private static TBuilder LogSuggestionBeforeReplay<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var header = http.Request.Headers[IdempotencyEndpointExtensions.HeaderName];
+            if (header.Count == 1
+                && Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var id)
+                && IdempotencyActor.Of(http.RequestServices.GetRequiredService<ICurrentActor>()) is { } actor
+                && http.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName is { } operation
+                && await http.RequestServices.GetRequiredService<IIdempotencyStore>().FindCompleted(actor, header.ToString(), operation, http.RequestAborted) is { } stored)
+                await http.RequestServices.GetRequiredService<VeteranSuggestionService>().EnsureLoggedBeforeReplay(id, stored, http.RequestAborted);
+            return await next(ctx);
+        });
+        return builder;
+    }
+
+    /// <summary>
+    /// Тогли супроводу й підказок і юридичні замки (Veterans:PersonalSupport:Approval, Veterans:MilitaryLink:Approval): без них ендпоінт поводиться як вимкнений (404).
+    /// </summary>
+    private static TBuilder RequireMilitaryLink<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
+    {
+        builder.WithMetadata(new RequireFeatureMetadata(VeteransFeatureKeys.MilitaryLink));
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            var gate = ctx.HttpContext.RequestServices.GetRequiredService<VeteransGate>();
+            if (!await gate.IsMilitaryLinkOn(ctx.HttpContext.RequestAborted)) throw new NotFoundException("feature_disabled", "Функцію вимкнено.");
+            return await next(ctx);
+        });
+        return builder;
     }
 
     /// <summary>

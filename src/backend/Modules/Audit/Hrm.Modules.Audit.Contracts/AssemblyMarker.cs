@@ -27,6 +27,9 @@ public static class AccessActions
 
     /// <summary>Перегляд історії справи.</summary>
     public const string ViewHistory = "view_history";
+
+    /// <summary>Читання стрічки статусу служби модулем Veterans (ADR-0020): по рядку на кожен запис військового обліку сторінки, виконавець — система.</summary>
+    public const string FeedRead = "feed_read";
 }
 
 /// <summary>

@@ -10,7 +10,7 @@ namespace Hrm.Modules.Audit.Application;
 
 internal sealed class AccessLog(AuditDbContext db, ICurrentActor actor, IHttpContextAccessor http, TimeProvider time) : IAccessLog
 {
-    private static readonly string[] Actions = [AccessActions.View, AccessActions.Download, AccessActions.Export, AccessActions.AiRead, AccessActions.FeedbackRead, AccessActions.InterviewRead, AccessActions.Import, AccessActions.List, AccessActions.ViewPerson, AccessActions.ViewHistory];
+    private static readonly string[] Actions = [AccessActions.View, AccessActions.Download, AccessActions.Export, AccessActions.AiRead, AccessActions.FeedbackRead, AccessActions.InterviewRead, AccessActions.Import, AccessActions.List, AccessActions.ViewPerson, AccessActions.ViewHistory, AccessActions.FeedRead];
 
     public Task Record(string entityType, Guid entityId, string action, CancellationToken ct = default) =>
         RecordMany(entityType, [entityId], action, ct);

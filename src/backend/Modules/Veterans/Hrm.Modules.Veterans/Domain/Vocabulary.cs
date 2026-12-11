@@ -103,6 +103,9 @@ public static class CaseEventKinds
 
     /// <summary>Координатор не має прав у підрозділі картки: картку бачить він сам і керівник супроводу, який має її передати.</summary>
     public const string CoordinatorOutOfScope = "coordinator_out_of_scope";
+
+    /// <summary>Координатор прийняв підказку <c>update_category</c>, а категорія картки вже була такою: картка не змінюється (версія та сама), лише подія.</summary>
+    public const string CategoryConfirmed = "category_confirmed";
 }
 
 public static class ReminderKinds
@@ -118,4 +121,49 @@ public static class ReminderSubjects
     public static string Request(Guid requestId) => $"request:{requestId}";
 
     public static string Meeting(Guid caseId) => $"meeting:{caseId}";
+}
+
+/// <summary>Вид підказки з військового обліку (ADR-0020).</summary>
+public static class SuggestionKinds
+{
+    /// <summary>Демобілізація без активної картки: запропонувати супровід.</summary>
+    public const string OfferSupport = "offer_support";
+
+    /// <summary>Мобілізація без активної картки: людина може отримувати дописи для тих, хто служить (за згодою).</summary>
+    public const string Serving = "serving";
+
+    /// <summary>Є активна картка: оновити категорію.</summary>
+    public const string UpdateCategory = "update_category";
+
+    public static readonly IReadOnlyList<string> All = [OfferSupport, Serving, UpdateCategory];
+}
+
+public static class SuggestionChanges
+{
+    public const string Mobilized = "mobilized";
+    public const string Demobilized = "demobilized";
+
+    public static readonly IReadOnlyList<string> All = [Mobilized, Demobilized];
+
+    /// <summary>Категорія картки за зміною статусу служби: мобілізація — <c>serving</c>, демобілізація — <c>demobilized</c>.</summary>
+    public static string CategoryFor(string change) => change == Mobilized ? VeteranCategories.Serving : VeteranCategories.Demobilized;
+}
+
+public static class SuggestionStatuses
+{
+    public const string Open = "open";
+    public const string Accepted = "accepted";
+    public const string Dismissed = "dismissed";
+
+    public static readonly IReadOnlyList<string> All = [Open, Accepted, Dismissed];
+}
+
+public static class SuggestionDismissReasons
+{
+    public const string NotNeeded = "not_needed";
+    public const string Declined = "declined";
+    public const string Duplicate = "duplicate";
+    public const string Other = "other";
+
+    public static readonly IReadOnlyList<string> All = [NotNeeded, Declined, Duplicate, Other];
 }

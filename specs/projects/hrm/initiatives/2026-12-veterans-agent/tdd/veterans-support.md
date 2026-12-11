@@ -6,7 +6,7 @@ status: in-dev
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: [https://github.com/Serhiimozhovyi/HRM/pull/28]
+pr: [https://github.com/Serhiimozhovyi/HRM/pull/28, https://github.com/Serhiimozhovyi/HRM/pull/29]
 created: 2026-12-11
 updated: 2026-12-11
 ---
@@ -486,6 +486,7 @@ Facebook мають `kind = facebook`: агент без входу часто �
 | `veterans.case-retention-days` | налаштування | 1095 | Ретенція закритих карток | 1 |
 | `veterans.military-link.lookback-days` | налаштування | 30 | Перший курсор стрічки | 2 |
 | `veterans.suggestion-retention-days` | налаштування | 90 | Ретенція підказок | 2 |
+| `veterans.military-link.overlap-hours` | налаштування | 24 | Вікно перекриття стрічки: кожен запуск перечитує зміни від моменту курсора мінус N годин | 2 |
 | `veterans.monitoring-time` | налаштування | `07:00` | Час щоденного запуску (Київ) | 3 |
 | `veterans.monitoring.max-items` | налаштування | 30 | Елементів у результаті | 3 |
 | `veterans.monitoring.known-urls-max` | налаштування | 2000 | Відомих URL у вході | 3 |
@@ -805,6 +806,88 @@ Testing, інакше хост не стартує). Без `veterans.support` �
 - `listVeteranCoordinators`: `activeCases` рахується лише в області поточного користувача.
 - Ключ `Idempotency-Key` для нотаток і запитів діє в межах користувача (той самий ключ колеги створює окремий запис).
 
+## Відхилення в реалізації PR 2
+
+Записано 2026-12-11 після реалізації PR 2 «Підказки з військового обліку» (лише бекенд). Міграції: Veterans `20261211040800_MilitarySuggestions`
+(`military_suggestion`, `feed_state`), Settings `20261211040818_VeteransMilitaryLink` (тогл і три налаштування), Access
+`20261211040830_VeteranSuggestionPermission` (`veterans.suggestion.handle` для `veteran_coordinator` і `veteran_lead`).
+
+- **Контракт стрічки.** До `IMilitaryServiceFeed` (ADR-0020) додано `string CursorAt(DateTimeOffset since)`: непрозорий курсор на моменті `since` для першого
+  запуску (`now − veterans.military-link.lookback-days`). Метод не читає даних і не пише журнал. Інакше Veterans мав би читати весь журнал змін з початку
+  (зайві рядки `feed_read`). Значення `Change` — у `MilitaryServiceChanges`. Курсор — base64url від `(at, id)` з точністю до мікросекунд. Після рев'ю
+  додано ще два методи без читання даних і без журналу: `DateTimeOffset? CursorTime(string cursor)` (момент курсора; `null` — курсор пошкоджений) для
+  вікна перекриття і `Task<bool> IsAvailable()` (тогл `hr-military` з його юридичним замком) для `VeteransGate`. `MilitaryServiceChange` і
+  `MilitaryServicePage` не друкують полів у `ToString` (як DTO Veterans). Архітектурні тести перевіряють і хости Web та Worker, а також посилання на рівні
+  IL (таблиця TypeRef: тіла методів, лямбди, async-машини): на простір імен стрічки посилається лише Veterans, і нічого іншого з Contracts HR Admin він не бере.
+- **Порожня сторінка.** Без `hr-military` (чи без `HrAdmin:Military:Approval`) стрічка повертає порожню сторінку з тим самим курсором і журнал не пише.
+  З тоглом порожня сторінка пише один рядок `feed_read` з `entity_id = 00000000-…` (`details`: `count=0`), як інші списки. `details` рядків стрічки:
+  `consumer=veterans;count=N;cursor=set|-`; виконавець — `system`.
+- **`ChangedOn`.** Дата `mobilized_on`/`demobilized_on` «стало» з зашифрованого журналу змін, інакше поточна дата запису, інакше день запису зміни за Києвом.
+- **Нова дія журналу доступу** `feed_read` (`AccessActions.FeedRead`). Підказки пишуть `veteran_suggestion`: `list`, `view_person`, а прийняття й відхилення —
+  `view` до зміни (fail-closed 503); прийняття ще й `view` картки.
+- **Джоба.** Стару відкриту підказку особи нова зміна закриває як `dismissed/duplicate` (`handled_by = null`, система), щоб у черзі була одна актуальна
+  підказка на особу (Q-147) — і тоді, коли нової підказки не буде: `update_category` не створюється, якщо категорія активної картки вже відповідає зміні
+  (`mobilized` → `serving`, `demobilized` → `demobilized`), але попередня відкрита підказка особи все одно закривається. Підрозділ `offer_support` і `serving`
+  — знімок основного чинного місця роботи з Org (`GetPlacements`); підрозділ `update_category` — `department_id` картки (його звіряє `veterans-sync`). Без
+  підрозділу підказку бачить лише область «все». Паралельний запуск (конфлікт `feed_change_id` чи `xmin` курсора) зупиняє поточний без помилки, з
+  попередженням у журналі застосунку (лише тип помилки й лічильники, без даних).
+- **Вікно перекриття.** `military_change.at` — початок транзакції імпорту, а імпорти різних джерел ідуть паралельно (блокування — на джерело), тож зміна з
+  ранішим `at` може закомітитись після того, як курсор її минув. Кожен запуск читає від раннішого з двох: збережений курсор чи
+  `CursorAt(CursorTime(курсор) − veterans.military-link.overlap-hours)` (24; 0 — без перекриття). Уже відомі зміни (є підказка з тим `feed_change_id`)
+  пропускаються повністю: ні нової підказки, ні закриття старих, ні пункту вхідних. Курсор назад не рухається. Перечитане вікно пише рядки `feed_read` на
+  кожну сторінку, як і раніше. Окремого стовпця в `feed_state` не потрібно: момент курсора дає стрічка. Відоме обмеження: пізня зміна особи, у якої вже є
+  новіша відкрита підказка, закриє її як `duplicate` (порядку змін різних джерел Veterans не знає); на практиці особа — в одному джерелі.
+- **Стан курсора.** Новий `feed_state` зберігається лише тоді, коли стрічка віддала хоч одну зміну: перший запуск з вимкненою стрічкою (чи з порожньою
+  сторінкою) стану не створює. Пошкоджений курсор (`CursorTime` = `null`) джобу не валить: попередження без даних, читання з вікна lookback.
+- **Область.** Підказки фільтруються за `IDataScope.DepartmentIds("veterans.suggestion.handle")`, а `readVeteranSuggestionPerson` — за перетином з
+  `veterans.case.reveal`. `caseId`/`caseCode` у DTO лише для картки, яку користувач бачить з `case.read` (або веде).
+- **`acceptVeteranSuggestion`** відповідає **200** `VeteranSuggestionAcceptResult {suggestion, case}` (а не 201): для `update_category` нічого не створюється.
+  Без дати згоди — **400** `validation`; для `update_category` без `version` — теж 400. Категорія за замовчуванням: `offer_support` → `demobilized`, `serving` →
+  `serving`, `update_category` — за зміною; тіло може вказати іншу (Q-149). Прийняття й зміна підказки — в одній транзакції з карткою. Конфлікт `xmin`
+  підказки (паралельне відхилення, друге прийняття, закриття джобою) — **409** `veteran_suggestion_handled`, а не `veteran_case_version_conflict` (той лише
+  для конфлікту самої картки); друге з двох одночасних прийнять `offer_support`/`serving`, що впирається в уже створену картку, — теж
+  `veteran_suggestion_handled`. Якщо категорія картки вже така, як у підказці, картка не змінюється (версія та сама), а в історії з'являється подія
+  `category_confirmed`.
+- **Повтор за `Idempotency-Key`.** Фільтр перед платформним пише журнал лише тоді, коли сховище ключів (ADR-0019) уже має завершену відповідь на
+  (виконавець, ключ) цієї операції: новий метод `IIdempotencyStore.FindCompleted(actor, key, operation)` (без бронювання; відбиток запиту не перевіряє,
+  рішення «повтор чи 422» лишається за платформним фільтром). Тоді — область підказки (404) і `view` підказки, а `view` картки з відповіді (200 — `case.id`,
+  збережений 409 — `existingCaseId`) — лише якщо користувач бачить цю картку з `case.read` в області (або веде її). Перший запит із ключем журнал пише
+  обробник, без зайвих рядків.
+- **DTO підказки** має ще `dismissReason` і `handledAt`. Особа підказки — окрема схема `VeteranSuggestionPersonDto` (`fullName`, `departmentName`,
+  `positionName`, `workEmail`), без email розсилки.
+- **Вхідні** `veterans.suggestion`: по пункту на відкриту підказку (ключ `veterans.suggestion:{id}`, посилання `/veterans/suggestions`), заголовок
+  «Підказка з військового обліку: перегляньте й вирішіть» — без виду, ПІБ і підрозділу.
+- **Ретенція.** Оброблені підказки (`handled_at` старше `veterans.suggestion-retention-days`) стираються джобою `veterans-retention`; відкриті лишаються (Q-148).
+  Стирання картки за ретенцією стирає й підказки, що на неї посилаються (FK `Restrict`).
+- **Юридичний замок.** `VeteransApproval.MilitaryLinkApproved` (окремо від `Approved`); `VeteransGate.IsMilitaryLinkOn` = супровід + тогл + висновок +
+  `IMilitaryServiceFeed.IsAvailable()` (тогл `hr-military` з висновком HR Admin). Вимкнений військовий облік ховає й збережені підказки: список, особа,
+  прийняття, відхилення — 404 `feature_disabled`, вхідних `veterans.suggestion` немає, джоба нічого не робить.
+- **Налаштування** `veterans.military-link.lookback-days`, `veterans.military-link.overlap-hours` і `veterans.suggestion-retention-days` — лише в міграції Settings, як налаштування PR 1 (не
+  оголошені в `IModule.Settings`: ретенцію через API не змінюють).
+- **Не зроблено:** перший запис військового обліку з видом `created` (людину вже імпортовано мобілізованою) стрічка не несе (Q-146).
+- **Нові відкриті питання:** Q-146…Q-149.
+
+### Зміни API для фронтенду (PR 2)
+
+Усі під `/api/v1/veterans`, тогли `veterans`, `veterans.support`, `veterans.military-link`; `Cache-Control: no-store`.
+
+- `listVeteranSuggestions` — `GET /suggestions?status=open|accepted|dismissed&cursor=` (`veterans.suggestion.handle`): 200 `VeteranSuggestionListResult`
+  (`items`, `nextCursor`, `total`; сторінка 25, від нових до старих), 403, 404 `feature_disabled`, 422 `validation`, 503 `access_log_unavailable`.
+- `readVeteranSuggestionPerson` — `POST /suggestions/{id}/person/read` (`veterans.suggestion.handle` + `veterans.case.reveal`): 200
+  `VeteranSuggestionPersonDto`, 403, 404 `veteran_suggestion_not_found`, 503.
+- `acceptVeteranSuggestion` — `POST /suggestions/{id}/accept` (+ `Idempotency-Key`; `veterans.suggestion.handle` + `veterans.case.write`), тіло
+  `VeteranSuggestionAcceptRequest` (`consentGivenOn`, `category`, `preferredContact`, `coordinatorUserId`, `nextMeetingOn`, `subscribePosts`, `deliveryEmail`,
+  `stage`, `version`): 200 `VeteranSuggestionAcceptResult`, 400 `validation` (немає згоди чи `version`), 403, 404 `veteran_suggestion_not_found` /
+  `veteran_person_not_found` / `veteran_case_not_found`, 409 `veteran_suggestion_handled` / `veteran_case_exists` / `veteran_case_closed` /
+  `veteran_case_version_conflict`, 422 `validation` / `veteran_coordinator_invalid`, 503.
+- `dismissVeteranSuggestion` — `POST /suggestions/{id}/dismiss` `{reason}` (`not_needed`, `declined`, `duplicate`, `other`; `veterans.suggestion.handle`): 200
+  `VeteranSuggestionDto`, 403, 404, 409 `veteran_suggestion_handled`, 422 `validation`, 503.
+- Вхідні: новий вид `veterans.suggestion`. Картка, створена з підказки, має `source = military_suggestion`.
+- Історія картки: новий вид події `category_confirmed` (прийнято `update_category`, а категорія вже була такою; зміна `category` з однаковими «було» й
+  «стало»).
+- Без `hr-military` (чи його висновку) ендпоінти підказок відповідають 404 `feature_disabled`, як із вимкненим `veterans.military-link`.
+- Увімкнення тоглу `veterans.military-link` поза Local, CI і Testing без `Veterans:MilitaryLink:Approval`: 409 `veterans_military_link_not_approved`.
+
 ## Ризики й відкриті питання
 
 Для власника продукту й відділів (див. [open-questions.md](../../../open-questions.md#ветеранський-напрям)):
@@ -824,7 +907,9 @@ Testing, інакше хост не стартує). Без `veterans.support` �
 10. **Q-132, Q-133** (нові з PR 1): передача власної картки координатором; повторне відкриття завершеного запиту.
 11. **Q-134, Q-135** (нові з рев'ю PR 1): доступ координатора до власної картки поза його областю; що показувати в пошуку для активної картки, якої
     користувач не бачить.
-12. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
+12. **Q-146…Q-149** (нові з PR 2): перший імпорт уже мобілізованих; одна відкрита підказка на особу; строк зберігання необроблених підказок; категорія при
+    демобілізації людини зі статусом ветерана.
+13. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
     керівник), Q-06 (висновок юриста щодо військового обліку).
 
 **Технічні ризики.**
