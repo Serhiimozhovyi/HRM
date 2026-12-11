@@ -36,7 +36,7 @@ public sealed class StaffService(
     {
         var me = await gate.RequireLead(ct);
         var rows = await db.Staff.AsNoTracking().OrderByDescending(s => s.Active).ThenBy(s => s.DisplayName).ToListAsync(ct);
-        await log.Write(me.Kind, AccessActions.List, "staff", rows.Select(s => s.Id), ct);
+        await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Staff, rows.Select(s => s.Id), ct);
         return rows.Select(ToDto).ToList();
     }
 
@@ -83,7 +83,7 @@ public sealed class StaffService(
             staff.Activate(request.Kind);
             staff.UpdateProfile(name, staff.Formats, staff.OfficeLocation, staff.About);
         }
-        log.Add(me.Kind, AccessActions.Create, "staff", [staff.Id]);
+        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Staff, [staff.Id]);
         await db.SaveChangesAsync(ct);
         await SetRoles(request.UserId, request.Kind, ct);
         return ToDto(staff);
@@ -103,7 +103,7 @@ public sealed class StaffService(
             if (staff.IsLead && await db.Staff.CountAsync(s => s.Active && s.Kind == StaffKinds.Lead, ct) <= 1)
                 throw new AppException("last_lead", "Не можна деактивувати останнього головного психолога.", StatusCodes.Status409Conflict);
             staff.Deactivate(me.UserId, time.GetUtcNow());
-            log.Add(me.Kind, AccessActions.Update, "staff", [staff.Id]);
+            log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Staff, [staff.Id]);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             userId = staff.UserId;
@@ -128,7 +128,7 @@ public sealed class StaffService(
         if (request.Formats.Count == 0 || request.Formats.Any(f => !Formats.IsValid(f))) throw PsychErrors.Invalid("Формати: in_person, online, phone.");
         if (request.About is { Length: > 2000 } || request.OfficeLocation is { Length: > 300 }) throw PsychErrors.Invalid("Занадто довгий текст.");
         staff.UpdateProfile(name, request.Formats, request.OfficeLocation?.Trim(), request.About?.Trim());
-        log.Add(me.Kind, AccessActions.Update, "staff", [staff.Id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Staff, [staff.Id]);
         await db.SaveChangesAsync(ct);
         return ToDto(staff);
     }
@@ -202,7 +202,7 @@ public sealed class PsychBootstrap(
                 db.AccessLog.Add(new PsychAccessLogEntry
                 {
                     UserId = null, SubjectHash = crypto.SubjectHash(subject), StaffKind = PsychAccessLogger.SystemKind,
-                    Action = AccessActions.Create, EntityType = "staff", EntityIds = [staff.Id], Reason = "bootstrap", OccurredAt = now
+                    Action = AccessActions.Create, EntityType = AccessEntityTypes.Staff, EntityIds = [staff.Id], Reason = "bootstrap", OccurredAt = now
                 });
                 assigned.Add(userId);
             }

@@ -143,18 +143,25 @@ public class PlatformTests(HrmFixture fx)
         var id = Guid.CreateVersion7();
         await fx.Exec($"insert into platform.outbox_message (id, type, payload, status, attempts, created_at, next_attempt_at) values ('{id}', 'No.Such.Event, Nowhere', '[]', 'pending', 0, now() - interval '1 year', now())");
 
-        // Спільна тестова БД може мати понад пачку (100) інших подій; найстаріша дата ставить нашу першою в пачці.
-        await fx.Dispatch();
+        // Рівно одна пачка за крок: найстаріша дата ставить наше повідомлення першим у пачці, тож воно отримує рівно одну спробу,
+        // скільки б інших подій не лишили попередні тести (повторний прохід циклом міг би дати другу спробу після затримки).
+        await DispatchOneBatch();
         (await fx.Sql<int>($"select attempts as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBe(1);
         (await fx.Sql<bool>($"select next_attempt_at > now() + interval '10 seconds' as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBeTrue();
 
         for (var i = 0; i < 12; i++)
         {
             await fx.Exec($"update platform.outbox_message set next_attempt_at = now() where id = '{id}' and status = 'pending'");
-            await fx.Dispatch();
+            await DispatchOneBatch();
         }
         (await fx.Sql<string>($"select status as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBe("dead");
         (await fx.Sql<int>($"select attempts as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBe(OutboxDispatcher.MaxAttempts);
+    }
+
+    private async Task DispatchOneBatch()
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchBatch(CancellationToken.None);
     }
 
     [Fact]

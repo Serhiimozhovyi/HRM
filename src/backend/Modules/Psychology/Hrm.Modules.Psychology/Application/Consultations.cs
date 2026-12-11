@@ -53,7 +53,7 @@ public sealed class ConsultationService(
         if (query is null || query.Trim().Length < 3) throw new AppException("query_too_short", "Запит — щонайменше 3 символи.");
         var hits = await org.Search(query, 20, ct);
         // Текст запиту в журнал не потрапляє (він міг би містити ім'я), лише факт пошуку.
-        await log.Write(me.Kind, AccessActions.SearchOrg, "org", [], ct);
+        await log.Write(me.Kind, AccessActions.SearchOrg, AccessEntityTypes.Org, [], ct);
         return hits.Select(h => new EmployeeHitDto(h.PersonId, h.FullName, h.EnterpriseName, h.DepartmentName, h.PositionName)).ToList();
     }
 
@@ -104,7 +104,7 @@ public sealed class ConsultationService(
         db.Consultations.Add(consultation);
         booking?.MarkHeld();
         client.Touch(now);
-        log.Add(me.Kind, AccessActions.Create, "consultation", [consultation.Id]);
+        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Consultation, [consultation.Id]);
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex))
         {
@@ -122,7 +122,7 @@ public sealed class ConsultationService(
         // З тоглом психолог бачить лише свої консультації й за прямим посиланням; головний — будь-яку (нотатки чужих — лише з причиною).
         if (onDemand && consultation.StaffId != me.Id && !me.IsLead) throw PsychErrors.NotFound();
         // Fail-closed: журнал зберігається до розшифрування імені клієнта.
-        await log.Write(me.Kind, AccessActions.View, "consultation", [id], ct);
+        await log.Write(me.Kind, AccessActions.View, AccessEntityTypes.Consultation, [id], ct);
         var dto = await ToDto(consultation, me, ct);
         var viewers = await db.Staff.AsNoTracking().Where(s => s.Active).OrderBy(s => s.DisplayName).Select(s => s.DisplayName).ToListAsync(ct);
         return new ConsultationCardDto(dto, viewers);
@@ -144,7 +144,7 @@ public sealed class ConsultationService(
         if (onDemand && !me.IsLead) query = query.Where(c => c.StaffId == me.Id);
         var rows = await query.OrderByDescending(c => c.HeldOn).ThenByDescending(c => c.StartsAt).Take(200).ToListAsync(ct);
         // Fail-closed: журнал зберігається до розшифрування імен клієнтів.
-        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);
+        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Consultation, rows.Select(r => r.Id), ct);
         var clientRows = await ClientsOf(rows.Select(r => r.ClientId), ct);
         var staffNames = await StaffNames(rows.Select(r => r.StaffId), ct);
         return rows.Select(r =>
@@ -178,7 +178,7 @@ public sealed class ConsultationService(
         db.Entry(c).Property<uint>("xmin").OriginalValue = request.Version;
         c.UpdateMeta(BookingRules.KyivDate(startsAt), startsAt, format, visitType, category, request.TopicCode ?? c.TopicCode,
             request.VeteranStage ?? c.VeteranStage, request.DurationMin ?? c.DurationMin);
-        log.Add(me.Kind, AccessActions.Update, "consultation", [id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Consultation, [id]);
         await db.SaveChangesAsync(ct);
         return await ToDto(c, me, ct);
     }
@@ -197,7 +197,7 @@ public sealed class ConsultationService(
                 throw new AppException("reason_required", $"Вкажіть причину перегляду (щонайменше {MinReasonLength} символів).");
         }
         // Fail-closed: журнал зберігається до розшифрування нотаток; збій журналу — 503 access_log_unavailable без тексту.
-        await log.Write(me.Kind, AccessActions.ViewNotes, "consultation", [id], ct, loggedReason);
+        await log.Write(me.Kind, AccessActions.ViewNotes, AccessEntityTypes.Consultation, [id], ct, loggedReason);
         var request = c.BookingId is { } bookingId
             ? await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId).Select(b => b.RequestProtected).FirstOrDefaultAsync(ct)
             : null;
@@ -214,7 +214,7 @@ public sealed class ConsultationService(
         if (request.Notes is { Length: > MaxNotesLength }) throw PsychErrors.Invalid($"Нотатки — до {MaxNotesLength} символів.");
         if (request.Version is { } version) db.Entry(c).Property<uint>("xmin").OriginalValue = version;
         c.SetNotes(crypto.ProtectOrNull("consultation", c.Id, "notes", request.Notes));
-        log.Add(me.Kind, AccessActions.Update, "consultation", [id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Consultation, [id]);
         await db.SaveChangesAsync(ct);
     }
 
@@ -224,7 +224,7 @@ public sealed class ConsultationService(
         var c = await db.Consultations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
         if (c.StaffId != me.Id) throw PsychErrors.NotFound();
         c.Complete();
-        log.Add(me.Kind, AccessActions.Update, "consultation", [id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Consultation, [id]);
         await db.SaveChangesAsync(ct);
         return await ToDto(c, me, ct);
     }
@@ -236,7 +236,7 @@ public sealed class ConsultationService(
         var onDemand = await clients.NamesOnDemand(ct);
         if (onDemand && !await HasRelation(me, clientId, ct)) throw PsychErrors.NotFound();
         var rows = await db.Consultations.AsNoTracking().Where(c => c.ClientId == clientId).OrderByDescending(c => c.HeldOn).ToListAsync(ct);
-        await log.Write(me.Kind, AccessActions.View, "client", [clientId], ct);
+        await log.Write(me.Kind, AccessActions.View, AccessEntityTypes.Client, [clientId], ct);
         return new ClientHistoryDto(clients.Describe(client, onDemand),
             rows.Select(r => new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
     }
@@ -250,7 +250,7 @@ public sealed class ConsultationService(
         var me = await gate.RequireStaff(ct);
         var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
         if (!await HasRelation(me, clientId, ct)) throw PsychErrors.NotFound();
-        await log.Write(me.Kind, AccessActions.ViewName, "client", [clientId], ct);
+        await log.Write(me.Kind, AccessActions.ViewName, AccessEntityTypes.Client, [clientId], ct);
         return clients.Name(client);
     }
 

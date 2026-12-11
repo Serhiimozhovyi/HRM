@@ -63,6 +63,15 @@ public static class BlindIndexPurposes
 
     /// <summary>Психологія: sub головного психолога з конфігурації в журналі доступу (bootstrap); ключ домену <c>psych</c>.</summary>
     public const string PsychSubject = "psych-subject";
+
+    /// <summary>Психологія: зв'язок картки психодіагностики з заявкою Recruiting (HMAC від applicationId); ключ домену <c>psych</c>.</summary>
+    public const string PsychApplication = "psych-application";
+
+    /// <summary>
+    /// Психологія: історія кандидата між вакансіями (HMAC від candidateId Recruiting або від нормалізованих ПІБ і дати народження ручної
+    /// картки); ключ домену <c>psych</c>.
+    /// </summary>
+    public const string PsychCandidate = "psych-candidate";
 }
 
 public sealed class FieldProtectionOptions

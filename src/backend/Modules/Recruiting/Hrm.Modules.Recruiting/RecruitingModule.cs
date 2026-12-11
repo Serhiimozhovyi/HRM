@@ -109,6 +109,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<IFileAccessPolicy, CandidateFileAccessPolicy>();
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
         services.AddScoped<IApplicationDirectory, ApplicationDirectory>();
+        services.AddScoped<IPsychCheckDirectory, PsychCheckDirectory>();
         services.AddScoped<IRecruitingOverview, RecruitingOverview>();
         // Вакансії для знімків HR-метрик (Reports): без окладу.
         services.AddScoped<IVacancyFacts, VacancyFacts>();
