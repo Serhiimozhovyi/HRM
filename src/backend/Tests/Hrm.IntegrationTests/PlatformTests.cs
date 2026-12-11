@@ -140,6 +140,9 @@ public class PlatformTests(HrmFixture fx)
     [Fact]
     public async Task Undeliverable_outbox_message_is_retried_with_backoff_and_then_marked_dead()
     {
+        // Спершу розбираємо чергу попередніх тестів: інакше перший прохід триває довше за першу затримку повтору (20 с), і наше
+        // повідомлення встигає отримати другу спробу в тому самому проході.
+        await fx.Dispatch();
         var id = Guid.CreateVersion7();
         await fx.Exec($"insert into platform.outbox_message (id, type, payload, status, attempts, created_at, next_attempt_at) values ('{id}', 'No.Such.Event, Nowhere', '[]', 'pending', 0, now() - interval '1 year', now())");
 
