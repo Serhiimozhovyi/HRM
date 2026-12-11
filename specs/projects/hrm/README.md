@@ -57,8 +57,8 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0018](adr/0018-lms-port-in-development.md) | Порт ILmsGateway у модулі Development: HRM володіє призначенням, LMS — курсом і проходженням; ручний адаптер — імпорт і експорт записів | accepted |
 | [0019](adr/0019-platform-idempotency-keys.md) | Ідемпотентність POST через `Idempotency-Key`: платформна таблиця й фільтр ендпоінта, відповідь зберігається зашифрованою | proposed |
 | [0020](adr/0020-military-service-feed-for-veterans.md) | Veterans дізнається про мобілізацію й демобілізацію з HR Admin лише вузьким запитом `IMilitaryServiceFeed` для одного споживача, без статусу в подіях | accepted |
-| [0021](adr/0021-compensation-module-payroll-data.md) | Дані оплати праці (бюджет ФОП, нарахування, діапазони, знімки окладів) — новий модуль Compensation (схема `comp`), назовні лише агрегати | accepted |
-| [0022](adr/0022-hr-metrics-monthly-snapshots-in-reports.md) | HR-метрики — модуль Reports над щомісячними знімками в `reports`, заповненими через контракти; без читання чужих схем і грошових сум | accepted |
+| [0021](adr/0021-compensation-module-payroll-data.md) | Дані оплати праці (зараз діапазони й знімки окладів, згодом бюджет ФОП і нарахування) — новий модуль Compensation (схема `comp`), назовні лише агрегати | accepted |
+| [0022](adr/0022-hr-metrics-monthly-snapshots-in-reports.md) | HR-метрики — модуль Reports над щомісячними знімками в `reports`, заповненими через контракти; закриття місяця заморожує лише довідники, датовані факти перераховуються; без читання чужих схем і грошових сум | accepted |
 
 ## Рішення з безпеки (SDR)
 
