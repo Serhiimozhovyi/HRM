@@ -8,6 +8,7 @@
     <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
     <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
     <ProjectReference Include="../../Development/Hrm.Modules.Development.Contracts/Hrm.Modules.Development.Contracts.csproj" />
+    <ProjectReference Include="../../Veterans/Hrm.Modules.Veterans.Contracts/Hrm.Modules.Veterans.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MailKit" />

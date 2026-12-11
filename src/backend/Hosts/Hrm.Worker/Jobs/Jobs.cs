@@ -19,6 +19,7 @@ using Hrm.Modules.Org;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Modules.Veterans.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Idempotency;
 using Hrm.Platform.Messaging;
@@ -432,5 +433,38 @@ public sealed class DevelopmentRetentionJob(IFeatureToggles toggles, IDevelopmen
         if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct)) return;
         var count = await jobs.RunRetention(ct);
         if (count > 0) log.LogInformation("Навчання: ретенція {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 08:00 за Києвом: нагадування про наступні дії за запитами й про зустрічі (лише ідентифікатори й дати). Перевірку тоглів і юридичного висновку робить сам модуль.</summary>
+public sealed class VeteransRemindersJob(IVeteransJobs jobs, ILogger<VeteransRemindersJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 900)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunReminders(ct);
+        if (count > 0) log.LogInformation("Ветеранський напрям: нагадувань {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 05:30 за Києвом: звірка підрозділу й дати завершення служби з Org (картки не закриваються автоматично).</summary>
+public sealed class VeteransSyncJob(IVeteransJobs jobs, ILogger<VeteransSyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 900)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunSync(ct);
+        if (count > 0) log.LogInformation("Ветеранський напрям: оновлено карток {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції.</summary>
+public sealed class VeteransRetentionJob(IVeteransJobs jobs, ILogger<VeteransRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunRetention(ct);
+        if (count > 0) log.LogInformation("Ветеранський напрям: ретенція {Count}", count);
     }
 }

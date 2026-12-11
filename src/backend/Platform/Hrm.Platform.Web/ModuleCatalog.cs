@@ -13,6 +13,7 @@ using Hrm.Modules.Processes;
 using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Settings;
+using Hrm.Modules.Veterans;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
 
@@ -42,6 +43,8 @@ public static class ModuleCatalog
         new OnboardingModule(),
         // Останній: лише читає дані модулів вище, власних міграцій немає.
         new DevelopmentModule(),
+        // Veterans після Development: лише читає Org/Access/Audit; сповіщення йдуть подіями (Notifications → Veterans.Contracts).
+        new VeteransModule(),
         new ManagerCabinetModule()
     ];
 

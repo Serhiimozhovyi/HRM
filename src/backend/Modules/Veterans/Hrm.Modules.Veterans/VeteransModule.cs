@@ -1,0 +1,69 @@
+using Hrm.Modules.Veterans.Application;
+using Hrm.Modules.Veterans.Contracts;
+using Hrm.Modules.Veterans.Endpoints;
+using Hrm.Modules.Veterans.Infrastructure;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
+using Hrm.Platform.Persistence;
+using Hrm.Platform.Work;
+
+namespace Hrm.Modules.Veterans;
+
+/// <summary>
+/// Ветеранський напрям (схема <c>veterans</c>), зріз 1 (PR 1 «Супровід»): картка супроводу з кодом без ПІБ, запити з наступною дією (хто, до коли), історія, передача,
+/// закриття, нотатки, нагадування, вхідні, журнал доступу fail-closed. Ім'я особи відкривається окремою дією із записом у журнал (SDR-0001).
+/// Підказки з військового обліку й AI-моніторинг — окремі PR.
+/// </summary>
+public sealed class VeteransModule : ModuleBase
+{
+    public static readonly FeatureDefinition ModuleFeature = new(
+        VeteransFeatureKeys.Module, "—", "Ветеранський напрям",
+        "Вмикає модуль: ендпоінти /api/v1/veterans, вхідні дії, джоби veterans-*. Вимкнено — ендпоінти повертають 404, вхідних немає, джоби нічого не роблять.");
+
+    public static readonly FeatureDefinition SupportFeature = new(
+        VeteransFeatureKeys.Support, "—", "Персональний супровід ветеранів",
+        "Вмикає реєстр карток, запити з наступною дією, історію й передачу (персональні дані). Поза Local, CI і Testing вмикається лише з висновком юриста: " +
+        "Veterans:PersonalSupport:Approval у перевіреній конфігурації (інакше 409 veterans_support_not_approved). Потребує тоглу veterans. Вимкнено — ендпоінти реєстру 404.");
+
+    public static readonly FeatureDefinition RemindersFeature = new(
+        VeteransFeatureKeys.Reminders, "—", "Нагадування супроводу",
+        "Вмикає джобу нагадувань: у день строку наступної дії й наступного дня, а також за veterans.meeting-reminder-days до зустрічі (повідомлення в застосунку й лист; лише код і номер). " +
+        "Потребує veterans і veterans.support. Вимкнено — нагадувань немає.");
+
+    public override string Name => "Veterans";
+    public override string Schema => "veterans";
+    public override Type DbContextType => typeof(VeteransDbContext);
+
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, SupportFeature, RemindersFeature];
+
+    public override IReadOnlyList<Permission> Permissions =>
+    [
+        new(VeteransPermissionCodes.CaseRead, "Ветерани: список і картка за кодами (без ПІБ), історія справи (кожен перегляд пишеться в журнал доступу)"),
+        new(VeteransPermissionCodes.CaseWrite, "Ветерани: створення й зміна карток, запитів, наступних дій і нотаток; передача своєї картки, закриття, повторне відкриття"),
+        new(VeteransPermissionCodes.CaseReveal, "Ветерани: відкрити ПІБ, підрозділ, посаду й контакти картки (кожне відкриття пишеться в журнал доступу)"),
+        new(VeteransPermissionCodes.CaseAssign, "Ветерани: передача будь-якої картки в області й призначення координатора при створенні")
+    ];
+
+    public override void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddHrmDbContext<VeteransDbContext>(configuration, Schema);
+        services.AddIntegrationEvents(typeof(VeteranNextActionDue).Assembly);
+        services.AddSingleton<VeteransApproval>();
+        services.AddScoped<VeteransGate>();
+        services.AddScoped<IFeatureGuard, VeteransFeatureGuard>();
+        services.AddScoped<VeteranCrypto>();
+        services.AddScoped<VeteransAccess>();
+        services.AddScoped<VeteranCursor>();
+        services.AddScoped<VeteranViews>();
+        services.AddScoped<VeteranHistory>();
+        services.AddScoped<VeteranCaseService>();
+        services.AddScoped<VeteranRequestService>();
+        services.AddScoped<VeteransWorker>();
+        services.AddScoped<IVeteransJobs, VeteransJobs>();
+        services.AddScoped<IVeteranNoticeDirectory, VeteranNoticeDirectory>();
+        services.AddScoped<IPendingActionSource, VeteransActionSource>();
+    }
+
+    public override void MapEndpoints(IEndpointRouteBuilder endpoints) => VeteransEndpoints.Map(endpoints);
+}
