@@ -87,9 +87,13 @@ public class ReportsRules
         var events = typeof(Hrm.Modules.Reports.Contracts.AssemblyMarker).Assembly.GetExportedTypes()
             .Where(t => t.GetCustomAttribute<IntegrationEventAttribute>() is not null).ToList();
         events.Select(t => t.GetCustomAttribute<IntegrationEventAttribute>()!.Name).Order().ToList()
-            .ShouldBe(["reports.snapshot-built", "reports.snapshot-rebuild-requested"]);
+            .ShouldBe(["reports.alert-closed", "reports.alert-opened", "reports.snapshot-built", "reports.snapshot-rebuild-requested"]);
+        // Рядок у подіях — лише код правила алерту (з переліку HrMetricAlertCodes), без назв, імен і сум.
         foreach (var e in events)
-            e.GetProperties().Where(p => p.PropertyType == typeof(string)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();
+            e.GetProperties().Where(p => p.PropertyType == typeof(string) && !(e == typeof(Hrm.Modules.Reports.Contracts.HrMetricAlertOpened) && p.Name == "Code"))
+                .Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();
+        typeof(Hrm.Modules.Reports.Contracts.HrMetricAlertOpened).GetProperties().Select(p => p.Name).Order().ToList()
+            .ShouldBe(["AlertId", "Code", "DepartmentId", "EnterpriseId"]);
     }
 
     [Fact]
@@ -97,18 +101,19 @@ public class ReportsRules
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(e => e.RoutePattern.RawText is { } t && t.StartsWith("/api/v1/reports", StringComparison.Ordinal)).ToList();
-        endpoints.Count.ShouldBe(7);
+        endpoints.Count.ShouldBe(10);
         foreach (var e in endpoints)
         {
             var toggles = e.Metadata.GetOrderedMetadata<Hrm.Platform.Security.RequireFeatureMetadata>().Select(m => m.Key).ToList();
             toggles.ShouldContain("reports", e.DisplayName);
             toggles.ShouldContain("reports.hr-metrics", e.DisplayName);
+            if (e.RoutePattern.RawText!.Contains("/alerts", StringComparison.Ordinal)) toggles.ShouldContain("reports.alerts", e.DisplayName);
             e.Metadata.GetMetadata<Hrm.Platform.Security.RequirePermissionMetadata>().ShouldNotBeNull(e.DisplayName);
         }
     }
 
     /// <summary>Рядкові літерали (<c>ldstr</c>) у тілах методів типу.</summary>
-    private static IEnumerable<string> Literals(Type type)
+    internal static IEnumerable<string> Literals(Type type)
     {
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         foreach (var method in type.GetMethods(all).Cast<MethodBase>().Concat(type.GetConstructors(all)))
@@ -126,7 +131,7 @@ public class ReportsRules
         }
     }
 
-    private static IEnumerable<(string Namespace, string Name)> ReferencedTypeNames(Assembly assembly)
+    internal static IEnumerable<(string Namespace, string Name)> ReferencedTypeNames(Assembly assembly)
     {
         using var stream = File.OpenRead(assembly.Location);
         using var pe = new System.Reflection.PortableExecutable.PEReader(stream);

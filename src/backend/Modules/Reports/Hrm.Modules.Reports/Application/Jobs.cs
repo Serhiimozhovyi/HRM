@@ -20,9 +20,11 @@ internal static class ReportsGate
 
 /// <summary>Нічні джоби Reports: знімок (з тоглами) і ретенція (завжди: старі дані не мають жити довше строку і з вимкненим модулем).</summary>
 internal sealed class ReportsJobs(
-    ReportsDbContext db, SnapshotBuilder builder, SnapshotWriter writer, ReportsSettings settings, IFeatureToggles toggles, TimeProvider time,
+    ReportsDbContext db, SnapshotBuilder builder, SnapshotWriter writer, ReportsSettings settings, AlertEvaluator alerts, IFeatureToggles toggles, TimeProvider time,
     ILogger<ReportsJobs> log) : IReportsJobs
 {
+    public Task<int> RunAlerts(CancellationToken ct = default) => alerts.Run(ct);
+
     public async Task<int> RunSnapshot(CancellationToken ct = default)
     {
         // Завислі ручні перебудови закриваються й з вимкненим модулем: рядок building не має висіти вічно.
@@ -52,8 +54,18 @@ internal sealed class ReportsJobs(
             await db.SaveChangesAsync(ct);
         }
         var removed = stale.Count;
-        if (months + removed > 0) log.LogInformation("HR-метрики: ретенція — місяців {Months}, рядків журналу побудов {Runs}", months, removed);
-        return months + removed;
+
+        // Закриті алерти — 1095 днів від закриття (через EF: видалення аудитується).
+        var alertEdge = time.GetUtcNow().AddDays(-ReportsSettingKeys.ClosedAlertRetentionDays);
+        var oldAlerts = await db.Alerts.Where(a => a.Status == AlertStatuses.Closed && a.ClosedAt < alertEdge).ToListAsync(ct);
+        foreach (var chunk in oldAlerts.Chunk(500))
+        {
+            db.Alerts.RemoveRange(chunk);
+            await db.SaveChangesAsync(ct);
+        }
+        if (months + removed + oldAlerts.Count > 0)
+            log.LogInformation("HR-метрики: ретенція — місяців {Months}, рядків журналу побудов {Runs}, закритих алертів {Alerts}", months, removed, oldAlerts.Count);
+        return months + removed + oldAlerts.Count;
     }
 }
 

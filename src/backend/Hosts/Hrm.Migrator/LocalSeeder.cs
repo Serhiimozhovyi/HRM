@@ -1,6 +1,7 @@
 using Hrm.Modules.Access.Domain;
 using Hrm.Modules.AiTasks.Domain;
 using Hrm.Modules.AiTasks.Infrastructure;
+using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Files;
 using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Modules.HrAdmin.Domain;
@@ -67,7 +68,9 @@ internal static class LocalSeeder
         new(LearningAdminSubject, "Навчання Тестовий", [("learning_admin", ScopeKind.All)]),
         // Ветеранський напрям (SDR-0001): вигадані координатор (піддерево зразка) і відповідальний (область «все»); hr_admin, hrbp і керівники карток не бачать.
         new(VeteranCoordinatorSubject, "Координатор ветеранів Тестовий", [("veteran_coordinator", ScopeKind.Subtree)]),
-        new(VeteranLeadSubject, "Відповідальний за ветеранів Тестовий", [("veteran_lead", ScopeKind.All)])
+        new(VeteranLeadSubject, "Відповідальний за ветеранів Тестовий", [("veteran_lead", ScopeKind.All)]),
+        // Компенсації (ADR-0021): вигадана C&B з областю «все» — діапазони, статистика окладів, список нижче діапазону, алерт окладів.
+        new(CnbSubject, "C&B Тестова", [("cnb", ScopeKind.All)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
@@ -81,6 +84,7 @@ internal static class LocalSeeder
     private const string LearningAdminSubject = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     private const string VeteranCoordinatorSubject = "10101010-1010-4010-8010-101010101010";
     private const string VeteranLeadSubject = "20202020-2020-4020-8020-202020202020";
+    private const string CnbSubject = "30303030-3030-4030-8030-303030303030";
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -109,14 +113,31 @@ internal static class LocalSeeder
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
+        await SeedCompensation(sp, ct);
         await SeedReports(sp, ct);
     }
 
     /// <summary>
     /// Local: знімки HR-метрик одразу після сідів — перший прохід будує бекфіл (reports.backfill-months, позначки наближеності) і відкриті місяці.
-    /// Повторний запуск лише перераховує датовані факти (без запису незмінених місяців).
+    /// Повторний запуск лише перераховує датовані факти (без запису незмінених місяців). Далі — оцінка алертів (тогл reports.alerts).
     /// </summary>
-    private static async Task SeedReports(IServiceProvider sp, CancellationToken ct) => await sp.GetRequiredService<IReportsJobs>().RunSnapshot(ct);
+    private static async Task SeedReports(IServiceProvider sp, CancellationToken ct)
+    {
+        var jobs = sp.GetRequiredService<IReportsJobs>();
+        await jobs.RunSnapshot(ct);
+        await jobs.RunAlerts(ct);
+    }
+
+    /// <summary>
+    /// Local: вигадані зарплатні діапазони із заглушки (<c>Compensation:Adapter=stub</c>, один раз) і знімок окладів поточного й попереднього місяців.
+    /// Ідемпотентно: повторний запуск не міняє діапазонів і лише перебудовує відкриті місяці знімка.
+    /// </summary>
+    private static async Task SeedCompensation(IServiceProvider sp, CancellationToken ct)
+    {
+        var jobs = sp.GetRequiredService<ICompensationJobs>();
+        await jobs.LoadStubRanges(ct);
+        await jobs.RunSalarySnapshot(ct);
+    }
 
     /// <summary>
     /// Local: заглушка військового обліку створює вигадані записи для осіб зразка (один раз), далі запускаються нічна перевірка даних і фази строків,

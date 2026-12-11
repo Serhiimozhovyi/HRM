@@ -55,6 +55,8 @@ public sealed class OrgModule : ModuleBase
         services.AddScoped<MetricFacts>();
         services.AddScoped<IMetricFacts>(sp => sp.GetRequiredService<MetricFacts>());
         services.AddScoped<IAbsenceFacts>(sp => sp.GetRequiredService<MetricFacts>());
+        // Оклади для знімка Compensation (ADR-0021): контракт дозволено лише Compensation (архітектурний тест).
+        services.AddScoped<Contracts.Salary.ISalaryFacts, SalaryFacts>();
         services.AddScoped<AbsenceBatchApplier>();
         services.AddScoped<IAbsenceJobs, AbsenceJobs>();
         // Заглушка реєструється лише за конфігурацією stub, а AbsenceAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.

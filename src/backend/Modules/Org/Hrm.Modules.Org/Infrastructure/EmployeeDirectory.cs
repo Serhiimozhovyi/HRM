@@ -97,6 +97,29 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
             .Select(p => new PersonRef(p.ExtRef, p.Id)).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<OrgExtRef>> FindByExtRef(string source, string kind, IReadOnlyCollection<string> extRefs, CancellationToken ct = default)
+    {
+        var refs = extRefs.Where(r => r.Length > 0).Distinct().ToList();
+        if (refs.Count == 0) return [];
+        return kind switch
+        {
+            OrgRefKinds.Position => await db.Positions.AsNoTracking().Where(p => p.Source == source && refs.Contains(p.ExtRef))
+                .Select(p => new OrgExtRef(p.ExtRef, p.Id)).ToListAsync(ct),
+            OrgRefKinds.Enterprise => await db.Enterprises.AsNoTracking().Where(e => e.Source == source && refs.Contains(e.ExtRef))
+                .Select(e => new OrgExtRef(e.ExtRef, e.Id)).ToListAsync(ct),
+            _ => []
+        };
+    }
+
+    public async Task<IReadOnlyList<OrgExtRef>> ListExtRefs(string source, string kind, CancellationToken ct = default) => kind switch
+    {
+        OrgRefKinds.Position => await db.Positions.AsNoTracking().Where(p => p.Source == source).OrderBy(p => p.ExtRef)
+            .Select(p => new OrgExtRef(p.ExtRef, p.Id)).ToListAsync(ct),
+        OrgRefKinds.Enterprise => await db.Enterprises.AsNoTracking().Where(e => e.Source == source).OrderBy(e => e.ExtRef)
+            .Select(e => new OrgExtRef(e.ExtRef, e.Id)).ToListAsync(ct),
+        _ => []
+    };
+
     public async Task<IReadOnlyList<PersonEmailRef>> FindPersonsByEmail(IReadOnlyCollection<string> emails, CancellationToken ct = default)
     {
         var keys = emails.Select(e => e.Trim().ToLowerInvariant()).Where(e => e.Length > 0).Distinct().ToList();

@@ -31,6 +31,7 @@ internal sealed class UserNotifications(NotificationsDbContext db, IAccessDirect
             throw new ArgumentException($"Шаблон {templateCode} приймає лише змінні {string.Join(", ", CareTemplateCodes.AllowedModelKeys)}.", nameof(model));
         MilitaryTemplateCodes.EnsureModel(templateCode, model.Keys);
         VeteranTemplateCodes.EnsureModel(templateCode, model.Keys);
+        ReportsTemplateCodes.EnsureModel(templateCode, model.Keys);
         if (userIds.Count == 0) return 0;
 
         var templates = await db.Templates.AsNoTracking().Where(t => t.Code == templateCode).ToListAsync(ct);

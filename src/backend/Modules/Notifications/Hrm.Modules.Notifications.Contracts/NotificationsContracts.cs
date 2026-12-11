@@ -144,6 +144,34 @@ public static class VeteranTemplateCodes
 }
 
 /// <summary>
+/// Шаблони алертів HR-метрик (Reports, PR 2; лише в застосунку): по одному на правило. Модель — білий список без ПІБ і сум: назви підприємства й підрозділу,
+/// код функції, числа (відсотки чи кількість), місяць, посилання.
+/// </summary>
+public static class ReportsTemplateCodes
+{
+    public const string Prefix = "reports.";
+    public const string StaffingCritical = "reports.alert-staffing-critical";
+    public const string EarlyTurnover = "reports.alert-early-turnover";
+    public const string TurnoverAboveAverage = "reports.alert-turnover-above-avg";
+    public const string BelowSalaryRange = "reports.alert-below-salary-range";
+
+    public static readonly IReadOnlyList<string> All = [StaffingCritical, EarlyTurnover, TurnoverAboveAverage, BelowSalaryRange];
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys =
+        ["title", "department", "enterprise", "function", "value", "threshold", "month", "count", "link"];
+
+    /// <summary>Шаблон за кодом правила алерту (<c>staffing-critical</c> → <c>reports.alert-staffing-critical</c>).</summary>
+    public static string ForAlert(string alertCode) => $"{Prefix}alert-{alertCode}";
+
+    /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон алертів отримав змінну поза білим списком.</summary>
+    public static void EnsureModel(string templateCode, IEnumerable<string> keys)
+    {
+        if (templateCode.StartsWith(Prefix, StringComparison.Ordinal) && keys.Any(k => !AllowedModelKeys.Contains(k)))
+            throw new ArgumentException($"Шаблон {templateCode} приймає лише змінні {string.Join(", ", AllowedModelKeys)}.", nameof(keys));
+    }
+}
+
+/// <summary>
 /// Сповіщення користувачів за кодом шаблону (в застосунку й email): «сигнал без змісту» для модулів, які не можуть передавати
 /// зміст (Psychology). Модель — прості рядки; для шаблонів <c>care.*</c> дозволені лише <see cref="CareTemplateCodes.AllowedModelKeys"/>
 /// (інакше <see cref="ArgumentException"/>). Дедуплікація за (користувач, <c>dedupeKey</c>): повторний виклик нічого не додає, тож

@@ -925,3 +925,110 @@ subject_key) where status <> 'closed'`.
   будують місяці 2018–2019 років, шукають свої рядки журналу за часом запуску й прибирають ці місяці.
 - **Відхилення від рев'ю.** `hr_metric_filter_not_allowed` лишається 400, як в усьому API метрик і в розділі
   «Приховування», а не 422.
+
+## Відхилення в реалізації PR 2
+
+Реалізація PR 2 «Оклади й алерти» (2026-12-11). Що зроблено інакше, ніж описано вище, і чому.
+
+**Compensation.**
+
+- **`importSalaryRanges` без `Idempotency-Key`.** Ендпоінт приймає multipart, а ADR-0019 (архітектурний тест
+  `IdempotencyRules`) забороняє ключ на файлових ендпоінтах. Повтор безпечний: імпорт — повна заміна чинних діапазонів
+  джерела, є `dryRun`. Тест `CompensationRules` перевіряє, що ключа немає саме тут.
+- **Замінені діапазони не видаляються.** `salary_range` має `replaced_at` і `replaced_by_import_id`; унікальність
+  діє лише для чинних — частковий індекс `ux_salary_range_active` на `(source, coalesce(position_id::text, grade),
+  coalesce(enterprise_id::text, ''), valid_from) where replaced_at is null` (сирий SQL у міграції `Initial`). Замінені
+  стираються ретенцією через `comp.salary-retention-months` (60) від заміни, `import_run` — через 365 днів.
+- **`salary_month.closed`.** Нова колонка: ознака, що місяць заморожено в день `platform.analytics-month-close-day`.
+  Закритий місяць не перебудовується, `range_min` і `below_range` перераховуються для всіх місяців.
+- **Діапазони за грейдом зберігаються, але не порівнюються.** В Org немає грейду посади чи працівника, тому
+  `below_range` рахується лише за діапазонами посади: спершу діапазон підприємства, потім загальний (Q-173).
+- **Параметр `source`** — код джерела Org, у якому шукаються `position_ext_ref` і `enterprise_ext_ref` (за
+  замовчуванням `Compensation:Source`, `file:org`). Формат `^[a-z0-9][a-z0-9:_-]{0,63}$`, інакше 400
+  `comp_import_bad_source`. Помилки рядка — коди `missing_key`, `position_and_grade`, `bad_date`, `bad_amount`,
+  `range_order`, `position_not_found`, `enterprise_not_found`, `enterprise_out_of_scope`, `duplicate`, `too_long` (без
+  сум).
+- **Пробний запуск пише рядок `import_run`** з `dry_run = true`. Відповідь 409 `confirmation_required` (заміна прибирає
+  більше `comp.delete-max-percent` чинних ключів) нічого не пише; розширення відповіді — `lost`, `existing`,
+  `maxPercent`.
+- **`comp.import` з областю «підприємство»** замінює лише діапазони своїх підприємств. Рядки без підприємства чи з
+  чужим — помилка `enterprise_out_of_scope`. Область підрозділу — 403.
+- **Статистика.** `asOf` у майбутньому чи не `YYYY-MM`, неправильний `cut` чи пара фільтрів — 400
+  `comp_salary_stats_invalid`; підприємство поза областю — 404 `comp_enterprise_not_found`. Рядок журналу доступу —
+  сутність `comp_aggregate` з id підприємства (для `cut=enterprise` — по рядку на кожне показане підприємство), дія
+  `view`; у `details` — розріз, місяць, фільтр і кількість клітинок. Округлення робить SQL, `SalaryStatsRules`
+  повторює його для юніт-тестів.
+- **Нижче діапазону** читає останній збережений місяць знімка (поле `month` у відповіді). Підрозділ поза областю — 404
+  `comp_department_not_found`. Журнал доступу — `comp_below_range`, дія `list`, по рядку на кожні показані відносини
+  (для порожньої сторінки — один рядок з `Guid.Empty`), до читання ПІБ.
+- **Нові контракти Org:** `ISalaryFacts.List(asOf, afterEmploymentId, take)` (keyset, до 5000), а також
+  `IEmployeeDirectory.FindByExtRef` і `ListExtRefs` (посади й підприємства джерела) для імпорту й заглушки.
+- **`IAccessDirectory.FindUsersByPermissionForEnterprise`** має реалізацію за замовчуванням в інтерфейсі (область «все»)
+  для інших реалізацій; `AccessDirectory` реалізує повне правило TDD.
+- **Суми в DTO** (`SalaryRangeDto`, `SalaryStatsCellDto`, `BelowSalaryRangeRowDto`, `SalaryRangeRow`) позначено
+  `[Sensitive]`, `ToString()` записів їх не друкує.
+
+**Алерти.**
+
+- **Адресатів рахує Notifications.** `IMetricAlertDirectory.Get` віддає дозвіл адресатів (`reports.alert.read` чи
+  `reports.alert.pay`), підприємство й підрозділ. Notifications викликає `FindUsersByPermissionForEnterprise` (алерт
+  підприємства) чи `FindUsersByPermission` (алерт підрозділу). Reports для алертів Access не викликає.
+- **Коли оцінюються правила.** Нічна джоба `reports-snapshot` після знімка викликає `IReportsJobs.RunAlerts`: подія
+  `reports.snapshot-built` буває лише за змін знімка, а оклади нижче діапазону (04:10) змінюються й без неї. Обробник
+  `reports.snapshot-built` теж оцінює правила, якщо перебудовано поточний місяць. Оцінка йде в одній транзакції під
+  `pg_advisory_xact_lock`.
+- **Тогли.** `reports.alerts` вимкнено — правила не оцінюються, наявні алерти не закриваються. `comp` чи `comp.salary`
+  вимкнено — правило `below-salary-range` вважається вимкненим: відкриті алерти закриваються з `rule_disabled`.
+- **Числа.** `value` і `threshold` — відсотки з одним знаком або кількість окладів (поріг 0). Для `turnover-above-avg`
+  `threshold` = плинність підприємства + `reports.alert.turnover-delta-pp`. Плинність r12 рахується за місяцями
+  знімка з (поточний − 11) по поточний; підрозділи — глибини `reports.alert.department-depth` з піддеревом, як розріз
+  `department`. `early-turnover` — те саме вікно когорти, що й метрика `early_turnover` поточного місяця.
+- **`details`** — JSON з білого списку ключів (`function`, `cohort`, `avgHeadcount`, `enterpriseRate`, `plannedRate`).
+- **Назва функції.** В Org функція — лише код, тому повідомлення й API показують код функції (Q-174).
+- **Вхідні** показують лише алерти зі статусом `open`; «узято до відома» прибирає дію.
+- **Повідомлення** — лише в застосунку, шаблони `reports.alert-<код правила>` (міграція Notifications
+  `ReportsAlertTemplates`); email немає (Q-175). Закриття видаляє лише непрочитані повідомлення.
+- **`metric_alert` аудитується** (`ShouldAudit`): «узято до відома» й закриття видно в журналі змін. Закриті алерти
+  стираються `reports-retention` через 1095 днів від закриття.
+- **Подія `reports.alert-opened`** несе рядок `Code` (код правила). Архітектурний тест подій Reports дозволяє лише його.
+
+**Local.** Сід вмикає тогли `reports.alerts`, `comp`, `comp.salary`, завантажує діапазони заглушки
+(`Compensation:Adapter=stub`, джерело `file:org`), будує знімок окладів і оцінює алерти. Додано вигадану користувачку
+«C&B Тестова» (`cnb`, область «все», realm `hrm-local`). `reports.critical-functions` у Local порожній: у зразку
+оргструктури немає функцій посад, тож `staffing-critical` вимкнено.
+
+**Не зроблено в PR 2.** Тест продуктивності знімка окладів і статистики; email і нагадування про прострочені алерти.
+
+## Зміни API для фронтенду (PR 2)
+
+- **Compensation** — група `/api/v1/compensation`, тогли `comp` і `comp.salary` (вимкнено → 404), `Cache-Control:
+  no-store`:
+  - `importSalaryRanges` (multipart, поле `file`, `.xlsx` з аркушем `ranges` чи `.json`-масив; `source`, `dryRun`,
+    `confirmDeletes`) → `SalaryRangeImportReportDto {importId, source, adapter, dryRun, inserted, replaced, rejected,
+    lost, errors[] {row, extRef, code}}`. Коди: `comp_import_bad_file`, `comp_import_bad_source` (400), 403,
+    `confirmation_required` (409, розширення `lost`, `existing`, `maxPercent`).
+  - `listSalaryRangeImports` → `SalaryRangeImportRunPage {items, nextCursor}`, `SalaryRangeImportRunDto {id, adapter,
+    source, startedAt, finishedAt, byUserId, dryRun, inserted, replaced, rejected, errors}`.
+  - `getSalaryRangeImportTemplate` → файл `.xlsx`.
+  - `listSalaryRanges` (`positionId`, `cursor`, `limit`) → `SalaryRangePage`, `SalaryRangeDto {id, source, positionId,
+    positionName, grade, enterpriseId, enterpriseName, validFrom, min, mid, max}`.
+  - `getSalaryStats` → `SalaryStatsResult {month, cut, enterpriseId, positionId, minGroup, cells[]}`,
+    `SalaryStatsCellDto {key, label, suppressed, n, mean, median, min, max, belowRange}` (прихована клітинка — усі
+    числа `null`). Коди: `comp_salary_stats_invalid` (400), `comp_enterprise_not_found` (404),
+    `access_log_unavailable` (503).
+  - `listBelowSalaryRange` (`departmentId`, `positionId`, `cursor`, `limit`) → `BelowSalaryRangePage {month, items,
+    nextCursor}`, `BelowSalaryRangeRowDto {employmentId, personId, fullName, positionId, positionName, departmentId,
+    departmentName, salary, rangeMin, difference}`. Коди: `comp_department_not_found` (404), `access_log_unavailable`
+    (503).
+- **Алерти** — `/api/v1/reports/hr-metrics/alerts`, ще й тогл `reports.alerts`:
+  - `listHrMetricAlerts` (`status`: `active` за замовчуванням, `open`, `acknowledged`, `closed`, `all`; `code`,
+    `enterpriseId`, `departmentId`, `cursor`, `limit`) → `HrMetricAlertPage {items, nextCursor}`. Коди:
+    `hr_alert_filter_invalid` (400), `hr_metric_department_not_found` (404).
+  - `getHrMetricAlert` → `HrMetricAlertDto {id, code, title, subject {kind, id, label, enterpriseId, enterpriseLabel},
+    function, month, value, threshold, status, closedReason, firstSeenOn, lastSeenOn, acknowledgedAt, closedAt,
+    canAcknowledge, link, version}`; невидимий — 404 `hr_alert_not_found`.
+  - `acknowledgeHrMetricAlert` (тіло `HrMetricAlertAcknowledgeRequest {version?}`) → `HrMetricAlertDto`. Повтор — та
+    сама відповідь. Коди: `hr_alert_not_found` (404), 403, `hr_alert_closed` (409), `hr_alert_version_conflict` (409,
+    розширення `version`, `alertStatus`).
+- Вхідні (`getManagerInbox`): нове джерело `Reports`, вид `reports.alert`, ключ `reports.alert:{id}`, посилання
+  `/reports/hr-metrics/alerts/{id}`, строк — `firstSeenOn + reports.alert.fix-days`.

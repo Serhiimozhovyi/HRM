@@ -9,6 +9,8 @@
     <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
     <ProjectReference Include="../../Development/Hrm.Modules.Development.Contracts/Hrm.Modules.Development.Contracts.csproj" />
     <ProjectReference Include="../../Veterans/Hrm.Modules.Veterans.Contracts/Hrm.Modules.Veterans.Contracts.csproj" />
+    <!-- Алерти HR-метрик (PR 2): події reports.alert-*, тексти й дозвіл адресатів — з IMetricAlertDirectory. -->
+    <ProjectReference Include="../../Reports/Hrm.Modules.Reports.Contracts/Hrm.Modules.Reports.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MailKit" />

@@ -310,6 +310,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "30303030-3030-4030-8030-303030303030",
+      "username": "cnb",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "C&B",
+      "lastName": "Тестова",
+      "email": "cnb@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "cnb-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

@@ -26,6 +26,27 @@ public static class ReportsSettingKeys
     public const string MaxCells = "reports.max-cells";
     public const int DefaultMaxCells = 300;
 
+    // Алерти (PR 2).
+    public const string CriticalFunctions = "reports.critical-functions";
+    public const string AlertStaffingMinPct = "reports.alert.staffing-min-pct";
+    public const int DefaultAlertStaffingMinPct = 85;
+    public const string AlertStaffingMinRate = "reports.alert.staffing-min-rate";
+    public const int DefaultAlertStaffingMinRate = 5;
+    public const string AlertEarlyTurnoverPct = "reports.alert.early-turnover-pct";
+    public const int DefaultAlertEarlyTurnoverPct = 5;
+    public const string AlertTurnoverDeltaPp = "reports.alert.turnover-delta-pp";
+    public const int DefaultAlertTurnoverDeltaPp = 5;
+    public const string AlertTurnoverMinHeadcount = "reports.alert.turnover-min-headcount";
+    public const int DefaultAlertTurnoverMinHeadcount = 10;
+    public const string AlertDepartmentDepth = "reports.alert.department-depth";
+    public const int DefaultAlertDepartmentDepth = 2;
+    public const string AlertDisabled = "reports.alert.disabled";
+    public const string AlertFixDays = "reports.alert.fix-days";
+    public const int DefaultAlertFixDays = 14;
+
+    /// <summary>Закриті алерти зберігаються 1095 днів.</summary>
+    public const int ClosedAlertRetentionDays = 1095;
+
     /// <summary>Журнал побудов зберігається 365 днів (крім останнього рядка кожного місяця — стану місяця).</summary>
     public const int RunRetentionDays = 365;
 }
@@ -34,8 +55,29 @@ public sealed record ReportsConfig(
     int MinGroup, int CloseDay, int BackfillMonths, int RetentionMonths, int EarlyLeaveDays, int LongAbsenceDays, ExitKindMaps Maps,
     IReadOnlyList<int> SensitiveDepths, int MaxCells);
 
+/// <summary>Налаштування алертів: порожні критичні функції вимикають <c>staffing-critical</c> (Q-161).</summary>
+public sealed record AlertConfig(
+    AlertThresholds Thresholds, IReadOnlySet<string> CriticalFunctions, int DepartmentDepth, IReadOnlySet<string> Disabled, int FixDays);
+
 internal sealed class ReportsSettings(ISettings settings, ILogger<ReportsSettings> log)
 {
+    public async Task<AlertConfig> ReadAlerts(CancellationToken ct)
+    {
+        var minGroup = await AnalyticsSettings.ReadMinGroup(settings, ct);
+        var thresholds = new AlertThresholds(
+            await Int(ReportsSettingKeys.AlertStaffingMinPct, ReportsSettingKeys.DefaultAlertStaffingMinPct, 1, 100, ct),
+            await Int(ReportsSettingKeys.AlertStaffingMinRate, ReportsSettingKeys.DefaultAlertStaffingMinRate, 0, 100000, ct),
+            await Int(ReportsSettingKeys.AlertEarlyTurnoverPct, ReportsSettingKeys.DefaultAlertEarlyTurnoverPct, 0, 100, ct),
+            await Int(ReportsSettingKeys.AlertTurnoverDeltaPp, ReportsSettingKeys.DefaultAlertTurnoverDeltaPp, 0, 1000, ct),
+            await Int(ReportsSettingKeys.AlertTurnoverMinHeadcount, ReportsSettingKeys.DefaultAlertTurnoverMinHeadcount, 1, 100000, ct),
+            minGroup);
+        return new AlertConfig(thresholds,
+            AlertRules.ParseFunctions(await settings.Get(ReportsSettingKeys.CriticalFunctions, "", ct)),
+            await Int(ReportsSettingKeys.AlertDepartmentDepth, ReportsSettingKeys.DefaultAlertDepartmentDepth, 1, 20, ct),
+            AlertRules.ParseDisabled(await settings.Get(ReportsSettingKeys.AlertDisabled, "", ct)),
+            await Int(ReportsSettingKeys.AlertFixDays, ReportsSettingKeys.DefaultAlertFixDays, 1, 365, ct));
+    }
+
     public async Task<ReportsConfig> Read(CancellationToken ct)
     {
         var categoryMap = await settings.Get(ReportsSettingKeys.ExitCategoryMap, ExitKindMaps.DefaultCategoryMap, ct);

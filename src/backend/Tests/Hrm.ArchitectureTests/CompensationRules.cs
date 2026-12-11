@@ -1,0 +1,127 @@
+using System.Reflection;
+using Hrm.Modules.Compensation;
+using Hrm.Modules.Compensation.Application;
+using Hrm.Modules.Compensation.Domain;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Idempotency;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+
+namespace Hrm.ArchitectureTests;
+
+/// <summary>Правила модуля Compensation (ADR-0021, TDD hr-metrics-payroll, PR 2).</summary>
+public class CompensationRules
+{
+    private static Assembly Compensation => typeof(CompensationModule).Assembly;
+
+    [Fact]
+    public void Salary_facts_of_org_are_used_only_by_compensation()
+    {
+        var contract = typeof(Hrm.Modules.Org.Contracts.Salary.ISalaryFacts);
+        foreach (var module in Modules.All.Where(m => m.Name is not ("Org" or "Compensation")))
+            foreach (var assembly in new[] { module.Implementation, module.Contracts })
+                ReportsRules.ReferencedTypeNames(assembly).Where(t => t.Namespace == contract.Namespace)
+                    .ShouldBeEmpty($"ISalaryFacts бере лише Compensation, а не {module.Name}");
+        ReportsRules.ReferencedTypeNames(Compensation).Select(t => t.Name).ShouldContain(contract.Name);
+    }
+
+    [Fact]
+    public void Compensation_knows_only_org_and_audit()
+    {
+        var edges = Compensation.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal)).Order().ToList();
+        edges.ShouldBe(["Hrm.Modules.Audit.Contracts", "Hrm.Modules.Compensation.Contracts", "Hrm.Modules.Org.Contracts"]);
+        foreach (var module in Modules.All.Where(m => m.Name is not ("Compensation" or "Reports")))
+            module.Implementation.GetReferencedAssemblies().Select(a => a.Name!).ShouldNotContain("Hrm.Modules.Compensation.Contracts", module.Name);
+    }
+
+    [Fact]
+    public void Reports_sees_compensation_only_through_signals_without_sums()
+    {
+        var contracts = typeof(Hrm.Modules.Compensation.Contracts.AssemblyMarker).Assembly;
+        var used = ReportsRules.ReferencedTypeNames(typeof(Hrm.Modules.Reports.ReportsModule).Assembly)
+            .Where(t => t.Namespace == "Hrm.Modules.Compensation.Contracts").Select(t => t.Name).Distinct().Order().ToList();
+        // Ключі тоглів — константи (вбудовуються компілятором), тож у посиланнях їх може не бути.
+        used.ShouldBeSubsetOf(["BelowRangeCount", "CompensationFeatureKeys", "ICompensationSignals"]);
+        used.ShouldContain("ICompensationSignals");
+        // Контракти Compensation без сум: лише id, лічильники й коди.
+        foreach (var type in contracts.GetExportedTypes())
+            type.GetProperties().Where(p => p.PropertyType == typeof(decimal) || p.PropertyType == typeof(decimal?)).Select(p => $"{type.Name}.{p.Name}").ShouldBeEmpty();
+        typeof(Hrm.Modules.Compensation.Contracts.BelowRangeCount).GetProperties().Select(p => p.Name).Order().ToList()
+            .ShouldBe(["Count", "DepartmentId", "EnterpriseId"]);
+    }
+
+    [Fact]
+    public void Salary_amounts_are_sensitive_everywhere_and_never_printed()
+    {
+        var amounts = new (Type Type, string[] Properties)[]
+        {
+            (typeof(SalaryRange), ["Min", "Mid", "Max"]),
+            (typeof(SalaryMonth), ["SalaryFullRate", "RangeMin"]),
+            (typeof(SalaryRangeRow), ["Min", "Mid", "Max"]),
+            (typeof(SalaryRangeDto), ["Min", "Mid", "Max"]),
+            (typeof(SalaryStatsCellDto), ["Mean", "Median", "Min", "Max"]),
+            (typeof(BelowSalaryRangeRowDto), ["FullName", "Salary", "RangeMin", "Difference"])
+        };
+        foreach (var (type, properties) in amounts)
+            foreach (var name in properties)
+                type.GetProperty(name)!.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull($"{type.Name}.{name}");
+        // Решта decimal-полів модуля — частка ставки (fte), не сума.
+        foreach (var type in Compensation.GetTypes().Where(t => t.Namespace?.StartsWith("Hrm.Modules.Compensation", StringComparison.Ordinal) == true))
+            foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                         .Where(p => (p.PropertyType == typeof(decimal) || p.PropertyType == typeof(decimal?)) && p.Name != "Fte"))
+                p.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull($"{type.Name}.{p.Name}: сума без [Sensitive]");
+        new BelowSalaryRangeRowDto(Guid.Empty, Guid.Empty, "Вигаданий Тест", Guid.Empty, "Посада", Guid.Empty, "Відділ", 12345.67m, 15000m, 2654.33m)
+            .ToString().ShouldNotContain("12345");
+        new SalaryRangeRow(1, "P-1", null, null, new DateOnly(2026, 1, 1), 11111m, null, 22222m).ToString().ShouldNotContain("11111");
+    }
+
+    [Fact]
+    public void Raw_delete_and_copy_sql_live_only_in_the_bulk_writer()
+    {
+        var writer = typeof(Hrm.Modules.Compensation.Infrastructure.CompensationDbContext).Assembly
+            .GetType("Hrm.Modules.Compensation.Infrastructure.CompBulkWriter", throwOnError: true)!;
+        foreach (var type in Compensation.GetTypes())
+        {
+            var top = type;
+            while (top.DeclaringType is not null) top = top.DeclaringType;
+            if (top == writer) continue;
+            foreach (var s in ReportsRules.Literals(type))
+            {
+                var text = s.TrimStart().ToLowerInvariant();
+                (text.StartsWith("delete ", StringComparison.Ordinal) || text.StartsWith("copy ", StringComparison.Ordinal) || text.Contains(" delete from ")
+                 || text.StartsWith("update ", StringComparison.Ordinal))
+                    .ShouldBeFalse($"{type.FullName}: сирий delete/update/COPY поза CompBulkWriter");
+            }
+        }
+    }
+
+    [Fact]
+    public void Every_compensation_endpoint_requires_both_toggles_a_permission_and_the_import_is_a_file_without_idempotency()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText is { } t && t.StartsWith("/api/v1/compensation", StringComparison.Ordinal)).ToList();
+        endpoints.Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList()
+            .ShouldBe(["getSalaryRangeImportTemplate", "getSalaryStats", "importSalaryRanges", "listBelowSalaryRange", "listSalaryRangeImports", "listSalaryRanges"]);
+        foreach (var e in endpoints)
+        {
+            var toggles = e.Metadata.GetOrderedMetadata<Hrm.Platform.Security.RequireFeatureMetadata>().Select(m => m.Key).ToList();
+            toggles.ShouldContain("comp", e.DisplayName);
+            toggles.ShouldContain("comp.salary", e.DisplayName);
+            e.Metadata.GetMetadata<Hrm.Platform.Security.RequirePermissionMetadata>()!.Permission.ShouldStartWith("comp.", Case.Sensitive, e.DisplayName);
+        }
+        // Імпорт — multipart: Idempotency-Key на файлових ендпоінтах заборонено (ADR-0019); повтор безпечний — повна заміна джерела, dryRun.
+        var import = endpoints.Single(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName == "importSalaryRanges");
+        import.Metadata.GetMetadata<IAcceptsMetadata>()!.ContentTypes.ShouldContain("multipart/form-data");
+        import.Metadata.GetMetadata<IdempotencyMetadata>().ShouldBeNull();
+    }
+
+    [Fact]
+    public void Compensation_has_no_ai_or_psychology_types()
+    {
+        Compensation.GetReferencedAssemblies().Select(a => a.Name!).ShouldNotContain(n => n.Contains("AiTasks") || n.Contains("Psychology") || n.Contains("Notifications"));
+    }
+}

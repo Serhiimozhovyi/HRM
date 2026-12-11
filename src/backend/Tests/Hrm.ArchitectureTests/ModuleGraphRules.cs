@@ -20,7 +20,8 @@ public class ModuleGraphRules
         ["Org"] = [],
         ["Files"] = ["Audit"],
         // Notifications → HrAdmin: підписка на події запитів керівника до HR й IHrRequestNoticeDirectory.
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans"],
+        // Notifications → Reports (PR 2 HR-метрик): події reports.alert-* і IMetricAlertDirectory (тексти без ПІБ і сум, дозвіл адресатів).
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
@@ -53,7 +54,11 @@ public class ModuleGraphRules
         ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"],
         // Reports (ADR-0022, TDD hr-metrics-payroll): факти лише через Contracts — IMetricFacts/IAbsenceFacts (Org), IExitFacts (Onboarding),
         // IVacancyFacts (Recruiting), IMilitaryAggregates (HR Admin), журнал доступу (Audit); Access — адресати алертів (PR 2).
-        ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin"]
+        // → Compensation (PR 2): лише ICompensationSignals (лічильники окладів нижче діапазону, без сум) — Compensation_is_seen_by_reports_only_through_signals.
+        ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin", "Compensation"],
+        // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу). Без AiTasks:
+        // оклади не йдуть агентам. Сповіщень немає; на нього посилається лише Reports (сигнали).
+        ["Compensation"] = ["Org", "Audit"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>
@@ -197,7 +202,7 @@ public class ModuleGraphRules
         psychology.GetTypes().Where(t => typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t)).ShouldBeEmpty();
         var implementors = Modules.All.Select(m => (m.Name, Types: m.Implementation.GetTypes().Where(t => !t.IsAbstract && typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t))))
             .Where(x => x.Types.Any()).Select(x => x.Name).Order().ToList();
-        implementors.ShouldBe(["Development", "HrAdmin", "Onboarding", "Processes", "Recruiting", "Veterans"]);
+        implementors.ShouldBe(["Development", "HrAdmin", "Onboarding", "Processes", "Recruiting", "Reports", "Veterans"]);
     }
 
     [Fact]

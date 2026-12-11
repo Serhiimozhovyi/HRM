@@ -19,6 +19,14 @@ public interface IAccessDirectory
     Task<IReadOnlyList<UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default);
 
     /// <summary>
+    /// Активні користувачі з дозволом <paramref name="permission"/> в області «все» або з областю Enterprise, корінь якої належить підприємству
+    /// <paramref name="enterpriseId"/> (адресати показників рівня підприємства, напр. алертів HR-метрик). Область Subtree не враховується, навіть з кореня
+    /// підприємства. Типова реалізація (для підмін) — лише область «все».
+    /// </summary>
+    Task<IReadOnlyList<UserRef>> FindUsersByPermissionForEnterprise(string permission, Guid enterpriseId, CancellationToken ct = default) =>
+        FindUsersByPermissionInAllScope(permission, ct);
+
+    /// <summary>
     /// Активні користувачі з дозволом <paramref name="permission"/> у будь-якій області видимості: адресати об'єктів без підрозділу й без персональних даних
     /// (чернетки дописів ветеранського напряму). Типова реалізація — лише область «все».
     /// </summary>
