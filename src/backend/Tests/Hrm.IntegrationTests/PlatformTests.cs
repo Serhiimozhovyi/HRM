@@ -145,9 +145,17 @@ public class PlatformTests(HrmFixture fx)
 
         // Рівно одна пачка за крок: найстаріша дата ставить наше повідомлення першим у пачці, тож воно отримує рівно одну спробу,
         // скільки б інших подій не лишили попередні тести (повторний прохід циклом міг би дати другу спробу після затримки).
+        // Затримка рахується від моменту позначення нашого повідомлення, а не від кінця пачки: у пачці можуть бути десятки подій інших тестів,
+        // і їхня доставка триває секундами, тож порівняння з now() після пачки (20 с backoff проти «now() + 10 с») залежало від тривалості пачки.
+        // Межі — від годинника до й після пачки (той самий системний TimeProvider), тож перевірка точна й не залежить від швидкості доставки.
+        var before = DateTimeOffset.UtcNow;
         await DispatchOneBatch();
+        var after = DateTimeOffset.UtcNow;
         (await fx.Sql<int>($"select attempts as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBe(1);
-        (await fx.Sql<bool>($"select next_attempt_at > now() + interval '10 seconds' as \"Value\" from platform.outbox_message where id = '{id}'")).ShouldBeTrue();
+        var next = await fx.Sql<DateTime>($"select next_attempt_at as \"Value\" from platform.outbox_message where id = '{id}'");
+        var backoff = TimeSpan.FromSeconds(20); // 2^1 × 10 с після першої невдалої спроби
+        var tolerance = TimeSpan.FromMilliseconds(1); // timestamptz зберігає мікросекунди
+        new DateTimeOffset(DateTime.SpecifyKind(next, DateTimeKind.Utc)).ShouldBeInRange(before + backoff - tolerance, after + backoff + tolerance);
 
         for (var i = 0; i < 12; i++)
         {

@@ -47,6 +47,40 @@ public class AccessTests(HrmFixture fx)
         (await itAdmin.Post(Url, Assign(target, await LowRole(), "all"))).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
+    /// <summary>
+    /// Виняток із перевірки «підмножини» — лише дозвіл із позначкою GrantedWithRole (висновок психолога в recruiter/hiring_manager, ADR-0024):
+    /// роль, яку видає адміністратор, але з ізольованим psych.*, як і раніше відхиляється.
+    /// </summary>
+    [Fact]
+    public async Task Only_the_conclusion_permission_is_exempt_from_the_subset_check_when_assigning_a_role()
+    {
+        var code = $"test_iso_{Guid.NewGuid():N}"[..20];
+        await fx.Exec($"""
+            insert into access.role (id, code, name, is_system, created_at) values (md5('access.role:{code}')::uuid, '{code}', 'Тест: ізольований psych', false, now());
+            insert into access.role_permission (role_id, permission_code) values (md5('access.role:{code}')::uuid, 'access.me.read'), (md5('access.role:{code}')::uuid, 'psych.workspace');
+            """);
+        try
+        {
+            var hrAdmin = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+            var target = await fx.CreateUser("employee", ScopeKind.Own, null);
+
+            var isolated = await hrAdmin.Post(Url, Assign(target, code, "all"));
+            isolated.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await isolated.Code()).ShouldBe("role_exceeds_permissions");
+
+            // hr_admin не має recruiting.psych-conclusion.read, але рекрутера призначає.
+            (await hrAdmin.Post(Url, Assign(target, "recruiter", "all"))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        }
+        finally
+        {
+            await fx.Exec($"""
+                delete from access.role_assignment where role_id = md5('access.role:{code}')::uuid;
+                delete from access.role_permission where role_id = md5('access.role:{code}')::uuid;
+                delete from access.role where code = '{code}';
+                """);
+        }
+    }
+
     [Fact]
     public async Task Scope_cannot_be_wider_than_the_callers_own()
     {

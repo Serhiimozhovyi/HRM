@@ -122,6 +122,19 @@ public sealed class Assessment : Entity
         AmendedAt = now;
     }
 
+    /// <summary>
+    /// Прийняття відповідальності керівника за «умовно рекомендовано» поточної редакції (порт Recruiting, PR 2). Викликач уже перевірив, що картка
+    /// передана, «умовно» і <paramref name="revision"/> — поточна; тут — лише захист інваріанта.
+    /// </summary>
+    public void AcceptResponsibility(Guid userId, int revision, DateTimeOffset now)
+    {
+        if (!IsFinal || Conclusion != AssessmentConclusions.Conditional || revision != Revision)
+            throw new InvalidOperationException("Відповідальність приймається лише за поточну редакцію переданого висновку «умовно».");
+        ResponsibilityBy = userId;
+        ResponsibilityAt = now;
+        ResponsibilityRevision = revision;
+    }
+
     /// <summary>Відповідальність прийнято саме за поточну редакцію.</summary>
     public bool ResponsibilityCurrent => ResponsibilityRevision is { } r && r == Revision && IsFinal;
 }

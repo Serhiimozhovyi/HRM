@@ -103,9 +103,46 @@ public class DependencyRules
         var recruiting = Modules.All.Single(m => m.Name == "Recruiting").Implementation;
         var roots = recruiting.GetTypes().Where(t => t.Namespace is "Hrm.Modules.Recruiting.Application.Ai").SelectMany(Methods).ToList();
         roots.ShouldNotBeEmpty();
-        var path = ForbiddenPath(recruiting, roots);
+        var path = ForbiddenPath(recruiting, roots, IsForbidden);
         path.ShouldBeNull($"З AI-обробників досяжний MoveTo/Withdraw: {path}");
     }
+
+    /// <summary>
+    /// ADR-0024: висновок психолога недосяжний з AI. З AI-обробників Recruiting (IL-граф, як вище) не досяжні ні виклики членів порту
+    /// <c>IPsychAssessmentStatusSource</c>, ні конструктори <c>GetHiringCardQuery</c>, <c>AcceptPsychConclusionResponsibilityCommand</c> і
+    /// <c>MoveApplicationCommand</c> (тобто <c>IDispatcher</c> AI-обробника не може ні запитати карту найму, ні прийняти відповідальність, ні
+    /// перемістити заявку, де перевіряється висновок).
+    /// </summary>
+    [Fact]
+    public void Recruiting_ai_handlers_never_reach_the_psych_conclusion_port_or_the_hiring_card_query()
+    {
+        var recruiting = Modules.All.Single(m => m.Name == "Recruiting").Implementation;
+        var roots = recruiting.GetTypes().Where(t => t.Namespace is "Hrm.Modules.Recruiting.Application.Ai").SelectMany(Methods).ToList();
+        roots.ShouldNotBeEmpty();
+        var path = ForbiddenPath(recruiting, roots, IsPsychConclusion);
+        path.ShouldBeNull($"З AI-обробників досяжний висновок психолога: {path}");
+
+        // Аналіз бачить обидві цілі: з карти найму досяжний порт, з ендпоінтів — конструктор запиту карти.
+        ForbiddenPath(recruiting, recruiting.GetTypes().Where(t => t.Name == "GetHiringCardHandler").SelectMany(Methods), IsPsychConclusion).ShouldNotBeNull();
+        ForbiddenPath(recruiting, recruiting.GetTypes().Where(t => t.Namespace == "Hrm.Modules.Recruiting.Endpoints").SelectMany(Methods), IsPsychConclusion)
+            .ShouldNotBeNull();
+        foreach (var command in new[] { "AcceptPsychConclusionResponsibilityCommand", "MoveApplicationCommand" })
+            recruiting.GetTypes().Single(t => t.Name == command).GetConstructors().ShouldNotBeEmpty($"Немає типу {command}");
+    }
+
+    /// <summary>AiTasks (разом з MCP AgentToolbox) не посилається ні на реалізацію Recruiting, ні на його Contracts (ADR-0024).</summary>
+    [Fact]
+    public void Ai_tasks_reference_neither_recruiting_nor_its_contracts()
+    {
+        var aiTasks = Modules.All.Single(m => m.Name == "AiTasks");
+        foreach (var assembly in new[] { aiTasks.Implementation, aiTasks.Contracts })
+            assembly.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Hrm.Modules.Recruiting", StringComparison.Ordinal))
+                .ShouldBeEmpty($"{assembly.GetName().Name} посилається на Recruiting");
+    }
+
+    private static bool IsPsychConclusion(System.Reflection.MethodBase m) =>
+        m.DeclaringType?.Name == "IPsychAssessmentStatusSource"
+        || (m.DeclaringType?.Name is "GetHiringCardQuery" or "AcceptPsychConclusionResponsibilityCommand" or "MoveApplicationCommand" && m.IsConstructor);
 
     /// <summary>Сам аналіз знаходить непрямий виклик: з обробника переміщення заявки досяжний MoveTo.</summary>
     [Fact]
@@ -115,7 +152,7 @@ public class DependencyRules
         var roots = recruiting.GetTypes().Where(t => t.Name.Contains("MoveApplication", StringComparison.Ordinal) && t.Name.EndsWith("Handler", StringComparison.Ordinal))
             .SelectMany(Methods).ToList();
         roots.ShouldNotBeEmpty();
-        ForbiddenPath(recruiting, roots).ShouldNotBeNull();
+        ForbiddenPath(recruiting, roots, IsForbidden).ShouldNotBeNull();
     }
 
     private const System.Reflection.BindingFlags All = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
@@ -127,7 +164,8 @@ public class DependencyRules
     private static bool IsForbidden(System.Reflection.MethodBase m) =>
         m.DeclaringType?.Name == "JobApplication" && m.Name is "MoveTo" or "Withdraw";
 
-    private static string? ForbiddenPath(System.Reflection.Assembly assembly, IEnumerable<System.Reflection.MethodBase> roots)
+    private static string? ForbiddenPath(
+        System.Reflection.Assembly assembly, IEnumerable<System.Reflection.MethodBase> roots, Func<System.Reflection.MethodBase, bool> isForbidden)
     {
         var types = assembly.GetTypes();
         // Корінь — і сам метод, і тіло async-методу (MoveNext його машини станів): інакше async-корінь лишився б заглушкою без викликів.
@@ -139,7 +177,7 @@ public class DependencyRules
             var (method, path) = queue.Dequeue();
             foreach (var target in Callees(method))
             {
-                if (IsForbidden(target)) return $"{path} → {target.DeclaringType?.Name}.{target.Name}";
+                if (isForbidden(target)) return $"{path} → {target.DeclaringType?.Name}.{target.Name}";
                 if (target.Module.Assembly != assembly) continue;
                 foreach (var impl in Implementations(target, types))
                     if (seen.Add(impl)) queue.Enqueue((impl, $"{path} → {impl.DeclaringType?.Name}.{impl.Name}"));
@@ -166,7 +204,7 @@ public class DependencyRules
     }
 
     /// <summary>Цілі call/callvirt/newobj/ldftn/ldvirtftn у тілі методу.</summary>
-    private static IEnumerable<System.Reflection.MethodBase> Callees(System.Reflection.MethodBase method)
+    internal static IEnumerable<System.Reflection.MethodBase> Callees(System.Reflection.MethodBase method)
     {
         var il = method.GetMethodBody()?.GetILAsByteArray();
         if (il is null) yield break;

@@ -29,10 +29,18 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     /// </summary>
     public Guid? StaffActor { get; set; }
 
+    /// <summary>
+    /// Запит зовнішнього актора — рекрутера чи керівника через порт Recruiting (прийняття відповідальності, ADR-0024): у <c>change_log.user_id</c> пишеться
+    /// <c>recruiting</c>, а не <c>client</c>; <c>created_by</c>/<c>updated_by</c> — <c>null</c>. Id користувача — лише в <c>access_log</c>.
+    /// </summary>
+    public bool ExternalActor { get; set; }
+
+    public const string ExternalAuditUser = "recruiting";
+
     public override Guid? StampUser(Guid? userId) => StaffActor;
 
     public override string AuditUser(Guid? userId) =>
-        StaffActor is { } staff ? $"staff:{staff}" : userId is null ? "system" : "client";
+        StaffActor is { } staff ? $"staff:{staff}" : ExternalActor ? ExternalAuditUser : userId is null ? "system" : "client";
 
     public DbSet<Staff> Staff => Set<Staff>();
     public DbSet<Client> Clients => Set<Client>();

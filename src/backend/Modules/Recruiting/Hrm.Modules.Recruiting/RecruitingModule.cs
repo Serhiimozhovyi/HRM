@@ -28,6 +28,12 @@ public static class RecruitingPermissions
     public const string AiRequest = "recruiting.ai.request";
     public const string ShortlistWrite = "recruiting.shortlist.write";
     public const string InterviewQuestionsWrite = "recruiting.interview-questions.write";
+
+    /// <summary>
+    /// Висновок психолога в карті найму, перехід на офер чи найм заявки з переданою карткою, прийняття відповідальності (разом із
+    /// <see cref="DecisionWrite"/>). Ізольований (ADR-0024): ролі отримують його лише міграцією, не в редакторі матриці.
+    /// </summary>
+    public const string PsychConclusionRead = "recruiting.psych-conclusion.read";
 }
 
 /// <summary>Еталонний модуль: нові модулі копіюють його структуру.</summary>
@@ -91,7 +97,9 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.SecurityCheckWrite, "Висновок служби безпеки за заявкою кандидата"),
         new(RecruitingPermissions.AiRequest, "Запуск AI-задач рекрутингу (розбір резюме, short list, питання до інтерв'ю)"),
         new(RecruitingPermissions.ShortlistWrite, "Позначка short list на заявці кандидата"),
-        new(RecruitingPermissions.InterviewQuestionsWrite, "Набір питань до інтерв'ю й критеріїв оцінки")
+        new(RecruitingPermissions.InterviewQuestionsWrite, "Набір питань до інтерв'ю й критеріїв оцінки"),
+        new(RecruitingPermissions.PsychConclusionRead, "Висновок психолога про кандидата в карті найму й прийняття відповідальності за «умовно рекомендовано»",
+            Isolated: true, GrantedWithRole: true)
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)

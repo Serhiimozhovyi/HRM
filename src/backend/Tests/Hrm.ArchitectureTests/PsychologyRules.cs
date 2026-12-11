@@ -31,18 +31,20 @@ public class PsychologyRules
     }
 
     [Fact]
-    public void Psychology_uses_only_the_psych_check_queue_from_recruiting_contracts()
+    public void Psychology_uses_only_the_psych_check_queue_and_the_conclusion_port_from_recruiting_contracts()
     {
-        // PR 1 зрізу 2: з Recruiting.Contracts — лише черга (IPsychCheckDirectory), код етапу й статуси заявки. Ні подій воронки,
-        // ні IApplicationDirectory, ні контактів кандидата.
+        // Зріз 2: з Recruiting.Contracts — лише черга (IPsychCheckDirectory), код етапу й статуси заявки (PR 1) і порт висновку, який Psychology
+        // реалізує (PR 2, ADR-0024). Ні подій воронки, ні IApplicationDirectory, ні контактів кандидата.
         using var stream = File.OpenRead(typeof(PsychologyModule).Assembly.Location);
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
         var used = reader.TypeReferences.Select(h => reader.GetTypeReference(h))
             .Where(t => reader.GetString(t.Namespace) == "Hrm.Modules.Recruiting.Contracts")
             .Select(t => reader.GetString(t.Name)).Distinct().Order().ToList();
-        used.ShouldBeSubsetOf(["ApplicationStatuses", "IPsychCheckDirectory", "PsychCheckCandidate", "RecruitingStages"]);
+        used.ShouldBeSubsetOf(["ApplicationStatuses", "IPsychAssessmentStatusSource", "IPsychCheckDirectory", "PsychCheckCandidate", "PsychConclusionErrors",
+            "PsychConclusionInfo", "PsychConclusionStates", "PsychFinalPresence", "PsychHiringConclusion", "PsychTransitionVerdict", "RecruitingStages"]);
         used.ShouldContain("IPsychCheckDirectory");
+        used.ShouldContain("IPsychAssessmentStatusSource");
     }
 
     [Fact]
@@ -97,7 +99,12 @@ public class PsychologyRules
         all.Where(x => x.Permission.Code.StartsWith("psych.", StringComparison.Ordinal)).ShouldAllBe(x => x.Module == "Psychology");
         all.Where(x => x.Module == "Psychology").Single(x => x.Permission.Code == PsychologyPermissions.Workspace).Permission.Isolated.ShouldBeTrue();
         all.Where(x => x.Module == "Psychology").Single(x => x.Permission.Code == PsychologyPermissions.StaffManage).Permission.Isolated.ShouldBeTrue();
-        all.Where(x => x.Module != "Psychology").ShouldAllBe(x => !x.Permission.Isolated);
+        // Поза Psychology ізольований рівно один дозвіл — висновок психолога в карті найму (ADR-0024): гранти лише міграцією Access.
+        all.Where(x => x.Module != "Psychology" && x.Permission.Isolated).Select(x => (x.Module, x.Permission.Code)).ToList()
+            .ShouldBe([("Recruiting", Hrm.Modules.Recruiting.RecruitingPermissions.PsychConclusionRead)]);
+        // Виняток із перевірки «підмножини» під час призначення ролі — рівно цей дозвіл; жоден psych.* його не має.
+        all.Where(x => x.Permission.GrantedWithRole).Select(x => (x.Module, x.Permission.Code, x.Permission.Isolated)).ToList()
+            .ShouldBe([("Recruiting", Hrm.Modules.Recruiting.RecruitingPermissions.PsychConclusionRead, true)]);
     }
 
     [Fact]

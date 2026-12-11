@@ -84,13 +84,14 @@ public sealed record PsychAssessmentConsentDto(int Version, DateTimeOffset At, s
 
 /// <summary>
 /// Картка кандидата без коментаря й рекомендацій. <c>Candidate</c> — null із тоглом <c>psych.names-on-demand</c> (є <c>Code</c>).
-/// <c>FromRecruiting</c> — картку створено із заявки (висновок може вийти в карту найму), інакше ручна.
+/// <c>FromRecruiting</c> — картку створено із заявки (висновок може вийти в карту найму), інакше ручна. <c>AdaptationNotesShared</c> — рекомендації
+/// для адаптації виходять у карту найму разом із висновком (тогл <c>psych.assessments.adaptation-notes</c> і картка із заявки).
 /// </summary>
 public sealed record PsychAssessmentDto(
     Guid Id, long Code, bool FromRecruiting, PsychAssessmentCandidateDto? Candidate, Guid? EnterpriseId, string ActivityType, DateOnly HeldOn,
     Guid StaffId, string StaffName, bool IsMine, PsychAssessmentConsentDto Consent, string? Conclusion, string Status, DateTimeOffset? FinalizedAt,
     int Revision, DateTimeOffset? AmendedAt, bool HasComment, bool HasAdaptationNotes, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision,
-    bool ResponsibilityCurrent, uint Version)
+    bool ResponsibilityCurrent, uint Version, bool AdaptationNotesShared = false)
 {
     // ToString записів не друкує ПІБ і тексти (логи, винятки).
     private bool PrintMembers(StringBuilder builder) => false;
@@ -497,7 +498,8 @@ public sealed class AssessmentService(
         return new PsychAssessmentDto(a.Id, a.Code, !a.IsManual, await NamesOnDemand(ct) ? null : Candidate(a), a.EnterpriseId, a.ActivityType, a.HeldOn,
             a.StaffId, staffName, a.StaffId == me.Id, new PsychAssessmentConsentDto(a.ConsentVersion, a.ConsentAt, a.ConsentSource), a.Conclusion,
             a.Status, a.FinalizedAt, a.Revision, a.AmendedAt, a.CommentProtected is not null, a.AdaptationNotesProtected is not null,
-            a.ResponsibilityAt, a.ResponsibilityRevision, a.ResponsibilityCurrent, db.Entry(a).Property<uint>("xmin").CurrentValue);
+            a.ResponsibilityAt, a.ResponsibilityRevision, a.ResponsibilityCurrent, db.Entry(a).Property<uint>("xmin").CurrentValue,
+            !a.IsManual && await toggles.IsEnabled(PsychologyModule.AdaptationNotes.Key, ct));
     }
 
     private async Task<Dictionary<Guid, string>> UserNames(IEnumerable<Guid> ids, CancellationToken ct)

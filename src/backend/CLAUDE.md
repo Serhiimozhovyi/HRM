@@ -36,7 +36,7 @@ Requirements and decisions live in `specs/` (see root `CLAUDE.md`). Design of th
 
 ## Security and hosting
 
-- Permissions: `audit.read.all` (journal of all modules), `org.salary.read` (salaries in the staffing table; otherwise `null`). Role assignment: no self-assignment, only roles whose permissions are a subset of the caller's, only a scope not wider than the caller's own `access.assignment.write` scope.
+- Permissions: `audit.read.all` (journal of all modules), `org.salary.read` (salaries in the staffing table; otherwise `null`). Role assignment: no self-assignment, only roles whose permissions are a subset of the caller's (except permissions marked `Permission.GrantedWithRole`, only `recruiting.psych-conclusion.read`), only a scope not wider than the caller's own `access.assignment.write` scope.
 - BFF: Data Protection keys in `platform.data_protection_keys` (application name `Talent OS`); forwarded headers from config section `ForwardedHeaders` (`KnownProxies`, `KnownNetworks` as CIDR; defaults are cleared only when configured); cookie session is absolute 8 h, user re-checked every 15 min; HSTS outside Local/Development; XSRF/antiforgery cookies are `Secure` unless `Auth:CookieSecure=false` (Local).
 - Key Vault (ADR-0006): when `KeyVault:Uri` is set (never in Local), secrets `hrm--Section--Key` and `common--Section--Key` become `Section:Key`. `Hrm.Public` loads only `hrm-public--Section--Key` (its own `ConnectionStrings:HrmPublic`, encryption keys and `Public:Files:S3` keys); see `deploy/README.md`.
 - Npgsql `Include Error Detail` is on only in Local; logs carry only SqlState and constraint name of database errors.
