@@ -25,6 +25,11 @@ x-app: &app
   volumes:
     - files-data:/data/files
     - ./seed:/stand-seed:ro
+    # Local-конфігурація стенду з юридичним замком AI, відкритим лише тут (ai-approval.json); генерує start.sh.
+    - ./.secrets/appsettings.Local.json:/app/Web/appsettings.Local.json:ro
+    - ./.secrets/appsettings.Local.json:/app/Worker/appsettings.Local.json:ro
+    - ./.secrets/appsettings.Local.json:/app/Migrator/appsettings.Local.json:ro
+    - ./.secrets/appsettings.Local.json:/app/Public/appsettings.Local.json:ro
   restart: unless-stopped
 
 x-tunnel: &tunnel

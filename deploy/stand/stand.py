@@ -2,12 +2,14 @@
 
   python stand.py init                      — один раз: паролі БД, ключі шифрування, паролі користувачів (.secrets/, не комітиться)
   python stand.py realm APP AUTH PORTAL MAIL — realm з поточними адресами і .secrets/users.md (логіни й паролі для тестувальників)
+  python stand.py config                    — appsettings.Local.json стенду (Local + ai-approval.json)
 """
 import base64, json, os, secrets, string, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEC = os.path.join(HERE, ".secrets")
 BASE_REALM = os.path.join(HERE, "..", "local", "keycloak", "hrm-local-realm.json")
+BASE_LOCAL = os.path.join(HERE, "..", "..", "src", "backend", "Configuration", "Hrm.Configuration", "appsettings.Local.json")
 
 # логін → (хто, що дивитися)
 USERS = {
@@ -104,5 +106,19 @@ def realm(app, auth, portal, mail):
     print("realm і users.md оновлено")
 
 
+def merge(a, b):
+    for k, v in b.items():
+        a[k] = merge(a.get(k, {}), v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
+    return a
+
+
+def config():
+    """appsettings.Local.json стенду = файл Local із репозиторію + ai-approval.json (юридичний замок AI лише для стенду)."""
+    base = json.load(open(BASE_LOCAL, encoding="utf-8-sig"))
+    merge(base, json.load(open(os.path.join(HERE, "ai-approval.json"), encoding="utf-8")))
+    json.dump(base, open(os.path.join(SEC, "appsettings.Local.json"), "w"), ensure_ascii=False, indent=1)
+    print("appsettings.Local.json стенду оновлено")
+
+
 if __name__ == "__main__":
-    {"init": lambda: init(), "realm": lambda: realm(*sys.argv[2:6])}[sys.argv[1]]()
+    {"init": lambda: init(), "realm": lambda: realm(*sys.argv[2:6]), "config": lambda: config()}[sys.argv[1]]()

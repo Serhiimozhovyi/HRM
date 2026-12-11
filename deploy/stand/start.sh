@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 DC="docker compose"
-PY="docker run --rm -v $PWD/..:/w -w /w/stand python:3.12-alpine python stand.py"
+PY="docker run --rm -v $PWD/../..:/w -w /w/deploy/stand python:3.12-alpine python stand.py"
 
 stop_agent() { [[ -f .secrets/agent.pid ]] && kill "$(cat .secrets/agent.pid)" 2>/dev/null; rm -f .secrets/agent.pid; }
 if [[ "${1:-}" == "--stop" ]]; then stop_agent; $DC --profile tunnel down; exit 0; fi
@@ -40,6 +40,7 @@ fi
 echo "AUTH_URL=$AUTH" > .env
 printf 'Portal__PublicBaseUrl=%s\nAuth__CookieSecure=%s\nAuth__RequireHttpsMetadata=false\n' "$PORTAL" "$SECURE" > .secrets/urls.env
 $PY realm "$APP" "$AUTH" "$PORTAL" "$MAIL"
+$PY config
 
 # Keycloak імпортує realm лише при створенні контейнера: перестворюємо, щоб підхопити адреси (користувачі й паролі ті самі).
 $DC up -d --build
