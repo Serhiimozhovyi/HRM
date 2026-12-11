@@ -17,6 +17,9 @@ public static class DevelopmentActionKinds
 
     /// <summary>Збій запису в LMS, незавершена передача запиту HR чи знімок каталогу, що чекає підтвердження.</summary>
     public const string LmsAttention = "development.lms-attention";
+
+    /// <summary>Прохід виявлення тригерів утримано запобіжником: чекає рішення адміністратора з областю «все» (одна дія на прохід).</summary>
+    public const string RulesRunHeld = "development.rules-run-held";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
@@ -74,6 +77,24 @@ internal sealed class DevelopmentActionSource(
                     "LMS: знімок каталогу чекає підтвердження архівування", "LMS", null, null, false, "/development/lms"));
             if (items.Count > 0) parts.Add((items.Take(max).ToList(), items.Count, 0));
         }
+        if (user.Has(DevelopmentPermissionCodes.RuleManage) && await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct) && (await access.Rules(ct)).Unrestricted)
+        {
+            var q = db.TriggerRuns.AsNoTracking().Where(r => r.Status == TriggerRunStatuses.Held);
+            var total = await q.CountAsync(ct);
+            if (total > 0)
+            {
+                var days = await settings.Get(DevelopmentSettings.RequestDays, DevelopmentSettings.DefaultRequestDays, ct);
+                var rows = await q.OrderBy(r => r.StartedAt).ThenBy(r => r.Id).Take(max).Select(r => new { r.Id, r.StartedAt, r.Transfers, r.Managers }).ToListAsync(ct);
+                var items = rows.Select(r =>
+                {
+                    var due = Kyiv.DateOf(r.StartedAt).AddDays(days);
+                    return new PendingAction($"{DevelopmentActionKinds.RulesRunHeld}:{r.Id}", Module, DevelopmentActionKinds.RulesRunHeld,
+                        $"Автопризначення: {r.Transfers} переведень і {r.Managers} керівників чекають підтвердження", "Автопризначення", null, due, due < today,
+                        $"/development/trigger-runs/{r.Id}");
+                }).ToList();
+                parts.Add((items, total, items.Count(i => i.Overdue)));
+            }
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 }
@@ -81,6 +102,17 @@ internal sealed class DevelopmentActionSource(
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
 internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
 {
+    public async Task<LearningProgramNotice?> Program(Guid enrolmentId, CancellationToken ct = default)
+    {
+        var row = await db.Enrolments.AsNoTracking().Where(e => e.Id == enrolmentId).Join(db.Programs, e => e.ProgramId, p => p.Id, (e, p) => new { e, p.Title })
+            .FirstOrDefaultAsync(ct);
+        if (row is null) return null;
+        var dues = await db.Assignments.AsNoTracking().Where(a => a.ProgramEnrolmentId == enrolmentId && a.Kind == AssignmentKinds.Mandatory).Select(a => a.DueOn).ToListAsync(ct);
+        var dept = (await facts.GetDepartmentNames([row.e.DepartmentId], ct)).GetValueOrDefault(row.e.DepartmentId) ?? "";
+        var user = await access.FindUserByEmployee(row.e.PersonId, ct);
+        return new LearningProgramNotice(row.e.Id, user, row.Title, row.e.StartedOn, row.e.CourseIds.Length, dues.Max(), row.e.Status, dept);
+    }
+
     public async Task<LearningNotice?> Get(Guid assignmentId, CancellationToken ct = default)
     {
         var row = await db.Assignments.AsNoTracking().Where(a => a.Id == assignmentId).Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c.Title }).FirstOrDefaultAsync(ct);

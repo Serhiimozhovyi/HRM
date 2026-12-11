@@ -34,6 +34,7 @@ builder.Services.AddScoped<VeteransRetentionJob>();
 builder.Services.AddScoped<VeteransMilitaryLinkJob>();
 builder.Services.AddScoped<VeteransMonitoringJob>();
 builder.Services.AddScoped<DevelopmentSyncJob>();
+builder.Services.AddScoped<DevelopmentTriggersJob>();
 builder.Services.AddScoped<DevelopmentLmsPullJob>();
 builder.Services.AddScoped<DevelopmentWeeklyJob>();
 builder.Services.AddScoped<DevelopmentRetentionJob>();

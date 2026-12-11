@@ -92,7 +92,10 @@ public static class DevelopmentTemplateCodes
     public const string TeamDigest = "development.team-digest";
     public const string Request = "development.request";
 
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "days", "count", "department", "link", "no_account"];
+    /// <summary>Запис на програму (зріз 2): один лист на програму замість листа на кожен курс. Назва програми — без ПІБ і зв'язку з резервом.</summary>
+    public const string ProgramAssigned = "development.program-assigned";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "days", "count", "department", "link", "no_account", "program", "plan"];
 
     /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон розвитку отримав змінну поза білим списком.</summary>
     public static void EnsureModel(string templateCode, IEnumerable<string> keys)

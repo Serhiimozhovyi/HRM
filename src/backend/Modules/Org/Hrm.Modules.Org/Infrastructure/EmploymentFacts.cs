@@ -188,6 +188,34 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         }).ToList();
     }
 
+    public async Task<IReadOnlyList<MainPlacement>> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default)
+    {
+        take = Math.Clamp(take, 1, MaxPersonsPerPage);
+        var active = db.Employments.AsNoTracking().Where(e => e.StartDate <= today && (e.EndDate == null || e.EndDate >= today));
+        var persons = active.Select(e => e.PersonId);
+        if (afterPersonId is { } after) persons = persons.Where(p => p.CompareTo(after) > 0);
+        // Порядок і межі сторінки — з PostgreSQL (uuid): той самий порядок бачить видалення знімка під keyset у Development.
+        var ids = await persons.Distinct().OrderBy(p => p).Take(take).ToListAsync(ct);
+        if (ids.Count == 0) return [];
+        var rows = await (
+            from e in active
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            join d in db.Departments on s.DepartmentId equals d.Id
+            join p in db.Positions on s.PositionId equals p.Id
+            where ids.Contains(e.PersonId)
+            select new { e.Id, e.PersonId, e.EmploymentType, e.StartDate, s.DepartmentId, s.PositionId, p.Category, Head = d.HeadPersonId }).ToListAsync(ct);
+        var byPerson = rows.GroupBy(r => r.PersonId).ToDictionary(g => g.Key, g => g.ToList());
+        var result = new List<MainPlacement>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (!byPerson.TryGetValue(id, out var mine)) continue;
+            var pick = MainPlacementRules.Pick(mine.Select(r => new PlacementCandidate(r.Id, r.EmploymentType, r.StartDate)))!;
+            var r = mine.First(x => x.Id == pick.EmploymentId);
+            result.Add(new MainPlacement(id, r.Id, r.DepartmentId, r.PositionId, r.Category, r.Head == id, r.StartDate));
+        }
+        return result;
+    }
+
     public async Task<IReadOnlyList<NewHire>> ListNewHires(DateOnly rangeFrom, DateOnly to, CancellationToken ct = default) =>
         await (
             from e in db.Employments.AsNoTracking()

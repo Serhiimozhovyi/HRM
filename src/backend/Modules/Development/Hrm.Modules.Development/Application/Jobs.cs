@@ -56,7 +56,26 @@ internal sealed class DevelopmentJobs(
             if (ids.Count < Batch) break;
             after = ids[^1];
         }
+
+        // 3. Записи на програми: усі обов'язкові пройдено — completed; відносини закінчились — cancelled (employment_ended).
+        var afterEnrolment = Guid.Empty;
+        while (true)
+        {
+            var ids = await db.Enrolments.AsNoTracking().Where(e => e.Id.CompareTo(afterEnrolment) > 0 && e.Status == EnrolmentStatuses.Active)
+                .OrderBy(e => e.Id).Select(e => e.Id).Take(Batch).ToListAsync(ct);
+            foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.ReconcileEnrolment(id, today, c), ct);
+            if (ids.Count < Batch) break;
+            afterEnrolment = ids[^1];
+        }
         return done;
+    }
+
+    public async Task<int> RunTriggers(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return 0;
+        await using var scope = scopes.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<TriggerDetector>().Run(TriggerRunReasons.Schedule, ct);
+        return result.Hires + result.Transfers + result.Managers;
     }
 
     public async Task<int> RunSync(CancellationToken ct = default)
@@ -103,6 +122,40 @@ internal sealed class DevelopmentJobs(
                 if (ids.Count < Batch) break;
                 after = ids[^1];
             }
+        }
+
+        // 3. Події тригерів завершених проходів (ADR-0023): кожна — власний scope і транзакція. Утримані переведення й керівники чекають рішення.
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct)) done += await ApplyTriggerEvents(ct);
+        return done;
+    }
+
+    private async Task<int> ApplyTriggerEvents(CancellationToken ct)
+    {
+        var tree = new SubtreeCache();
+        var done = 0;
+        var after = Guid.Empty;
+        var hire = LearningTriggers.Hire;
+        while (true)
+        {
+            var ids = await db.TriggerEvents.AsNoTracking().Where(e => e.ProcessedAt == null && e.Id.CompareTo(after) > 0)
+                .Join(db.TriggerRuns, e => e.RunId, r => r.Id, (e, r) => new { e.Id, e.Trigger, r.Status, r.FinishedAt })
+                .Where(x => x.FinishedAt != null && (x.Status == TriggerRunStatuses.Finished || x.Status == TriggerRunStatuses.Confirmed
+                                                     || (x.Trigger == hire && x.Status != TriggerRunStatuses.Running)))
+                .OrderBy(x => x.Id).Select(x => x.Id).Take(Batch).ToListAsync(ct);
+            foreach (var id in ids)
+            {
+                try
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    if (await scope.ServiceProvider.GetRequiredService<RuleApplier>().Apply(id, tree, ct)) done++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning("Подію тригера {Key} не застосовано ({ErrorType}); наступний запуск спробує знову", id, ex.GetType().Name);
+                }
+            }
+            if (ids.Count < Batch) break;
+            after = ids[^1];
         }
         return done;
     }
@@ -195,7 +248,7 @@ internal sealed class DevelopmentJobs(
 /// <summary>Обробка одного елемента джобою (власний scope = власний <see cref="DevelopmentDbContext"/>).</summary>
 internal sealed class DevelopmentWorker(
     DevelopmentDbContext db, LearningPeople people, IAccessDirectory access, IFeatureToggles toggles, ISettings settings, IHrTrainingRequests hr, ILmsGateway gateway,
-    TimeProvider time)
+    ProgramProgress progress, TimeProvider time)
 {
     public async Task<bool> Reconcile(Guid personId, CancellationToken ct)
     {
@@ -361,6 +414,32 @@ internal sealed class DevelopmentWorker(
         db.Completions.RemoveRange(await db.Completions.Where(c => c.PersonId == personId).ToListAsync(ct));
         db.LearnerLinks.RemoveRange(await db.LearnerLinks.Where(l => l.PersonId == personId).ToListAsync(ct));
         await RemoveAssignments(ids, ct);
+        db.Enrolments.RemoveRange(await db.Enrolments.Where(e => e.PersonId == personId).ToListAsync(ct));
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>Запис на програму: усі обов'язкові пройдено після старту — <c>completed</c>; особа вже не працює — <c>cancelled</c> (<c>employment_ended</c>).</summary>
+    public async Task<bool> ReconcileEnrolment(Guid id, DateOnly today, CancellationToken ct)
+    {
+        var e = await db.Enrolments.FirstOrDefaultAsync(x => x.Id == id && x.Status == EnrolmentStatuses.Active, ct);
+        if (e is null) return false;
+        var pl = (await people.Placements([e.PersonId], ct)).GetValueOrDefault(e.PersonId);
+        if (pl is { Active: false })
+        {
+            e.Cancel(time.GetUtcNow(), EnrolmentCancelReasons.EmploymentEnded, null);
+        }
+        else
+        {
+            var done = (await progress.Done([e], ct))[e.Id];
+            if (!e.AllDone(done))
+            {
+                if (pl?.DepartmentId is not { } d || d == e.DepartmentId) return false;
+                e.SetDepartment(d);
+            }
+            else e.Complete(today);
+        }
+        db.Touch(e);
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -391,6 +470,14 @@ internal sealed class DevelopmentWorker(
         var requests = now.AddDays(-await settings.Get(DevelopmentSettings.RequestRetentionDays, DevelopmentSettings.DefaultRequestRetentionDays, ct));
         db.Requests.RemoveRange(await db.Requests.Where(r => r.Status != LearningRequestStatuses.New && r.HandledAt < requests && r.HrDoneAt != null).Take(1000).ToListAsync(ct));
         var courses = now.AddDays(-await settings.Get(DevelopmentSettings.ArchivedCourseRetentionDays, DevelopmentSettings.DefaultArchivedCourseRetentionDays, ct));
+        // Проходи, події й застосування тригерів (припущення, Q-183): після обробки / завершення.
+        var triggers = now.AddDays(-await settings.Get(DevelopmentSettings.TriggerRetentionDays, DevelopmentSettings.DefaultTriggerRetentionDays, ct));
+        var oldEvents = await db.TriggerEvents.Where(e => e.ProcessedAt != null && e.ProcessedAt < triggers).Take(1000).ToListAsync(ct);
+        var oldEventIds = oldEvents.Select(e => e.Id).ToList();
+        db.RuleApplications.RemoveRange(await db.RuleApplications.Where(a => oldEventIds.Contains(a.TriggerEventId)).ToListAsync(ct));
+        db.TriggerEvents.RemoveRange(oldEvents);
+        db.TriggerRuns.RemoveRange(await db.TriggerRuns.Where(r => r.FinishedAt != null && r.FinishedAt < triggers && r.Status != TriggerRunStatuses.Held
+                                                                    && !db.TriggerEvents.Any(e => e.RunId == r.Id && !oldEventIds.Contains(e.Id))).Take(1000).ToListAsync(ct));
         db.Courses.RemoveRange(await db.Courses.Where(c => c.Status == CourseStatuses.Archived && (c.UpdatedAt ?? c.CreatedAt) < courses
                                                            && !db.Assignments.Any(a => a.CourseId == c.Id) && !db.Completions.Any(x => x.CourseId == c.Id)
                                                            && !db.Batches.Any(b => b.CourseId == c.Id)).Take(1000).ToListAsync(ct));

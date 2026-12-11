@@ -44,6 +44,14 @@ public sealed record PersonPlacement(
 /// <summary>Активні трудові відносини для масових призначень: без ПІБ і окладу.</summary>
 public sealed record ActiveEmployment(Guid EmploymentId, Guid PersonId, Guid DepartmentId, Guid PositionId);
 
+/// <summary>
+/// Основне активне місце роботи особи для тригерів розвитку (ADR-0023): без ПІБ і окладу. Основне — спершу <c>EmploymentType = main</c>, далі
+/// найпізніший початок, далі менший id (тип невідомий — правило <see cref="IEmploymentFacts.GetPlacements"/>). <see cref="PositionCategory"/> — категорія
+/// посади з 1С як є; <see cref="IsDepartmentHead"/> — особа є керівником підрозділу свого основного місця.
+/// </summary>
+public sealed record MainPlacement(
+    Guid PersonId, Guid EmploymentId, Guid DepartmentId, Guid PositionId, string? PositionCategory, bool IsDepartmentHead, DateOnly StartDate);
+
 /// <summary>Новоприйнятий: трудові відносини, що почались у вікні, коли в особи не було інших активних.</summary>
 public sealed record NewHire(Guid EmploymentId, Guid PersonId, Guid DepartmentId, DateOnly StartDate);
 
@@ -80,6 +88,12 @@ public interface IEmploymentFacts
     Task<IReadOnlyList<ActiveEmployment>> ListActiveEmployments(IReadOnlyCollection<Guid> departmentIds, IReadOnlyCollection<Guid>? positionIds, Guid? afterEmploymentId, int take, CancellationToken ct = default);
 
     Task<IReadOnlyList<PersonPlacement>> GetPlacements(IReadOnlyCollection<Guid> personIds, DateOnly today, CancellationToken ct = default);
+
+    /// <summary>
+    /// Основні місця роботи осіб з активними на <paramref name="today"/> трудовими відносинами, keyset за id особи (порядок PostgreSQL <c>uuid</c>):
+    /// до <paramref name="take"/> осіб після <paramref name="afterPersonId"/>. Одна особа — один рядок (<see cref="MainPlacement"/>).
+    /// </summary>
+    Task<IReadOnlyList<MainPlacement>> ListMainPlacements(Guid? afterPersonId, int take, DateOnly today, CancellationToken ct = default);
 
     Task<IReadOnlyList<NewHire>> ListNewHires(DateOnly from, DateOnly to, CancellationToken ct = default);
 

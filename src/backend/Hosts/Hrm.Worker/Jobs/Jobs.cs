@@ -390,7 +390,22 @@ public sealed class DevelopmentDailyJob(IFeatureToggles toggles, IDevelopmentJob
     }
 }
 
-/// <summary>Кожні 15 хвилин: запис на курси через адаптер LMS і довершення передачі запитів HR на навчання.</summary>
+/// <summary>
+/// Щодня о 07:00 за Києвом: прохід виявлення тригерів розвитку (ADR-0023) — знімок основного місця роботи, події hire/transfer/manager (з тоглом
+/// development.rules), запобіжник проходу. Той самий прохід запускає імпорт Org (org.imported); замок у БД — один прохід одночасно.
+/// </summary>
+public sealed class DevelopmentTriggersJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentTriggersJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct)) return;
+        var count = await jobs.RunTriggers(ct);
+        if (count > 0) log.LogInformation("Тригери розвитку: записано подій {Count}", count);
+    }
+}
+
+/// <summary>Кожні 15 хвилин: запис на курси через адаптер LMS, довершення передачі запитів HR на навчання, застосування подій тригерів правилами.</summary>
 public sealed class DevelopmentSyncJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentSyncJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 600)]

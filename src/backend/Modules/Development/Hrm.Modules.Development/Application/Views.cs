@@ -46,13 +46,13 @@ internal sealed class LearningOverview(LearningStats stats) : ILearningOverview
 /// <summary>«Моє навчання», навчання команди й картка працівника.</summary>
 internal sealed class LearningViews(
     DevelopmentDbContext db, LearningAccess access, LearningPeople people, LearningStats stats, CursorProtector cursors, IOrgOverview overview, IOrgDirectory org,
-    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessLog accessLog, TimeProvider time)
+    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessLog accessLog, LearningPrograms programs, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
 {
     private sealed record TeamCursor(string? Inner);
 
     public async Task<LearningMineDto> Mine(CancellationToken ct)
     {
-        if (access.Employee is not { } me) return new LearningMineDto(false, null, null, [], [], [], 0);
+        if (access.Employee is not { } me) return new LearningMineDto(false, null, null, [], [], [], 0, []);
         var today = Kyiv.Today(time);
         var rows = await db.Assignments.AsNoTracking().Where(a => a.PersonId == me && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress))
             .Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c, Version = EF.Property<uint>(a, "xmin") }).OrderBy(x => x.a.DueOn).ThenBy(x => x.a.Id).ToListAsync(ct);
@@ -60,7 +60,8 @@ internal sealed class LearningViews(
         var card = await directory.GetCard(me, ct);
         return new LearningMineDto(true, card?.FullName, card?.PositionName,
             dtos.Where(d => d.Kind == AssignmentKinds.Mandatory).ToList(), dtos.Where(d => d.Kind == AssignmentKinds.Recommended).ToList(),
-            await Completions(me, ct), dtos.Count(d => d.DisplayStatus == AssignmentDeadlines.Overdue));
+            await Completions(me, ct), dtos.Count(d => d.DisplayStatus == AssignmentDeadlines.Overdue),
+            await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct) ? await programs.Mine(me, ct) : []);
     }
 
     /// <summary>

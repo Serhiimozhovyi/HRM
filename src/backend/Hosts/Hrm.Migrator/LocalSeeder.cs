@@ -109,6 +109,7 @@ internal static class LocalSeeder
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
         if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
+        if (sales is { } rulesRoot) await SeedLearningRules(sp, rulesRoot, ct);
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
@@ -349,6 +350,58 @@ internal static class LocalSeeder
             await jobs.RunDaily(ct);
         }
         await SeedTrainingRequest(sp, department, ct);
+    }
+
+    /// <summary>
+    /// Програми й правила (Local, зріз 2 розвитку): вигадана програма «Адаптація механізатора (вигадана)» з трьох курсів каталогу, активні правила
+    /// <c>hire</c> → програма і <c>transfer</c> → курс для підрозділу зразка. Перший прохід виявлення заповнює знімок (і дає прийоми), потім одне вигадане
+    /// переведення (інша штатна одиниця з іншою посадою в тому самому піддереві) і другий прохід — подія <c>transfer</c>, яку застосовує
+    /// <c>development-sync</c>. Ідемпотентно: за назвою програми.
+    /// </summary>
+    private static async Task SeedLearningRules(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var toggles = sp.GetRequiredService<IFeatureToggles>();
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct)) return;
+        var db = sp.GetRequiredService<DevelopmentDbContext>();
+        const string title = "Адаптація механізатора (вигадана)";
+        if (await db.Programs.AnyAsync(p => p.Title == title, ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        var admin = await access.Users.AsNoTracking().Where(u => u.KeycloakId == LearningAdminSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var courses = await db.Courses.AsNoTracking().Where(c => c.Status == CourseStatuses.Active).OrderBy(c => c.Title).Take(3).ToListAsync(ct);
+        if (admin is null || courses.Count < 2) return;
+        var time = sp.GetRequiredService<TimeProvider>();
+        var now = time.GetUtcNow();
+        var program = new LearningProgram(title, "Вигадана програма для демонстрації автопризначення: перші тижні на посаді.", admin.Value);
+        db.Programs.Add(program);
+        for (var i = 0; i < courses.Count; i++)
+            db.ProgramCourses.Add(new ProgramCourse(program.Id, courses[i].Id, i, i < 2 ? AssignmentKinds.Mandatory : AssignmentKinds.Recommended, i == 0 ? 14 : 30));
+        var hire = new AssignmentRule("Новим працівникам — адаптація (вигадане)", LearningTriggers.Hire, RuleTargets.Program, null, program.Id, admin.Value);
+        hire.Configure(AssignmentKinds.Mandatory, null, [department], [], true);
+        hire.Move(RuleStatuses.Active, now);
+        var transfer = new AssignmentRule("Після переведення — курс (вигадане)", LearningTriggers.Transfer, RuleTargets.Course, courses[0].Id, null, admin.Value);
+        transfer.Configure(AssignmentKinds.Mandatory, 30, [department], [], true);
+        transfer.Move(RuleStatuses.Active, now);
+        db.Rules.AddRange(hire, transfer);
+        await db.SaveChangesAsync(ct);
+
+        var jobs = sp.GetRequiredService<IDevelopmentJobs>();
+        await jobs.RunTriggers(ct);
+        // Вигадане переведення між двома проходами: працівник зразка переходить на штатну одиницю з іншою посадою в тому самому піддереві.
+        var org = sp.GetRequiredService<OrgDbContext>();
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        var employments = await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(subtree, null, null, 50, ct);
+        foreach (var e in employments)
+        {
+            var target = await org.StaffingUnits.AsNoTracking().Where(u => subtree.Contains(u.DepartmentId) && u.PositionId != e.PositionId).OrderBy(u => u.ExtRef)
+                .FirstOrDefaultAsync(ct);
+            if (target is null) continue;
+            var row = await org.Employments.FirstAsync(x => x.Id == e.EmploymentId, ct);
+            row.Update(row.PersonId, target.Id, row.Fte, row.StartDate, row.EndDate, row.Salary);
+            await org.SaveChangesAsync(ct);
+            break;
+        }
+        await jobs.RunTriggers(ct);
+        await jobs.RunSync(ct);
     }
 
     /// <summary>Один погоджений запит «навчання» (вигаданий): HR Admin передає його адміністратору навчання подією. Ідемпотентно.</summary>
