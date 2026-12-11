@@ -1547,7 +1547,7 @@
           "Recruiting"
         ],
         "summary": "Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.",
-        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
+        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
         "operationId": "runCandidateBulkAction",
         "parameters": [
           {
@@ -2110,7 +2110,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.",
+        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested. Перехід на offer чи hired заявки, що проходила psych_check і має передану картку психолога: без recruiting.psych-conclusion.read в області заявки — 403 psych_conclusion_permission_required (однаково для будь-якого висновку); висновок conditional без прийнятої відповідальності за поточну редакцію хоч однієї картки — 422 psych_responsibility_required; Psychology недоступна — 503 psych_status_unavailable.",
         "operationId": "moveApplication",
         "parameters": [
           {
@@ -2144,8 +2144,121 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/psych-conclusion/accept-responsibility": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "summary": "Прийняти відповідальність за висновок психолога «умовно рекомендовано» (за поточною редакцією картки).",
+        "description": "Потрібні recruiting.decision.write і recruiting.psych-conclusion.read, заявка — в області обох (інакше 404 application_not_found). assessmentId — id переданої картки з psychConclusion.items карти найму, revision — її поточна редакція. Відповідь — psychConclusion (state, items). Картки немає, вона чернетка, ручна чи іншої заявки — 404 not_found; висновок не conditional — 422 psych_conclusion_not_conditional; редакція не поточна (психолог змінив висновок) — 409 psych_conclusion_changed з currentRevision; Psychology недоступна — 503 psych_status_unavailable. Повтор з тією самою парою повертає 200 і нічого не змінює (без Idempotency-Key). Прийняття не є рішенням approve: його керівник ухвалює окремо.",
+        "operationId": "acceptPsychConclusionResponsibility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptPsychConclusionResponsibilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychConclusionDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16167,6 +16280,27 @@
           }
         }
       },
+      "AcceptPsychConclusionResponsibilityRequest": {
+        "required": [
+          "assessmentId",
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "assessmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "AccessLogDto": {
         "required": [
           "id",
@@ -22735,6 +22869,16 @@
               },
               {
                 "$ref": "#/components/schemas/QuestionnaireStatusInfo"
+              }
+            ]
+          },
+          "psychConclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PsychConclusionDto"
               }
             ]
           }
@@ -31434,6 +31578,10 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "adaptationNotesShared": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -31735,6 +31883,115 @@
             ]
           },
           "position": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PsychConclusionDto": {
+        "required": [
+          "state",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychConclusionItemDto"
+            }
+          }
+        }
+      },
+      "PsychConclusionItemDto": {
+        "required": [
+          "assessmentId",
+          "conclusion",
+          "activityType",
+          "heldOn",
+          "finalizedAt",
+          "revision",
+          "amendedAt",
+          "responsibilityBy",
+          "responsibilityByName",
+          "responsibilityAt",
+          "responsibilityRevision",
+          "responsibilityCurrent",
+          "adaptationNotes"
+        ],
+        "type": "object",
+        "properties": {
+          "assessmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conclusion": {
+            "type": "string"
+          },
+          "activityType": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "finalizedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "amendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "responsibilityBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "responsibilityByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "responsibilityAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "responsibilityRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "responsibilityCurrent": {
+            "type": "boolean"
+          },
+          "adaptationNotes": {
             "type": [
               "null",
               "string"

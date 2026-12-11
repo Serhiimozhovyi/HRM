@@ -25,6 +25,7 @@ public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Sc
 public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
+public sealed record AcceptPsychConclusionResponsibilityRequest(Guid AssessmentId, int Revision);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 public sealed record ResumeParseRequest(Guid FileId);
 public sealed record ApplyResumeParseRequest(IReadOnlyList<ItemDecisionDto>? Fields, IReadOnlyList<ItemDecisionDto>? Profile);
@@ -200,7 +201,9 @@ internal static class RecruitingEndpoints
                 "expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — " +
                 "422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, " +
                 "code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, " +
-                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти " +
+                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, " +
+                "psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: " +
+                "переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти " +
                 "кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. " +
                 "У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — " +
                 "recruiting.application.move, резерв із close_applications — обидва (403 до обробки).")
@@ -304,9 +307,34 @@ internal static class RecruitingEndpoints
                 "(останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше " +
                 "(повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за " +
                 "Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист " +
-                "поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.")
+                "поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested. Перехід на offer чи hired заявки, що проходила " +
+                "psych_check і має передану картку психолога: без recruiting.psych-conclusion.read в області заявки — 403 " +
+                "psych_conclusion_permission_required (однаково для будь-якого висновку); висновок conditional без прийнятої відповідальності за поточну " +
+                "редакцію хоч однієї картки — 422 psych_responsibility_required; Psychology недоступна — 503 psych_status_unavailable.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireFeature(feature).RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/applications/{id:guid}/psych-conclusion/accept-responsibility",
+                (Guid id, AcceptPsychConclusionResponsibilityRequest body, IDispatcher d, CancellationToken ct) =>
+                    d.Send(new AcceptPsychConclusionResponsibilityCommand(id, body.AssessmentId, body.Revision), ct))
+            .WithName("acceptPsychConclusionResponsibility")
+            .WithSummary("Прийняти відповідальність за висновок психолога «умовно рекомендовано» (за поточною редакцією картки).")
+            .WithDescription(
+                "Потрібні recruiting.decision.write і recruiting.psych-conclusion.read, заявка — в області обох (інакше 404 application_not_found). " +
+                "assessmentId — id переданої картки з psychConclusion.items карти найму, revision — її поточна редакція. Відповідь — psychConclusion " +
+                "(state, items). Картки немає, вона чернетка, ручна чи іншої заявки — 404 not_found; висновок не conditional — 422 " +
+                "psych_conclusion_not_conditional; редакція не поточна (психолог змінив висновок) — 409 psych_conclusion_changed з currentRevision; " +
+                "Psychology недоступна — 503 psych_status_unavailable. Повтор з тією самою парою повертає 200 і нічого не змінює (без Idempotency-Key). " +
+                "Прийняття не є рішенням approve: його керівник ухвалює окремо.")
+            .Produces<PsychConclusionDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.DecisionWrite).RequirePermission(RecruitingPermissions.PsychConclusionRead);
 
         g.MapGet("/applications/{id:guid}/letter-preview", (Guid id, string stage, IDispatcher d, CancellationToken ct) =>
                 d.Query(new LetterPreviewQuery(id, stage), ct))

@@ -166,13 +166,20 @@ internal sealed record MoveOutcome(JobApplication Application, PipelineStage Tar
 /// Перехід найму на етап: спільна логіка одиничної (<see cref="MoveApplicationHandler"/>) і масової (<see cref="BulkRunner"/>) дії.
 /// Зберігає зміну (історія, події й лист в outbox) однією транзакцією. Перевірки видимості й версії робить викликач.
 /// </summary>
-internal sealed class ApplicationMover(RecruitingDbContext db, IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
+internal sealed partial class ApplicationMover(
+    RecruitingDbContext db, IFeatureToggles toggles, ICurrentUser user, TimeProvider time, Visibility visibility,
+    IEnumerable<IPsychAssessmentStatusSource> psych)
 {
     public const string VacancyClosedReason = "Вакансію закрито";
 
+    /// <summary>
+    /// Режим: окремий перехід (<paramref name="bulkOperationId"/> = null) чи рядок масової дії. Для цілі <c>offer</c>/<c>hired</c> заявки, що проходила
+    /// <c>psych_check</c>, спершу — перевірка висновку психолога (<see cref="CheckPsych"/>), до читання вакансії й <c>RegisterHire</c>.
+    /// </summary>
     public async Task<MoveOutcome> Move(
         JobApplication application, PipelineStage target, string? comment, bool sendLetter, string? rejectReason, Guid? bulkOperationId, CancellationToken ct)
     {
+        await CheckPsych(application, target, bulkOperationId is not null, ct);
         var vacancy = await db.Vacancies.FirstAsync(v => v.Id == application.VacancyId, ct);
         var candidateHasEmail = await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == application.CandidateId && c.Email != null, ct);
         var now = time.GetUtcNow();
@@ -214,6 +221,52 @@ internal sealed class ApplicationMover(RecruitingDbContext db, IFeatureToggles t
         await db.SaveChangesAsync(ct);
         return new MoveOutcome(application, target, transition, LetterStatuses.Of(sendLetter, toggleOn, target.CandidateTemplate, candidateHasEmail));
     }
+}
+
+internal sealed partial class ApplicationMover
+{
+    /// <summary>
+    /// Висновок психолога на переході до офера чи найму (ADR-0024, TDD «Психологія, зріз 2»). Лише для заявки, що проходила <c>psych_check</c>: інакше
+    /// порт не викликається й 503 бути не може. Окремий перехід: (1) чи є передана картка; (2) без <c>recruiting.psych-conclusion.read</c> в області
+    /// заявки — однаковий 403 до оцінки висновку; (3) оцінка з рядком <c>transition_check</c> у журналі психолога: «умовно» без прийнятої
+    /// відповідальності — 422. Масовий перехід висновку не оцінює ніколи: заявка з переданою карткою — <c>psych_single_move_required</c>
+    /// однаково для будь-якого висновку й дозволів (відповідь зберігається в <c>platform.idempotency_key</c>).
+    /// </summary>
+    private async Task CheckPsych(JobApplication application, PipelineStage target, bool bulk, CancellationToken ct)
+    {
+        if (target.Code is not (StageCodes.Offer or StageCodes.Hired)) return;
+        var source = psych.FirstOrDefault();
+        if (source is null) return;
+        var passed = application.StageCode == RecruitingStages.PsychCheck
+                     || await db.Transitions.AsNoTracking().AnyAsync(t => t.ApplicationId == application.Id && t.ToStage == RecruitingStages.PsychCheck, ct);
+        if (!passed) return;
+
+        switch (await source.HasFinal(application.Id, ct))
+        {
+            case null or PsychFinalPresence.None: return;
+            case PsychFinalPresence.Unavailable: throw PsychUnavailable();
+        }
+        if (bulk)
+            throw new AppException(PsychConclusionErrors.SingleMoveRequired,
+                "Заявку з висновком психолога на офер чи найм переводять лише окремою дією в карті найму.", StatusCodes.Status409Conflict);
+        if (!await visibility.Allows(application, RecruitingPermissions.PsychConclusionRead, ct))
+            throw new AppException(PsychConclusionErrors.PermissionRequired,
+                "Заявку з висновком психолога на офер чи найм переводить лише користувач з правом на висновок психолога.", StatusCodes.Status403Forbidden);
+        switch (await source.CheckTransition(application.Id, ct))
+        {
+            case PsychTransitionVerdict.Allowed: return;
+            case PsychTransitionVerdict.ResponsibilityRequired:
+                throw new AppException(PsychConclusionErrors.ResponsibilityRequired,
+                    "Висновок психолога «умовно рекомендовано»: перехід можливий після прийняття відповідальності керівником за поточну редакцію висновку.");
+            default:
+                // Unavailable і null (модуль зник між викликами): fail-closed, інакше під час збою «умовно» пройшло б без керівника.
+                throw PsychUnavailable();
+        }
+    }
+
+    private static AppException PsychUnavailable() =>
+        new(PsychConclusionErrors.StatusUnavailable, "Висновок психолога тимчасово недоступний: перехід на офер чи найм неможливий. Спробуйте пізніше.",
+            StatusCodes.Status503ServiceUnavailable);
 }
 
 internal sealed class MoveApplicationHandler(
@@ -287,9 +340,21 @@ public sealed record GetHiringCardQuery(Guid Id) : IQuery<HiringCardDto>;
 
 internal sealed class GetHiringCardHandler(
     RecruitingDbContext db, Visibility visibility, IAccessDirectory access, TimeProvider time,
-    IEnumerable<IQuestionnaireStatusSource> questionnaires)
+    IEnumerable<IQuestionnaireStatusSource> questionnaires, IEnumerable<IPsychAssessmentStatusSource> psych)
     : IQueryHandler<GetHiringCardQuery, HiringCardDto>
 {
+    /// <summary>
+    /// Висновок психолога (ADR-0024): лише якщо заявка в області <c>recruiting.psych-conclusion.read</c> і Psychology розгорнуто, інакше <c>null</c>.
+    /// Заявка, що ніколи не була на <c>psych_check</c>, — <c>none</c> без звернення до <c>psych</c>. Показ пише <c>view_status</c> у журнал психолога.
+    /// </summary>
+    private async Task<PsychConclusionDto?> PsychConclusion(JobApplication application, IReadOnlyCollection<StageTransition> transitions, CancellationToken ct)
+    {
+        var source = psych.FirstOrDefault();
+        if (source is null || !await visibility.Allows(application, RecruitingPermissions.PsychConclusionRead, ct)) return null;
+        if (application.StageCode != RecruitingStages.PsychCheck && transitions.All(t => t.ToStage != RecruitingStages.PsychCheck)) return PsychConclusionDto.None;
+        return await source.Get(application.Id, ct) is { } conclusion ? await PsychConclusionDto.From(conclusion, access, ct) : null;
+    }
+
     public async Task<HiringCardDto> Handle(GetHiringCardQuery query, CancellationToken ct)
     {
         var application = await visibility.Application(query.Id, RecruitingPermissions.CandidateRead, ct);
@@ -336,7 +401,8 @@ internal sealed class GetHiringCardHandler(
             decisionDtos,
             decisionDtos.LastOrDefault(),
             security is null ? null : new SecurityConclusionDto(security.Conclusion, security.CreatedAt),
-            questionnaire);
+            questionnaire,
+            await PsychConclusion(application, transitions, ct));
     }
 }
 
@@ -490,5 +556,36 @@ internal sealed class ListSecurityChecksHandler(RecruitingDbContext db, Visibili
             .ToDictionary(u => u.UserId, u => u.Name);
         return rows.Select(r => new SecurityCheckDto(r.Id, r.Conclusion, r.Comment, r.CreatedBy,
             r.CreatedBy is { } id ? names.GetValueOrDefault(id) : null, r.CreatedAt)).ToList();
+    }
+}
+
+// ---- Прийняття відповідальності за «умовно рекомендовано» (ADR-0024) ----
+
+public sealed record AcceptPsychConclusionResponsibilityCommand(Guid ApplicationId, Guid AssessmentId, int Revision) : ICommand<PsychConclusionDto>;
+
+internal sealed class AcceptPsychConclusionResponsibilityValidator : AbstractValidator<AcceptPsychConclusionResponsibilityCommand>
+{
+    public AcceptPsychConclusionResponsibilityValidator()
+    {
+        RuleFor(x => x.AssessmentId).NotEmpty().WithMessage("Вкажіть картку психолога.");
+        RuleFor(x => x.Revision).GreaterThan(0).WithMessage("Вкажіть редакцію висновку.");
+    }
+}
+
+/// <summary>
+/// Керівник (чи рекрутер) приймає відповідальність за «умовно рекомендовано» картки за її поточною редакцією. Потрібні <c>recruiting.decision.write</c>
+/// і <c>recruiting.psych-conclusion.read</c>, заявка — в області обох (поза областю будь-якого — той самий 404). Запис робить Psychology у <c>psych</c>
+/// (з рядком <c>accept_responsibility</c> журналу); у <c>recruit</c> і <c>audit.change_log</c> не пишеться нічого.
+/// </summary>
+internal sealed class AcceptPsychConclusionResponsibilityHandler(
+    Visibility visibility, IAccessDirectory access, IEnumerable<IPsychAssessmentStatusSource> psych)
+    : ICommandHandler<AcceptPsychConclusionResponsibilityCommand, PsychConclusionDto>
+{
+    public async Task<PsychConclusionDto> Handle(AcceptPsychConclusionResponsibilityCommand command, CancellationToken ct)
+    {
+        var application = await visibility.Application(command.ApplicationId, RecruitingPermissions.DecisionWrite, ct);
+        if (!await visibility.Allows(application, RecruitingPermissions.PsychConclusionRead, ct)) throw Visibility.ApplicationNotFound();
+        var source = psych.FirstOrDefault() ?? throw new NotFoundException("not_found", "Не знайдено.");
+        return await PsychConclusionDto.From(await source.AcceptResponsibility(application.Id, command.AssessmentId, command.Revision, ct), access, ct);
     }
 }
