@@ -53,10 +53,13 @@ internal sealed class GetBoardHandler(RecruitingDbContext db, Visibility visibil
                            select new { Application = a, c.FullName }).ToListAsync(ct);
         var now = time.GetUtcNow();
         var columns = stages.Select(s => new BoardColumnDto(s.ToDto(), cards.Where(c => c.Application.StageCode == s.Code)
-            .Select(c => new BoardCardDto(c.Application.Id, c.Application.CandidateId, c.FullName,
-                c.Application.Status.ToString().ToLowerInvariant(), c.Application.StageEnteredAt, c.Application.SlaDueAt,
-                c.Application.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(c.Application.SlaDueAt, now),
-                c.Application.IsShortlisted, c.Application.ShortlistSource, c.Application.AiScore)).ToList())).ToList();
+            .Select(c =>
+            {
+                var a = c.Application;
+                var sla = Sla.Of(a.Status, a.SlaDueAt, a.StageEnteredAt, now);
+                return new BoardCardDto(a.Id, a.CandidateId, c.FullName, a.Status.ToString().ToLowerInvariant(), a.StageEnteredAt, a.SlaDueAt,
+                    sla.IsOverdue, a.IsShortlisted, a.ShortlistSource, a.AiScore, a.Number, a.StageVersion, sla.DaysOnStage, sla.OverdueDays);
+            }).ToList())).ToList();
         var hired = cards.Count(c => c.Application.Status == ApplicationStatus.Hired);
         return new BoardDto(VacancyViews.Summary(vacancy, hired), columns);
     }

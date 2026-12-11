@@ -187,10 +187,23 @@ public sealed class PsychAccessLogger(PsychDbContext db, PsychCrypto crypto, ICu
         });
     }
 
+    public const string Unavailable = "access_log_unavailable";
+
+    /// <summary>
+    /// Зберігає рядок журналу з <c>await</c>. Читання даних викликає це до розшифрування (fail-closed): збій запису дає 503
+    /// <c>access_log_unavailable</c>, і відповідь не містить жодного поля даних.
+    /// </summary>
     public async Task Write(string staffKind, string action, string entityType, IEnumerable<Guid> ids, CancellationToken ct, string? reason = null)
     {
         Add(staffKind, action, entityType, ids, reason);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is DbUpdateException or NpgsqlException or TimeoutException)
+        {
+            throw new AppException(Unavailable, "Журнал доступу недоступний, тому дані не показано. Спробуйте пізніше.", StatusCodes.Status503ServiceUnavailable);
+        }
     }
 }
 

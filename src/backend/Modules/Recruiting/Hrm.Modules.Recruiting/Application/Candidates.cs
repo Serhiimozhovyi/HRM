@@ -50,7 +50,7 @@ internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, I
             r.Application.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(r.Application.SlaDueAt, now))).ToList();
 
         return new CandidateDto(c.Id, c.FullName, c.Email, c.Phones, c.City, source.Code, source.Name, c.ConsentGivenOn,
-            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos, c.Number);
+            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos, c.Number, c.ReserveSince);
     }
 }
 

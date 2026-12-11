@@ -42,8 +42,11 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
 
+    public const string ClientCodeSequence = "client_code";
+
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasSequence<long>(ClientCodeSequence);
         modelBuilder.Entity<Staff>(b =>
         {
             b.ToTable("staff");
@@ -66,6 +69,8 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasIndex(x => x.UserHash).IsUnique().HasFilter("user_hash is not null").HasDatabaseName("ux_client_user_hash");
             b.HasIndex(x => x.PersonHash).IsUnique().HasFilter("person_hash is not null").HasDatabaseName("ux_client_person_hash");
             b.HasIndex(x => x.EnterpriseId);
+            b.Property(x => x.Code).HasDefaultValueSql($"nextval('psych.{ClientCodeSequence}')").ValueGeneratedOnAdd();
+            b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_client_code");
         });
         modelBuilder.Entity<Slot>(b =>
         {

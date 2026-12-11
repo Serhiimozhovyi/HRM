@@ -1,7 +1,10 @@
 using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Audit.Domain;
 using Hrm.Modules.Audit.Infrastructure;
+using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Hrm.Modules.Audit.Application;
 
@@ -30,6 +33,18 @@ internal sealed class AccessLog(AuditDbContext db, ICurrentActor actor, IHttpCon
                 UserId = userId, ActorKind = kind, AiTaskId = actor.AiTaskId, EntityType = entityType, EntityId = id,
                 Action = action, OccurredAt = now, Ip = ip, Details = details
             });
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is DbUpdateException or NpgsqlException or TimeoutException)
+        {
+            // Fail-closed (TDD «Журнал доступу перед даними»): без запису в журнал дані не віддаються. Деталі помилки БД в
+            // відповідь не йдуть (ПД і структура БД), у журнал застосунку — лише тип.
+            throw new AppException(AccessLogUnavailable, "Журнал доступу недоступний, тому дані не показано. Спробуйте пізніше.",
+                StatusCodes.Status503ServiceUnavailable);
+        }
     }
+
+    public const string AccessLogUnavailable = "access_log_unavailable";
 }

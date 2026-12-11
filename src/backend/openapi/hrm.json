@@ -1459,6 +1459,109 @@
         }
       }
     },
+    "/api/v1/recruiting/candidates/bulk": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "summary": "Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.",
+        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
+        "operationId": "runCandidateBulkAction",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateBulkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/bulk-operations/{id}": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Підсумок масової операції (без рядків результату). Бачить автор і той, хто має audit.read.all; чужа й неіснуюча — однаковий 404.",
+        "operationId": "getCandidateBulkOperation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateBulkOperationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/candidates/{id}": {
       "get": {
         "tags": [
@@ -1925,6 +2028,7 @@
         "tags": [
           "Recruiting"
         ],
+        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.",
         "operationId": "moveApplication",
         "parameters": [
           {
@@ -1954,6 +2058,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApplicationDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3769,6 +3883,7 @@
         "tags": [
           "Psychology"
         ],
+        "description": "Нотатки консультації. Рядок журналу доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.",
         "operationId": "readPsychConsultationNotes",
         "parameters": [
           {
@@ -3804,6 +3919,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotesDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3869,6 +3994,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConsultationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/clients/{id}/name/read": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом є запис чи консультація, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.",
+        "operationId": "readPsychClientName",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychClientNameDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5419,6 +5586,7 @@
         "tags": [
           "Military"
         ],
+        "description": "Картка військового обліку. Рядок журналу доступу зберігається до читання й розшифрування реквізитів; якщо журнал недоступний — 503 access_log_unavailable без жодного поля даних (закрита секція з повтором). Відповідь: Cache-Control: no-store.",
         "operationId": "getMilitaryRecord",
         "parameters": [
           {
@@ -5438,6 +5606,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MilitaryRecordCardDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -10849,6 +11027,68 @@
           "shortlisted": {
             "type": "boolean",
             "default": false
+          },
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "slaDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "daysOnStage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "transitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "letter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LetterStatusDto"
+              }
+            ]
           }
         }
       },
@@ -11170,6 +11410,42 @@
               "string"
             ],
             "format": "int32"
+          },
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "daysOnStage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -11205,6 +11481,203 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BoardColumnDto"
+            }
+          }
+        }
+      },
+      "BulkItemResultDto": {
+        "required": [
+          "id",
+          "ok",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "closedApplications": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "BulkParams": {
+        "required": [
+          "vacancyId",
+          "stage",
+          "rejectReason",
+          "comment",
+          "sendLetter",
+          "reserveMode"
+        ],
+        "type": "object",
+        "properties": {
+          "vacancyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rejectReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sendLetter": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "reserveMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BulkResultDto": {
+        "required": [
+          "operationId",
+          "total",
+          "succeeded",
+          "failed",
+          "items",
+          "messages"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "succeeded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkItemResultDto"
+            }
+          },
+          "messages": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BulkSelection": {
+        "required": [
+          "ids",
+          "viewId",
+          "q",
+          "filter",
+          "expectedTotal",
+          "excludeIds"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "viewId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CandidateFilter"
+              }
+            ]
+          },
+          "expectedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "excludeIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         }
@@ -11282,6 +11755,112 @@
           },
           "isOverdue": {
             "type": "boolean"
+          }
+        }
+      },
+      "CandidateBulkOperationDto": {
+        "required": [
+          "id",
+          "action",
+          "status",
+          "selectionKind",
+          "hasQuery",
+          "total",
+          "succeeded",
+          "failed",
+          "byUserId",
+          "startedAt",
+          "finishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "selectionKind": {
+            "type": "string"
+          },
+          "hasQuery": {
+            "type": "boolean"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "succeeded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "CandidateBulkRequest": {
+        "required": [
+          "action",
+          "selection",
+          "params"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "selection": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BulkSelection"
+              }
+            ]
+          },
+          "params": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BulkParams"
+              }
+            ]
           }
         }
       },
@@ -11376,6 +11955,13 @@
               "string"
             ],
             "format": "int64"
+          },
+          "reserveSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -11677,6 +12263,13 @@
                 "$ref": "#/components/schemas/PrimaryApplicationDto"
               }
             ]
+          },
+          "reserveSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -12443,7 +13036,10 @@
             "format": "uuid"
           },
           "fullName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "category": {
             "type": "string"
@@ -12475,6 +13071,15 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
       },
@@ -12778,7 +13383,10 @@
             "format": "uuid"
           },
           "clientName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "staffId": {
             "type": "string",
@@ -12808,6 +13416,15 @@
           },
           "isMine": {
             "type": "boolean"
+          },
+          "clientCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
       },
@@ -19030,6 +19647,21 @@
           }
         }
       },
+      "LetterStatusDto": {
+        "required": [
+          "requested",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "requested": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "LinkUserRequest": {
         "required": [
           "userId"
@@ -20145,6 +20777,15 @@
               "null",
               "string"
             ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -21137,7 +21778,7 @@
               "integer",
               "string"
             ],
-            "format": "uint32"
+            "format": "int32"
           }
         }
       },
@@ -21570,6 +22211,38 @@
             "items": {
               "$ref": "#/components/schemas/EducationItem"
             }
+          }
+        }
+      },
+      "PsychClientNameDto": {
+        "required": [
+          "fullName",
+          "enterprise",
+          "department",
+          "position"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "enterprise": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "position": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -22850,7 +23523,10 @@
             "format": "uuid"
           },
           "clientName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "format": {
             "type": "string"
@@ -22867,6 +23543,15 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "clientCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
       },

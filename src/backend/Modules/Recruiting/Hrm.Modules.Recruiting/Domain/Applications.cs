@@ -26,6 +26,18 @@ public sealed class JobApplication : Entity
     /// <summary>Людський номер найму (<c>Н-…</c>): послідовність <c>recruit.application_number</c>, ставить БД.</summary>
     public long Number { get; private set; }
 
+    /// <summary>
+    /// Версія етапу для клієнта (<c>version</c> у <c>moveApplication</c>): росте лише при зміні етапу чи статусу (<see cref="MoveTo"/>,
+    /// <see cref="Withdraw"/>). Службові записи рядка (позначка SLA, short list, AI-оцінка, злиття) її не змінюють, тож не дають хибного 409.
+    /// Захист від втрачених оновлень рядка — як і раніше <c>xmin</c>.
+    /// </summary>
+    public int StageVersion { get; private set; }
+
+    /// <summary>Остання зміна зроблена масовою операцією (<c>recruit.bulk_operation</c>); одиничний перехід скидає в <c>null</c>.</summary>
+    public Guid? BulkOperationId { get; private set; }
+
+    public void SetBulkOperation(Guid? bulkOperationId) => BulkOperationId = bulkOperationId;
+
     /// <summary>Коли рекрутера повідомили про прострочення поточного етапу; скидається при переході.</summary>
     public DateTimeOffset? SlaNotifiedAt { get; private set; }
 
@@ -91,6 +103,7 @@ public sealed class JobApplication : Entity
 
         StageCode = target.Code;
         StageEnteredAt = now;
+        StageVersion++;
         SlaNotifiedAt = null;
         if (target.IsTerminal)
         {
@@ -126,6 +139,7 @@ public sealed class JobApplication : Entity
             throw new AppException("application_not_active", "Заявка вже закрита: етап змінити не можна.", 409);
         var from = StageCode;
         Status = ApplicationStatus.Withdrawn;
+        StageVersion++;
         SlaDueAt = null;
         SlaNotifiedAt = null;
         RejectReason = reason;
@@ -156,6 +170,11 @@ public sealed class StageTransition : Entity
 
     /// <summary>true, якщо за цим переходом кандидату поставлено лист.</summary>
     public bool LetterSent { get; private set; }
+
+    /// <summary>Масова операція, у межах якої зроблено перехід (<c>null</c> — одиничний).</summary>
+    public Guid? BulkOperationId { get; private set; }
+
+    public void SetBulkOperation(Guid? bulkOperationId) => BulkOperationId = bulkOperationId;
 
     private StageTransition() { }
 

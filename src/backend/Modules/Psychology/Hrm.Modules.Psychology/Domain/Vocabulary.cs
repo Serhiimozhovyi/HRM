@@ -75,6 +75,9 @@ public static class AccessActions
 {
     public const string View = "view";
     public const string ViewNotes = "view_notes";
+
+    /// <summary>Окреме читання імені клієнта (<c>psych.names-on-demand</c>): журнал зберігається до розшифрування.</summary>
+    public const string ViewName = "view_name";
     public const string List = "list";
     public const string SearchOrg = "search_org";
     public const string Create = "create";

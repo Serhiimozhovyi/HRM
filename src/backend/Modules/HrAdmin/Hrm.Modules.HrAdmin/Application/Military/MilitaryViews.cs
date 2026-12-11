@@ -84,12 +84,13 @@ internal sealed partial class MilitaryViews(
     {
         var s = await access.Scopes(ct);
         var r = await access.Records(s).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw ControlAccess.RecordNotFound();
+        // Fail-closed: рядок журналу зберігається до читання й розшифрування даних. Збій журналу дає 503 access_log_unavailable без даних.
+        await accessLog.Record("military_record", id, AccessActions.View, ct);
         var today = Kyiv.Today(time);
         var item = (await Items([r], today, ct))[0];
         var changes = await db.MilitaryChanges.AsNoTracking().Where(c => c.RecordId == id).OrderByDescending(c => c.Id).Take(50).ToListAsync(ct);
         var tasks = await access.MilitaryTasks(s).AsNoTracking().Where(t => t.MilitaryRecordId == id).OrderByDescending(t => t.FirstSeenOn).Take(20).ToListAsync(ct);
         var taskItems = await TaskItems(tasks, s.Me, ct);
-        await accessLog.Record("military_record", id, AccessActions.View, ct);
         return new MilitaryRecordCardDto(item, r.ReservedFrom, r.MobilizedOn, r.DemobilizedOn, crypto.UnprotectField(r.Id, MilitaryFields.Tcc, r.Tcc),
             crypto.UnprotectField(r.Id, MilitaryFields.ReservationRef, r.ReservationRef), r.Source, changes.Select(c => Change(c, item.PersonName)).ToList(), taskItems);
     }

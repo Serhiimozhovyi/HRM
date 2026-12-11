@@ -29,6 +29,23 @@ public class RecruitingNotFoundTests(HrmFixture fx)
         return "/" + url;
     }
 
+    /// <summary>Масова операція рекрутера Сходу: для рекрутера Заходу вона чужа.</summary>
+    private static async Task<Guid> BulkOperation(Slice1Scenario s, Guid vacancy)
+    {
+        var candidate = await s.NewCandidate(s.RecruiterEast, $"Масовий{s.Tag} Запис");
+                var request = new HttpRequestMessage(HttpMethod.Post, $"{Prefix}candidates/bulk")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(
+                new { action = "add_to_vacancy", selection = new { ids = new[] { candidate } }, @params = new { vacancyId = vacancy, sendLetter = false } },
+                options: ApiClient.Json)
+        };
+        request.Headers.Add("Idempotency-Key", $"nf-{Guid.NewGuid():N}");
+        await s.RecruiterEast.EnsureAntiforgery();
+        var response = await s.RecruiterEast.Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!["operationId"]!.GetValue<Guid>();
+    }
+
     private static string KeysOf(string body) => string.Join(",", JsonNode.Parse(body)!.AsObject().Select(p => p.Key).Where(k => k != "traceId").Order());
 
     [Fact]
@@ -41,7 +58,8 @@ public class RecruitingNotFoundTests(HrmFixture fx)
         var requisition = await fx.Sql<Guid>($"select requisition_id as \"Value\" from recruit.vacancy where id = '{vacancy}'");
         var foreign = new Dictionary<string, Guid>
         {
-            ["candidates"] = candidate, ["applications"] = application, ["vacancies"] = vacancy, ["requisitions"] = requisition
+            ["candidates"] = candidate, ["applications"] = application, ["vacancies"] = vacancy, ["requisitions"] = requisition,
+            ["bulk-operations"] = await BulkOperation(s, vacancy)
         };
 
         var templates = IdTemplates(fx);

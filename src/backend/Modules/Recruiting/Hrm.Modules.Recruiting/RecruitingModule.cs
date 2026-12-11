@@ -41,6 +41,10 @@ public sealed class RecruitingModule : ModuleBase
         RecruitingFeatureKeys.Candidates, "—", "Кандидати й воронка",
         "Вмикає кандидатів, заявки на вакансії, воронку з SLA, карту найму, публікації та денні джоби recruiting-sla і vacancy-age. Вимкнено — ендпоінти повертають 404, джоби нічого не роблять.");
 
+    public static readonly FeatureDefinition BulkFeature = new(
+        "recruiting.bulk", "—", "Масові дії над кандидатами",
+        "Вмикає масові дії списку кандидатів: додати на вакансію, перевести на етап, перевести в кадровий резерв (за списком id чи умовою фільтра, до recruiting.bulk-max записів). Ризикована операція: вмикаємо після перевірки на стенді. Вимкнено — ендпоінти 404.");
+
     public static readonly FeatureDefinition LettersFeature = new(
         "recruiting.letters", "—", "Листи кандидатам",
         "Вмикає автоматичні листи кандидату на переході етапу воронки й перегляд листа. Вимкнено — листи не ставляться в чергу.");
@@ -61,7 +65,7 @@ public sealed class RecruitingModule : ModuleBase
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -93,6 +97,8 @@ public sealed class RecruitingModule : ModuleBase
         services.TryAddSingleton(new Application.SearchBudgets());
         services.AddScoped<Application.SavedViewStore>();
         services.AddScoped<Application.ApplicationStarter>();
+        services.AddScoped<Application.ApplicationMover>();
+        services.AddScoped<Application.BulkRunner>();
         services.AddScoped<IFileAccessPolicy, CandidateFileAccessPolicy>();
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
         services.AddScoped<IApplicationDirectory, ApplicationDirectory>();
