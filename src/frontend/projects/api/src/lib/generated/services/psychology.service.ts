@@ -77,7 +77,10 @@ import { MyBookingDto } from '../models/my-booking-dto';
 import { NotesDto } from '../models/notes-dto';
 import { PatternResult } from '../models/pattern-result';
 import { PendingRetentionDto } from '../models/pending-retention-dto';
+import { PsychClientNameDto } from '../models/psych-client-name-dto';
 import { PublicStaffDto } from '../models/public-staff-dto';
+import { readPsychClientName } from '../fn/psychology/read-psych-client-name';
+import { ReadPsychClientName$Params } from '../fn/psychology/read-psych-client-name';
 import { readPsychConsultationNotes } from '../fn/psychology/read-psych-consultation-notes';
 import { ReadPsychConsultationNotes$Params } from '../fn/psychology/read-psych-consultation-notes';
 import { reschedulePsychBooking } from '../fn/psychology/reschedule-psych-booking';
@@ -681,6 +684,8 @@ export class PsychologyService extends BaseService {
   static readonly ReadPsychConsultationNotesPath = '/api/v1/psych/consultations/{id}/notes/read';
 
   /**
+   * Нотатки консультації. Рядок журналу доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `readPsychConsultationNotes()` instead.
    *
@@ -692,6 +697,8 @@ export class PsychologyService extends BaseService {
   }
 
   /**
+   * Нотатки консультації. Рядок журналу доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `readPsychConsultationNotes$Response()` instead.
    *
@@ -755,6 +762,37 @@ export class PsychologyService extends BaseService {
     const resp = this.finalizePsychConsultation$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ConsultationDto>): ConsultationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `readPsychClientName()` */
+  static readonly ReadPsychClientNamePath = '/api/v1/psych/clients/{id}/name/read';
+
+  /**
+   * Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом є запис чи консультація, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `readPsychClientName()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  readPsychClientName$Response(params: ReadPsychClientName$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychClientNameDto>> {
+    const obs = readPsychClientName(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом є запис чи консультація, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `readPsychClientName$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  readPsychClientName(params: ReadPsychClientName$Params, context?: HttpContext): Observable<PsychClientNameDto> {
+    const resp = this.readPsychClientName$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychClientNameDto>): PsychClientNameDto => r.body)
     );
   }
 

@@ -11,12 +11,14 @@ import { CandidateDto } from '../../models/candidate-dto';
 import { CreateCandidateRequest } from '../../models/create-candidate-request';
 
 export interface CreateCandidate$Params {
+  'Idempotency-Key'?: string;
       body: CreateCandidateRequest
 }
 
 export function createCandidate(http: HttpClient, rootUrl: string, params: CreateCandidate$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
   const rb = new RequestBuilder(rootUrl, createCandidate.PATH, 'post');
   if (params) {
+    rb.header('Idempotency-Key', params['Idempotency-Key'], {});
     rb.body(params.body, 'application/json');
   }
 

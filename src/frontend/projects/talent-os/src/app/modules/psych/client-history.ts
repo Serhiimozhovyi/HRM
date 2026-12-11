@@ -15,7 +15,7 @@ import { PsychUnavailable } from './psych-unavailable';
     @if (unavailable()) {
       <app-psych-unavailable />
     } @else if (h(); as h) {
-      <ui-page-header [title]="h.client.fullName" [subtitle]="[h.client.enterprise, h.client.position].filter(x => !!x).join(' · ')" [crumbs]="'psych.card.history' | transloco" />
+      <ui-page-header [title]="h.client.fullName ?? ('psych.card.nameHidden' | transloco: { code: h.client.code })" [subtitle]="[h.client.enterprise, h.client.position].filter(x => !!x).join(' · ')" [crumbs]="'psych.card.history' | transloco" />
       <ui-data-table [columns]="columns" [rows]="h.consultations" [caption]="'psych.card.history' | transloco" [clickable]="true"
                      [emptyTitle]="'psych.consultations.empty' | transloco" (rowActivate)="open($event)">
         <ng-template uiCell="heldOn" let-r>{{ r.heldOn | kyivDate }}</ng-template>

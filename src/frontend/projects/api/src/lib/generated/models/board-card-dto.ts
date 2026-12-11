@@ -6,10 +6,14 @@ export interface BoardCardDto {
   applicationId: string;
   candidateId: string;
   candidateName: string;
+  daysOnStage?: (number | string | null);
   isOverdue: boolean;
+  number?: (number | string);
+  overdueDays?: (number | string | null);
   shortlistSource?: (string | null);
   shortlisted?: boolean;
   slaDueAt: (string | null);
   stageEnteredAt: string;
   status: string;
+  version?: (number | string);
 }
