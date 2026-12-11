@@ -17,6 +17,9 @@ public static class DevelopmentFeatureKeys
 
     /// <summary>Зріз 2, PR 2: кадровий резерв — ключові посади, номінації наступників, перегляди готовності, вхідна дія перегляду. Подій і повідомлень немає.</summary>
     public const string Reserve = "development.reserve";
+
+    /// <summary>Зріз 2, PR 3: індивідуальні плани розвитку — плани, цілі й дії, ознайомлення працівника, перегляди, <c>/me/idp</c>, повідомлення й вхідні ІПР.</summary>
+    public const string Idp = "development.idp";
 }
 
 public static class DevelopmentPermissionCodes
@@ -42,6 +45,9 @@ public static class DevelopmentPermissionCodes
 
     /// <summary>Ведення кадрового резерву (HRBP, адміністратор навчання): ключові посади, номінації, перегляди в області ключової посади.</summary>
     public const string ReserveManage = "development.reserve.manage";
+
+    /// <summary>ІПР працівників області (керівник, HRBP, адміністратор навчання): створення, зміст, активація, перегляди, закриття. Власного ІПР не веде ніхто.</summary>
+    public const string IdpManage = "development.idp.manage";
 }
 
 public static class AssignmentKinds
@@ -71,6 +77,22 @@ public sealed record LearningRequestReceived(Guid LearningRequestId, Guid Depart
 [IntegrationEvent("development.program-assigned")]
 public sealed record LearningProgramAssigned(Guid ProgramEnrolmentId) : IIntegrationEvent;
 
+/// <summary>ІПР активовано: працівнику — лист і повідомлення в застосунку.</summary>
+[IntegrationEvent("development.idp-activated")]
+public sealed record DevelopmentPlanActivated(Guid IdpId) : IIntegrationEvent;
+
+/// <summary>Зміст активного ІПР змінився (потрібне повторне ознайомлення): лише повідомлення в застосунку, не частіше разу на день (<paramref name="Day"/> — день за Києвом).</summary>
+[IntegrationEvent("development.idp-updated")]
+public sealed record DevelopmentPlanUpdated(Guid IdpId, DateOnly Day) : IIntegrationEvent;
+
+/// <summary>Наближається перегляд ІПР: власнику плану — лист і повідомлення (раз на дату перегляду).</summary>
+[IntegrationEvent("development.idp-review-due")]
+public sealed record DevelopmentPlanReviewDue(Guid IdpId, Guid UserId, DateOnly NextReviewOn) : IIntegrationEvent;
+
+/// <summary>Ретенція видалила ІПР: Notifications видаляє повідомлення й листи про них.</summary>
+[IntegrationEvent("development.plans-purged")]
+public sealed record DevelopmentPlansPurged(IReadOnlyList<Guid> IdpIds) : IIntegrationEvent;
+
 [IntegrationEvent("development.purged")]
 public sealed record LearningPurged(IReadOnlyList<Guid> AssignmentIds) : IIntegrationEvent;
 
@@ -98,8 +120,20 @@ public sealed record LearningProgramNotice(Guid EnrolmentId, Guid? UserId, strin
     public bool IsActive => Status == "active";
 }
 
+/// <summary>
+/// Дані повідомлень ІПР: назва плану (без ПД), період, наступний перегляд, підрозділ, користувач-працівник і власник. Без цілей, дій, ПІБ і зв'язку з резервом.
+/// </summary>
+public sealed record LearningPlanNotice(
+    Guid IdpId, Guid? PersonUserId, Guid OwnerUserId, string Title, DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly? NextReviewOn, string Status, string DepartmentName)
+{
+    public bool IsActive => Status == "active";
+}
+
 public interface ILearningNoticeDirectory
 {
+    /// <summary>ІПР для листів <c>development.idp-*</c>; null — плану немає.</summary>
+    Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct = default);
+
     /// <summary>Запис на програму для листа <c>development.program-assigned</c>; null — запису немає.</summary>
     Task<LearningProgramNotice?> Program(Guid enrolmentId, CancellationToken ct = default);
 

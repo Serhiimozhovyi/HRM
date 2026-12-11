@@ -21,12 +21,18 @@ public static class EnrolmentSources
 {
     public const string Manual = "manual";
     public const string Rule = "rule";
+
+    /// <summary>Дія «програма» ІПР (PR 3): <c>source_ref</c> — id плану.</summary>
+    public const string Idp = "idp";
 }
 
 public static class EnrolmentCancelReasons
 {
     public const string ByAdmin = "by_admin";
     public const string EmploymentEnded = "employment_ended";
+
+    /// <summary>Дію «програма» вилучено з ІПР або план скасовано (PR 3).</summary>
+    public const string IdpRemoved = "idp_removed";
 }
 
 /// <summary>Тригери правил. <c>reserve</c> і <c>mentor</c> зарезервовані (Q-178): правило з ними не створюється (422 <c>rule_trigger_invalid</c>).</summary>

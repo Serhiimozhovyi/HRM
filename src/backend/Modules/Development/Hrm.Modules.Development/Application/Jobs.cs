@@ -90,6 +90,27 @@ internal sealed class DevelopmentJobs(
                 afterNomination = page[^1].Id;
             }
         }
+
+        // 5. ІПР (тогл development.idp): звільнення → cancelled (employment_ended; призначення скасовує звірка кроку 1, записи — крок 3); підрозділ-знімок;
+        //    дії курсу й програми закриває пройдене навчання; власнику — development.idp-review-due за review-notice-days до перегляду (раз на дату).
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.Idp, ct))
+        {
+            var notice = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.IdpReviewNoticeDays, DevelopmentSettings.DefaultIdpReviewNoticeDays, 0, 90, logger, ct);
+            var afterPlan = Guid.Empty;
+            while (true)
+            {
+                var page = await db.Idps.AsNoTracking().Where(p => p.Id.CompareTo(afterPlan) > 0 && (p.Status == IdpStatuses.Draft || p.Status == IdpStatuses.Active))
+                    .OrderBy(p => p.Id).Select(p => new { p.Id, p.PersonId }).Take(Batch).ToListAsync(ct);
+                var placements = await people.Placements(page.Select(p => p.PersonId), ct);
+                foreach (var p in page)
+                {
+                    var pl = placements.GetValueOrDefault(p.PersonId);
+                    done += await Each(p.Id.ToString(), (w, c) => w.ReconcilePlan(p.Id, pl, today, notice, c), ct);
+                }
+                if (page.Count < Batch) break;
+                afterPlan = page[^1].Id;
+            }
+        }
         return done;
     }
 
@@ -231,6 +252,7 @@ internal sealed class DevelopmentJobs(
                 .Union(db.Completions.AsNoTracking().Where(c => c.PersonId.CompareTo(after) > 0).Select(c => c.PersonId))
                 .Union(db.Nominations.AsNoTracking().Where(n => n.PersonId.CompareTo(after) > 0).Select(n => n.PersonId))
                 .Union(db.Nominations.AsNoTracking().Where(n => n.MentorPersonId != null && n.MentorPersonId.Value.CompareTo(after) > 0).Select(n => n.MentorPersonId!.Value))
+                .Union(db.Idps.AsNoTracking().Where(p => p.PersonId.CompareTo(after) > 0).Select(p => p.PersonId))
                 .Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
             // Місце роботи всієї сторінки — одним викликом Org; до обробки йдуть лише ті, чий строк минув.
             var before = today.AddYears(-years);
@@ -437,6 +459,17 @@ internal sealed class DevelopmentWorker(
         var pl = (await people.Placements([personId], ct)).GetValueOrDefault(personId);
         if (pl is null || pl.Active || pl.LastEnd is not { } end || end >= before) return false;
         var ids = await db.Assignments.AsNoTracking().Where(a => a.PersonId == personId).Select(a => a.Id).ToListAsync(ct);
+        // ІПР з цілями, діями й переглядами (каскад) — 3 роки після звільнення; повідомлення про них видаляє Notifications (development.plans-purged).
+        var plans = await db.Idps.Where(p => p.PersonId == personId).ToListAsync(ct);
+        if (plans.Count > 0)
+        {
+            var planIds = plans.Select(p => p.Id).ToList();
+            db.IdpReviews.RemoveRange(await db.IdpReviews.Where(r => planIds.Contains(r.IdpId)).ToListAsync(ct));
+            db.IdpActions.RemoveRange(await db.IdpActions.Where(a => planIds.Contains(a.IdpId)).ToListAsync(ct));
+            db.IdpGoals.RemoveRange(await db.IdpGoals.Where(g => planIds.Contains(g.IdpId)).ToListAsync(ct));
+            db.Idps.RemoveRange(plans);
+            db.Publish(new DevelopmentPlansPurged(planIds), time);
+        }
         db.Completions.RemoveRange(await db.Completions.Where(c => c.PersonId == personId).ToListAsync(ct));
         db.LearnerLinks.RemoveRange(await db.LearnerLinks.Where(l => l.PersonId == personId).ToListAsync(ct));
         await RemoveAssignments(ids, ct);
@@ -487,6 +520,49 @@ internal sealed class DevelopmentWorker(
         }
         if (!changed) return false;
         db.Touch(n);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// ІПР (<c>development-daily</c>): звільнення (дані Org є, активних відносин немає) — <c>cancelled</c> (<c>employment_ended</c>); інакше підрозділ-знімок,
+    /// закриття дій курсу й програми пройденим навчанням (<c>done_by = learning</c>), стан цілей і нагадування власнику про перегляд (раз на дату).
+    /// </summary>
+    public async Task<bool> ReconcilePlan(Guid id, Hrm.Modules.Org.Contracts.PersonPlacement? pl, DateOnly today, int noticeDays, CancellationToken ct)
+    {
+        var p = await db.Idps.FirstOrDefaultAsync(x => x.Id == id && (x.Status == IdpStatuses.Draft || x.Status == IdpStatuses.Active), ct);
+        if (p is null) return false;
+        if (pl is { Active: false })
+        {
+            p.Cancel(time.GetUtcNow(), null, IdpCancelReasons.EmploymentEnded);
+            db.Touch(p);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        if (pl?.DepartmentId is { } d && d != p.DepartmentId) p.SetDepartment(d);
+        if (p.IsActive)
+        {
+            var actions = await db.IdpActions.Where(a => a.IdpId == id).ToListAsync(ct);
+            var assignmentIds = actions.Where(a => a.IsOpen && a.Kind == IdpActionKinds.Course && a.AssignmentId != null).Select(a => a.AssignmentId!.Value).ToList();
+            var enrolmentIds = actions.Where(a => a.IsOpen && a.Kind == IdpActionKinds.Program && a.ProgramEnrolmentId != null).Select(a => a.ProgramEnrolmentId!.Value).ToList();
+            var completed = await db.Assignments.AsNoTracking().Where(a => assignmentIds.Contains(a.Id) && a.Status == AssignmentStatuses.Completed)
+                .ToDictionaryAsync(a => a.Id, a => a.CompletedOn, ct);
+            var finished = await db.Enrolments.AsNoTracking().Where(e => enrolmentIds.Contains(e.Id) && e.Status == EnrolmentStatuses.Completed)
+                .ToDictionaryAsync(e => e.Id, e => e.CompletedOn, ct);
+            foreach (var a in actions.Where(a => a.IsOpen))
+            {
+                if (a.AssignmentId is { } aid && completed.TryGetValue(aid, out var on)) a.CompleteByLearning(on ?? today);
+                else if (a.ProgramEnrolmentId is { } eid && finished.TryGetValue(eid, out var eon)) a.CompleteByLearning(eon ?? today);
+            }
+            foreach (var g in await db.IdpGoals.Where(g => g.IdpId == id).ToListAsync(ct))
+            {
+                var status = IdpRules.GoalStatus(g.Status, actions.Where(a => a.GoalId == g.Id).Select(a => a.Status).ToList());
+                if (status != g.Status) g.SetStatus(status);
+            }
+            if (IdpRules.ReviewNoticeDue(p.NextReviewOn, today, noticeDays, p.ReviewNotifiedFor)) p.ReviewNotified(p.OwnerUserId, p.NextReviewOn!.Value);
+        }
+        if (!db.ChangeTracker.HasChanges()) return false;
+        db.Touch(p);
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -559,7 +635,7 @@ internal sealed class DevelopmentWorker(
             db.Courses.RemoveRange(await db.Courses.Where(c => c.Status == CourseStatuses.Archived && (c.UpdatedAt ?? c.CreatedAt) < cutoff
                                                                && !db.Assignments.Any(a => a.CourseId == c.Id) && !db.Completions.Any(x => x.CourseId == c.Id)
                                                                && !db.Batches.Any(b => b.CourseId == c.Id) && !db.ProgramCourses.Any(pc => pc.CourseId == c.Id)
-                                                               && !db.Rules.Any(r => r.CourseId == c.Id)).Take(1000).ToListAsync(ct));
+                                                               && !db.Rules.Any(r => r.CourseId == c.Id) && !db.IdpActions.Any(a => a.CourseId == c.Id)).Take(1000).ToListAsync(ct));
         }, ct);
         any |= await Purge("triggers", () => PurgeTriggers(now, ct), ct);
         any |= await Purge("reserve", async () =>

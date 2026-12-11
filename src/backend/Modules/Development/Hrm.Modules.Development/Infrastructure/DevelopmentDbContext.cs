@@ -27,6 +27,10 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<KeyPosition> KeyPositions => Set<KeyPosition>();
     public DbSet<Nomination> Nominations => Set<Nomination>();
     public DbSet<NominationReview> NominationReviews => Set<NominationReview>();
+    public DbSet<Idp> Idps => Set<Idp>();
+    public DbSet<IdpGoal> IdpGoals => Set<IdpGoal>();
+    public DbSet<IdpAction> IdpActions => Set<IdpAction>();
+    public DbSet<IdpReview> IdpReviews => Set<IdpReview>();
 
     /// <summary>
     /// Не пишуться в <c>audit.change_log</c>: події тригерів — службові рядки з id (до десятків тисяч за прохід); кадровий резерв (ключові посади, номінації,
@@ -34,9 +38,12 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     /// розкрив би, хто чий наступник (як <c>care.*</c> у Notifications). Слід змін резерву — власні поля модуля: <c>nominated_by_user_id</c>/<c>nominated_at</c>,
     /// <c>nomination_review</c> (хто, коли, готовність), <c>mentor_set_by_user_id</c>/<c>mentor_set_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>,
     /// <c>archived_by_user_id</c>/<c>archived_at</c>, <c>updated_by</c>/<c>updated_at</c>; лише id і дати, видаляються ретенцією резерву. Знімок і застосування — не <c>Entity</c>.
+    /// ІПР (план, цілі, дії, перегляди; PR 3) — так само: <c>idp.nomination_id</c> зв'язує особу з резервом, а сам факт плану й власника — кадрова оцінка, яку
+    /// мають бачити лише ролі <c>development.idp.manage</c> в області (без власного плану). Слід змін ІПР — <c>created_by</c>/<c>updated_by</c>, поля плану
+    /// (<c>owner_user_id</c>, <c>activated_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>), <c>done_by_user_id</c> дій і рядки <c>idp_review</c>; видаляється ретенцією ІПР.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (TriggerEvent or KeyPosition or Nomination or NominationReview);
+        entry.Entity is not (TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -247,6 +254,46 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.Property(x => x.Readiness).HasMaxLength(16);
             b.HasOne<Nomination>().WithMany().HasForeignKey(x => x.NominationId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => x.NominationId);
+        });
+        modelBuilder.Entity<Idp>(b =>
+        {
+            b.ToTable("idp");
+            b.Property(x => x.Title).HasMaxLength(IdpRules.MaxTitle);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.CancelReason).HasMaxLength(32);
+            b.HasIndex(x => x.PersonId).IsUnique().HasFilter("status in ('draft','active')");
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+            b.HasIndex(x => new { x.Status, x.NextReviewOn });
+            b.HasIndex(x => new { x.OwnerUserId, x.Status });
+        });
+        modelBuilder.Entity<IdpGoal>(b =>
+        {
+            b.ToTable("idp_goal");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasOne<Idp>().WithMany().HasForeignKey(x => x.IdpId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.IdpId);
+        });
+        modelBuilder.Entity<IdpAction>(b =>
+        {
+            b.ToTable("idp_action");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.DoneBy).HasMaxLength(16);
+            b.HasOne<IdpGoal>().WithMany().HasForeignKey(x => x.GoalId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Idp>().WithMany().HasForeignKey(x => x.IdpId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<LearningProgram>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Restrict);
+            // assignment_id і program_enrolment_id — без FK (як rule_application): ретенція призначень і записів живе своїм строком.
+            b.HasIndex(x => x.IdpId);
+            b.HasIndex(x => x.GoalId);
+            b.HasIndex(x => x.AssignmentId);
+            b.HasIndex(x => x.ProgramEnrolmentId);
+        });
+        modelBuilder.Entity<IdpReview>(b =>
+        {
+            b.ToTable("idp_review");
+            b.HasOne<Idp>().WithMany().HasForeignKey(x => x.IdpId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.IdpId);
         });
     }
 }

@@ -23,6 +23,9 @@ public static class DevelopmentActionKinds
 
     /// <summary>Перегляд готовності наступників ключової посади наближається (одна дія на ключову посаду; заголовок — посада й підрозділ, без ПІБ).</summary>
     public const string ReserveReview = "development.reserve-review";
+
+    /// <summary>Перегляд ІПР наближається (власнику плану; заголовок — лише підрозділ, без ПІБ і назви плану).</summary>
+    public const string IdpReview = "development.idp-review";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
@@ -112,7 +115,43 @@ internal sealed class DevelopmentActionSource(
             var part = await ReserveReviews(today, max, ct);
             if (part.Total > 0) parts.Add(part);
         }
+        if (user.Has(DevelopmentPermissionCodes.IdpManage) && await toggles.IsEnabled(DevelopmentFeatureKeys.Idp, ct))
+        {
+            var part = await IdpReviews(today, max, ct);
+            if (part.Total > 0) parts.Add(part);
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>
+    /// Перегляд ІПР: активні плани, власник яких — користувач, в області <c>development.idp.manage</c>, не власний план; лише зі зв'язком з особою (fail-closed).
+    /// Дія з'являється за <c>development.idp.review-notice-days</c> (7) днів до <c>next_review_on</c>.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> IdpReviews(DateOnly today, int max, CancellationToken ct)
+    {
+        if (access.Employee is not { } me) return ([], 0, 0);
+        var scope = await access.Idp(ct);
+        var notice = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.IdpReviewNoticeDays, DevelopmentSettings.DefaultIdpReviewNoticeDays, 0, 90, logger, ct);
+        var edge = today.AddDays(notice);
+        var userId = user.UserId!.Value;
+        var q = db.Idps.AsNoTracking().Where(p => p.Status == IdpStatuses.Active && p.OwnerUserId == userId && p.PersonId != me && p.NextReviewOn != null && p.NextReviewOn <= edge);
+        if (!scope.Unrestricted)
+        {
+            var ids = scope.DepartmentIds.ToList();
+            q = q.Where(p => ids.Contains(p.DepartmentId));
+        }
+        var total = await q.CountAsync(ct);
+        if (total == 0) return ([], 0, 0);
+        var overdue = await q.CountAsync(p => p.NextReviewOn < today, ct);
+        var rows = await q.OrderBy(p => p.NextReviewOn).ThenBy(p => p.Id).Take(max).Select(p => new { p.Id, p.DepartmentId, p.NextReviewOn }).ToListAsync(ct);
+        var depts = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
+        var items = rows.Select(r =>
+        {
+            var dept = depts.GetValueOrDefault(r.DepartmentId);
+            return new PendingAction($"{DevelopmentActionKinds.IdpReview}:{r.Id}", Module, DevelopmentActionKinds.IdpReview, $"Перегляд ІПР · {dept}", "План розвитку", dept,
+                r.NextReviewOn, r.NextReviewOn < today, $"/development/idps/{r.Id}");
+        }).ToList();
+        return (items, total, overdue);
     }
 
     /// <summary>
@@ -154,6 +193,15 @@ internal sealed class DevelopmentActionSource(
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
 internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
 {
+    public async Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct = default)
+    {
+        var p = await db.Idps.AsNoTracking().FirstOrDefaultAsync(x => x.Id == idpId, ct);
+        if (p is null) return null;
+        var dept = (await facts.GetDepartmentNames([p.DepartmentId], ct)).GetValueOrDefault(p.DepartmentId) ?? "";
+        var user = await access.FindUserByEmployee(p.PersonId, ct);
+        return new LearningPlanNotice(p.Id, user, p.OwnerUserId, p.Title, p.PeriodFrom, p.PeriodTo, p.NextReviewOn, p.Status, dept);
+    }
+
     public async Task<LearningProgramNotice?> Program(Guid enrolmentId, CancellationToken ct = default)
     {
         var row = await db.Enrolments.AsNoTracking().Where(e => e.Id == enrolmentId).Join(db.Programs, e => e.ProgramId, p => p.Id, (e, p) => new { e, p.Title })

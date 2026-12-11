@@ -129,6 +129,7 @@ internal static class DevelopmentEndpoints
 
         MapProgramsAndRules(g);
         MapReserve(g);
+        MapPlans(g);
 
         // ---- LMS ----
         var lms = g.MapGroup("/lms");
@@ -370,5 +371,107 @@ internal static class DevelopmentEndpoints
             .WithDescription("Закриття вручну (by_hr), коментар необов'язковий (шифр). Рядок reserve_view — до збереження. Коди: nomination_not_found (404), comment_invalid (422), " +
                              "nomination_closed, concurrency (409), access_log_unavailable (503, нічого не збережено). " + Hidden)
             .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
+    }
+
+    /// <summary>Перед фільтром ідемпотентності ІПР: лише для збереженої завершеної відповіді — видимість плану (404) і журнал доступу до повтору.</summary>
+    private static TBuilder CheckPlanBeforeReplay<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var header = http.Request.Headers[IdempotencyEndpointExtensions.HeaderName];
+            if (header.Count == 1
+                && IdempotencyActor.Of(http.RequestServices.GetRequiredService<ICurrentActor>()) is { } actor
+                && http.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName is { } operation
+                && await http.RequestServices.GetRequiredService<IIdempotencyStore>().FindCompleted(actor, header.ToString(), operation, http.RequestAborted) is { } stored)
+            {
+                Guid? id = Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var g) ? g : null;
+                await http.RequestServices.GetRequiredService<LearningPlans>().EnsureVisibleBeforeReplay(operation, id, stored, http.RequestAborted);
+            }
+            return await next(ctx);
+        });
+        return builder;
+    }
+
+    /// <summary>
+    /// Зріз 2, PR 3 (тогл <c>development.idp</c>): ІПР. Власного плану не бачить і не веде ніхто; без зв'язку з особою списки порожні, картки 404, створення —
+    /// 422 person_link_required; картка й відповіді змін — з журналом доступу idp_view (збій — 503, у змінах нічого не збережено).
+    /// </summary>
+    private static void MapPlans(RouteGroupBuilder g)
+    {
+        const string Hidden = "Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.";
+        const string Logged = " Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено.";
+        const string Replay = " Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).";
+        const string Manage = DevelopmentPermissionCodes.IdpManage;
+        var p = g.MapGroup("/idps").RequireFeature(DevelopmentFeatureKeys.Idp);
+
+        p.MapGet("/", (Guid? departmentId, string? status, bool? reviewDue, string? cursor, LearningPlans s, CancellationToken ct) => s.List(departmentId, status, reviewDue, cursor, ct))
+            .WithName("listDevelopmentPlans")
+            .WithDescription("ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом " +
+                             "протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — порожньо. Коди: department_not_found (404), validation (422).")
+            .RequirePermission(Manage);
+        p.MapGet("/{id:guid}", (Guid id, LearningPlans s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getDevelopmentPlan")
+            .WithDescription("Картка з цілями, діями й переглядами (рядок журналу доступу idp_view до відповіді). nominationId — лише якщо користувач сам бачить номінацію в резерві. " +
+                             "warnings: idp_text_mentions_reserve. Коди: idp_not_found (404), access_log_unavailable (503). " + Hidden)
+            .RequirePermission(Manage);
+        p.MapPost("/", (DevelopmentPlanBody body, LearningPlans s, CancellationToken ct) => s.Create(body, ct))
+            .WithName("createDevelopmentPlan")
+            .WithDescription("Чернетка плану для працівника області (не для себе). Коди: person_not_found, nomination_not_found (404); person_link_required, idp_self_forbidden, " +
+                             "idp_title_invalid, idp_period_invalid (422); idp_already_open (409, з idpId)." + Logged + Replay)
+            .RequirePermission(Manage)
+            .CheckPlanBeforeReplay()
+            .WithIdempotency(required: false);
+        p.MapPut("/{id:guid}", (Guid id, DevelopmentPlanUpdateBody body, LearningPlans s, CancellationToken ct) => s.Update(id, body, ct))
+            .WithName("updateDevelopmentPlan")
+            .WithDescription("Уся структура одним PUT, version обов'язкова. Елемент без id створюється; відсутній — у чернетці видаляється, в активному плані стає dropped. " +
+                             "Зміна змісту активного плану скидає ознайомлення працівника. Коди: idp_not_found (404); version_required, idp_title_invalid, idp_period_invalid, " +
+                             "idp_too_many_goals, idp_too_many_actions, idp_goal_invalid, idp_action_invalid (422); idp_status_invalid, concurrency (409)." + Logged + " " + Hidden)
+            .RequirePermission(Manage);
+        p.MapPost("/{id:guid}/activate", (Guid id, LearningVersionBody? body, LearningPlans s, CancellationToken ct) => s.Activate(id, body, ct))
+            .WithName("activateDevelopmentPlan")
+            .WithDescription("Чернетка → активний: дії курсу й програми стають призначеннями й записами, працівнику — повідомлення. Коди: idp_not_found, person_not_found (404); " +
+                             "idp_empty, idp_action_invalid (422); idp_status_invalid, concurrency (409)." + Logged + " " + Hidden)
+            .RequirePermission(Manage);
+        p.MapPost("/{id:guid}/cancel", (Guid id, DevelopmentPlanCommentBody? body, LearningPlans s, CancellationToken ct) => s.Cancel(id, body, ct))
+            .WithName("cancelDevelopmentPlan")
+            .WithDescription("Скасування чернетки або активного плану з коментарем; незавершене навчання, створене планом, скасовується. version обов'язкова. " +
+                             "Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409)." + Logged + " " + Hidden)
+            .RequirePermission(Manage);
+        p.MapPost("/{id:guid}/actions/{actionId:guid}/complete", (Guid id, Guid actionId, LearningVersionBody? body, LearningPlans s, CancellationToken ct) =>
+                s.CompleteAction(id, actionId, body, ct))
+            .WithName("completeDevelopmentAction")
+            .WithDescription("Завдання, наставництво чи проєкт виконано (done_by = user). Коди: idp_not_found (404); idp_action_not_completable (курс, програма, уже виконана чи вилучена), " +
+                             "idp_status_invalid, concurrency (409)." + Logged + " " + Hidden)
+            .RequirePermission(Manage);
+        p.MapPost("/{id:guid}/actions/{actionId:guid}/reopen", (Guid id, Guid actionId, LearningVersionBody? body, LearningPlans s, CancellationToken ct) =>
+                s.ReopenAction(id, actionId, body, ct))
+            .WithName("reopenDevelopmentAction")
+            .WithDescription("Повернути помилково позначену вручну дію в активному плані. Коди: idp_not_found (404); idp_action_not_reopenable, concurrency (409)." + Logged + " " + Hidden)
+            .RequirePermission(Manage);
+        p.MapPost("/{id:guid}/reviews", (Guid id, DevelopmentPlanReviewBody body, LearningPlans s, CancellationToken ct) => s.Review(id, body, ct))
+            .WithName("reviewDevelopmentPlan")
+            .WithDescription("Перегляд активного плану: коментар (шифр), наступний перегляд (за замовчуванням +review-months), знімок прогресу; хто провів, стає власником. " +
+                             "version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid, next_review_invalid (422); idp_status_invalid, " +
+                             "concurrency (409)." + Logged + " " + Hidden + Replay)
+            .RequirePermission(Manage)
+            .CheckPlanBeforeReplay()
+            .WithIdempotency(required: false);
+        p.MapPost("/{id:guid}/close", (Guid id, DevelopmentPlanCommentBody? body, LearningPlans s, CancellationToken ct) => s.Close(id, body, ct))
+            .WithName("closeDevelopmentPlan")
+            .WithDescription("Закриття активного плану з обов'язковим коментарем; підсумкової оцінки немає; навчання не скасовується. version обов'язкова. " +
+                             "Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409)." + Logged + " " + Hidden)
+            .RequirePermission(Manage);
+
+        var me = g.MapGroup("/me/idp").RequireFeature(DevelopmentFeatureKeys.Idp);
+        me.MapGet("/", (LearningPlans s, CancellationToken ct) => s.Mine(ct))
+            .WithName("getMyDevelopmentPlan")
+            .WithDescription("Свій активний ІПР і закриті (без чернеток, скасованих, вилучених елементів і зв'язку з резервом). changedSinceAcknowledged — «План змінено». " +
+                             "Без зв'язку з особою — linked = false.")
+            .RequirePermission(DevelopmentPermissionCodes.LearningSelf);
+        me.MapPost("/acknowledge", (LearningVersionBody? body, LearningPlans s, CancellationToken ct) => s.Acknowledge(body, ct))
+            .WithName("acknowledgeMyDevelopmentPlan")
+            .WithDescription("Ознайомлення з активним планом; version (необов'язкова) — версія, яку бачив працівник. Коди: idp_not_found (404), concurrency (409).")
+            .RequirePermission(DevelopmentPermissionCodes.LearningSelf);
     }
 }

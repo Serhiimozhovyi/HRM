@@ -20,7 +20,7 @@ public sealed record ReservePersonDto(Guid PersonId, string FullName, string? Po
 /// <summary>Навчання наступника за правилами <c>listLearningTeam</c>: пройдено за рік, прострочено обов'язкових.</summary>
 public sealed record ReserveLearningDto(int CompletedYear, int Overdue);
 
-/// <summary>Виконано / усього дій активного ІПР (PR 3; до нього поле <c>idp</c> — null).</summary>
+/// <summary>Виконано / усього дій активного ІПР особи (дії без вилучених); немає активного ІПР чи тогл <c>development.idp</c> вимкнено — поле <c>idp</c> null.</summary>
 public sealed record ReserveIdpDto(int Done, int Total);
 
 /// <summary>Наступник ключової посади. <c>Mentor</c> — лише для ролей ведення резерву (для керівника — null).</summary>
@@ -136,7 +136,7 @@ internal sealed class ReserveViewers(DevelopmentDbContext db, LearningAccess acc
 /// </summary>
 internal sealed class LearningReserve(
     DevelopmentDbContext db, LearningAccess access, ReserveViewers viewers, LearningPeople people, LearningCrypto crypto, CursorProtector cursors, IOrgDirectory org,
-    IOrgOverview overview, IEmploymentFacts facts, IAccessDirectory users, IAccessLog accessLog, ISettings settings, TimeProvider time, ILogger<LearningReserve> logger)
+    IOrgOverview overview, IEmploymentFacts facts, IAccessDirectory users, IAccessLog accessLog, ISettings settings, PlanProgress plans, TimeProvider time, ILogger<LearningReserve> logger)
 {
     public const string EntityType = "develop.nomination";
     private const int PageSize = 50;
@@ -257,12 +257,14 @@ internal sealed class LearningReserve(
         var persons = successors.Select(s => s.PersonId).Concat(holders).Concat(manage ? successors.Where(s => s.MentorPersonId is not null).Select(s => s.MentorPersonId!.Value) : []).ToList();
         var cards = await people.Cards(persons, ct);
         var learning = await Learning(successors.Select(s => s.PersonId).ToList(), ct);
+        var idps = await plans.Active(successors.Select(s => s.PersonId).ToList(), ct);
         var (depts, positions) = await Names([k], ct);
         var today = Kyiv.Today(time);
         var s = Stats(successors);
         var list = successors.OrderBy(n => ReserveReadiness.Rank(n.Readiness)).ThenBy(n => n.NextReviewOn).ThenBy(n => n.Id)
             .Select(n => new ReserveSuccessorDto(n.Id, Person(cards, n.PersonId), n.Readiness, manage && n.MentorPersonId is { } m ? Person(cards, m) : null,
-                learning.GetValueOrDefault(n.PersonId) ?? new ReserveLearningDto(0, 0), null, n.LastReviewOn, n.NextReviewOn, n.NextReviewOn < today)).ToList();
+                learning.GetValueOrDefault(n.PersonId) ?? new ReserveLearningDto(0, 0), idps.GetValueOrDefault(n.PersonId), n.LastReviewOn, n.NextReviewOn,
+                n.NextReviewOn < today)).ToList();
         var version = (await KeyVersions([k.Id], ct)).GetValueOrDefault(k.Id);
         return new ReserveKeyPositionDetailDto(k.Id, k.PositionId, positions.GetValueOrDefault(k.PositionId) ?? "", k.DepartmentId, depts.GetValueOrDefault(k.DepartmentId) ?? "",
             k.Status, k.Note, s.Successors, s.ReadyNow, s.Best, s.Coverage, s.NextReviewOn, manage, k.CreatedAt, version,
@@ -412,6 +414,7 @@ internal sealed class LearningReserve(
             .Concat(noms.Where(n => levels[n.Id] == ReserveAccessLevel.Manage && n.MentorPersonId is not null).Select(n => n.MentorPersonId!.Value)).ToList();
         var cards = await people.Cards(persons, ct);
         var learning = await Learning(noms.Select(n => n.PersonId).ToList(), ct);
+        var idps = await plans.Active(noms.Select(n => n.PersonId).ToList(), ct);
         var ids = noms.Select(n => n.Id).ToList();
         var versions = await db.Nominations.AsNoTracking().Where(n => ids.Contains(n.Id)).Select(n => new { n.Id, V = EF.Property<uint>(n, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.V, ct);
         var reviews = new Dictionary<Guid, List<ReserveNominationReviewDto>>();
@@ -433,8 +436,8 @@ internal sealed class LearningReserve(
             var full = card && manage;
             return new ReserveNominationDto(n.Id, k.Id, positions.GetValueOrDefault(k.PositionId) ?? "", k.DepartmentId, depts.GetValueOrDefault(k.DepartmentId) ?? "",
                 Person(cards, n.PersonId), n.Readiness, manage && n.MentorPersonId is { } m ? Person(cards, m) : null, n.Source, n.Status, n.ClosedReason, n.NominatedAt,
-                n.LastReviewOn, n.NextReviewOn, n.IsActive && n.NextReviewOn < today, n.ClosedAt, learning.GetValueOrDefault(n.PersonId) ?? new ReserveLearningDto(0, 0), null,
-                manage, full ? crypto.Nomination(n.Id, "justification", n.Justification) : null,
+                n.LastReviewOn, n.NextReviewOn, n.IsActive && n.NextReviewOn < today, n.ClosedAt, learning.GetValueOrDefault(n.PersonId) ?? new ReserveLearningDto(0, 0),
+                idps.GetValueOrDefault(n.PersonId), manage, full ? crypto.Nomination(n.Id, "justification", n.Justification) : null,
                 full ? NullIfEmpty(crypto.Nomination(n.Id, "close_comment", n.CloseComment)) : null,
                 full ? reviews.GetValueOrDefault(n.Id) ?? [] : null, versions.GetValueOrDefault(n.Id));
         }).ToList();
