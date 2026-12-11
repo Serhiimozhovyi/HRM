@@ -9678,7 +9678,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Довідники супроводу: категорії, етапи, теми запитів, статуси, підсумки, причини закриття, канали контакту (коди й назви).",
+        "description": "Довідники напряму: категорії, етапи, теми запитів, статуси, підсумки, причини закриття, канали контакту; для дописів (PR 3) — аудиторії, категорії, статуси й канали (коди й назви).",
         "operationId": "getVeteranReference",
         "responses": {
           "200": {
@@ -11050,6 +11050,780 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/sources": {
+      "get": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Джерела моніторингу (офіційні сайти й сторінки): назва, адреса, тип, домени, активність, результат останньої перевірки. Сортування за назвою.",
+        "operationId": "listVeteranSources",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VeteranSourceDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Нове джерело. Адреса — лише https; домени (до 10, IDN — у punycode) за замовчуванням — хост адреси, хост має збігатися з одним із доменів; зона на кшталт gov.ua чи com.ua доменом бути не може. Сторінка Facebook — назва сторінки чи profile.php?id=… (не група, допис чи службова адреса). Лише ці домени отримує агент для читання (WebFetch). Активних джерел — не більше veterans.monitoring.max-active-sources (50). Коди: veteran_source_url_invalid (422), veteran_sources_limit (422, max), validation (422).",
+        "operationId": "createVeteranSource",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranSourceDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/sources/{id}": {
+      "put": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Зміна джерела, часткове тіло (null — без змін); active: false вимикає джерело (історія знахідок лишається). Активний запуск бере знімок джерел на момент постановки в чергу. Увімкнення понад veterans.monitoring.max-active-sources — 422 veteran_sources_limit (max). Коди: veteran_source_not_found (404), veteran_source_url_invalid (422), veteran_sources_limit (422), validation (422).",
+        "operationId": "updateVeteranSource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranSourceDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/monitoring/runs": {
+      "get": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Запуски моніторингу, новіші першими (по 25): тригер (schedule, manual), статус (queued, running — задачу взяв агент, completed, failed), AI-задача, лічильники (переглянуто, нових, чернеток, пропущено). nextCursor — непрозорий.",
+        "operationId": "listVeteranMonitoringRuns",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranMonitoringRunPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. Ручний запуск: ставить AI-задачу veterans.monitoring у чергу (виконує агент власника через MCP; вхід — лише джерела й відомі адреси, без персональних даних). Завислий запуск (задача завершилась без застосування результату чи запуск без задачі понад 5 хв) спершу стає failed. Коди: veteran_monitoring_in_progress (409, runId — активний запуск, і за розкладом), validation (422, немає активних джерел), ai_* (409/429 — помилки черги AI Tasks).",
+        "operationId": "startVeteranMonitoringRun",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranMonitoringRunDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/posts": {
+      "get": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Дописи, новіші першими (по 25): status (draft, approved, published, rejected; без параметра — усі), audience (serving, veterans, both). total — кількість за фільтром. Коди: validation (422).",
+        "operationId": "listVeteranPosts",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audience",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostListResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. Ручна чернетка (origin = manual) зі структурою «що сталося, для кого, що можна отримати, що зробити, строки» й офіційним джерелом (https). Текст — без HTML і посилань у полях. Коди: validation (422).",
+        "operationId": "createVeteranPost",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/posts/{id}": {
+      "get": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Допис: зміст, джерело, знахідка AI, модель, публікації за каналами (статус, адаптер, кількість адресатів), історія. Коди: veteran_post_not_found (404).",
+        "operationId": "getVeteranPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Редагування чернетки з версією, часткове тіло (null — без змін). Зміна тексту AI-чернетки дає origin = ai_edited. Коди: veteran_post_not_found (404), veteran_post_not_editable (409, не чернетка), veteran_post_version_conflict (409, version і changedAt), validation (422).",
+        "operationId": "updateVeteranPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/posts/{id}/approve": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone; заглушка бота в Local/Testing — одразу done), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).",
+        "operationId": "approveVeteranPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranPostApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/posts/{id}/reject": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Відхилення чернетки з версією й причиною (до 300 символів). Відхилені зберігаються veterans.rejected-post-retention-days. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), validation (422).",
+        "operationId": "rejectVeteranPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranPostRejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/posts/{id}/preview": {
+      "get": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Текст допису для каналу (telegram за замовчуванням, email, inapp): заголовок, структура й «Офіційне джерело». Для ручної публікації в Telegram скопіюйте цей текст. Коди: veteran_post_not_found (404), validation (422).",
+        "operationId": "previewVeteranPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostPreviewDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/publications/{id}/done": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Ручну публікацію в Telegram виконано: externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).",
+        "operationId": "markVeteranPublicationDone",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranPublicationDoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/publications/{id}/retry": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Повтор розсилки, що не вдалася (email, inapp): знову в чергу; адресати визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).",
+        "operationId": "retryVeteranPublication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -28997,6 +29771,153 @@
           }
         }
       },
+      "VeteranFoundItemDto": {
+        "required": [
+          "id",
+          "url",
+          "title",
+          "publishedOn",
+          "value",
+          "sourceName",
+          "foundAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "publishedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "value": {
+            "type": "string"
+          },
+          "sourceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "foundAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "VeteranMonitoringRunDto": {
+        "required": [
+          "id",
+          "trigger",
+          "status",
+          "aiTaskId",
+          "runOn",
+          "reviewedCount",
+          "newCount",
+          "draftedCount",
+          "skippedCount",
+          "createdAt",
+          "finishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "aiTaskId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "runOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "reviewedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "newCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "draftedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "VeteranMonitoringRunPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranMonitoringRunDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "VeteranNextActionDto": {
         "required": [
           "text",
@@ -29145,6 +30066,545 @@
           }
         }
       },
+      "VeteranPostAiDto": {
+        "required": [
+          "model",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "VeteranPostApproveRequest": {
+        "required": [
+          "version",
+          "channels"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "channels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "VeteranPostDto": {
+        "required": [
+          "id",
+          "title",
+          "whatHappened",
+          "forWhom",
+          "whatYouGet",
+          "whatToDo",
+          "deadlines",
+          "audience",
+          "category",
+          "value",
+          "sourceUrl",
+          "suggestedChannels",
+          "status",
+          "origin",
+          "ai",
+          "foundItem",
+          "reviewedBy",
+          "reviewedAt",
+          "rejectReason",
+          "publishedAt",
+          "publications",
+          "history",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "whatHappened": {
+            "type": "string"
+          },
+          "forWhom": {
+            "type": "string"
+          },
+          "whatYouGet": {
+            "type": "string"
+          },
+          "whatToDo": {
+            "type": "string"
+          },
+          "deadlines": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "audience": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "suggestedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "ai": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VeteranPostAiDto"
+              }
+            ]
+          },
+          "foundItem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VeteranFoundItemDto"
+              }
+            ]
+          },
+          "reviewedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VeteranUserRefDto"
+              }
+            ]
+          },
+          "reviewedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "rejectReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "publications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranPublicationDto"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranPostEventDto"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VeteranPostEventDto": {
+        "required": [
+          "at",
+          "kind",
+          "actor",
+          "channel"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VeteranUserRefDto"
+              }
+            ]
+          },
+          "channel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VeteranPostListResult": {
+        "required": [
+          "items",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranPostRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VeteranPostPreviewDto": {
+        "required": [
+          "channel",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "VeteranPostRejectRequest": {
+        "required": [
+          "version",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VeteranPostRequest": {
+        "required": [
+          "audience",
+          "category",
+          "title",
+          "whatHappened",
+          "forWhom",
+          "whatYouGet",
+          "whatToDo",
+          "deadlines",
+          "sourceUrl",
+          "suggestedChannels",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "whatHappened": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "forWhom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "whatYouGet": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "whatToDo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deadlines": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suggestedChannels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VeteranPostRowDto": {
+        "required": [
+          "id",
+          "title",
+          "audience",
+          "category",
+          "value",
+          "status",
+          "origin",
+          "sourceUrl",
+          "suggestedChannels",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "suggestedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VeteranPublicationDoneRequest": {
+        "required": [
+          "externalUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "externalUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VeteranPublicationDto": {
+        "required": [
+          "id",
+          "channel",
+          "adapter",
+          "status",
+          "externalUrl",
+          "recipientsCount",
+          "doneBy",
+          "doneAt",
+          "failureReason"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "externalUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "doneBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VeteranUserRefDto"
+              }
+            ]
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "VeteranReferenceDto": {
         "required": [
           "categories",
@@ -29153,7 +30613,11 @@
           "requestStatuses",
           "outcomes",
           "closeReasons",
-          "contactChannels"
+          "contactChannels",
+          "postAudiences",
+          "postCategories",
+          "postStatuses",
+          "postChannels"
         ],
         "type": "object",
         "properties": {
@@ -29194,6 +30658,30 @@
             }
           },
           "contactChannels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranCodeNameDto"
+            }
+          },
+          "postAudiences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranCodeNameDto"
+            }
+          },
+          "postCategories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranCodeNameDto"
+            }
+          },
+          "postStatuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranCodeNameDto"
+            }
+          },
+          "postChannels": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/VeteranCodeNameDto"
@@ -29389,6 +30877,108 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "VeteranSourceDto": {
+        "required": [
+          "id",
+          "name",
+          "url",
+          "kind",
+          "domains",
+          "active",
+          "lastCheckedAt",
+          "lastStatus",
+          "lastNote"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "lastCheckedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VeteranSourceRequest": {
+        "required": [
+          "name",
+          "url",
+          "kind",
+          "domains",
+          "active"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "domains": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

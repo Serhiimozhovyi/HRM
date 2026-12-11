@@ -28,6 +28,36 @@ public static class VeteransSettings
     public const int DefaultMilitaryLinkOverlapHours = 24;
     public const string SuggestionRetentionDays = "veterans.suggestion-retention-days";
     public const int DefaultSuggestionRetentionDays = 90;
+
+    // PR 3: моніторинг і дописи.
+    public const string MonitoringTime = "veterans.monitoring-time";
+    public static readonly TimeOnly DefaultMonitoringTime = new(7, 0);
+    public const string MonitoringMaxItems = "veterans.monitoring.max-items";
+    public const int DefaultMonitoringMaxItems = 30;
+    public const string KnownUrlsMax = "veterans.monitoring.known-urls-max";
+    public const int DefaultKnownUrlsMax = 2000;
+    public const string DedupeDays = "veterans.dedupe-days";
+    public const int DefaultDedupeDays = 365;
+    public const string DistributionMaxRecipients = "veterans.distribution-max-recipients";
+    public const int DefaultDistributionMaxRecipients = 1000;
+    public const string RejectedPostRetentionDays = "veterans.rejected-post-retention-days";
+    public const int DefaultRejectedPostRetentionDays = 180;
+    public const string PostRetentionDays = "veterans.post-retention-days";
+    public const int DefaultPostRetentionDays = 1095;
+
+    /// <summary>Межа активних джерел (createVeteranSource, updateVeteranSource): не більша за межу <c>sources</c> у схемі результату моніторингу.</summary>
+    public const string MaxActiveSourcesKey = "veterans.monitoring.max-active-sources";
+    public const int DefaultMaxActiveSources = 50;
+    public const int ActiveSourcesCap = 50;
+
+    public static async Task<int> MaxActiveSources(ISettings settings, CancellationToken ct) =>
+        Math.Clamp(await settings.Get(MaxActiveSourcesKey, DefaultMaxActiveSources, ct), 1, ActiveSourcesCap);
+
+    /// <summary>
+    /// Запуск у <c>queued</c>, чия AI-задача зникла або завершилась (подію могли не застосувати), чи запуск без задачі (збій між збереженням і постановкою) старший
+    /// за стільки хвилин, позначається <c>failed</c> перед «Перевірити зараз» і в джобі моніторингу.
+    /// </summary>
+    public const int StaleRunMinutes = 5;
 }
 
 /// <summary>Календарні дні за Києвом.</summary>
@@ -64,6 +94,66 @@ public sealed class VeteransApproval
     public bool MilitaryLinkApproved { get; }
 }
 
+/// <summary>
+/// Адаптер Telegram (ADR-0011): <c>Veterans:Telegram:Adapter</c> — <c>manual</c> (за замовчуванням: HRM готує текст, координатор публікує й позначає
+/// «Опубліковано») або <c>stub</c> (лише Local і Testing, одразу <c>done</c>; діє, коли ввімкнено <c>veterans.telegram-bot</c>). Адаптера бота немає (Q-126).
+/// Інше значення чи <c>stub</c> поза Local і Testing — хост не стартує.
+/// </summary>
+public sealed class VeteransTelegramOptions
+{
+    public const string AdapterKey = "Veterans:Telegram:Adapter";
+    public static readonly IReadOnlyList<string> StubEnvironments = ["Local", "Testing"];
+
+    public VeteransTelegramOptions(IConfiguration configuration, IHostEnvironment environment)
+    {
+        Adapter = string.IsNullOrWhiteSpace(configuration[AdapterKey]) ? Domain.PublicationAdapters.Manual : configuration[AdapterKey]!.Trim().ToLowerInvariant();
+        StubAllowed = StubEnvironments.Contains(environment.EnvironmentName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public string Adapter { get; }
+
+    /// <summary>Середовище з вигаданими даними: заглушку Telegram і тогл бота дозволено.</summary>
+    public bool StubAllowed { get; }
+
+    /// <summary>Помилка конфігурації; null — гаразд.</summary>
+    public string? Error => Adapter switch
+    {
+        Domain.PublicationAdapters.Manual => null,
+        Domain.PublicationAdapters.Stub when StubAllowed => null,
+        Domain.PublicationAdapters.Stub => $"{AdapterKey} = stub дозволено лише в Local і Testing.",
+        _ => $"{AdapterKey}: дозволено лише manual або stub (адаптера бота немає, Q-126)."
+    };
+}
+
+/// <summary>
+/// Замок тоглу <c>veterans.telegram-bot</c> (PR 3): адаптера бота немає, тож тогл вмикається лише там, де дозволено заглушку (Local, Testing); інакше 409
+/// <c>veterans_telegram_bot_unavailable</c>.
+/// </summary>
+public sealed class VeteransTelegramGuard(VeteransTelegramOptions telegram) : IFeatureGuard
+{
+    public Task EnsureCanEnable(string key, CancellationToken ct = default)
+    {
+        if (key == VeteransFeatureKeys.TelegramBot && !telegram.StubAllowed)
+            throw new AppException("veterans_telegram_bot_unavailable",
+                "Адаптера Telegram-бота немає: бота ще не погоджено (Q-126). Публікуйте в Telegram вручну; тогл вмикається лише в Local і Testing (заглушка).", 409);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Хост не стартує з недопустимим адаптером Telegram (<see cref="VeteransTelegramOptions.Error"/>).</summary>
+internal sealed class VeteransConfigurationCheck(VeteransTelegramOptions telegram) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Збірка генерує OpenAPI, запускаючи хост без конфігурації середовища (GetDocument.Insider).
+        if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") return Task.CompletedTask;
+        if (telegram.Error is { } error) throw new InvalidOperationException(error);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 /// <summary>Замок під час увімкнення тоглу: Settings викликає <see cref="IFeatureGuard"/>, і без висновку <c>veterans.support</c> не вмикається (409).</summary>
 internal sealed class VeteransFeatureGuard(VeteransApproval approval) : IFeatureGuard
 {
@@ -83,8 +173,28 @@ internal sealed class VeteransFeatureGuard(VeteransApproval approval) : IFeature
 /// Замок під час роботи: тогл міг бути ввімкнений раніше (до зміни конфігурації чи прямим записом у БД), тож кожна перевірка «супровід увімкнено»
 /// в ендпоінтах, вхідних і джобах іде через цей шлюз. Без висновку юриста супровід поводиться як вимкнений, а в журнал раз на процес іде попередження.
 /// </summary>
-internal sealed class VeteransGate(IFeatureToggles toggles, VeteransApproval approval, IMilitaryServiceFeed feed, ILogger<VeteransGate> logger)
+internal sealed class VeteransGate(
+    IFeatureToggles toggles, VeteransApproval approval, VeteransTelegramOptions telegram, IMilitaryServiceFeed feed, ILogger<VeteransGate> logger)
 {
+    /// <summary>Модуль увімкнено (дописи PR 3: публічний зміст, юридичного замка немає).</summary>
+    public Task<bool> IsModuleOn(CancellationToken ct) => toggles.IsEnabled(VeteransFeatureKeys.Module, ct);
+
+    /// <summary>AI-моніторинг (PR 3): модуль і <c>veterans.monitoring</c>. ПД немає, юридичного замка немає.</summary>
+    public async Task<bool> IsMonitoringOn(CancellationToken ct) =>
+        await toggles.IsEnabled(VeteransFeatureKeys.Module, ct) && await toggles.IsEnabled(VeteransFeatureKeys.Monitoring, ct);
+
+    /// <summary>Розсилка email і в застосунку учасникам реєстру: супровід (з юридичним замком) і <c>veterans.distribution</c>.</summary>
+    public async Task<bool> IsDistributionOn(CancellationToken ct) => await IsSupportOn(ct) && await toggles.IsEnabled(VeteransFeatureKeys.Distribution, ct);
+
+    /// <summary>
+    /// Адаптер Telegram для нової публікації: <c>stub</c> лише з конфігурацією <c>stub</c>, у Local чи Testing і з тоглом <c>veterans.telegram-bot</c>; інакше
+    /// <c>manual</c>. Тогл, увімкнений поза Local і Testing (напр. прямим записом у БД), не діє.
+    /// </summary>
+    public async Task<string> TelegramAdapter(CancellationToken ct) =>
+        telegram.Adapter == Domain.PublicationAdapters.Stub && telegram.StubAllowed && await toggles.IsEnabled(VeteransFeatureKeys.TelegramBot, ct)
+            ? Domain.PublicationAdapters.Stub
+            : Domain.PublicationAdapters.Manual;
+
     private static int _warned;
     private static int _warnedLink;
 
@@ -167,6 +277,9 @@ internal sealed class VeteransAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Assign(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseAssign, ct);
     public Task<DepartmentScope> Suggestions(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.SuggestionHandle, ct);
     public static NotFoundException SuggestionNotFound() => new("veteran_suggestion_not_found", "Підказку не знайдено.");
+    public static NotFoundException SourceNotFound() => new("veteran_source_not_found", "Джерело не знайдено.");
+    public static NotFoundException PostNotFound() => new("veteran_post_not_found", "Допис не знайдено.");
+    public static NotFoundException PublicationNotFound() => new("veteran_publication_not_found", "Публікацію не знайдено.");
 
     /// <summary>Перетин двох областей (напр. <c>case.write</c> ∩ <c>case.reveal</c> для пошуку за ПІБ).</summary>
     public static DepartmentScope Intersect(DepartmentScope a, DepartmentScope b) => (a.Unrestricted, b.Unrestricted) switch

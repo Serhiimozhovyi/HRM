@@ -126,6 +126,20 @@ public sealed class EmailOutboxItem : Entity
         if (BodyProtected) Body = "";
     }
 
+    /// <summary>
+    /// Ретенція надісланого листа розсилки (дописи ветеранам): адреса, тема й тіло стираються, рядок і ключ дедуплікації лишаються (повтор події не надсилає
+    /// листа вдруге). Адреса замінюється унікальною заглушкою: унікальний індекс «адреса, ключ».
+    /// </summary>
+    public void Redact()
+    {
+        ToEmail = $"redacted:{Id:N}";
+        Subject = "";
+        Body = "";
+        LastError = null;
+    }
+
+    public bool IsRedacted => ToEmail.StartsWith("redacted:", StringComparison.Ordinal);
+
     /// <summary>Експоненційна затримка 30 с · 2^спроба (не більше години); після maxAttempts — failed.</summary>
     public void MarkFailed(string error, int maxAttempts, DateTimeOffset now)
     {

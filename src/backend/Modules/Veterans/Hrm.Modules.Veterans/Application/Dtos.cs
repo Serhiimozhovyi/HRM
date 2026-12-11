@@ -10,7 +10,8 @@ public sealed record VeteranCodeNameDto(string Code, string Name);
 public sealed record VeteranReferenceDto(
     IReadOnlyList<VeteranCodeNameDto> Categories, IReadOnlyList<VeteranCodeNameDto> Stages, IReadOnlyList<VeteranCodeNameDto> Topics,
     IReadOnlyList<VeteranCodeNameDto> RequestStatuses, IReadOnlyList<VeteranCodeNameDto> Outcomes, IReadOnlyList<VeteranCodeNameDto> CloseReasons,
-    IReadOnlyList<VeteranCodeNameDto> ContactChannels);
+    IReadOnlyList<VeteranCodeNameDto> ContactChannels, IReadOnlyList<VeteranCodeNameDto> PostAudiences, IReadOnlyList<VeteranCodeNameDto> PostCategories,
+    IReadOnlyList<VeteranCodeNameDto> PostStatuses, IReadOnlyList<VeteranCodeNameDto> PostChannels);
 
 /// <summary>Пошук особи: рядок <c>q</c> (ПІБ) ходить лише в тілі POST і не пишеться в журнали.</summary>
 public sealed record VeteranPeopleSearchRequest([property: Sensitive] string? Q)

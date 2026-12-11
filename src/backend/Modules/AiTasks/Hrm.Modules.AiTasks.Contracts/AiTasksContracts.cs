@@ -76,10 +76,28 @@ public interface IAiTaskType
 
     /// <summary>Працівник (поточний користувач) має право бачити задачу.</summary>
     Task<bool> CanView(AiTaskRef task, CancellationToken ct);
+
+    /// <summary>
+    /// Працівник (поточний користувач, не автор задачі) може скасувати задачу (<c>POST /ai/tasks/{id}/cancel</c>). За замовчуванням — як <see cref="CanView"/>
+    /// (рекрутингові типи не змінились); тип може вимагати сильнішого дозволу (напр. <c>veterans.monitoring</c> — <c>veterans.monitoring.manage</c>).
+    /// Автор задачі може скасувати її завжди.
+    /// </summary>
+    Task<bool> CanCancel(AiTaskRef task, CancellationToken ct) => CanView(task, ct);
+
+    /// <summary>
+    /// Домени, які агент може читати через <c>WebFetch(domain:…)</c> (<c>webDomains</c> у <c>get_task</c>); порожньо — без веб-доступу (як і раніше).
+    /// Інваріант: для задачі, що читає ПД кандидатів (<see cref="ReadsCandidateData"/>), список мусить бути порожній — інакше хост не стартує, а задача не
+    /// захоплюється (<c>AiWebDomains</c>). Обмеження діє на боці агента (договір агента), HRM перевіряє URL у результаті (<see cref="Validate"/>).
+    /// </summary>
+    IReadOnlyList<string> WebDomains(AiTaskRef task) => [];
 }
 
+/// <summary>
+/// <see cref="RequestedBy"/> = null — системна задача за розкладом (ADR-0007, «заплановані задачі»): ліміт <c>ai.max-active-per-user</c> її не рахує, від повторів
+/// захищає <see cref="DedupeKey"/>, а <c>GET /ai/tasks/{id}</c> бачить лише той, кому дозволяє <see cref="IAiTaskType.CanView"/>.
+/// </summary>
 public sealed record EnqueueAiTask(
-    string Type, string SubjectType, Guid SubjectId, Guid? DepartmentId, JsonNode InputRef, string DedupeKey, Guid RequestedBy);
+    string Type, string SubjectType, Guid SubjectId, Guid? DepartmentId, JsonNode InputRef, string DedupeKey, Guid? RequestedBy);
 
 /// <summary><see cref="Created"/> = false: така задача вже активна, повернуто її (повторне натискання).</summary>
 public sealed record AiTaskHandle(Guid TaskId, string Status, bool Created);

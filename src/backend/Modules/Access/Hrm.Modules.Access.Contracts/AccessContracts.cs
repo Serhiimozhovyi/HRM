@@ -18,6 +18,12 @@ public interface IAccessDirectory
     /// </summary>
     Task<IReadOnlyList<UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default);
 
+    /// <summary>
+    /// Активні користувачі з дозволом <paramref name="permission"/> у будь-якій області видимості: адресати об'єктів без підрозділу й без персональних даних
+    /// (чернетки дописів ветеранського напряму). Типова реалізація — лише область «все».
+    /// </summary>
+    Task<IReadOnlyList<UserRef>> FindUsersWithPermission(string permission, CancellationToken ct = default) => FindUsersByPermissionInAllScope(permission, ct);
+
     /// <summary>Імена й email користувачів за ідентифікаторами, зокрема вимкнених (для підписів в історії); відсутні в результаті пропускаються.</summary>
     Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default);
 

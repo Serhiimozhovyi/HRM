@@ -13,6 +13,12 @@ public sealed class VeteransDbContext(DbContextOptions<VeteransDbContext> option
     public DbSet<ReminderStep> ReminderSteps => Set<ReminderStep>();
     public DbSet<MilitarySuggestion> Suggestions => Set<MilitarySuggestion>();
     public DbSet<FeedState> FeedStates => Set<FeedState>();
+    public DbSet<MonitoringSource> Sources => Set<MonitoringSource>();
+    public DbSet<MonitoringRun> Runs => Set<MonitoringRun>();
+    public DbSet<FoundItem> FoundItems => Set<FoundItem>();
+    public DbSet<Post> Posts => Set<Post>();
+    public DbSet<PostEvent> PostEvents => Set<PostEvent>();
+    public DbSet<Publication> Publications => Set<Publication>();
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -92,6 +98,79 @@ public sealed class VeteransDbContext(DbContextOptions<VeteransDbContext> option
             b.Property(x => x.Key).HasMaxLength(32);
             b.Property(x => x.Cursor).HasMaxLength(500);
             b.HasIndex(x => x.Key).IsUnique();
+        });
+        // PR 3: AI-моніторинг і дописи (публічний вміст, без ПД).
+        modelBuilder.Entity<MonitoringSource>(b =>
+        {
+            b.ToTable("source");
+            b.Property(x => x.Name).HasMaxLength(MonitoringRules.SourceNameMax);
+            b.Property(x => x.Url).HasMaxLength(MonitoringRules.UrlMax);
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.LastStatus).HasMaxLength(16);
+            b.Property(x => x.LastNote).HasMaxLength(MonitoringRules.NoteMax);
+            b.HasIndex(x => x.Active);
+        });
+        modelBuilder.Entity<MonitoringRun>(b =>
+        {
+            b.ToTable("monitoring_run");
+            b.Property(x => x.Trigger).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            // Один запуск за розкладом на день: друга джоба (паралельний Worker) упирається в ключ.
+            b.HasIndex(x => x.RunOn).IsUnique().HasFilter("trigger = 'schedule'").HasDatabaseName("ux_monitoring_run_schedule_day");
+            b.HasIndex(x => x.AiTaskId);
+            b.HasIndex(x => new { x.Status, x.CreatedAt });
+        });
+        modelBuilder.Entity<FoundItem>(b =>
+        {
+            b.ToTable("found_item");
+            b.Property(x => x.Url).HasMaxLength(MonitoringRules.UrlMax);
+            b.Property(x => x.UrlHash).HasMaxLength(64);
+            b.Property(x => x.Title).HasMaxLength(MonitoringRules.TitleMax);
+            b.Property(x => x.Audience).HasMaxLength(16);
+            b.Property(x => x.Category).HasMaxLength(32);
+            b.Property(x => x.Value).HasMaxLength(16);
+            b.HasIndex(x => x.UrlHash).IsUnique();
+            b.HasIndex(x => x.FoundAt);
+            b.HasOne<MonitoringSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<Post>(b =>
+        {
+            b.ToTable("post");
+            b.Property(x => x.Audience).HasMaxLength(16);
+            b.Property(x => x.Category).HasMaxLength(32);
+            b.Property(x => x.Title).HasMaxLength(MonitoringRules.TitleMax);
+            b.Property(x => x.WhatHappened).HasMaxLength(MonitoringRules.WhatHappenedMax);
+            b.Property(x => x.ForWhom).HasMaxLength(MonitoringRules.ForWhomMax);
+            b.Property(x => x.WhatYouGet).HasMaxLength(MonitoringRules.WhatYouGetMax);
+            b.Property(x => x.WhatToDo).HasMaxLength(MonitoringRules.WhatToDoMax);
+            b.Property(x => x.Deadlines).HasMaxLength(MonitoringRules.DeadlinesMax);
+            b.Property(x => x.SourceUrl).HasMaxLength(MonitoringRules.UrlMax);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Origin).HasMaxLength(16);
+            b.Property(x => x.Model).HasMaxLength(100);
+            b.Property(x => x.RejectReason).HasMaxLength(MonitoringRules.RejectReasonMax);
+            b.HasIndex(x => new { x.Status, x.CreatedAt });
+            b.HasIndex(x => x.FoundItemId);
+            b.HasOne<FoundItem>().WithMany().HasForeignKey(x => x.FoundItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<PostEvent>(b =>
+        {
+            b.ToTable("post_event");
+            b.Property(x => x.Kind).HasMaxLength(32);
+            b.Property(x => x.Channel).HasMaxLength(16);
+            b.HasIndex(x => new { x.PostId, x.At });
+            b.HasOne<Post>().WithMany().HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<Publication>(b =>
+        {
+            b.ToTable("publication");
+            b.Property(x => x.Channel).HasMaxLength(16);
+            b.Property(x => x.Adapter).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.ExternalUrl).HasMaxLength(MonitoringRules.UrlMax);
+            b.Property(x => x.FailureReason).HasMaxLength(64);
+            b.HasIndex(x => new { x.PostId, x.Channel }).IsUnique();
+            b.HasOne<Post>().WithMany().HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

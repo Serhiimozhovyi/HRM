@@ -1,4 +1,5 @@
 using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Modules.Veterans.Domain;
@@ -120,7 +121,110 @@ internal sealed class VeteransJobs(
             done += batch.Count;
             if (batch.Count < Batch) break;
         }
+
+        done += await PurgePosts(ct);
         return done;
+    }
+
+    /// <summary>
+    /// Дописи (PR 3): відхилені — за <c>veterans.rejected-post-retention-days</c> після рішення, опубліковані — за <c>veterans.post-retention-days</c> після публікації
+    /// (з історією й публікаціями; знахідка лишається для дедуплікації; подія <see cref="VeteranPostPurged"/> — Notifications стирає листи й повідомлення
+    /// розсилки); знахідки без допису — за <c>veterans.dedupe-days</c>. Через відстежувані сутності (аудит).
+    /// </summary>
+    private async Task<int> PurgePosts(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var rejectedBefore = now.AddDays(-Math.Clamp(await settings.Get(VeteransSettings.RejectedPostRetentionDays, VeteransSettings.DefaultRejectedPostRetentionDays, ct), 1, 3650));
+        var publishedBefore = now.AddDays(-Math.Clamp(await settings.Get(VeteransSettings.PostRetentionDays, VeteransSettings.DefaultPostRetentionDays, ct), 30, 3650));
+        var foundBefore = now.AddDays(-Math.Clamp(await settings.Get(VeteransSettings.DedupeDays, VeteransSettings.DefaultDedupeDays, ct), 1, 3650));
+        string rejected = PostStatuses.Rejected, published = PostStatuses.Published;
+        var done = 0;
+        while (true)
+        {
+            var posts = await db.Posts.Where(p => (p.Status == rejected && p.ReviewedAt != null && p.ReviewedAt < rejectedBefore)
+                                                  || (p.Status == published && p.PublishedAt != null && p.PublishedAt < publishedBefore))
+                .OrderBy(p => p.Id).Take(Batch).ToListAsync(ct);
+            if (posts.Count == 0) break;
+            var ids = posts.Select(p => p.Id).ToList();
+            db.PostEvents.RemoveRange(await db.PostEvents.Where(e => ids.Contains(e.PostId)).ToListAsync(ct));
+            var publications = await db.Publications.Where(x => ids.Contains(x.PostId)).ToListAsync(ct);
+            db.Publications.RemoveRange(publications);
+            db.Posts.RemoveRange(posts);
+            // Notifications стирає листи й повідомлення розсилки цих публікацій у тій самій транзакції з видаленням (outbox).
+            var distributed = publications.Where(x => PostChannels.IsDistribution(x.Channel)).Select(x => x.Id).ToList();
+            if (distributed.Count > 0) db.Publish(new VeteranPostPurged(distributed), time);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            done += posts.Count;
+            if (posts.Count < Batch) break;
+        }
+        while (true)
+        {
+            var items = await db.FoundItems.Where(f => f.FoundAt < foundBefore && !db.Posts.Any(p => p.FoundItemId == f.Id)).OrderBy(f => f.Id).Take(Batch).ToListAsync(ct);
+            if (items.Count == 0) break;
+            db.FoundItems.RemoveRange(items);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            done += items.Count;
+            if (items.Count < Batch) break;
+        }
+        return done;
+    }
+
+    /// <summary>
+    /// <c>veterans-monitoring</c> (кожні 15 хв): спершу завислі запуски стають <c>failed</c> (<see cref="VeteranMonitoringStarter.FailStale"/>); після
+    /// <c>veterans.monitoring-time</c> за Києвом — один запуск за розкладом на день (унікальний ключ), AI-задача без автора. Поки триває ручна перевірка, запуск
+    /// дня не ставиться (наступний прохід джоби). Запуск без задачі (збій між збереженням і постановкою) ставиться повторно тим самим ключем дедуплікації. Без
+    /// активних джерел нічого не робить.
+    /// </summary>
+    public async Task<int> RunMonitoring(CancellationToken ct = default)
+    {
+        if (!await gate.IsMonitoringOn(ct) || !await toggles.IsEnabled(AiFeatureKeys.Tasks, ct)) return 0;
+        var now = time.GetUtcNow();
+        await using var scope = scopes.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var vdb = sp.GetRequiredService<VeteransDbContext>();
+        var starter = sp.GetRequiredService<VeteranMonitoringStarter>();
+        await starter.FailStale(ct);
+        var at = await settings.Get(VeteransSettings.MonitoringTime, VeteransSettings.DefaultMonitoringTime, ct);
+        if (TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Kyiv.Zone).DateTime) < at) return 0;
+        var today = Kyiv.Today(time);
+        var run = await vdb.Runs.FirstOrDefaultAsync(r => r.Trigger == MonitoringTriggers.Schedule && r.RunOn == today, ct);
+        if (run is not null && (run.AiTaskId is not null || !run.IsActive)) return 0;
+        // Ручна перевірка ще триває: запуск дня чекає наступного проходу джоби (кожні 15 хв), щоб дві задачі не йшли паралельно.
+        string queued = MonitoringRunStatuses.Queued, manual = MonitoringTriggers.Manual;
+        if (await vdb.Runs.AnyAsync(r => r.Status == queued && r.Trigger == manual, ct)) return 0;
+        var sources = await starter.ActiveSources(ct);
+        if (sources.Count == 0) return 0;
+        if (run is null)
+        {
+            run = new MonitoringRun(MonitoringTriggers.Schedule, null, today);
+            vdb.Runs.Add(run);
+            try
+            {
+                await vdb.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (VeteranDb.IsUnique(ex))
+            {
+                // Паралельний Worker уже створив запуск дня.
+                return 0;
+            }
+        }
+        try
+        {
+            var handle = await starter.Enqueue(run, sources, ct);
+            run.Queued(handle.TaskId);
+            await vdb.SaveChangesAsync(ct);
+            return 1;
+        }
+        catch (Hrm.Platform.Domain.AppException ex)
+        {
+            // Задачу не поставлено (тип вимкнено між перевіркою й постановкою тощо): запуск дня failed, керівник моніторингу отримує повідомлення.
+            logger.LogWarning("veterans-monitoring: AI-задачу не поставлено ({Code})", ex.Code);
+            run.Fail(time.GetUtcNow());
+            await vdb.SaveChangesAsync(ct);
+            return 0;
+        }
     }
 
     public async Task<int> RunMilitaryLink(CancellationToken ct = default)

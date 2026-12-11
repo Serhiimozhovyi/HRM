@@ -106,6 +106,15 @@ public static class DevelopmentTemplateCodes
 /// Шаблони ветеранського напряму (<c>veterans.*</c>): лише код картки (<c>В-017</c>), номер запиту, дати й посилання. Назв запитів, тем, категорій і ПІБ у повідомленнях
 /// немає (SDR-0001, ADR-0020, п. 3): лист — канал витоку статусу.
 /// </summary>
+/// <summary>Налаштування Notifications для розсилки дописів ветеранам (PR 3).</summary>
+public static class VeteranMailSettings
+{
+    /// <summary>Через скільки днів після надсилання в листі розсилки стираються адреса, тема й тіло (ключ дедуплікації лишається).</summary>
+    public const string PostMailRetentionDays = "veterans.post-mail-retention-days";
+
+    public const int DefaultPostMailRetentionDays = 30;
+}
+
 public static class VeteranTemplateCodes
 {
     public const string Prefix = "veterans.";
@@ -114,7 +123,17 @@ public static class VeteranTemplateCodes
     public const string MeetingSoon = "veterans.meeting-soon";
     public const string CaseHandedOver = "veterans.case-handed-over";
 
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["caseCode", "requestNumber", "dueOn", "meetingOn", "count", "link"];
+    /// <summary>Нові чернетки дописів після моніторингу (PR 3, лише в застосунку): кількість і посилання.</summary>
+    public const string DraftsReady = "veterans.drafts-ready";
+
+    /// <summary>Моніторинг не виконано (PR 3, лише в застосунку).</summary>
+    public const string MonitoringFailed = "veterans.monitoring-failed";
+
+    /// <summary>Погоджений допис (PR 3, email і в застосунку): публічний зміст без ПД.</summary>
+    public const string Post = "veterans.post";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys =
+        ["caseCode", "requestNumber", "dueOn", "meetingOn", "count", "link", "postTitle", "postText", "sourceUrl"];
 
     /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон ветеранського напряму отримав змінну поза білим списком.</summary>
     public static void EnsureModel(string templateCode, IEnumerable<string> keys)
@@ -143,4 +162,10 @@ public interface INotificationJobs
 {
     /// <summary>Видаляє повідомлення й листи <c>care.*</c> старші за Settings <c>notify.care-retention-days</c> (30). Повертає кількість.</summary>
     Task<int> PurgeCareMessages(CancellationToken ct = default);
+
+    /// <summary>
+    /// Листи розсилки дописів ветеранам (ключі <c>veterans.post:…</c>), надіслані чи остаточно не надіслані понад Settings
+    /// <c>veterans.post-mail-retention-days</c> (30) тому: адреса, тема й тіло стираються, ключ лишається. Повертає кількість.
+    /// </summary>
+    Task<int> RedactVeteranPostMail(CancellationToken ct = default);
 }

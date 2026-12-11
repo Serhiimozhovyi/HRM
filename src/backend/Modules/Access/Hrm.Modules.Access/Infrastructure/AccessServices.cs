@@ -167,6 +167,13 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             .ToListAsync(ct))
         .DistinctBy(u => u.UserId).ToList();
 
+    public async Task<IReadOnlyList<UserRef>> FindUsersWithPermission(string permission, CancellationToken ct = default) =>
+        (await db.RoleAssignments.AsNoTracking()
+            .Join(db.RolePermissions.Where(p => p.PermissionCode == permission), a => a.RoleId, p => p.RoleId, (a, _) => a)
+            .Join(db.Users.Where(u => u.IsActive), a => a.UserId, u => u.Id, (_, u) => new UserRef(u.Id, u.Name, u.Email))
+            .ToListAsync(ct))
+        .DistinctBy(u => u.UserId).ToList();
+
     public async Task<IReadOnlyList<UserRef>> FindUsersByRole(string roleCode, Guid departmentId, CancellationToken ct = default)
     {
         var ancestors = (await org.GetAncestors(departmentId, ct)).ToHashSet();

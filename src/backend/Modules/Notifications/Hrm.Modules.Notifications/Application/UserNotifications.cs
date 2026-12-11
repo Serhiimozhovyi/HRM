@@ -90,4 +90,25 @@ internal sealed class NotificationJobs(NotificationsDbContext db, ISettings sett
             total += inbox.Count + mail.Count;
         }
     }
+
+    public async Task<int> RedactVeteranPostMail(CancellationToken ct = default)
+    {
+        var days = Math.Clamp(await settings.Get(VeteranMailSettings.PostMailRetentionDays, VeteranMailSettings.DefaultPostMailRetentionDays, ct), 1, 3650);
+        var cutoff = time.GetUtcNow().AddDays(-days);
+        const string prefix = "veterans.post:", redacted = "redacted:";
+        var total = 0;
+        while (true)
+        {
+            // Надіслані — від надсилання, остаточно не надіслані — від створення; уже стерті пропускаються.
+            var mail = await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith(prefix) && !e.ToEmail.StartsWith(redacted)
+                                                      && ((e.Status == "sent" && e.SentAt < cutoff) || (e.Status == "failed" && e.CreatedAt < cutoff)))
+                .OrderBy(e => e.Id).Take(Batch).ToListAsync(ct);
+            if (mail.Count == 0) return total;
+            foreach (var m in mail) m.Redact();
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            total += mail.Count;
+            if (mail.Count < Batch) return total;
+        }
+    }
 }

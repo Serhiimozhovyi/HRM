@@ -44,7 +44,8 @@ public class ModuleGraphRules
         // Veterans (SDR-0001) → Org (особа, підрозділ, звірка зайнятості), Access (користувачі, координатори), Audit (журнал доступу до ПІБ і карток).
         // Сповіщення — лише через події й IVeteranNoticeDirectory: на Notifications не посилається; Psychology, ManagerCabinet, Recruiting про нього не знають.
         // → HrAdmin (ADR-0020): лише IMilitaryServiceFeed (стрічка статусу служби), перевіряє Veterans_uses_only_the_military_service_feed_of_hr_admin.
-        ["Veterans"] = ["Org", "Access", "Audit", "HrAdmin"],
+        // → AiTasks (PR 3): реалізує IAiTaskType veterans.monitoring і ставить задачу; вхід без ПД (Veterans_monitoring_task_reads_no_candidate_data).
+        ["Veterans"] = ["Org", "Access", "Audit", "HrAdmin", "AiTasks"],
         // Processes — порт процесів (ADR-0016): не знає доменних модулів, лише Platform. Власники процесів посилаються на його Contracts.
         ["Processes"] = [],
         // HR Admin → Org (працівник, підрозділ, посада), Access (користувачі, кандидати на рішення), Files (вкладення), Processes (IProcessEngine),
@@ -349,8 +350,9 @@ public class ModuleGraphRules
     public void Veterans_knows_only_org_access_audit_and_nobody_else_knows_veterans_except_notifications()
     {
         var actual = Actual();
-        actual["Veterans"].Order().ToList().ShouldBe(["Access", "Audit", "HrAdmin", "Org"], "SDR-0001, ADR-0020: Veterans посилається лише на Org, Access, Audit і стрічку HR Admin");
-        foreach (var forbidden in new[] { "Psychology", "ManagerCabinet", "Recruiting", "Development", "Notifications", "Onboarding", "AiTasks", "Files", "Processes", "CandidatePortal" })
+        actual["Veterans"].Order().ToList().ShouldBe(["Access", "AiTasks", "Audit", "HrAdmin", "Org"],
+            "SDR-0001, ADR-0020: Veterans посилається лише на Org, Access, Audit, стрічку HR Admin і (PR 3) AI Tasks");
+        foreach (var forbidden in new[] { "Psychology", "ManagerCabinet", "Recruiting", "Development", "Notifications", "Onboarding", "Files", "Processes", "CandidatePortal" })
             actual["Veterans"].ShouldNotContain(forbidden, $"Veterans посилається на {forbidden}");
         actual.Where(x => x.Value.Contains("Veterans")).Select(x => x.Key).ShouldBe(["Notifications"], "на Contracts Veterans посилається лише Notifications");
         var assembly = Modules.All.Single(m => m.Name == "Veterans").Implementation;
@@ -364,16 +366,22 @@ public class ModuleGraphRules
             .Where(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Length > 0).ToList();
         events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList()
-            .ShouldBe(["veterans.case-handed-over", "veterans.case-purged", "veterans.meeting-soon", "veterans.next-action-due"]);
+            .ShouldBe(["veterans.case-handed-over", "veterans.case-purged", "veterans.drafts-ready", "veterans.meeting-soon", "veterans.monitoring-failed", "veterans.next-action-due",
+                "veterans.post-purged", "veterans.publication-queued"]);
+        // Рядок дозволено лише як код каналу публікації (telegram, email, inapp): категорії, теми й зміст у подіях немає.
         foreach (var e in events)
-            e.GetProperties().Where(p => p.PropertyType == typeof(string)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty("події Veterans несуть лише id, дати й прапорці");
+            e.GetProperties().Where(p => p.PropertyType == typeof(string) && !(e.Name == nameof(Hrm.Modules.Veterans.Contracts.VeteranPublicationQueued) && p.Name == "Channel"))
+                .Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty("події Veterans несуть лише id, дати, прапорці й код каналу");
     }
 
     [Fact]
     public void Veterans_personal_fields_are_sensitive()
     {
         var sensitive = typeof(Hrm.Platform.Domain.SensitiveAttribute);
-        var domain = Modules.All.Single(m => m.Name == "Veterans").Implementation.GetTypes().Where(t => t.Namespace == "Hrm.Modules.Veterans.Domain" && t.IsClass && typeof(Hrm.Platform.Domain.Entity).IsAssignableFrom(t)).ToList();
+        // Моніторинг і дописи (PR 3) — публічний зміст офіційних джерел без ПД: їх не шифрують і не позначають [Sensitive] (Veterans_monitoring_entities_carry_no_person).
+        var publicContent = new HashSet<string> { "MonitoringSource", "MonitoringRun", "FoundItem", "Post", "PostEvent", "Publication" };
+        var domain = Modules.All.Single(m => m.Name == "Veterans").Implementation.GetTypes()
+            .Where(t => t.Namespace == "Hrm.Modules.Veterans.Domain" && t.IsClass && typeof(Hrm.Platform.Domain.Entity).IsAssignableFrom(t) && !publicContent.Contains(t.Name)).ToList();
         domain.ShouldNotBeEmpty();
         var open = new HashSet<string> { "Id", "Version", "CreatedAt", "UpdatedAt", "IsClosed", "IsOpen", "HasNextAction", "RowVersion" };
         foreach (var type in domain)

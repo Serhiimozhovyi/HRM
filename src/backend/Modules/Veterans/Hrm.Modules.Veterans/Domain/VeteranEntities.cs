@@ -24,6 +24,12 @@ public sealed class VeteranCase : Entity
     [Sensitive] public DateOnly? NextMeetingOn { get; private set; }
     [Sensitive] public bool SubscribePosts { get; private set; }
 
+    /// <summary>
+    /// Коли картку (востаннє) підписано на дописи (<see cref="StampSubscription"/>); null — не підписано. Повтор розсилки виконаної публікації не бере картки,
+    /// підписані після неї.
+    /// </summary>
+    [Sensitive] public DateTimeOffset? PostsSubscribedAt { get; private set; }
+
     /// <summary>Email для розсилки: шифр (контекст <c>veterans.veteran_case:{id}:delivery_email</c>); порожньо — немає.</summary>
     [Sensitive] public string DeliveryEmail { get; private set; } = "";
 
@@ -78,6 +84,9 @@ public sealed class VeteranCase : Entity
     }
 
     public void Bump() => Version++;
+
+    /// <summary>Мітка підписки на дописи: ставиться під час підписки (якщо її ще немає) і знімається з відпискою.</summary>
+    public void StampSubscription(DateTimeOffset now) => PostsSubscribedAt = SubscribePosts ? PostsSubscribedAt ?? now : null;
 
     /// <summary>
     /// Передача іншому координатору (одержувача перевірено в області картки) з підняттям версії; сповіщення одержувача — подією (id і версія картки).

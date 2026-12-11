@@ -37,6 +37,39 @@ internal sealed class ExternalEmailQueue(NotificationsDbContext db, IFieldProtec
         return true;
     }
 
+    /// <summary>
+    /// Пакетний <see cref="Stage"/> для розсилки на багато адрес (кожна зі своїм ключем): шаблон читається один раз, наявні ключі — одним запитом на 1000
+    /// ключів, а не запитом і скануванням ChangeTracker на кожного одержувача. Повертає кількість нових листів (без SaveChanges).
+    /// </summary>
+    public async Task<int> StageMany(
+        string templateCode, IReadOnlyDictionary<string, string> model, IReadOnlyList<(string Email, string DedupeKey)> recipients, CancellationToken ct)
+    {
+        if (recipients.Count == 0) return 0;
+        var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Code == templateCode && t.Channel == Channels.Email, ct);
+        if (template is null) return 0;
+        var keys = recipients.Select(r => r.DedupeKey).Distinct().ToList();
+        var existing = new HashSet<(string, string)>();
+        foreach (var chunk in keys.Chunk(1000))
+            foreach (var row in await db.EmailOutbox.AsNoTracking().Where(e => chunk.Contains(e.DedupeKey)).Select(e => new { e.ToEmail, e.DedupeKey }).ToListAsync(ct))
+                existing.Add((row.ToEmail, row.DedupeKey));
+        var keySet = keys.ToHashSet();
+        foreach (var e in db.ChangeTracker.Entries<EmailOutboxItem>().Where(e => e.State == EntityState.Added && keySet.Contains(e.Entity.DedupeKey)))
+            existing.Add((e.Entity.ToEmail, e.Entity.DedupeKey));
+        // Ключ уже використано (навіть зі стертою адресою після ретенції) — лист не дублюється.
+        var usedKeys = existing.Select(x => x.Item2).ToHashSet();
+        var subject = Scribe.Render(template.Subject, model);
+        var body = Scribe.Render(template.Body, model);
+        var added = 0;
+        foreach (var (email, key) in recipients)
+        {
+            if (usedKeys.Contains(key) || !existing.Add((email, key))) continue;
+            usedKeys.Add(key);
+            db.EmailOutbox.Add(new EmailOutboxItem(null, email, subject, body, key, RecipientKinds.ExternalEmail, templateCode));
+            added++;
+        }
+        return added;
+    }
+
     public async Task<int> Forget(IReadOnlyCollection<string> dedupeKeys, CancellationToken ct = default)
     {
         if (dedupeKeys.Count == 0) return 0;

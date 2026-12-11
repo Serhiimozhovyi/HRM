@@ -89,13 +89,17 @@ public sealed class CandidateDataGate(IOptions<CandidateDataOptions> options, IH
 /// Хост не стартує, якщо замок «затверджено» без посилання на висновок і дати, або якщо середовище за назвою Local/Testing
 /// (замок відкритий) має ознаки продакшну.
 /// </summary>
-internal sealed class AiConfigurationCheck(IOptions<CandidateDataOptions> options, CandidateDataGate gate, IConfiguration configuration) : IHostedService
+internal sealed class AiConfigurationCheck(
+    IOptions<CandidateDataOptions> options, CandidateDataGate gate, IConfiguration configuration, IServiceScopeFactory scopes) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
         // Збірка генерує OpenAPI, запускаючи хост без конфігурації середовища (GetDocument.Insider).
         if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") return Task.CompletedTask;
         if (CandidateDataGate.Validate(options.Value) is { } error) throw new InvalidOperationException(error);
+        // Інваріант веб-читання: тип, що читає ПД кандидатів, не оголошує доменів (типи — scoped: залежать від DbContext модуля).
+        using (var scope = scopes.CreateScope())
+            if (AiWebDomains.RegistrationError(scope.ServiceProvider.GetServices<IAiTaskType>()) is { } webError) throw new InvalidOperationException(webError);
         if (!gate.Required && CandidateDataGate.ProductionMarkers(configuration) is { } markers)
             throw new InvalidOperationException(
                 $"Юридичний замок AI відкритий за назвою середовища (Local/Testing), але конфігурація схожа на продакшн: {markers}. " +
