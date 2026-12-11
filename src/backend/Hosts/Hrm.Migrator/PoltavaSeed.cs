@@ -104,7 +104,7 @@ internal static class PoltavaSeed
     }
 
     /// <summary>Вакансії, кандидат, заявка на погодженні й справи адаптації; потрібні користувачі «Керівник Тестовий» і «Кадровик Тестовий».</summary>
-    public static async Task SeedWork(IServiceProvider sp, Guid manager, Guid hr, Guid? mentor, CancellationToken ct)
+    public static async Task SeedWork(IServiceProvider sp, Guid manager, Guid hr, Guid? mentor, bool recruiting, CancellationToken ct)
     {
         var org = sp.GetRequiredService<OrgDbContext>();
         var time = sp.GetRequiredService<TimeProvider>();
@@ -112,7 +112,8 @@ internal static class PoltavaSeed
         if (departments.Count == 0) return;
         var center = departments.First(d => d.ExtRef == "CENTER");
         var east = departments.First(d => d.ExtRef == "EAST");
-        await SeedRecruiting(sp.GetRequiredService<RecruitingDbContext>(), org, manager, hr, center, east, time, ct);
+        // На тестовому стенді (StandSeed) у підборі лише реальні вакансії й кандидати: вигадані вакансії кластера не сідимо.
+        if (recruiting) await SeedRecruiting(sp.GetRequiredService<RecruitingDbContext>(), org, manager, hr, center, east, time, ct);
         await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), manager, mentor, center, time, ct);
     }
 

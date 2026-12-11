@@ -125,7 +125,7 @@ internal sealed class SearchCandidatesHandler(
                                   join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                                   select new
                                   {
-                                      a.Id, a.Number, a.CandidateId, a.VacancyId, VacancyTitle = v.Title, a.StageCode, a.StageEnteredAt, a.SlaDueAt,
+                                      a.Id, a.Number, a.CandidateId, a.VacancyId, VacancyTitle = v.Title, a.StageCode, a.StageEnteredAt, a.SlaDueAt, a.AiScore,
                                       Version = a.StageVersion
                                   }).ToListAsync(ct);
         var byCandidate = applications.ToLookup(a => a.CandidateId);
@@ -138,7 +138,7 @@ internal sealed class SearchCandidatesHandler(
                 r.CreatedAt, active.Count, r.NextDue,
                 primary is null ? null : new PrimaryApplicationDto(primary.Id, primary.Number, primary.VacancyId, primary.VacancyTitle, primary.StageCode,
                     stages.GetValueOrDefault(primary.StageCode, primary.StageCode), primary.StageEnteredAt, primary.SlaDueAt,
-                    SlaCalculator.IsOverdue(primary.SlaDueAt, plan.Now), primary.Version),
+                    SlaCalculator.IsOverdue(primary.SlaDueAt, plan.Now), primary.Version, primary.AiScore),
                 r.ReserveSince);
         }).ToList();
     }

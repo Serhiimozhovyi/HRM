@@ -52,7 +52,7 @@ public sealed record CandidateSearchRequest(
 
 public sealed record PrimaryApplicationDto(
     Guid Id, long Number, Guid VacancyId, string VacancyTitle, string Stage, string StageName, DateTimeOffset StageEnteredAt,
-    DateTimeOffset? SlaDueAt, bool IsOverdue, int Version);
+    DateTimeOffset? SlaDueAt, bool IsOverdue, int Version, int? AiScore = null);
 
 public sealed record CandidateRowDto(
     Guid Id, long Number, string FullName, string? Email, IReadOnlyList<string> Phones, string? City, string Source,
