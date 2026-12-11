@@ -74,6 +74,7 @@ internal static class LocalSeeder
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
+    private const string RecruiterSubject = "11111111-1111-4111-8111-111111111111";
     private const string ManagerSubject = "22222222-2222-4222-8222-222222222222";
     private const string HrSubject = "33333333-3333-4333-8333-333333333333";
     private const string MentorSubject = "55555555-5555-4555-8555-555555555555";
@@ -106,6 +107,7 @@ internal static class LocalSeeder
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
+        await SeedStand(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
         if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
@@ -515,7 +517,21 @@ internal static class LocalSeeder
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
-        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), ct);
+        var stand = !string.IsNullOrEmpty(sp.GetRequiredService<IConfiguration>()["StandSeed:Vacancies"]);
+        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), !stand, ct);
+    }
+
+    /// <summary>Тестовий стенд (deploy/stand): реальні вакансії й публічні резюме, якщо задано StandSeed:Vacancies; області ролей на компанію стенду.</summary>
+    private static async Task SeedStand(IServiceProvider sp, CancellationToken ct)
+    {
+        var access = sp.GetRequiredService<AccessDbContext>();
+        Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        if (await Id(RecruiterSubject) is not { } recruiter || await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
+        if (await StandSeed.Run(sp, sp.GetRequiredService<IConfiguration>(), recruiter, manager, hr, ct) is not { } root) return;
+        await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
+        var grants = new List<(Guid, string)> { (recruiter, "recruiter"), (manager, "hiring_manager") };
+        if (await Id(HrbpSubject) is { } hrbp) grants.Add((hrbp, "hrbp"));
+        await StandSeed.GrantScopes(access, root, grants, ct);
     }
 
     /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>

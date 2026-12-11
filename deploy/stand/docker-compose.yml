@@ -1,0 +1,154 @@
+# Тестовий стенд HRM AgriChain: увесь застосунок у Docker + публічні https-адреси через безкоштовні тунелі Cloudflare.
+# Запуск лише через ./deploy/stand/start.sh (він піднімає тунелі, дізнається адреси, генерує realm і паролі, потім решту).
+# Паролі й ключі генеруються один раз у deploy/stand/.secrets/ (не комітиться). Дані — тестові + реальні вакансії й публічні резюме.
+name: hrm-stand
+
+x-app: &app
+  image: hrm-stand-app
+  env_file: [.secrets/app.env, .secrets/urls.env]
+  environment: &app-env
+    ASPNETCORE_ENVIRONMENT: Local
+    DOTNET_ENVIRONMENT: Local
+    Auth__Authority: http://keycloak:8080/realms/hrm-local
+    Smtp__Host: mailpit
+    Files__Storage: Disk
+    Files__Disk__Root: /data/files
+    Public__Files__Storage: Disk
+    Public__Files__Disk__Root: /data/files
+    # Запити приходять через тунель (cloudflared у мережі compose): довіряємо X-Forwarded-Proto з приватних мереж Docker.
+    ForwardedHeaders__KnownNetworks__0: 172.16.0.0/12
+    ForwardedHeaders__KnownNetworks__1: 192.168.0.0/16
+    ForwardedHeaders__KnownNetworks__2: 10.0.0.0/8
+    AiTasks__CandidatePersonalData__Enforce: "true"
+    StandSeed__Vacancies: /stand-seed/astarta-vacancies.json
+    StandSeed__Candidates: /stand-seed/astarta-candidates.json
+  volumes:
+    - files-data:/data/files
+    - ./seed:/stand-seed:ro
+    # Local-конфігурація стенду з юридичним замком AI, відкритим лише тут (ai-approval.json); генерує start.sh.
+    - ./.secrets/appsettings.Local.json:/app/Web/appsettings.Local.json:ro
+    - ./.secrets/appsettings.Local.json:/app/Worker/appsettings.Local.json:ro
+    - ./.secrets/appsettings.Local.json:/app/Migrator/appsettings.Local.json:ro
+    - ./.secrets/appsettings.Local.json:/app/Public/appsettings.Local.json:ro
+  restart: unless-stopped
+
+x-tunnel: &tunnel
+  image: cloudflare/cloudflared:latest
+  profiles: [tunnel]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17
+    env_file: [.secrets/postgres.env]
+    environment:
+      POSTGRES_DB: hrm
+      POSTGRES_USER: hrm
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hrm -d hrm"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  keycloak:
+    image: keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    env_file: [.secrets/keycloak.env]
+    environment:
+      KC_HTTP_PORT: "8080"
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: ${AUTH_URL}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+    ports:
+      - "127.0.0.1:28080:8080"
+    volumes:
+      - ./.secrets/realm:/opt/keycloak/data/import:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    env_file: [.secrets/mailpit.env]
+    ports:
+      - "127.0.0.1:28025:8025"
+    restart: unless-stopped
+
+  migrator:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: deploy/demo/Dockerfile
+    restart: "no"
+    working_dir: /app/Migrator
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        dotnet Hrm.Migrator.dll &&
+        PGPASSWORD=$$PG_OWNER_PASSWORD psql -h postgres -U hrm -d hrm -v ON_ERROR_STOP=1
+        -c "alter role hrm_app login password '$$PG_APP_PASSWORD'"
+        -c "alter role hrm_psych login password '$$PG_PSYCH_PASSWORD'"
+        -c "alter role hrm_public login password '$$PG_PUBLIC_PASSWORD'"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *app
+    working_dir: /app/Web
+    command: ["dotnet", "Hrm.Web.dll"]
+    environment:
+      <<: *app-env
+      Urls: http://+:5080
+      ASPNETCORE_WEBROOT: /app/www/talent-os
+    ports:
+      - "127.0.0.1:15080:5080"
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
+  public:
+    <<: *app
+    working_dir: /app/Public
+    command: ["dotnet", "Hrm.Public.dll"]
+    environment:
+      <<: *app-env
+      Public__Urls: http://+:5090
+      ASPNETCORE_WEBROOT: /app/www/candidate-portal
+    ports:
+      - "127.0.0.1:15090:5090"
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    working_dir: /app/Worker
+    command: ["dotnet", "Hrm.Worker.dll"]
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+
+  # Безкоштовні тунелі Cloudflare (trycloudflare.com): адреса нова після кожного перезапуску тунелю — start.sh її підхоплює.
+  tunnel-app:
+    <<: *tunnel
+    command: ["tunnel", "--no-autoupdate", "--url", "http://web:5080"]
+  tunnel-auth:
+    <<: *tunnel
+    command: ["tunnel", "--no-autoupdate", "--url", "http://keycloak:8080"]
+  tunnel-portal:
+    <<: *tunnel
+    command: ["tunnel", "--no-autoupdate", "--url", "http://public:5090"]
+  tunnel-mail:
+    <<: *tunnel
+    command: ["tunnel", "--no-autoupdate", "--url", "http://mailpit:8025"]
+
+volumes:
+  postgres-data:
+  files-data:
