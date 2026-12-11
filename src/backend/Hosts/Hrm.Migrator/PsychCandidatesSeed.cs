@@ -1,0 +1,102 @@
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Org.Infrastructure;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Modules.Recruiting.Domain;
+using Hrm.Modules.Recruiting.Infrastructure;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Migrator;
+
+/// <summary>
+/// Local: психодіагностика кандидатів (TDD «Психологія, зріз 2», PR 1). Дві вигадані вакансії «Полтавського кластера», три заявки
+/// вигаданих кандидатів на етапі «Перевірка психолога», одна чернетка картки й одна передана картка «умовно рекомендовано». Усі імена
+/// й тексти вигадані. Ідемпотентно (за ПІБ першого кандидата); без ключів Psychology картки не створюються.
+/// </summary>
+internal static class PsychCandidatesSeed
+{
+    private const string Marker = "Кандидат Психодіагностики Вигаданий-1";
+
+    public static async Task Run(IServiceProvider sp, Guid manager, Guid hr, Guid? recruiter, Guid psychologistUserId, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<RecruitingDbContext>();
+        if (await db.Candidates.AnyAsync(c => c.FullName == Marker, ct)) return;
+        var org = sp.GetRequiredService<OrgDbContext>();
+        var departments = await org.Departments.AsNoTracking().Where(d => d.Source == PoltavaSeed.Source).ToListAsync(ct);
+        if (departments.Count == 0) return;
+        var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
+
+        async Task<Vacancy> Open(string departmentExt, string position, int openedDaysAgo)
+        {
+            var d = departments.First(x => x.ExtRef == departmentExt);
+            var unit = await (from u in org.StaffingUnits.AsNoTracking()
+                              join p in org.Positions.AsNoTracking() on u.PositionId equals p.Id
+                              where u.DepartmentId == d.Id && p.Name == position
+                              select new { u.Id, u.Rate, PositionId = p.Id }).FirstAsync(ct);
+            var r = Requisition.Create(new StaffingUnitInfo(unit.Id, d.Id, d.Name, position, null, unit.Rate, null, null) { PositionId = unit.PositionId }, 2,
+                "{\"reason\":\"Сезонне розширення (вигадано)\"}");
+            db.Requisitions.Add(r);
+            await db.SaveChangesAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"update recruit.requisition set created_by = {manager} where id = {r.Id}", ct);
+            await db.Entry(r).ReloadAsync(ct);
+            r.Submit(manager, now.AddDays(-openedDaysAgo - 2));
+            var v = r.Approve(hr, now.AddDays(-openedDaysAgo), null);
+            db.Vacancies.Add(v);
+            await db.SaveChangesAsync(ct);
+            return v;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var storekeeper = await Open("CENTER", "Комірник", 30);
+        var agronomist = await Open("FIELD", "Агроном", 25);
+        var source = await db.Sources.AsNoTracking().OrderBy(s => s.SortOrder).FirstAsync(ct);
+        var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, ct);
+        var applications = new List<(JobApplication Application, string Name, Vacancy Vacancy)>();
+        foreach (var (name, vacancy, daysAgo) in new[] { (Marker, storekeeper, 6), ("Кандидат Психодіагностики Вигаданий-2", storekeeper, 3), ("Кандидат Психодіагностики Вигаданий-3", agronomist, 1) })
+        {
+            var candidate = Candidate.Create(name, null, [], "Полтава", source.Id, DateOnly.FromDateTime(now.UtcDateTime));
+            db.Candidates.Add(candidate);
+            await db.SaveChangesAsync(ct);
+            var application = JobApplication.Start(candidate.Id, vacancy, recruiter);
+            db.Applications.Add(application);
+            await db.SaveChangesAsync(ct);
+            var context = new StageChangeContext(vacancy.Title, vacancy.DepartmentName, manager, false);
+            db.Transitions.Add(application.MoveTo(stages["received"], null, now.AddDays(-daysAgo - 3), null, null, false, null, context));
+            db.Transitions.Add(application.MoveTo(stages[RecruitingStages.PsychCheck], "received", now.AddDays(-daysAgo), null, null, false, null, context));
+            await db.SaveChangesAsync(ct);
+            applications.Add((application, name, vacancy));
+        }
+        await transaction.CommitAsync(ct);
+
+        if (FieldProtectionRegistration.TryCreateDomain(sp.GetRequiredService<IConfiguration>(), "Psychology:Encryption", "psych") is not null) return;
+        var psych = sp.GetRequiredService<PsychDbContext>();
+        var crypto = sp.GetRequiredService<PsychCrypto>();
+        var staff = await psych.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == psychologistUserId, ct);
+        if (staff is null) return;
+        var enterprises = await sp.GetRequiredService<IEmployeeDirectory>().ListEnterprises(ct);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+        Assessment Card((JobApplication Application, string Name, Vacancy Vacancy) a, int heldDaysAgo)
+        {
+            var enterprise = enterprises.FirstOrDefault(e => e.DepartmentIds.Contains(a.Application.DepartmentId));
+            var card = new Assessment(crypto.ApplicationHash(a.Application.Id), crypto.CandidateHash(a.Application.CandidateId), enterprise?.Id,
+                ActivityTypes.Diagnostics, staff.Id, today.AddDays(-heldDaysAgo), 1, now, CandidateConsentSources.Written);
+            card.SetProtected(
+                crypto.ProtectJson("assessment", card.Id, "identity", new AssessmentIdentity(a.Application.Id, a.Application.CandidateId, a.Vacancy.Id)),
+                crypto.Protect("assessment", card.Id, "candidate_name", a.Name),
+                crypto.ProtectJson("assessment", card.Id, "snapshot", new AssessmentSnapshot(enterprise?.Name, a.Vacancy.DepartmentName, a.Vacancy.Title, "Рекрутер Тестовий", "recruiting")));
+            psych.Assessments.Add(card);
+            return card;
+        }
+
+        Card(applications[1], 1);
+        var final = Card(applications[0], 2);
+        final.UpdateMeta(ActivityTypes.Diagnostics, final.HeldOn, AssessmentConclusions.Conditional);
+        final.SetComment(crypto.Protect("assessment", final.Id, "comment", "Вигаданий коментар психолога для тестового стенду."),
+            crypto.Protect("assessment", final.Id, "adaptation_notes", "Вигадані рекомендації: наставник на перший місяць."));
+        final.Finalize(now);
+        await psych.SaveChangesAsync(ct);
+    }
+}

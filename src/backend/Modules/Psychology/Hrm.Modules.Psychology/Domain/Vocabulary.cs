@@ -84,4 +84,79 @@ public static class AccessActions
     public const string Update = "update";
     public const string Cancel = "cancel";
     public const string Purge = "purge";
+
+    // Картки психодіагностики кандидатів (зріз 2).
+    public const string Finalize = "finalize";
+    public const string Amend = "amend";
+    public const string Delete = "delete";
+
+    /// <summary>Показ висновку в карті найму рекрутеру чи керівнику (порт Recruiting, PR 2).</summary>
+    public const string ViewStatus = "view_status";
+
+    /// <summary>Перевірка переходу заявки на офер чи найм, що залежить від висновку (порт Recruiting, PR 2).</summary>
+    public const string TransitionCheck = "transition_check";
+
+    /// <summary>Прийняття відповідальності керівника за «умовно рекомендовано» (порт Recruiting, PR 2). 21 символ: <c>action varchar(32)</c>.</summary>
+    public const string AcceptResponsibility = "accept_responsibility";
+}
+
+/// <summary>Типи сутностей журналу доступу <c>psych.access_log.entity_type</c>.</summary>
+public static class AccessEntityTypes
+{
+    public const string Consultation = "consultation";
+    public const string Client = "client";
+    public const string Staff = "staff";
+    public const string Org = "org";
+    public const string Booking = "booking";
+    public const string Slot = "slot";
+
+    /// <summary>Картка психодіагностики чи співбесіди кандидата.</summary>
+    public const string Assessment = "assessment";
+
+    /// <summary>Черга кандидатів на етапі <c>psych_check</c>: <c>entity_ids</c> — лише id карток, показаних у черзі (id заявок не пишуться).</summary>
+    public const string AssessmentQueue = "assessment_queue";
+}
+
+/// <summary>Стан картки кандидата: чернетка або передана (висновок видно назовні).</summary>
+public static class AssessmentStatuses
+{
+    public const string Draft = "draft";
+    public const string Final = "final";
+}
+
+/// <summary>Висновок психолога про кандидата (БВ-4).</summary>
+public static class AssessmentConclusions
+{
+    public const string Recommended = "recommended";
+    public const string Conditional = "conditional";
+    public const string NotRecommended = "not_recommended";
+
+    public static readonly IReadOnlyList<string> All = [Recommended, Conditional, NotRecommended];
+
+    public static bool IsValid(string? value) => value is not null && All.Contains(value);
+
+    /// <summary>Для «умовно» й «не рекомендовано» коментар психолога обов'язковий до передачі.</summary>
+    public static bool RequiresComment(string value) => value is Conditional or NotRecommended;
+}
+
+/// <summary>Вид активності картки кандидата.</summary>
+public static class ActivityTypes
+{
+    public const string Diagnostics = "diagnostics";
+    public const string Interview = "interview";
+
+    public static readonly IReadOnlyList<string> All = [Diagnostics, Interview];
+
+    public static bool IsValid(string? value) => value is not null && All.Contains(value);
+}
+
+/// <summary>Як зафіксовано згоду кандидата (Q-197): письмово чи усно, фіксує психолог.</summary>
+public static class CandidateConsentSources
+{
+    public const string Written = "psychologist_written";
+    public const string Oral = "psychologist_oral";
+
+    public static readonly IReadOnlyList<string> All = [Written, Oral];
+
+    public static bool IsValid(string? value) => value is not null && All.Contains(value);
 }

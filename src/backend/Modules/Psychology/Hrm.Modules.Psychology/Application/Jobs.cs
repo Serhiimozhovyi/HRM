@@ -7,18 +7,28 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Psychology.Application;
 
-public sealed record RetentionResult(int Consultations, int Bookings, int Slots, int Clients, int Logs, int NoShows = 0, int Messages = 0);
+public sealed record RetentionResult(
+    int Consultations, int Bookings, int Slots, int Clients, int Logs, int NoShows = 0, int Messages = 0, int Assessments = 0, int AssessmentDrafts = 0);
 
-public sealed record PendingRetentionDto(Guid Id, Guid StaffId, DateOnly HeldOn, DateOnly PurgeOn, string Status, string? TopicCode, bool IsMine);
+/// <summary>
+/// Запис, який буде знищено протягом вікна попередження. <c>Kind</c> — <c>consultation</c> чи <c>assessment</c> (картка кандидата:
+/// <c>Code</c> — її код, без імені й висновку).
+/// </summary>
+public sealed record PendingRetentionDto(
+    Guid Id, Guid StaffId, DateOnly HeldOn, DateOnly PurgeOn, string Status, string? TopicCode, bool IsMine, string Kind = "consultation", long? Code = null);
 
 /// <summary>Рядок розкладу на сьогодні на головній: лише час, формат і стан — без імен клієнтів (журнал доступу не потрібен).</summary>
 public sealed record TodayItemDto(Guid SlotId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, string State);
 
+/// <summary><c>Assessments</c> — лічильники карток кандидатів; null, коли тогл <c>psych.assessments</c> вимкнено.</summary>
 public sealed record DashboardDto(
-    int TodayBookings, int UpcomingBookings, int DraftConsultations, int FreeSlots, DateTimeOffset? NextStartsAt, IReadOnlyList<TodayItemDto> Today);
+    int TodayBookings, int UpcomingBookings, int DraftConsultations, int FreeSlots, DateTimeOffset? NextStartsAt, IReadOnlyList<TodayItemDto> Today,
+    PsychAssessmentCountsDto? Assessments = null);
 
+/// <summary>Рядок журналу доступу. <c>UserName</c> — ім'я зовнішнього читача (<c>staff_kind = recruiting</c>: рекрутер чи керівник), інакше null.</summary>
 public sealed record AccessLogDto(
-    Guid Id, Guid? UserId, string StaffKind, string Action, string EntityType, IReadOnlyList<Guid> EntityIds, string? Reason, DateTimeOffset OccurredAt);
+    Guid Id, Guid? UserId, string StaffKind, string Action, string EntityType, IReadOnlyList<Guid> EntityIds, string? Reason, DateTimeOffset OccurredAt,
+    string? UserName = null);
 
 /// <summary>Джоби Worker: нагадування й нічна ретенція. Жодних імен і змісту в логах; тоглі перевіряє реєстратор джоб.</summary>
 public interface IPsychJobs
@@ -67,7 +77,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
     public async Task<int> CountExpired(CancellationToken ct)
     {
         var cutoff = BookingRules.KyivDate(time.GetUtcNow()).AddYears(-await settings.Years(ct));
-        return await db.Consultations.CountAsync(c => c.HeldOn < cutoff, ct);
+        return await db.Consultations.CountAsync(c => c.HeldOn < cutoff, ct) + await db.Assessments.CountAsync(a => a.HeldOn < cutoff, ct);
     }
 
     public async Task<RetentionResult> RunRetention(CancellationToken ct)
@@ -107,20 +117,31 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
         var fresh = now.AddDays(-1);
         var clients = await Purge(db.Clients
             .Where(c => c.CreatedAt < fresh && !db.Consultations.Any(x => x.ClientId == c.Id) && !db.Bookings.Any(b => b.ClientId == c.Id)), null, ct);
+        // Картки кандидатів: 3 роки від дати проведення (разом із полями відповідальності керівника) і покинуті чернетки.
+        var assessmentIds = new List<Guid>();
+        var assessments = await Purge(db.Assessments.Where(a => a.HeldOn < cutoff), assessmentIds, ct);
+        var draftsBefore = now.AddDays(-await settings.DraftRetentionDays(ct));
+        var drafts = await Purge(db.Assessments.Where(a => a.Status == AssessmentStatuses.Draft && (a.UpdatedAt ?? a.CreatedAt) < draftsBefore), assessmentIds, ct);
         var logs = (int)await PurgeLogs(years, ct);
         var messages = await PurgeMessages(now.AddDays(-MessageRetentionDays), ct);
 
         db.AccessLog.Add(new PsychAccessLogEntry
         {
-            UserId = null, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Purge, EntityType = "consultation",
+            UserId = null, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Purge, EntityType = AccessEntityTypes.Consultation,
             EntityIds = consultationIds.Take(1000).ToArray(),
             Reason = $"retention: consultations={consultations}, bookings={bookings}, slots={slots}, clients={clients}, logs={logs}, no_shows={noShows}, messages={messages}",
             OccurredAt = now
         });
+        if (assessments + drafts > 0)
+            db.AccessLog.Add(new PsychAccessLogEntry
+            {
+                UserId = null, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Purge, EntityType = AccessEntityTypes.Assessment,
+                EntityIds = assessmentIds.Take(1000).ToArray(), Reason = $"retention: assessments={assessments}, drafts={drafts}", OccurredAt = now
+            });
         await db.SaveChangesAsync(ct);
         log.LogInformation("Ретенція Psychology: консультацій {Consultations}, записів {Bookings}, слотів {Slots}, клієнтів {Clients}, рядків журналів {Logs}",
             consultations, bookings, slots, clients, logs);
-        return new RetentionResult(consultations, bookings, slots, clients, logs, noShows, messages);
+        return new RetentionResult(consultations, bookings, slots, clients, logs, noShows, messages, assessments, drafts);
     }
 
     private async Task<int> Purge<T>(IQueryable<T> query, List<Guid>? ids, CancellationToken ct) where T : Entity
@@ -163,7 +184,9 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
 }
 
 /// <summary>Читання для кабінету: панель дня, перелік консультацій на знищення, журнал доступу.</summary>
-public sealed class PsychReadService(PsychDbContext db, PsychGate gate, PsychSettings settings, PsychAccessLogger log, TimeProvider time)
+public sealed class PsychReadService(
+    PsychDbContext db, PsychGate gate, PsychSettings settings, PsychAccessLogger log, AssessmentService assessments,
+    Hrm.Modules.Access.Contracts.IAccessDirectory access, TimeProvider time)
 {
     public async Task<DashboardDto> Dashboard(CancellationToken ct)
     {
@@ -193,7 +216,7 @@ public sealed class PsychReadService(PsychDbContext db, PsychGate gate, PsychSet
             var b = bookings.Where(x => x.SlotId == s.Id).OrderBy(x => x.Status == BookingStatuses.Booked ? 0 : 1).FirstOrDefault();
             return new TodayItemDto(s.Id, s.StartsAt, s.EndsAt, b?.Format ?? string.Join(",", s.Formats), b?.Status ?? "free");
         }).ToList();
-        return new DashboardDto(todayCount, upcoming, drafts, free, next, todayItems);
+        return new DashboardDto(todayCount, upcoming, drafts, free, next, todayItems, await assessments.Counts(me, ct));
     }
 
     /// <summary>Консультації, які буде знищено протягом вікна попередження (лише головний психолог).</summary>
@@ -206,26 +229,41 @@ public sealed class PsychReadService(PsychDbContext db, PsychGate gate, PsychSet
         var cutoff = today.AddYears(-years);
         var rows = await db.Consultations.AsNoTracking()
             .Where(c => c.HeldOn >= cutoff && c.HeldOn < cutoff.AddDays(notice)).OrderBy(c => c.HeldOn).Take(500).ToListAsync(ct);
-        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);
-        return rows.Select(r => new PendingRetentionDto(r.Id, r.StaffId, r.HeldOn, r.HeldOn.AddYears(years), r.Status, r.TopicCode, r.StaffId == me.Id)).ToList();
+        var cards = await db.Assessments.AsNoTracking()
+            .Where(a => a.HeldOn >= cutoff && a.HeldOn < cutoff.AddDays(notice)).OrderBy(a => a.HeldOn).Take(500).ToListAsync(ct);
+        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Consultation, rows.Select(r => r.Id), ct);
+        if (cards.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Assessment, cards.Select(r => r.Id), ct);
+        return rows.Select(r => new PendingRetentionDto(r.Id, r.StaffId, r.HeldOn, r.HeldOn.AddYears(years), r.Status, r.TopicCode, r.StaffId == me.Id))
+            .Concat(cards.Select(a => new PendingRetentionDto(a.Id, a.StaffId, a.HeldOn, a.HeldOn.AddYears(years), a.Status, null, a.StaffId == me.Id,
+                AccessEntityTypes.Assessment, a.Code)))
+            .OrderBy(r => r.HeldOn).ToList();
     }
 
     /// <summary>Журнал доступу: головний психолог бачить усе, психолог — записи про власні картки.</summary>
-    public async Task<IReadOnlyList<AccessLogDto>> AccessLog(DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, CancellationToken ct)
+    public async Task<IReadOnlyList<AccessLogDto>> AccessLog(DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, string? entityType, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
         var query = db.AccessLog.AsNoTracking().AsQueryable();
+        List<Guid>? mineIds = null;
         if (!me.IsLead)
         {
-            var mine = await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
-            query = query.Where(a => a.EntityType == "consultation" && a.EntityIds.Any(id => mine.Contains(id)));
+            // Психолог бачить записи про власні консультації й власні картки кандидатів.
+            var consultations = await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
+            var cards = await db.Assessments.AsNoTracking().Where(a => a.StaffId == me.Id).Select(a => a.Id).ToListAsync(ct);
+            query = query.Where(a => (a.EntityType == AccessEntityTypes.Consultation && a.EntityIds.Any(id => consultations.Contains(id)))
+                                     || (a.EntityType == AccessEntityTypes.Assessment && a.EntityIds.Any(id => cards.Contains(id))));
+            mineIds = [.. consultations, .. cards];
         }
         if (from is { } f) query = query.Where(a => a.OccurredAt >= f);
         if (to is { } t) query = query.Where(a => a.OccurredAt < t);
         if (entityId is { } e) query = query.Where(a => a.EntityIds.Contains(e));
+        if (entityType is not null) query = query.Where(a => a.EntityType == entityType);
         var rows = await query.OrderByDescending(a => a.OccurredAt).Take(300).ToListAsync(ct);
-        var mineIds = me.IsLead ? null : await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
+        // Ім'я зовнішнього читача висновку (рекрутер, керівник): психолог бачить, хто дивився висновок.
+        var external = rows.Where(a => a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is not null).Select(a => a.UserId!.Value).Distinct().ToList();
+        var names = external.Count == 0 ? [] : (await access.GetUsers(external, ct)).ToDictionary(u => u.UserId, u => u.Name);
         return rows.Select(a => new AccessLogDto(a.Id, a.UserId, a.StaffKind, a.Action, a.EntityType,
-            mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt)).ToList();
+            mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt,
+            a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is { } u ? names.GetValueOrDefault(u) : null)).ToList();
     }
 }

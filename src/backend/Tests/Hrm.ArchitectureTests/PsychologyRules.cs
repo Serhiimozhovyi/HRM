@@ -24,8 +24,25 @@ public class PsychologyRules
     {
         var psychology = Modules.All.Single(m => m.Name == "Psychology").Implementation;
         var modules = ReferencedHrm(psychology).Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal)).Where(n => n != psychology.GetName().Name).ToList();
-        // Psychology не бачить AiTasks, Audit, Files, Recruiting і чужих реалізацій.
-        modules.Order().ToList().ShouldBe(["Hrm.Modules.Access.Contracts", "Hrm.Modules.Notifications.Contracts", "Hrm.Modules.Org.Contracts"]);
+        // Psychology не бачить AiTasks, Audit, Files, реалізацію Recruiting і чужих реалізацій. Recruiting.Contracts — лише черга
+        // кандидатів psych_check (ADR-0024, зріз 2).
+        modules.Order().ToList().ShouldBe(
+            ["Hrm.Modules.Access.Contracts", "Hrm.Modules.Notifications.Contracts", "Hrm.Modules.Org.Contracts", "Hrm.Modules.Recruiting.Contracts"]);
+    }
+
+    [Fact]
+    public void Psychology_uses_only_the_psych_check_queue_from_recruiting_contracts()
+    {
+        // PR 1 зрізу 2: з Recruiting.Contracts — лише черга (IPsychCheckDirectory), код етапу й статуси заявки. Ні подій воронки,
+        // ні IApplicationDirectory, ні контактів кандидата.
+        using var stream = File.OpenRead(typeof(PsychologyModule).Assembly.Location);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        var used = reader.TypeReferences.Select(h => reader.GetTypeReference(h))
+            .Where(t => reader.GetString(t.Namespace) == "Hrm.Modules.Recruiting.Contracts")
+            .Select(t => reader.GetString(t.Name)).Distinct().Order().ToList();
+        used.ShouldBeSubsetOf(["ApplicationStatuses", "IPsychCheckDirectory", "PsychCheckCandidate", "RecruitingStages"]);
+        used.ShouldContain("IPsychCheckDirectory");
     }
 
     [Fact]
@@ -99,7 +116,14 @@ public class PsychologyRules
             registered.ShouldContain(permission.Permission, name);
             var features = endpoint.Metadata.GetOrderedMetadata<RequireFeatureMetadata>().Select(f => f.Key).ToList();
             features.ShouldContain(PsychologyModule.Main.Key, $"{name} без тоглу psych");
+            // Картки кандидатів (зріз 2): дозвіл кабінету психолога й обидва тогли.
+            if (name!.StartsWith("/api/v1/psych/assessments", StringComparison.OrdinalIgnoreCase))
+            {
+                permission.Permission.ShouldBe(PsychologyPermissions.Workspace, name);
+                features.ShouldContain(PsychologyModule.Assessments.Key, $"{name} без тоглу psych.assessments");
+            }
         }
+        endpoints.Count(e => e.RoutePattern.RawText!.StartsWith("/api/v1/psych/assessments", StringComparison.OrdinalIgnoreCase)).ShouldBe(12);
     }
 
     [Fact]
