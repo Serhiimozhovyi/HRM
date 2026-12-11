@@ -56,6 +56,7 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<VeteransRetentionJob>("veterans-retention", j => j.Run(CancellationToken.None), "45 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<VeteransSyncJob>("veterans-sync", j => j.Run(CancellationToken.None), "30 5 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<VeteransMilitaryLinkJob>("veterans-military-link", j => j.Run(CancellationToken.None), "30 6 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<VeteransMonitoringJob>("veterans-monitoring", j => j.Run(CancellationToken.None), "*/15 * * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<VeteransRemindersJob>("veterans-reminders", j => j.Run(CancellationToken.None), "0 8 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<ProcessSyncJob>("processes-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         return Task.CompletedTask;

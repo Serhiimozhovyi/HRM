@@ -105,6 +105,7 @@ internal static class LocalSeeder
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
         if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
+        await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
     }
@@ -216,6 +217,28 @@ internal static class LocalSeeder
     /// Ветеранський напрям: п'ять вигаданих карток В-001…В-005 для осіб зразка оргструктури, запити й наступні дії (шифр як у застосунку). Один раз:
     /// якщо картки вже є, нічого не додається. Жодних реальних даних; тексти вигадані й нейтральні.
     /// </summary>
+    /// <summary>
+    /// Стартовий перелік офіційних джерел AI-моніторингу (БВ-1): лише публічні сайти й сторінки. Один раз — якщо джерел ще немає (адміністратор міг їх змінити).
+    /// </summary>
+    private static async Task SeedVeteranSources(VeteransDbContext db, CancellationToken ct)
+    {
+        if (await db.Sources.AnyAsync(ct)) return;
+        (string Name, string Url, string Kind, string Domain)[] sources =
+        [
+            ("Мінветеранів", "https://mva.gov.ua", SourceKinds.Site, "mva.gov.ua"),
+            ("Ветеран PRO", "https://veteranpro.gov.ua", SourceKinds.Site, "veteranpro.gov.ua"),
+            ("Український ветеранський фонд", "https://veteranfund.com.ua", SourceKinds.Site, "veteranfund.com.ua"),
+            ("НСЗУ", "https://nszu.gov.ua", SourceKinds.Site, "nszu.gov.ua"),
+            ("МОЗ України", "https://moz.gov.ua", SourceKinds.Site, "moz.gov.ua"),
+            ("Юридична сотня", "https://legal100.org.ua", SourceKinds.Site, "legal100.org.ua"),
+            ("Принцип", "https://pryncyp.org", SourceKinds.Site, "pryncyp.org"),
+            ("Український ветеранський фонд у Facebook", "https://www.facebook.com/veteranfundua", SourceKinds.Facebook, "facebook.com"),
+            ("Мінветеранів у Facebook", "https://www.facebook.com/mva.gov.ua", SourceKinds.Facebook, "facebook.com")
+        ];
+        foreach (var (name, url, kind, domain) in sources) db.Sources.Add(new MonitoringSource(name, url, kind, [domain], true));
+        await db.SaveChangesAsync(ct);
+    }
+
     private static async Task SeedVeterans(IServiceProvider sp, Guid department, CancellationToken ct)
     {
         var db = sp.GetRequiredService<VeteransDbContext>();
@@ -520,7 +543,9 @@ internal static class LocalSeeder
             // Антивірус потребує окремого контейнера ClamAV (профіль antivirus): його вмикають свідомо.
             // Плинність у кабінеті керівника вимкнена за замовчуванням і в Local (вмикається свідомо після погодження показника).
             // AI BPMS у Local лише через клієнта-заглушку (Processes:Bpms:Client = Stub): без свідомого вмикання погодження ручне.
-            var enable = f.Key != FilesModule.AntivirusFeature.Key && f.Key != ManagerCabinetModule.TurnoverFeature.Key && f.Key != ProcessesFeatureKeys.Bpms;
+            // Telegram-бот ветеранського напряму не погоджено: у Local публікація в Telegram ручна, заглушку вмикають свідомо (Veterans:Telegram:Adapter = stub).
+            var enable = f.Key != FilesModule.AntivirusFeature.Key && f.Key != ManagerCabinetModule.TurnoverFeature.Key && f.Key != ProcessesFeatureKeys.Bpms
+                && f.Key != Hrm.Modules.Veterans.Contracts.VeteransFeatureKeys.TelegramBot;
             if (rows.TryGetValue(f.Key, out var row)) { if (enable) row.SetEnabled(true); }
             else db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enable));
         }

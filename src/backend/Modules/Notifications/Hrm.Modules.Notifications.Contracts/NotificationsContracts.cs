@@ -114,7 +114,17 @@ public static class VeteranTemplateCodes
     public const string MeetingSoon = "veterans.meeting-soon";
     public const string CaseHandedOver = "veterans.case-handed-over";
 
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["caseCode", "requestNumber", "dueOn", "meetingOn", "count", "link"];
+    /// <summary>Нові чернетки дописів після моніторингу (PR 3, лише в застосунку): кількість і посилання.</summary>
+    public const string DraftsReady = "veterans.drafts-ready";
+
+    /// <summary>Моніторинг не виконано (PR 3, лише в застосунку).</summary>
+    public const string MonitoringFailed = "veterans.monitoring-failed";
+
+    /// <summary>Погоджений допис (PR 3, email і в застосунку): публічний зміст без ПД.</summary>
+    public const string Post = "veterans.post";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys =
+        ["caseCode", "requestNumber", "dueOn", "meetingOn", "count", "link", "postTitle", "postText", "sourceUrl"];
 
     /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон ветеранського напряму отримав змінну поза білим списком.</summary>
     public static void EnsureModel(string templateCode, IEnumerable<string> keys)

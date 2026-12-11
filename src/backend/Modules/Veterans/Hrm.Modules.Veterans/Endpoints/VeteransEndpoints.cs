@@ -1,3 +1,4 @@
+using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.Veterans.Application;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Platform.Domain;
@@ -25,8 +26,9 @@ internal static class VeteransEndpoints
 
         g.MapGet("/reference", () => VeteranCaseService.Reference())
             .WithName("getVeteranReference")
-            .WithDescription("Довідники супроводу: категорії, етапи, теми запитів, статуси, підсумки, причини закриття, канали контакту (коди й назви).")
-            .RequirePermission(VeteransPermissionCodes.CaseRead);
+            .WithDescription("Довідники напряму: категорії, етапи, теми запитів, статуси, підсумки, причини закриття, канали контакту; для дописів (PR 3) — аудиторії, " +
+                             "категорії, статуси й канали (коди й назви).")
+            .RequireAnyPermission(VeteransPermissionCodes.CaseRead, VeteransPermissionCodes.PostReview);
 
         g.MapPost("/people/search", (VeteranPeopleSearchRequest body, VeteranCaseService s, CancellationToken ct) => s.SearchPeople(body, ct))
             .WithName("searchVeteranPeople")
@@ -236,6 +238,151 @@ internal static class VeteransEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireMilitaryLink().RequirePermission(VeteransPermissionCodes.SuggestionHandle);
+
+        MapMonitoring(g);
+        MapPosts(g);
+    }
+
+    /// <summary>Джерела й запуски AI-моніторингу (PR 3): публічні дані без ПД, журнал доступу не потрібен.</summary>
+    private static void MapMonitoring(RouteGroupBuilder g)
+    {
+        g.MapGet("/sources", (VeteranSourceService s, CancellationToken ct) => s.List(ct))
+            .WithName("listVeteranSources")
+            .WithDescription("Джерела моніторингу (офіційні сайти й сторінки): назва, адреса, тип, домени, активність, результат останньої перевірки. Сортування за назвою.")
+            .RequireFeature(VeteransFeatureKeys.Monitoring)
+            .RequireAnyPermission(VeteransPermissionCodes.MonitoringManage, VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/sources", async (VeteranSourceRequest body, VeteranSourceService s, CancellationToken ct) =>
+            {
+                var source = await s.Create(body, ct);
+                return TypedResults.Created($"/api/v1/veterans/sources/{source.Id}", source);
+            })
+            .WithName("createVeteranSource")
+            .WithDescription("Нове джерело. Адреса — лише https; домени (до 10) за замовчуванням — хост адреси, хост має збігатися з одним із доменів. Лише ці домени отримує " +
+                             "агент для читання (WebFetch). Коди: veteran_source_url_invalid (422), validation (422).")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(VeteransFeatureKeys.Monitoring)
+            .RequirePermission(VeteransPermissionCodes.MonitoringManage);
+
+        g.MapPut("/sources/{id:guid}", (Guid id, VeteranSourceRequest body, VeteranSourceService s, CancellationToken ct) => s.Update(id, body, ct))
+            .WithName("updateVeteranSource")
+            .WithDescription("Зміна джерела, часткове тіло (null — без змін); active: false вимикає джерело (історія знахідок лишається). Активний запуск бере знімок джерел " +
+                             "на момент постановки в чергу. Коди: veteran_source_not_found (404), veteran_source_url_invalid (422), validation (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(VeteransFeatureKeys.Monitoring)
+            .RequirePermission(VeteransPermissionCodes.MonitoringManage);
+
+        g.MapGet("/monitoring/runs", (string? cursor, VeteranRunService s, CancellationToken ct) => s.List(cursor, ct))
+            .WithName("listVeteranMonitoringRuns")
+            .WithDescription("Запуски моніторингу, новіші першими (по 25): тригер (schedule, manual), статус (queued, running — задачу взяв агент, completed, failed), " +
+                             "AI-задача, лічильники (переглянуто, нових, чернеток, пропущено). nextCursor — непрозорий.")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(VeteransFeatureKeys.Monitoring)
+            .RequireAnyPermission(VeteransPermissionCodes.MonitoringManage, VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/monitoring/runs", async ([FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, VeteranRunService s, CancellationToken ct) =>
+            {
+                var run = await s.Start(ct);
+                return TypedResults.Created($"/api/v1/veterans/monitoring/runs/{run.Id}", run);
+            })
+            .WithName("startVeteranMonitoringRun")
+            .WithDescription(Created + "Ручний запуск: ставить AI-задачу veterans.monitoring у чергу (виконує агент власника через MCP; вхід — лише джерела й відомі адреси, " +
+                             "без персональних даних). Коди: veteran_monitoring_in_progress (409, runId — активний запуск), validation (422, немає активних джерел), " +
+                             "ai_* (409/429 — помилки черги AI Tasks).")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireFeature(VeteransFeatureKeys.Monitoring).RequireFeature(AiFeatureKeys.Tasks)
+            .RequirePermission(VeteransPermissionCodes.MonitoringManage)
+            .WithIdempotency(required: false);
+    }
+
+    /// <summary>
+    /// Дописи й публікації (PR 3): погодження — лише людиною через ці ендпоінти (без погодження жоден канал не публікує). Зміст публічний (без ПД); адресати розсилки
+    /// визначаються лише під час доставки й у відповідях — тільки кількість.
+    /// </summary>
+    private static void MapPosts(RouteGroupBuilder g)
+    {
+        g.MapGet("/posts", (string? status, string? audience, string? cursor, VeteranPostService s, CancellationToken ct) => s.List(status, audience, cursor, ct))
+            .WithName("listVeteranPosts")
+            .WithDescription("Дописи, новіші першими (по 25): status (draft, approved, published, rejected; без параметра — усі), audience (serving, veterans, both). " +
+                             "total — кількість за фільтром. Коди: validation (422).")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/posts", async (VeteranPostRequest body, [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, VeteranPostService s, CancellationToken ct) =>
+            {
+                var post = await s.Create(body, ct);
+                return TypedResults.Created($"/api/v1/veterans/posts/{post.Id}", post);
+            })
+            .WithName("createVeteranPost")
+            .WithDescription(Created + "Ручна чернетка (origin = manual) зі структурою «що сталося, для кого, що можна отримати, що зробити, строки» й офіційним джерелом (https). " +
+                             "Текст — без HTML і посилань у полях. Коди: validation (422).")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview)
+            .WithIdempotency(required: false);
+
+        g.MapGet("/posts/{id:guid}", (Guid id, VeteranPostService s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getVeteranPost")
+            .WithDescription("Допис: зміст, джерело, знахідка AI, модель, публікації за каналами (статус, адаптер, кількість адресатів), історія. Коди: veteran_post_not_found (404).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapPut("/posts/{id:guid}", (Guid id, VeteranPostRequest body, VeteranPostService s, CancellationToken ct) => s.Update(id, body, ct))
+            .WithName("updateVeteranPost")
+            .WithDescription("Редагування чернетки з версією, часткове тіло (null — без змін). Зміна тексту AI-чернетки дає origin = ai_edited. Коди: veteran_post_not_found (404), " +
+                             "veteran_post_not_editable (409, не чернетка), veteran_post_version_conflict (409, version і changedAt), validation (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/posts/{id:guid}/approve", (Guid id, VeteranPostApproveRequest body, VeteranPostService s, CancellationToken ct) => s.Approve(id, body, ct))
+            .WithName("approveVeteranPost")
+            .WithDescription("Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone; " +
+                             "заглушка бота в Local/Testing — одразу done), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. " +
+                             "Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: " +
+                             "розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/posts/{id:guid}/reject", (Guid id, VeteranPostRejectRequest body, VeteranPostService s, CancellationToken ct) => s.Reject(id, body, ct))
+            .WithName("rejectVeteranPost")
+            .WithDescription("Відхилення чернетки з версією й причиною (до 300 символів). Відхилені зберігаються veterans.rejected-post-retention-days. Коди: veteran_post_not_found (404), " +
+                             "veteran_post_not_editable (409), veteran_post_version_conflict (409), validation (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapGet("/posts/{id:guid}/preview", (Guid id, string? channel, VeteranPostService s, CancellationToken ct) => s.Preview(id, channel, ct))
+            .WithName("previewVeteranPost")
+            .WithDescription("Текст допису для каналу (telegram за замовчуванням, email, inapp): заголовок, структура й «Офіційне джерело». Для ручної публікації в Telegram " +
+                             "скопіюйте цей текст. Коди: veteran_post_not_found (404), validation (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/publications/{id:guid}/done", (Guid id, VeteranPublicationDoneRequest body, VeteranPostService s, CancellationToken ct) => s.MarkDone(id, body, ct))
+            .WithName("markVeteranPublicationDone")
+            .WithDescription("Ручну публікацію в Telegram виконано: externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: " +
+                             "veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
+
+        g.MapPost("/publications/{id:guid}/retry", (Guid id, VeteranPostService s, CancellationToken ct) => s.Retry(id, ct))
+            .WithName("retryVeteranPublication")
+            .WithDescription("Повтор розсилки, що не вдалася (email, inapp): знову в чергу; адресати визначаються заново, повторно отримують лише ті, кому ще не надіслано. " +
+                             "Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(VeteransPermissionCodes.PostReview);
     }
 
     /// <summary>

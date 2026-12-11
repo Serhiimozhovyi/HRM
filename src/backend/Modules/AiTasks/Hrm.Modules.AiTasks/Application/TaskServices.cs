@@ -78,10 +78,14 @@ internal sealed class AiTaskQueue(
             t => t.DedupeKey == request.DedupeKey && (t.Status == AiTaskStatuses.Queued || t.Status == AiTaskStatuses.Claimed), ct);
         if (active is not null) return new AiTaskHandle(active.Id, active.Status, false);
 
-        var limit = await settings.Get(AiSettingKeys.MaxActivePerUser, AiSettingKeys.DefaultMaxActivePerUser, ct);
-        if (await db.Tasks.CountAsync(t => t.RequestedBy == request.RequestedBy
-                && (t.Status == AiTaskStatuses.Queued || t.Status == AiTaskStatuses.Claimed), ct) >= limit)
-            throw new AppException("ai_too_many_tasks", "Забагато активних AI-задач. Дочекайтеся завершення попередніх.", 429);
+        // Ліміт — на користувача; системні задачі (RequestedBy = null, розклад) його не рахують і не займають: їх обмежує дедуплікація типу.
+        if (request.RequestedBy is { } author)
+        {
+            var limit = await settings.Get(AiSettingKeys.MaxActivePerUser, AiSettingKeys.DefaultMaxActivePerUser, ct);
+            if (await db.Tasks.CountAsync(t => t.RequestedBy == author
+                    && (t.Status == AiTaskStatuses.Queued || t.Status == AiTaskStatuses.Claimed), ct) >= limit)
+                throw new AppException("ai_too_many_tasks", "Забагато активних AI-задач. Дочекайтеся завершення попередніх.", 429);
+        }
 
         var deadline = TimeSpan.FromMinutes(await settings.Get(AiSettingKeys.DeadlineMinutesPrefix + type.Type, (int)type.Deadline.TotalMinutes, ct));
         var maxAttempts = await settings.Get(AiSettingKeys.MaxAttempts, AiSettingKeys.DefaultMaxAttempts, ct);

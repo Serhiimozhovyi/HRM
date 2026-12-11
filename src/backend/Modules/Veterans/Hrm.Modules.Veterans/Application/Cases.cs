@@ -46,7 +46,11 @@ internal sealed class VeteranCaseService(
         Names(RequestStatuses.All, new() { ["new"] = "Нове", ["in_progress"] = "У роботі", ["waiting"] = "Очікує", ["done"] = "Виконано", ["cancelled"] = "Скасовано" }),
         Names(RequestOutcomes.All, new() { ["resolved"] = "Вирішено", ["not_resolved"] = "Не вирішено", ["withdrawn"] = "Знято" }),
         Names(VeteranCloseReasons.All, new() { ["goals_met"] = "Цілей досягнуто", ["declined"] = "Відмова від супроводу", ["left_company"] = "Залишив компанію", ["other"] = "Інше" }),
-        Names(VeteranContactChannels.All, new() { ["in_person"] = "Особисто", ["phone"] = "Телефон", ["email"] = "Email", ["telegram"] = "Telegram", ["inapp"] = "У застосунку" }));
+        Names(VeteranContactChannels.All, new() { ["in_person"] = "Особисто", ["phone"] = "Телефон", ["email"] = "Email", ["telegram"] = "Telegram", ["inapp"] = "У застосунку" }),
+        Names(PostAudiences.All, new() { ["serving"] = "Ті, хто служить, і родини", ["veterans"] = "Ветерани й демобілізовані", ["both"] = "Усі" }),
+        Names(PostCategories.All, PostCategories.Names.ToDictionary()),
+        Names(PostStatuses.All, new() { ["draft"] = "Чернетка", ["approved"] = "Погоджено", ["published"] = "Опубліковано", ["rejected"] = "Відхилено" }),
+        Names(PostChannels.All, new() { ["telegram"] = "Telegram", ["email"] = "Email", ["inapp"] = "У застосунку" }));
 
     private static IReadOnlyList<VeteranCodeNameDto> Names(IReadOnlyList<string> codes, Dictionary<string, string> names) =>
         codes.Select(c => new VeteranCodeNameDto(c, names[c])).ToList();

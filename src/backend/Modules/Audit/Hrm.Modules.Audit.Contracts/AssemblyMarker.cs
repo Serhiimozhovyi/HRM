@@ -30,6 +30,9 @@ public static class AccessActions
 
     /// <summary>Читання стрічки статусу служби модулем Veterans (ADR-0020): по рядку на кожен запис військового обліку сторінки, виконавець — система.</summary>
     public const string FeedRead = "feed_read";
+
+    /// <summary>Розсилка допису ветеранського напряму (PR 3): по рядку на кожну картку-адресата, контакти якої прочитано під час доставки; виконавець — система.</summary>
+    public const string Distribution = "distribution";
 }
 
 /// <summary>

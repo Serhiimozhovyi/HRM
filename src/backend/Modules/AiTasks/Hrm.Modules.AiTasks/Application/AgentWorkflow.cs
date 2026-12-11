@@ -38,9 +38,13 @@ public sealed record ClaimedTaskDto(
 
 public sealed record TaskStateDto(Guid TaskId, string Status, DateTimeOffset? LeaseUntil, DateTimeOffset DeadlineAt);
 
+/// <summary>
+/// <see cref="WebDomains"/> — домени, які обгортка агента дозволяє через <c>WebFetch(domain:…)</c>; порожньо — без веб-доступу (договір агента, TDD ветеранів
+/// «Договір агента для типів з webDomains»).
+/// </summary>
 public sealed record TaskInfoDto(
     Guid TaskId, string Type, int TypeVersion, string Instructions, DateTimeOffset DeadlineAt, DateTimeOffset? LeaseUntil,
-    IReadOnlyList<AiResourceInfo> Resources, JsonNode ResultSchema);
+    IReadOnlyList<AiResourceInfo> Resources, JsonNode ResultSchema, IReadOnlyList<string> WebDomains);
 
 public abstract record SubmitOutcome;
 public sealed record SubmitCompleted(bool AlreadyCompleted) : SubmitOutcome;
@@ -105,6 +109,17 @@ internal sealed class AgentWorkflow(
                 if (queued is not null && (usable.BlockedTypes.Contains(queued.Type) || usable.GateClosedFor(queued)))
                     throw new AgentCallException("ai_pd_not_approved", "Задача обробляє ПД кандидатів: немає висновку юриста.", 409);
             }
+            return null;
+        }
+
+        // Інваріант веб-читання (захист у глибину до перевірки під час старту): задача з ПД кандидатів і доменами не захоплюється, а завершується збоєм.
+        if (availability.Find(task.Type) is { } claimedType && AiWebDomains.Violates(claimedType, AiTaskQueue.Ref(task)))
+        {
+            task.Fail(AiWebDomains.ErrorCode, null, now);
+            await db.SaveChangesAsync(ct);
+            await transitions.Notify(task, ct);
+            await tx.CommitAsync(ct);
+            AiMetrics.Failures.Add(1, new KeyValuePair<string, object?>("code", AiWebDomains.ErrorCode));
             return null;
         }
 
@@ -211,7 +226,7 @@ internal sealed class AgentWorkflow(
         var type = TypeOf(task);
         var input = await Build(task, type, ct);
         return new TaskInfoDto(task.Id, task.Type, task.TypeVersion, type.Instructions, task.DeadlineAt, task.LeaseUntil,
-            input.Resources, AiResultSchema.For(type.ResultType));
+            input.Resources, AiResultSchema.For(type.ResultType), AiWebDomains.For(type, AiTaskQueue.Ref(task)));
     }
 
     public async Task<JsonNode> GetInput(CancellationToken ct)

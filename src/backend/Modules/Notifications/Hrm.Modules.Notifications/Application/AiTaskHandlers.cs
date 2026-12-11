@@ -29,6 +29,7 @@ internal sealed class AiTaskFinishedHandler(NotificationsDbContext db, IRealtime
         "recruiting.resume-parse" => ("Резюме розібрано — перевірте пропозицію", "AI підготував пропозицію за резюме: прийміть, виправте чи відхиліть кожне поле."),
         "recruiting.shortlist" => ("AI short list готовий — перегляньте рейтинг", "AI підготував рейтинг кандидатів: рішення щодо short list ухвалюєте ви."),
         "recruiting.interview-questions" => ("Питання до інтерв'ю готові — перегляньте", "AI підготував набір питань і критеріїв: відредагуйте й збережіть."),
+        "veterans.monitoring" => ("Моніторинг джерел завершено — перегляньте чернетки", "AI переглянув офіційні джерела: чернетки дописів публікуються лише після вашого погодження."),
         _ => ("AI-задачу виконано", "Результат готовий до перегляду.")
     };
 
@@ -40,6 +41,7 @@ internal sealed class AiTaskFinishedHandler(NotificationsDbContext db, IRealtime
         "candidate" => $"/recruiting/candidates/{evt.SubjectId}",
         "vacancy" => $"/recruiting/vacancies/{evt.SubjectId}",
         "application" => $"/recruiting/applications/{evt.SubjectId}",
+        "veterans_monitoring_run" => "/veterans/posts",
         _ => null
     };
 }

@@ -472,7 +472,21 @@ public sealed class VeteransMilitaryLinkJob(IVeteransJobs jobs, ILogger<Veterans
     }
 }
 
-/// <summary>Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції і оброблених підказок.</summary>
+/// <summary>
+/// Кожні 15 хв (PR 3): після <c>veterans.monitoring-time</c> за Києвом, якщо запуску за розкладом сьогодні ще немає, ставить AI-задачу <c>veterans.monitoring</c>
+/// (тогли veterans, veterans.monitoring і ai.tasks перевіряє модуль). AI виконує агент власника через MCP; бекенд LLM не викликає.
+/// </summary>
+public sealed class VeteransMonitoringJob(IVeteransJobs jobs, ILogger<VeteransMonitoringJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunMonitoring(ct);
+        if (count > 0) log.LogInformation("Ветеранський напрям: поставлено AI-задачу моніторингу");
+    }
+}
+
+/// <summary>Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції, оброблених підказок, відхилених і старих опублікованих дописів, знахідок без допису.</summary>
 public sealed class VeteransRetentionJob(IVeteransJobs jobs, ILogger<VeteransRetentionJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 1800)]

@@ -7,6 +7,8 @@
     <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
     <!-- ADR-0020: лише IMilitaryServiceFeed (архітектурний тест). -->
     <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
+    <!-- PR 3: тип AI-задачі veterans.monitoring (IAiTaskType, черга, результати; без персональних даних у вході). -->
+    <ProjectReference Include="../../AiTasks/Hrm.Modules.AiTasks.Contracts/Hrm.Modules.AiTasks.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

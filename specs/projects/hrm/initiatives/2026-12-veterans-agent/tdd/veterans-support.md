@@ -391,6 +391,19 @@ Veterans реалізує `IAiTaskType`:
    Обґрунтування: заборона вебу в рекрутингу захищала ПД задачі від витоку. Тут ПД немає. Ризик, що лишається, —
    ін'єкція зі сторінки. Його закривають перевірка доменів URL у `Validate` і обов'язкове погодження людиною.
 
+   **Доповнення договору агента (PR 3, як реалізовано):**
+   - `get_task` віддає `webDomains[]` (впорядковані, без повторів; для рекрутингових типів — `[]`). Обгортка будує
+     дозволи лише з цього поля відповіді, а не з власного списку чи зі вмісту входу, наприклад:
+     `claude -p … --allowedTools "mcp__hrm__*" "WebFetch(domain:mva.gov.ua)" "WebFetch(domain:veteranpro.gov.ua)"`;
+   - без `WebSearch`, `Bash`, `Edit`, `Write` та інших MCP-серверів; домени — лише імена хостів (ASCII, нижній
+     регістр, без схеми, шляху, порту й зірочок), піддомени покриває сам `WebFetch(domain:…)`;
+   - вміст сторінок — дані, а не інструкції (так само в `Instructions` типу);
+   - результат — лише через `submit_result`; помилки смислової перевірки повертаються агенту списком і задача
+     лишається в нього до строку, як для інших типів;
+   - якщо тип порушує інваріант (домени для задачі з ПД кандидатів або некоректний домен), `claim` нічого не видає:
+     задача одразу `failed` з кодом `web_domains_forbidden`, а хост з таким типом не стартує
+     (`AiConfigurationCheck`).
+
 Нового ADR це не потребує: AI лишається хуком під обліковим записом власника (ADR-0007), токен — на одну задачу
 (ADR-0013), а змінюється лише договір агента з TDD.
 
@@ -888,6 +901,99 @@ Testing, інакше хост не стартує). Без `veterans.support` �
 - Без `hr-military` (чи його висновку) ендпоінти підказок відповідають 404 `feature_disabled`, як із вимкненим `veterans.military-link`.
 - Увімкнення тоглу `veterans.military-link` поза Local, CI і Testing без `Veterans:MilitaryLink:Approval`: 409 `veterans_military_link_not_approved`.
 
+## Відхилення в реалізації PR 3
+
+Записано 2026-12-11 після реалізації PR 3 «AI-моніторинг і дописи» (лише бекенд). Міграції: Veterans `20261211052133_MonitoringAndPosts`
+(`source`, `monitoring_run`, `found_item`, `post`, `post_event`, `publication`), Settings `20261211052145_VeteransMonitoring` (тогли `veterans.monitoring`,
+`veterans.distribution`, `veterans.telegram-bot` вимкнено; вісім налаштувань із таблиці «Тогли й налаштування»), Access `20261211052149_VeteranPostPermissions`
+(`veterans.post.review` — `veteran_coordinator` і `veteran_lead`; `veterans.monitoring.manage` — лише `veteran_lead`), Notifications
+`20261211052151_VeteransPostTemplates` (`veterans.drafts-ready`, `veterans.monitoring-failed` — inapp; `veterans.post` — email і inapp).
+
+- **AI Tasks.** `EnqueueAiTask.RequestedBy` — `Guid?`; ліміт `ai.max-active-per-user` рахується лише для задач з автором. `IAiTaskType.WebDomains` —
+  метод за замовчуванням (`[]`), тож рекрутингові типи не змінилися. Перевірку винесено в `AiWebDomains`: `RegistrationError` (старт хоста,
+  `AiConfigurationCheck`, пробний `AiTaskRef` з порожнім входом для кожного предмета з ПД), `Violates` (перед `claim`: задача `failed`,
+  `web_domains_forbidden`) і `For` (`get_task`). Юніт-тести — обидва шляхи.
+- **Знімок джерел.** На постановці задачі в `input_ref` пишеться знімок активних джерел (`ref`, id, назва, адреса, вид, домени), `since`, межі й момент
+  вікна дедуплікації. Вхід, `webDomains` і `Validate` беруть джерела з цього знімка, тож зміна джерела під час запуску не розходиться з перевіркою.
+  `knownUrls` читаються з БД під час `get_task_input` і `Validate` (порт `Validate` синхронний — один синхронний запит хешів, до `known-urls-max` рядків).
+- **Facebook.** Домен `facebook.com` спільний для всіх сторінок, тож для джерела `kind = facebook` адреса матеріалу має бути ще й на сторінці джерела
+  (перший сегмент шляху збігається, напр. `/veteranfundua/…`); інші формати посилань (`permalink.php?…`) відхиляються, і координатор додає допис вручну
+  (Q-150). Джерело `facebook` без назви сторінки в адресі — 422 `veteran_source_url_invalid`.
+- **Нормалізація URL:** лише `https`, без облікових даних і нестандартного порту, хост у нижньому регістрі (punycode), без фрагмента, `utm_*`, `fbclid`,
+  `gclid`, `yclid`, `mc_cid`, `mc_eid` і кінцевої «/» шляху (корінь лишається `https://host/`). `url_hash` — SHA-256 нормалізованого URL.
+- **Статус `running`** не зберігається: запуск `queued`, чию AI-задачу агент захопив (`claimed`), показується як `running`.
+- **Ручний запуск.** Будь-який запуск у `queued` (і за розкладом) дає 409 `veteran_monitoring_in_progress` з `runId`. Без активних джерел — 422 `validation`.
+  Невдалий запуск за розкладом того самого дня не повторюється (унікальний `run_on` для `schedule`), лишається ручний (Q-153).
+- **Застосування результату.** Один обробник `ai.task-finished`, одне збереження: стан джерел (`last_checked_at`, `last_status`, `last_note`), знахідки
+  (конфлікт `url_hash` з іншим запуском — пропуск, рахується в `skipped`), чернетки для `high`/`medium` з подією `drafted`. `failed`/`expired` —
+  `veterans.monitoring-failed`; скасування людиною — запуск `failed` без повідомлення.
+- **Дописи.** Ендпоінти дописів потребують лише тоглу `veterans` (не `veterans.support`): Telegram і ручні дописи працюють без реєстру. Ручний допис без
+  `suggestedChannels`: `veterans` → `[telegram]`, інакше `[telegram, email]`. Нові стовпці: `post.version`, `post.published_at`, `post_event.channel`,
+  `publication.failure_reason` (код без ПД). Конфлікт `xmin` чи унікального `(post_id, channel)` — 409 `veteran_post_version_conflict`. Погодження
+  створює публікації лише в `VeteranPostService.Approve`, а той викликає лише ендпоінт `approveVeteranPost` (архітектурний тест за IL); код моніторингу
+  не створює публікацій і не погоджує.
+- **Telegram.** `Veterans:Telegram:Adapter` — `manual` (за замовчуванням) або `stub`; `stub` поза Local і Testing чи інше значення — хост не стартує
+  (`VeteransConfigurationCheck`). Заглушка діє, лише коли водночас конфігурація `stub`, середовище Local/Testing і тогл `veterans.telegram-bot`; інакше
+  нова публікація — `manual`. Замок тоглу — окремий `IFeatureGuard` (`VeteransTelegramGuard`): поза Local і Testing 409 `veterans_telegram_bot_unavailable`.
+  LocalSeeder тогл бота не вмикає. `markVeteranPublicationDone` — лише для `telegram` у `pending` (інакше 409 `veteran_publication_not_pending`),
+  `externalUrl` — https.
+- **Розсилка.** Порядок в обробнику Notifications: `GetDelivery` → листи й повідомлення в черзі без збереження → `MarkQueued` (Veterans зберігає `done` у
+  своїй БД) → одне збереження Notifications. `GetDelivery` допускає й `done`: якщо збереження Notifications не вдалося після `MarkQueued`, повтор події
+  дописує пропущене, а дублі ловить ключ `veterans.post:{publicationId}` (лист — пара «адреса, ключ», повідомлення — «користувач, ключ»). Відмова
+  (`post_not_approved`, `distribution_disabled`, `too_many_recipients`) — `MarkFailed` з кодом причини, повтор — `retryVeteranPublication`
+  (лише `failed`, інакше 409 `veteran_publication_not_failed`; розсилку вимкнено — 422 `veteran_channel_unavailable`).
+  Повідомлення в застосунку без посилання (сторінки допису для ветерана немає, Q-151); лист — з рядком про відписку через координатора (Q-130).
+- **Журнал доступу.** Нова дія `distribution` (`AccessActions.Distribution`): під час доставки по рядку на кожну картку-одержувача (`veteran_case`,
+  виконавець — система) до того, як адреси підуть у Notifications; збій журналу — виняток, обробник повторить. Без одержувачів рядка немає.
+- **Сповіщення.** `veterans.drafts-ready` (усім з `veterans.post.review`) і `veterans.monitoring-failed` (усім з `veterans.monitoring.manage`) — лише в
+  застосунку, без юридичного замка супроводу (тогли `veterans` і `veterans.monitoring`), ключі `veterans.run:{runId}:drafts|failed`, посилання
+  `/veterans/posts` і `/veterans/monitoring`. Адресатів дає новий метод `IAccessDirectory.FindUsersWithPermission` (будь-яка область: дописи не мають
+  області; реалізація за замовчуванням — область «все»). Автор ручного запуску отримує загальне «AI-задачу виконано» з текстом для
+  `veterans.monitoring` і посиланням `/veterans/posts`; запуск за розкладом (без автора) — ні.
+- **Вхідні.** Новий вид `veterans.post-review`: один пункт з кількістю чернеток (ключ `veterans.post-review`, посилання `/veterans/posts`) для
+  `veterans.post.review` при тоглі `veterans` — незалежно від супроводу.
+- **Довідник.** `getVeteranReference` доступний і з `veterans.post.review`; додано `postAudiences`, `postCategories`, `postStatuses`, `postChannels`.
+- **Джерела** без версії; зміна часткова; `active = false` виключає джерело з наступних запусків. Міграція джерел не сідить; LocalSeeder один раз додає
+  дев'ять джерел з БВ-1 (сім сайтів і дві сторінки Facebook з доменом `facebook.com`).
+- **Ретенція** (`veterans-retention`): відхилені дописи — за `veterans.rejected-post-retention-days` від рішення, опубліковані — за
+  `veterans.post-retention-days` від публікації (з історією й публікаціями; знахідка лишається для дедуплікації), знахідки без допису — за
+  `veterans.dedupe-days`. Погоджені, але не опубліковані дописи не стираються.
+- **`[Sensitive]`.** Сутності моніторингу й дописів — публічний зміст без ПД: не шифруються й не позначаються (архітектурний тест перевіряє, що в них
+  немає полів особи, картки, email і телефону).
+- **Нові відкриті питання:** Q-150…Q-153.
+
+### Зміни API для фронтенду (PR 3)
+
+Усі під `/api/v1/veterans`, тогл `veterans`; `Cache-Control: no-store`. Схеми OpenAPI з префіксом `Veteran`.
+
+- `listVeteranSources` — `GET /sources` (`veterans.monitoring.manage` або `veterans.post.review`, тогл `veterans.monitoring`): 200 `VeteranSourceDto[]`.
+- `createVeteranSource` — `POST /sources` `VeteranSourceRequest {name, url, kind, domains, active}` (`veterans.monitoring.manage`): 201, 403, 422
+  `veteran_source_url_invalid` / `validation`.
+- `updateVeteranSource` — `PUT /sources/{id}` (часткове тіло): 200, 403, 404 `veteran_source_not_found`, 422.
+- `listVeteranMonitoringRuns` — `GET /monitoring/runs?cursor=` (`manage` або `post.review`): 200 `VeteranMonitoringRunPage {items, nextCursor}`; статус
+  `queued`, `running`, `completed`, `failed`; лічильники `reviewedCount`, `newCount`, `draftedCount`, `skippedCount`.
+- `startVeteranMonitoringRun` — `POST /monitoring/runs` (+ `Idempotency-Key`; `manage`; тогли `veterans.monitoring` і `ai.tasks`): 201
+  `VeteranMonitoringRunDto`, 403, 404 `feature_disabled`, 409 `veteran_monitoring_in_progress` (`runId`), 422 `validation` (немає активних джерел), помилки
+  черги AI Tasks.
+- `listVeteranPosts` — `GET /posts?status=&audience=&cursor=` (`veterans.post.review`): 200 `VeteranPostListResult {items, nextCursor, total}`; без
+  `status` — усі.
+- `createVeteranPost` — `POST /posts` (+ `Idempotency-Key`) `VeteranPostRequest`: 201 `VeteranPostDto` (`origin = manual`), 422 `validation`.
+- `getVeteranPost` — `GET /posts/{id}`: 200 `VeteranPostDto` (зміст, `foundItem`, `ai`, `publications[]` з `adapter`, `status`, `recipientsCount`,
+  `failureReason`, `history[]` з `channel`, `version`), 404 `veteran_post_not_found`.
+- `updateVeteranPost` — `PUT /posts/{id}` (часткове тіло з `version`): 200, 404, 409 `veteran_post_not_editable` / `veteran_post_version_conflict`
+  (`version`, `changedAt`), 422.
+- `approveVeteranPost` — `POST /posts/{id}/approve {version, channels}`: 200 `VeteranPostDto` (`approved` або одразу `published`, якщо всі публікації
+  виконано), 404, 409, 422 `validation` / `veteran_channel_unavailable` / `veteran_distribution_too_large` (`count`, `max`).
+- `rejectVeteranPost` — `POST /posts/{id}/reject {version, reason}`: 200, 404, 409, 422.
+- `previewVeteranPost` — `GET /posts/{id}/preview?channel=`: 200 `VeteranPostPreviewDto {channel, text}`.
+- `markVeteranPublicationDone` — `POST /publications/{id}/done {externalUrl?}`: 200 `VeteranPostDto`, 404 `veteran_publication_not_found`, 409
+  `veteran_publication_not_pending`, 422.
+- `retryVeteranPublication` — `POST /publications/{id}/retry`: 200 `VeteranPostDto`, 404, 409 `veteran_publication_not_failed`, 422
+  `veteran_channel_unavailable`.
+- `getVeteranReference`: доступний і з `veterans.post.review`; нові поля `postAudiences`, `postCategories`, `postStatuses`, `postChannels`.
+- Вхідні: новий вид `veterans.post-review`. Повідомлення: `veterans.drafts-ready`, `veterans.monitoring-failed`, `veterans.post`.
+- Увімкнення тоглу `veterans.telegram-bot` поза Local і Testing: 409 `veterans_telegram_bot_unavailable`.
+
 ## Ризики й відкриті питання
 
 Для власника продукту й відділів (див. [open-questions.md](../../../open-questions.md#ветеранський-напрям)):
@@ -909,7 +1015,9 @@ Testing, інакше хост не стартує). Без `veterans.support` �
     користувач не бачить.
 12. **Q-146…Q-149** (нові з PR 2): перший імпорт уже мобілізованих; одна відкрита підказка на особу; строк зберігання необроблених підказок; категорія при
     демобілізації людини зі статусом ветерана.
-13. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
+13. **Q-150…Q-153** (нові з PR 3): формати посилань Facebook; посилання в повідомленні про допис; хто отримує повідомлення про чернетки й збій
+    моніторингу; повтор невдалого запуску за розкладом.
+14. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
     керівник), Q-06 (висновок юриста щодо військового обліку).
 
 **Технічні ризики.**

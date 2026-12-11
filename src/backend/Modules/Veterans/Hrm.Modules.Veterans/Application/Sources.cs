@@ -25,6 +25,9 @@ public static class VeteranActionKinds
 
     /// <summary>Відкрита підказка з військового обліку: тим, хто має <c>veterans.suggestion.handle</c> в області підказки (PR 2).</summary>
     public const string Suggestion = "veterans.suggestion";
+
+    /// <summary>Чернетки дописів на погодження: тим, хто має <c>veterans.post.review</c> (PR 3). Один пункт з кількістю, без змісту.</summary>
+    public const string PostReview = "veterans.post-review";
 }
 
 /// <summary>
@@ -41,14 +44,28 @@ internal sealed class VeteransActionSource(
 
     public async Task<PendingActionPage> ForCurrentUser(int max, CancellationToken ct)
     {
-        if (user.UserId is not { } me || max <= 0 || !user.Has(VeteransPermissionCodes.CaseRead) || !await gate.IsSupportOn(ct)) return PendingActionPage.Empty;
+        if (user.UserId is not { } me || max <= 0) return PendingActionPage.Empty;
+        var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
+        // Чернетки дописів (PR 3): публічний зміст без ПД, юридичний замок супроводу не потрібен — лише модуль.
+        if (user.Has(VeteransPermissionCodes.PostReview) && await gate.IsModuleOn(ct))
+        {
+            var drafts = await db.Posts.AsNoTracking().CountAsync(p => p.Status == PostStatuses.Draft, ct);
+            if (drafts > 0)
+                parts.Add(([new PendingAction(VeteranActionKinds.PostReview, Module, VeteranActionKinds.PostReview,
+                    $"Чернетки дописів на погодження: {drafts}", "Дописи", null, null, false, "/veterans/posts")], 1, 0));
+        }
+        if (user.Has(VeteransPermissionCodes.CaseRead) && await gate.IsSupportOn(ct)) await AddSupport(me, max, parts, ct);
+        return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    private async Task AddSupport(Guid me, int max, List<(IEnumerable<PendingAction> Items, int Total, int Overdue)> parts, CancellationToken ct)
+    {
         var scope = await access.Read(ct);
         var today = Kyiv.Today(time);
         var closed = VeteranStages.Closed;
         var open = RequestStatuses.Open.ToList();
         // Власні картки координатора видимі й поза областю (джоба синхронізації могла перенести картку): посилання нагадувань і передачі не ламаються.
         var cases = db.Cases.AsNoTracking().InScope(scope, me).Where(c => c.Stage != closed);
-        var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
 
         // Наступні дії: свої (виконавець — я) і ті, де виконавець — текстова роль, а координатор — я.
         var edge = today.AddDays(ActionDays);
@@ -115,7 +132,6 @@ internal sealed class VeteransActionSource(
                     "Підказка з військового обліку: перегляньте й вирішіть", "Підказка", null, null, false, "/veterans/suggestions")), suggestionTotal, 0));
             }
         }
-        return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 }
 

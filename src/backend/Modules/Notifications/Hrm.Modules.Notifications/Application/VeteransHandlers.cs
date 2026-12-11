@@ -1,4 +1,6 @@
+using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Notifications.Contracts;
+using Hrm.Modules.Notifications.Domain;
 using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Platform.Features;
@@ -93,5 +95,82 @@ internal sealed class VeteranCasePurgedHandler(NotificationsDbContext db) : IInt
             db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith(prefix)).ToListAsync(ct));
         }
         await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>
+/// Нові чернетки після моніторингу (PR 3): повідомлення в застосунку всім, хто має <c>veterans.post.review</c>. Зміст публічний, юридичний замок супроводу не потрібен —
+/// лише тогли veterans і veterans.monitoring. Лише кількість і посилання.
+/// </summary>
+internal sealed class VeteranDraftsReadyHandler(
+    NotificationsDbContext db, OnboardingNotifier notifier, IAccessDirectory access, IFeatureToggles toggles, IRealtimePublisher realtime) : IIntegrationEventHandler<VeteranDraftsReady>
+{
+    public async Task Handle(VeteranDraftsReady evt, CancellationToken ct)
+    {
+        if (evt.DraftCount > 0 && await toggles.IsEnabled(VeteransFeatureKeys.Module, ct) && await toggles.IsEnabled(VeteransFeatureKeys.Monitoring, ct))
+        {
+            var model = new Dictionary<string, string> { ["count"] = evt.DraftCount.ToString(System.Globalization.CultureInfo.InvariantCulture), ["link"] = "/veterans/posts" };
+            VeteranTemplateCodes.EnsureModel(VeteranTemplateCodes.DraftsReady, model.Keys);
+            await notifier.Send(await access.FindUsersWithPermission(VeteransPermissionCodes.PostReview, ct), VeteranTemplateCodes.DraftsReady, model,
+                $"veterans.run:{evt.RunId}:drafts", ct, email: false);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Моніторинг не виконано (PR 3): повідомлення в застосунку тим, хто має <c>veterans.monitoring.manage</c>. Текст помилки агента не показується.</summary>
+internal sealed class VeteranMonitoringFailedHandler(
+    NotificationsDbContext db, OnboardingNotifier notifier, IAccessDirectory access, IFeatureToggles toggles, IRealtimePublisher realtime) : IIntegrationEventHandler<VeteranMonitoringFailed>
+{
+    public async Task Handle(VeteranMonitoringFailed evt, CancellationToken ct)
+    {
+        if (await toggles.IsEnabled(VeteransFeatureKeys.Module, ct) && await toggles.IsEnabled(VeteransFeatureKeys.Monitoring, ct))
+        {
+            var model = new Dictionary<string, string> { ["link"] = "/veterans/monitoring" };
+            VeteranTemplateCodes.EnsureModel(VeteranTemplateCodes.MonitoringFailed, model.Keys);
+            await notifier.Send(await access.FindUsersWithPermission(VeteransPermissionCodes.MonitoringManage, ct), VeteranTemplateCodes.MonitoringFailed, model,
+                $"veterans.run:{evt.RunId}:failed", ct, email: false);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>
+/// Розсилка погодженого допису (PR 3). Зміст і одержувачів дає <see cref="IVeteranPostDelivery"/> лише зараз (подія несе тільки id і канал); дозвіл (тогли, юридичний
+/// замок, погодження, ліміт) перевіряє Veterans. Ключ дедуплікації — публікація: повтор події чи повтор розсилки не дублює лист (адреса, ключ) і повідомлення
+/// (користувач, ключ). Порядок: листи й повідомлення в черзі (без збереження) → Veterans позначає публікацію виконаною → одне збереження Notifications;
+/// якщо збереження не вдалось, повтор події знову бере одержувачів (виконана публікація допускається) і дописує пропущені.
+/// </summary>
+internal sealed class VeteranPublicationQueuedHandler(
+    NotificationsDbContext db, IVeteranPostDelivery delivery, ExternalEmailQueue external, IRealtimePublisher realtime) : IIntegrationEventHandler<VeteranPublicationQueued>
+{
+    public async Task Handle(VeteranPublicationQueued evt, CancellationToken ct)
+    {
+        var d = await delivery.GetDelivery(evt.PublicationId, ct);
+        if (d is null || !d.Allowed)
+        {
+            if (d is { Reason: not "not_queued" and { } reason }) await delivery.MarkFailed(evt.PublicationId, reason, ct);
+            await InboxSaver.Save(db, realtime, ct);
+            return;
+        }
+        var model = new Dictionary<string, string> { ["postTitle"] = d.Title, ["postText"] = d.Text, ["sourceUrl"] = d.SourceUrl };
+        VeteranTemplateCodes.EnsureModel(VeteranTemplateCodes.Post, model.Keys);
+        var dedupe = $"veterans.post:{d.PublicationId}";
+        if (d.Channel == "email")
+        {
+            foreach (var r in d.Recipients)
+                if (!string.IsNullOrWhiteSpace(r.Email)) await external.Stage(VeteranTemplateCodes.Post, r.Email, model, dedupe, containsSecret: false, ct);
+        }
+        else
+        {
+            var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Code == VeteranTemplateCodes.Post && t.Channel == Channels.InApp, ct);
+            if (template is not null)
+                foreach (var userId in d.Recipients.Select(r => r.UserId).OfType<Guid>().Distinct())
+                    if (!db.ChangeTracker.Entries<InboxItem>().Any(e => e.State == EntityState.Added && e.Entity.UserId == userId && e.Entity.DedupeKey == dedupe)
+                        && !await db.InboxItems.AnyAsync(i => i.UserId == userId && i.DedupeKey == dedupe, ct))
+                        db.InboxItems.Add(new InboxItem(userId, Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model), null, dedupe));
+        }
+        await delivery.MarkQueued(evt.PublicationId, d.Recipients.Count, ct);
+        await InboxSaver.Save(db, realtime, ct);
     }
 }
