@@ -94,23 +94,3 @@ public static class BookingRules
         return result.ToList();
     }
 }
-
-/// <summary>Поріг агрегатів (БВ-9, БВ-10): показник за групою менше за мінімум не показується.</summary>
-public static class AggregateThreshold
-{
-    public static bool Suppressed(int distinctClients, int minGroup) => distinctClients < minGroup;
-
-    /// <summary>Початок періоду: місяць — 1-ше число, квартал — 1 січня/квітня/липня/жовтня, рік — 1 січня.</summary>
-    public static (DateOnly From, DateOnly To) Period(string period, DateOnly anchor)
-    {
-        var from = period switch
-        {
-            "month" => new DateOnly(anchor.Year, anchor.Month, 1),
-            "quarter" => new DateOnly(anchor.Year, (anchor.Month - 1) / 3 * 3 + 1, 1),
-            "year" => new DateOnly(anchor.Year, 1, 1),
-            _ => throw new AppException("validation", "Період: month, quarter або year.")
-        };
-        var to = period switch { "month" => from.AddMonths(1), "quarter" => from.AddMonths(3), _ => from.AddYears(1) };
-        return (from, to);
-    }
-}

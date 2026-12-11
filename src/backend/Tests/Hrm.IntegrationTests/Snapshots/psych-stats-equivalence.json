@@ -1,0 +1,207 @@
+{
+  "month-2025-02": {
+    "enterprise": {
+      "byCategory": {
+        "employee": {
+          "suppressed": false,
+          "value": 6
+        }
+      },
+      "byFormat": {
+        "online": {
+          "suppressed": false,
+          "value": 6
+        }
+      },
+      "consultations": 6,
+      "display": null,
+      "enterprise": "Вигадане підприємство статистики",
+      "enterpriseId": "5e0a7c11-0000-4000-8000-00000000e001",
+      "repeat": {
+        "suppressed": true,
+        "value": null
+      },
+      "suppressed": false,
+      "topics": [],
+      "uniqueClients": 6
+    },
+    "from": "2025-02-01",
+    "minGroup": 5,
+    "period": "month",
+    "to": "2025-03-01"
+  },
+  "month-2025-03": {
+    "enterprise": {
+      "byCategory": {
+        "employee": {
+          "suppressed": false,
+          "value": 5
+        }
+      },
+      "byFormat": {
+        "in_person": {
+          "suppressed": false,
+          "value": 5
+        }
+      },
+      "consultations": 5,
+      "display": null,
+      "enterprise": "Вигадане підприємство статистики",
+      "enterpriseId": "5e0a7c11-0000-4000-8000-00000000e001",
+      "repeat": {
+        "suppressed": false,
+        "value": 0
+      },
+      "suppressed": false,
+      "topics": [],
+      "uniqueClients": 5
+    },
+    "from": "2025-03-01",
+    "minGroup": 5,
+    "period": "month",
+    "to": "2025-04-01"
+  },
+  "quarter-2025-q1": {
+    "enterprise": {
+      "byCategory": {
+        "employee": {
+          "suppressed": true,
+          "value": null
+        },
+        "veteran": {
+          "suppressed": true,
+          "value": null
+        }
+      },
+      "byFormat": {
+        "in_person": {
+          "suppressed": false,
+          "value": 10
+        },
+        "online": {
+          "suppressed": true,
+          "value": null
+        },
+        "phone": {
+          "suppressed": true,
+          "value": null
+        }
+      },
+      "consultations": 17,
+      "display": null,
+      "enterprise": "Вигадане підприємство статистики",
+      "enterpriseId": "5e0a7c11-0000-4000-8000-00000000e001",
+      "repeat": {
+        "suppressed": false,
+        "value": 5
+      },
+      "suppressed": false,
+      "topics": [
+        {
+          "code": "stress",
+          "share": 0.588,
+          "title": "Стрес і перевантаження"
+        }
+      ],
+      "uniqueClients": 12
+    },
+    "from": "2025-01-01",
+    "minGroup": 5,
+    "period": "quarter",
+    "to": "2025-04-01"
+  },
+  "quarter-2025-q2": {
+    "enterprise": {
+      "byCategory": {
+        "employee": {
+          "suppressed": false,
+          "value": 7
+        }
+      },
+      "byFormat": {
+        "in_person": {
+          "suppressed": true,
+          "value": null
+        },
+        "phone": {
+          "suppressed": true,
+          "value": null
+        }
+      },
+      "consultations": 7,
+      "display": null,
+      "enterprise": "Вигадане підприємство статистики",
+      "enterpriseId": "5e0a7c11-0000-4000-8000-00000000e001",
+      "repeat": {
+        "suppressed": true,
+        "value": null
+      },
+      "suppressed": false,
+      "topics": [],
+      "uniqueClients": 7
+    },
+    "from": "2025-04-01",
+    "minGroup": 5,
+    "period": "quarter",
+    "to": "2025-07-01"
+  },
+  "year-2025": {
+    "enterprise": {
+      "byCategory": {
+        "employee": {
+          "suppressed": true,
+          "value": null
+        },
+        "veteran": {
+          "suppressed": true,
+          "value": null
+        }
+      },
+      "byFormat": {
+        "in_person": {
+          "suppressed": false,
+          "value": 16
+        },
+        "online": {
+          "suppressed": true,
+          "value": null
+        },
+        "phone": {
+          "suppressed": true,
+          "value": null
+        }
+      },
+      "consultations": 29,
+      "display": null,
+      "enterprise": "Вигадане підприємство статистики",
+      "enterpriseId": "5e0a7c11-0000-4000-8000-00000000e001",
+      "repeat": {
+        "suppressed": false,
+        "value": 6
+      },
+      "suppressed": false,
+      "topics": [
+        {
+          "code": "adaptation",
+          "share": 0.172,
+          "title": "Адаптація до змін і роботи"
+        },
+        {
+          "code": "relations",
+          "share": 0.207,
+          "title": "Стосунки та конфлікти"
+        },
+        {
+          "code": "stress",
+          "share": 0.345,
+          "title": "Стрес і перевантаження"
+        }
+      ],
+      "uniqueClients": 15
+    },
+    "from": "2025-01-01",
+    "minGroup": 5,
+    "period": "year",
+    "to": "2026-01-01"
+  }
+}

@@ -1,4 +1,5 @@
 using Hrm.Modules.Psychology.Application;
+using Hrm.Platform.Analytics;
 using Hrm.Platform.Configuration;
 using Microsoft.Extensions.Configuration;
 using Shouldly;
@@ -47,11 +48,14 @@ public class PsychologyReviewTests
     private static IEnumerable<StatRow> Clients(int count, DateOnly day, string format = "online", string visit = "primary", string category = "employee") =>
         Enumerable.Range(0, count).Select(_ => new StatRow(Enterprise, Guid.NewGuid(), day, visit, format, category, "stress"));
 
+    /// <summary>Приховування агрегатів Psychology — платформний алгоритм із тими самими параметрами, що й у <see cref="StatsService"/>.</summary>
+    private static SmallCellSuppression<StatRow> Suppression(string period, DateOnly start) => new(period, start, 5, r => r.ClientId, r => r.HeldOn);
+
     [Fact]
     public void A_single_hidden_cell_hides_the_next_smallest_one_too()
     {
         var rows = Clients(8, Q1.AddDays(3), "online").Concat(Clients(6, Q1.AddDays(4), "in_person")).Concat(Clients(2, Q1.AddDays(5), "phone")).ToList();
-        var cells = new StatsSuppression("month", Q1, 5).Cells(rows, r => r.Format);
+        var cells = Suppression("month", Q1).Cells(rows, r => r.Format);
 
         cells["phone"].Suppressed.ShouldBeTrue();
         // Інакше phone = 16 − 8 − 6: додатково ховається найменша з видимих.
@@ -63,7 +67,7 @@ public class PsychologyReviewTests
     public void Two_hidden_cells_need_no_extra_suppression()
     {
         var rows = Clients(8, Q1.AddDays(3), "online").Concat(Clients(2, Q1.AddDays(4), "in_person")).Concat(Clients(1, Q1.AddDays(5), "phone")).ToList();
-        var cells = new StatsSuppression("month", Q1, 5).Cells(rows, r => r.Format);
+        var cells = Suppression("month", Q1).Cells(rows, r => r.Format);
         cells["online"].Value.ShouldBe(8);
         cells["in_person"].Suppressed.ShouldBeTrue();
         cells["phone"].Suppressed.ShouldBeTrue();
@@ -74,7 +78,7 @@ public class PsychologyReviewTests
     {
         // Січень 6, лютий 2 (прихований), березень 6: квартал − січень − березень = лютий.
         var rows = Clients(6, Q1.AddDays(2)).Concat(Clients(2, Q1.AddMonths(1).AddDays(2))).Concat(Clients(6, Q1.AddMonths(2).AddDays(2))).ToList();
-        var check = new StatsSuppression("quarter", Q1, 5);
+        var check = Suppression("quarter", Q1);
         check.Hidden(rows).ShouldBeTrue();
 
         // Усі місяці видимі (або порожні) — квартал видимий.
@@ -90,7 +94,7 @@ public class PsychologyReviewTests
         var rows = Clients(2, year.AddDays(1)).Concat(Clients(2, year.AddMonths(1).AddDays(1)))
             .Concat(Clients(6, year.AddMonths(3).AddDays(1))).Concat(Clients(6, year.AddMonths(6).AddDays(1))).Concat(Clients(6, year.AddMonths(9).AddDays(1)))
             .ToList();
-        new StatsSuppression("year", year, 5).Hidden(rows).ShouldBeTrue();
+        Suppression("year", year).Hidden(rows).ShouldBeTrue();
     }
 
     [Fact]
@@ -98,13 +102,13 @@ public class PsychologyReviewTests
     {
         // Лютий 3 і березень 3 приховані, січень 6: квартал − січень = лютий+березень (6 клієнтів ≥ 5) — розкриття малої групи немає.
         var rows = Clients(6, Q1.AddDays(2)).Concat(Clients(3, Q1.AddMonths(1).AddDays(2))).Concat(Clients(3, Q1.AddMonths(2).AddDays(2))).ToList();
-        new StatsSuppression("quarter", Q1, 5).Hidden(rows).ShouldBeFalse();
+        Suppression("quarter", Q1).Hidden(rows).ShouldBeFalse();
     }
 
     [Fact]
     public void Periods_are_aligned_calendar_periods_whatever_from_is_passed()
     {
-        Hrm.Modules.Psychology.Domain.AggregateThreshold.Period("quarter", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 4, 1), new DateOnly(2027, 7, 1)));
-        Hrm.Modules.Psychology.Domain.AggregateThreshold.Period("month", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 5, 1), new DateOnly(2027, 6, 1)));
+        SmallCellSuppression.Period("quarter", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 4, 1), new DateOnly(2027, 7, 1)));
+        SmallCellSuppression.Period("month", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 5, 1), new DateOnly(2027, 6, 1)));
     }
 }

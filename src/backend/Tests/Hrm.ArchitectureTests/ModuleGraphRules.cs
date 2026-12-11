@@ -310,11 +310,15 @@ public class ModuleGraphRules
     [Fact]
     public void Small_cell_suppression_lives_in_platform()
     {
-        // Спільний алгоритм порогу малих груп — у Platform: Onboarding бере його звідти, а не з Psychology (Psychology переходить окремим PR).
+        // Спільний алгоритм порогу малих груп — у Platform: Onboarding і Psychology беруть його звідти, власних копій немає
+        // (Psychology перейшла в PR 1 зрізу 2 психології; StatsSuppression і AggregateThreshold видалено).
         typeof(Hrm.Platform.Analytics.SmallCellSuppression).Assembly.GetName().Name.ShouldBe("Hrm.Platform");
-        Modules.All.Single(m => m.Name == "Onboarding").Implementation.GetTypes()
-            .Where(t => t.Name.Contains("SmallCell", StringComparison.Ordinal) && t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true)
-            .ShouldBeEmpty();
+        foreach (var name in new[] { "Onboarding", "Psychology" })
+            Modules.All.Single(m => m.Name == name).Implementation.GetTypes()
+                .Where(t => t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true
+                            && (t.Name.Contains("SmallCell", StringComparison.Ordinal) || t.Name.Contains("Suppression", StringComparison.Ordinal)
+                                || t.Name.Contains("AggregateThreshold", StringComparison.Ordinal)))
+                .ShouldBeEmpty(name);
     }
 
     [Fact]
