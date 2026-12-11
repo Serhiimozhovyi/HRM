@@ -9,7 +9,8 @@ cd "$(dirname "$0")"
 DC="docker compose"
 PY="docker run --rm -v $PWD/..:/w -w /w/stand python:3.12-alpine python stand.py"
 
-if [[ "${1:-}" == "--stop" ]]; then $DC --profile tunnel down; exit 0; fi
+stop_agent() { [[ -f .secrets/agent.pid ]] && kill "$(cat .secrets/agent.pid)" 2>/dev/null; rm -f .secrets/agent.pid; }
+if [[ "${1:-}" == "--stop" ]]; then stop_agent; $DC --profile tunnel down; exit 0; fi
 [[ "${1:-}" == "--local" ]] || DC="docker compose --profile tunnel"
 docker info >/dev/null 2>&1 || { echo "Docker не запущено: відкрийте Docker Desktop і повторіть."; exit 1; }
 [[ -f seed/astarta-candidates.json ]] || echo "Увага: немає seed/astarta-candidates.json — вакансії будуть без кандидатів."
@@ -51,5 +52,15 @@ for _ in $(seq 1 90); do
   [[ "$code" == "200" ]] && break
   sleep 5
 done
+# Агент AI-задач: claude -p під обліковим записом власника цього комп'ютера (без нього AI-задачі чекають у черзі).
+stop_agent
+if command -v claude >/dev/null && command -v node >/dev/null; then
+  HRM_BASE_URL=http://localhost:15080 HRM_AGENT_TOKEN=$(grep '^AiTasks__LocalAgent__Token=' .secrets/app.env | cut -d= -f2-) \
+    nohup node agent/hrm-agent.mjs > .secrets/agent.log 2>&1 &
+  echo $! > .secrets/agent.pid
+  echo "Агент AI запущено (журнал: deploy/stand/.secrets/agent.log)"
+else
+  echo "Увага: немає claude або node — AI-задачі (питання, рейтинг кандидатів) не виконуватимуться."
+fi
 echo
 cat .secrets/users.md

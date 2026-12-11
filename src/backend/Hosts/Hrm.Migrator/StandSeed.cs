@@ -3,6 +3,9 @@ using System.Text.Json.Nodes;
 using Hrm.Platform.Security;
 using Hrm.Modules.Access.Domain;
 using Hrm.Modules.Access.Infrastructure;
+using Hrm.Modules.AiTasks.Contracts;
+using Hrm.Modules.Recruiting.Application.Ai;
+using Hrm.Platform.Domain;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Domain;
 using Hrm.Modules.Org.Infrastructure;
@@ -29,7 +32,7 @@ internal static class StandSeed
         int Headcount, string Responsibilities, string Requirements, string Conditions);
     private sealed record CandidateFile(Dictionary<string, List<CandidateRow>> Candidates);
     private sealed record CandidateRow(string Url, string Title, string? Name, int? Age, string? City, string? Salary, string? Experience,
-        string? Education, string? Updated);
+        string? Education, string? Updated, string? Source = null, string? Email = null, List<string>? Phones = null, string? Conclusion = null);
 
     /// <summary>Оргструктура компанії й вакансії; повертає корінь (область ролей рекрутера, керівника й HRBP на стенді).</summary>
     public static async Task<Guid?> Run(IServiceProvider sp, IConfiguration config, Guid recruiter, Guid manager, Guid hr, CancellationToken ct)
@@ -41,6 +44,7 @@ internal static class StandSeed
         var root = await SeedOrg(org, file, ct);
         await SeedVacancies(sp.GetRequiredService<RecruitingDbContext>(), org, file, manager, hr, ct);
         await SeedCandidates(sp.GetRequiredService<RecruitingDbContext>(), config["StandSeed:Candidates"], recruiter, sp.GetRequiredService<TimeProvider>(), ct);
+        await EnqueueAi(sp, recruiter, hr, ct);
         return root;
     }
 
@@ -139,11 +143,13 @@ internal static class StandSeed
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
         var file = JsonSerializer.Deserialize<CandidateFile>(await File.ReadAllTextAsync(path, ct), Json)!;
-        var marker = "Публічне резюме: ";
-        if (await db.CandidateProfiles.AnyAsync(p => p.Summary != null && p.Summary.Contains(marker), ct)) return;
+        const string marker = "Публічне резюме: ";
+        // Ідемпотентно за посиланням на резюме: повторний запуск додає лише нові рядки файлу (напр. джерело robota.ua).
+        var known = (await db.CandidateProfiles.AsNoTracking().Where(p => p.Summary != null && p.Summary.Contains(marker))
+            .Select(p => p.Summary!).ToListAsync(ct)).ToList();
         var now = time.GetUtcNow();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Kyiv).DateTime);
-        var workUa = await db.Sources.AsNoTracking().FirstAsync(s => s.Code == "work.ua", ct);
+        var sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Id, ct);
         var received = await db.Stages.AsNoTracking().FirstAsync(s => s.Code == StageCodes.Received, ct);
         var vacancies = await (from v in db.Vacancies
                                join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
@@ -157,9 +163,15 @@ internal static class StandSeed
             if (!byCode.TryGetValue(code, out var vacancy)) continue;
             foreach (var c in rows)
             {
+                if (known.Any(k => k.Contains(c.Url)))
+                {
+                    await AddConclusion(db, c, vacancy.Id, ct);
+                    continue;
+                }
+                var site = c.Source ?? new Uri(c.Url).Host.Replace("www.", "");
                 var id = c.Url.TrimEnd('/').Split('/').Last();
-                var name = string.IsNullOrWhiteSpace(c.Name) || c.Name == "Приховано" ? $"Кандидат work.ua {id}" : c.Name.Trim();
-                var candidate = Candidate.Create(name, null, [], c.City, workUa.Id, today);
+                var name = string.IsNullOrWhiteSpace(c.Name) || c.Name == "Приховано" ? $"Кандидат {site} {id}" : c.Name.Trim();
+                var candidate = Candidate.Create(name, c.Email, c.Phones ?? [], c.City, sources.GetValueOrDefault(site, sources["other"]), today);
                 db.Candidates.Add(candidate);
                 await db.SaveChangesAsync(ct);
                 var profile = new CandidateProfile(candidate.Id);
@@ -179,10 +191,71 @@ internal static class StandSeed
                 await db.SaveChangesAsync(ct);
                 // Резюме «надійшли» сьогодні вранці, усі ще не розглянуті.
                 db.Transitions.Add(application.MoveTo(received, null, now.AddMinutes(-(90 + minutes++ * 3)), null, null, false, null,
-                    new StageChangeContext(vacancy.Title, vacancy.DepartmentName, null, false)));
+                    new StageChangeContext(vacancy.Title, vacancy.DepartmentName, null, c.Email is not null)));
                 await db.SaveChangesAsync(ct);
+                await AddConclusion(db, c, vacancy.Id, ct);
             }
         }
         await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Перший прохід AI для кожної вакансії стенду: питання до співбесіди (без ПД) і AI shortlist (ПД, лише якщо юридичний замок
+    /// відкрито). Задачі виконує агент стенду (deploy/stand/agent). Лише раз: якщо задача такого типу для вакансії вже була, нову не ставимо.
+    /// Питання ставить «Кадровик», shortlist — «Рекрутер» (ліміт активних задач на користувача).
+    /// </summary>
+    private static async Task EnqueueAi(IServiceProvider sp, Guid recruiter, Guid hr, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<RecruitingDbContext>();
+        var queue = sp.GetRequiredService<IAiTaskQueue>();
+        var results = sp.GetRequiredService<IAiTaskResults>();
+        var vacancies = (await (from v in db.Vacancies.AsNoTracking()
+                                join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
+                                where v.Status == VacancyStatus.Open
+                                select new { v.Id, v.DepartmentId, r.FieldsJson }).ToListAsync(ct))
+            .Where(x => JsonNode.Parse(x.FieldsJson)?["code"] is not null).ToList();
+        var stages = await db.Stages.AsNoTracking().Where(s => s.IsActive && !s.IsTerminal).Select(s => s.Code).ToListAsync(ct);
+        foreach (var v in vacancies)
+        {
+            try
+            {
+                if (await results.Latest(RecruitingAiTypes.InterviewQuestions, RecruitingAiTypes.SubjectVacancy, v.Id, ct) is null)
+                    await queue.Enqueue(new EnqueueAiTask(RecruitingAiTypes.InterviewQuestions, RecruitingAiTypes.SubjectVacancy, v.Id, v.DepartmentId,
+                        new JsonObject { ["vacancyId"] = v.Id }, $"{RecruitingAiTypes.InterviewQuestions}:{RecruitingAiTypes.SubjectVacancy}:{v.Id}", hr), ct);
+                if (await results.Latest(RecruitingAiTypes.Shortlist, RecruitingAiTypes.SubjectVacancy, v.Id, ct) is not null) continue;
+                var ids = await (from a in db.Applications.AsNoTracking()
+                                 where a.VacancyId == v.Id && a.Status == ApplicationStatus.Active && stages.Contains(a.StageCode)
+                                    && db.CandidateProfiles.Any(p => p.CandidateId == a.CandidateId)
+                                 orderby a.StageEnteredAt, a.Id
+                                 select a.Id).Take(30).ToArrayAsync(ct);
+                if (ids.Length == 0) continue;
+                System.Security.Cryptography.RandomNumberGenerator.Shuffle(ids.AsSpan());
+                var aliases = new JsonObject();
+                for (var i = 0; i < ids.Length; i++) aliases[$"c{i + 1:00}"] = ids[i];
+                await queue.Enqueue(new EnqueueAiTask(RecruitingAiTypes.Shortlist, RecruitingAiTypes.SubjectVacancy, v.Id, v.DepartmentId,
+                    new JsonObject { ["vacancyId"] = v.Id, ["stages"] = new JsonArray(stages.Select(x => (JsonNode)x!).ToArray()), ["aliases"] = aliases },
+                    $"{RecruitingAiTypes.Shortlist}:{v.Id}", recruiter), ct);
+            }
+            catch (AppException e)
+            {
+                // Вимкнений тогл, закритий юридичний замок чи ліміт — стенд працює без AI, рекрутер запустить вручну.
+                Console.WriteLine($"StandSeed: AI для вакансії {v.Id} не поставлено: {e.Code}");
+            }
+        }
+    }
+
+    private const string ConclusionPrefix = "Висновок AI (попередній, за публічним резюме): ";
+
+    /// <summary>Висновок AI щодо відповідності вакансії — коментар у картці найму; один на найм (додається й до вже засіяних кандидатів).</summary>
+    private static async Task AddConclusion(RecruitingDbContext db, CandidateRow c, Guid vacancyId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(c.Conclusion)) return;
+        var candidateId = await db.CandidateProfiles.AsNoTracking().Where(p => p.Summary != null && p.Summary.Contains(c.Url))
+            .Select(p => (Guid?)p.CandidateId).FirstOrDefaultAsync(ct);
+        var applicationId = await db.Applications.AsNoTracking().Where(a => a.CandidateId == candidateId && a.VacancyId == vacancyId)
+            .Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
+        if (applicationId is not { } id || await db.Comments.AnyAsync(x => x.ApplicationId == id && x.Text.StartsWith(ConclusionPrefix), ct)) return;
+        db.Comments.Add(new ApplicationComment(id, ConclusionPrefix + c.Conclusion.Trim()));
+        await db.SaveChangesAsync(ct);
     }
 }
