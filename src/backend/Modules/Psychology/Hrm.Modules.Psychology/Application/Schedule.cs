@@ -40,7 +40,8 @@ public sealed class ScheduleService(
         var bookings = await db.Bookings.AsNoTracking()
             .Where(b => slotIds.Contains(b.SlotId) && (b.Status == BookingStatuses.Booked || b.Status == BookingStatuses.Held || b.Status == BookingStatuses.NoShow))
             .ToListAsync(ct);
-        // Fail-closed: усі показані записи йдуть у журнал доступу тією ж транзакцією до розшифрування імен клієнтів.
+        // Fail-closed: рядок журналу з усіма показаними записами зберігається (коміт) до розшифрування імен клієнтів; окрема транзакція
+        // не потрібна, бо читання нічого не змінює.
         if (bookings.Count > 0)
             await log.Write(me.Kind, AccessActions.List, "booking", bookings.Select(b => b.Id), ct);
         var clientIds = bookings.Select(b => b.ClientId).Distinct().ToList();

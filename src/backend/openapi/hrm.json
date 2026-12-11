@@ -1465,7 +1465,7 @@
           "Recruiting"
         ],
         "summary": "Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.",
-        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve) і message. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
+        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
         "operationId": "runCandidateBulkAction",
         "parameters": [
           {
@@ -2028,7 +2028,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія найму з відповіді чи дошки: застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById, changedByName, changedAt (хто змінив найм востаннє), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.",
+        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.",
         "operationId": "moveApplication",
         "parameters": [
           {
@@ -11043,7 +11043,7 @@
               "integer",
               "string"
             ],
-            "format": "uint32",
+            "format": "int32",
             "default": 0
           },
           "slaDays": {
@@ -11067,11 +11067,11 @@
           "daysOnStage": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
-            "format": "int32",
-            "default": 0
+            "format": "int32"
           },
           "transitionId": {
             "type": [
@@ -11426,17 +11426,17 @@
               "integer",
               "string"
             ],
-            "format": "uint32",
+            "format": "int32",
             "default": 0
           },
           "daysOnStage": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
-            "format": "int32",
-            "default": 0
+            "format": "int32"
           },
           "overdueDays": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -11489,8 +11489,7 @@
         "required": [
           "id",
           "ok",
-          "code",
-          "message"
+          "code"
         ],
         "type": "object",
         "properties": {
@@ -11503,12 +11502,6 @@
           },
           "code": {
             "type": "string"
-          },
-          "message": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "closedApplications": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -11577,7 +11570,8 @@
           "total",
           "succeeded",
           "failed",
-          "items"
+          "items",
+          "messages"
         ],
         "type": "object",
         "properties": {
@@ -11613,6 +11607,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BulkItemResultDto"
+            }
+          },
+          "messages": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
             }
           }
         }
@@ -20785,7 +20785,7 @@
               "integer",
               "string"
             ],
-            "format": "uint32"
+            "format": "int32"
           }
         }
       },
@@ -21778,7 +21778,7 @@
               "integer",
               "string"
             ],
-            "format": "uint32"
+            "format": "int32"
           }
         }
       },

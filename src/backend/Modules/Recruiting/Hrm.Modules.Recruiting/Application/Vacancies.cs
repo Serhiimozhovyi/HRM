@@ -50,16 +50,15 @@ internal sealed class GetBoardHandler(RecruitingDbContext db, Visibility visibil
                            join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
                            where a.VacancyId == vacancy.Id
                            orderby a.StageEnteredAt
-                           select new { Application = a, c.FullName, Version = EF.Property<uint>(a, "xmin") }).ToListAsync(ct);
+                           select new { Application = a, c.FullName }).ToListAsync(ct);
         var now = time.GetUtcNow();
         var columns = stages.Select(s => new BoardColumnDto(s.ToDto(), cards.Where(c => c.Application.StageCode == s.Code)
             .Select(c =>
             {
-                var overdue = c.Application.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(c.Application.SlaDueAt, now);
-                return new BoardCardDto(c.Application.Id, c.Application.CandidateId, c.FullName,
-                    c.Application.Status.ToString().ToLowerInvariant(), c.Application.StageEnteredAt, c.Application.SlaDueAt, overdue,
-                    c.Application.IsShortlisted, c.Application.ShortlistSource, c.Application.AiScore, c.Application.Number, c.Version,
-                    SlaCalculator.DaysOnStage(c.Application.StageEnteredAt, now), overdue ? SlaCalculator.OverdueDays(c.Application.SlaDueAt, now) : null);
+                var a = c.Application;
+                var sla = Sla.Of(a.Status, a.SlaDueAt, a.StageEnteredAt, now);
+                return new BoardCardDto(a.Id, a.CandidateId, c.FullName, a.Status.ToString().ToLowerInvariant(), a.StageEnteredAt, a.SlaDueAt,
+                    sla.IsOverdue, a.IsShortlisted, a.ShortlistSource, a.AiScore, a.Number, a.StageVersion, sla.DaysOnStage, sla.OverdueDays);
             }).ToList())).ToList();
         var hired = cards.Count(c => c.Application.Status == ApplicationStatus.Hired);
         return new BoardDto(VacancyViews.Summary(vacancy, hired), columns);

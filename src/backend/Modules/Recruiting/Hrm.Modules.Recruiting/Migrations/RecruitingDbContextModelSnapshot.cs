@@ -763,6 +763,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("stage_entered_at");
 
+                    b.Property<int>("StageVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("stage_version");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)

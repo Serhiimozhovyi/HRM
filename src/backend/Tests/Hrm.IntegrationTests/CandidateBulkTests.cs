@@ -119,7 +119,10 @@ public class CandidateBulkTests(HrmFixture fx) : IAsyncLifetime
         a["ok"]!.GetValue<bool>().ShouldBeFalse();
         a["code"]!.GetValue<string>().ShouldBe("not_found");
         b["code"]!.GetValue<string>().ShouldBe(a["code"]!.GetValue<string>());
-        b["message"]!.GetValue<string>().ShouldBe(a["message"]!.GetValue<string>());
+        // Текст коду — один раз у messages, а не в рядку (ліміт збереженої відповіді Idempotency-Key).
+        a["message"].ShouldBeNull();
+        result["messages"]!["not_found"]!.GetValue<string>().ShouldNotBeNullOrEmpty();
+        result["messages"]!.AsObject().ShouldNotContainKey("ok");
         (await fx.Sql<int>($"select count(*)::int from recruit.application where candidate_id = '{foreign}'")).ShouldBe(1);
     }
 
@@ -247,6 +250,73 @@ public class CandidateBulkTests(HrmFixture fx) : IAsyncLifetime
         body["total"]!.GetValue<int>().ShouldBe(4);
         (await fx.Sql<int>("select count(*)::int from recruit.bulk_operation")).ShouldBe(before);
         (await fx.Sql<int>($"select count(*)::int from recruit.application where vacancy_id = '{vacancy}'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Exclusions_are_subtracted_before_the_cap_and_the_expected_total_is_the_full_filter_count()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy();
+        var target = await s.OpenVacancy();
+        var ids = await Candidates(s, 4);
+        foreach (var id in ids) await s.Apply(s.RecruiterEast, vacancy, id, sendLetter: false);
+        var filter = new { vacancyIds = new[] { vacancy } };
+        await fx.Exec("update settings.setting set value = '3' where key = 'recruiting.bulk-max'");
+
+        var tooMany = await Bulk(s.RecruiterEast, new
+        {
+            action = "add_to_vacancy", selection = new { filter, expectedTotal = 4 }, @params = new { vacancyId = target, sendLetter = false }
+        });
+        tooMany.StatusCode.ShouldBe((HttpStatusCode)422);
+        (await Json(tooMany))["total"]!.GetValue<int>().ShouldBe(4);
+
+        // Виключення чужого для вибірки id нічого не віднімає: ліміт рахується в SQL за фактичним складом.
+        var foreignExclusion = await Bulk(s.RecruiterEast, new
+        {
+            action = "add_to_vacancy", selection = new { filter, expectedTotal = 4, excludeIds = new[] { Guid.NewGuid() } },
+            @params = new { vacancyId = target, sendLetter = false }
+        });
+        foreignExclusion.StatusCode.ShouldBe((HttpStatusCode)422);
+
+        var ok = await Bulk(s.RecruiterEast, new
+        {
+            action = "add_to_vacancy", selection = new { filter, expectedTotal = 4, excludeIds = new[] { ids[3] } },
+            @params = new { vacancyId = target, sendLetter = false }
+        });
+        ok.StatusCode.ShouldBe(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        (await Json(ok))["succeeded"]!.GetValue<int>().ShouldBe(3);
+        (await fx.Sql<int>($"select count(*)::int from recruit.application where vacancy_id = '{target}' and candidate_id = '{ids[3]}'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_cap_setting_is_clamped_to_500_and_a_full_result_is_stored_for_the_repeat()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy();
+        await fx.Exec("update settings.setting set value = '100000' where key = 'recruiting.bulk-max'");
+        var body501 = new
+        {
+            action = "add_to_vacancy", selection = new { ids = Enumerable.Range(0, 501).Select(_ => Guid.NewGuid()).ToArray() },
+            @params = new { vacancyId = vacancy, sendLetter = false }
+        };
+        var over = await Bulk(s.RecruiterEast, body501);
+        over.StatusCode.ShouldBe((HttpStatusCode)422);
+        (await Json(over))["total"]!.GetValue<int>().ShouldBe(501);
+
+        // 500 рядків з помилкою — найбільша відповідь: вона вміщується в ліміт збереженої відповіді, і повтор віддає її.
+        var body500 = new
+        {
+            action = "add_to_vacancy", selection = new { ids = Enumerable.Range(0, 500).Select(_ => Guid.NewGuid()).ToArray() },
+            @params = new { vacancyId = vacancy, sendLetter = false }
+        };
+        var key = NewKey();
+        var first = await Bulk(s.RecruiterEast, body500, key);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        (await Json(first))["failed"]!.GetValue<int>().ShouldBe(500);
+        var second = await Bulk(s.RecruiterEast, body500, key);
+        second.StatusCode.ShouldBe(HttpStatusCode.OK);
+        second.Headers.GetValues("Idempotency-Replayed").Single().ShouldBe("true");
+        (await second.Content.ReadAsStringAsync()).ShouldBe(await first.Content.ReadAsStringAsync());
     }
 
     // ---- доступ, ідемпотентність ----

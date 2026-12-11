@@ -139,8 +139,9 @@ public sealed class ConsultationService(
         if (status is not null) query = query.Where(c => c.Status == status);
         if (topic is not null) query = query.Where(c => c.TopicCode == topic);
         if (staffId is { } s) query = query.Where(c => c.StaffId == s);
-        // З тоглом список — лише власні консультації психолога (і головного): чужі видно лише за прямим посиланням.
-        if (onDemand) query = query.Where(c => c.StaffId == me.Id);
+        // З тоглом список звичайного психолога — лише власні консультації (Q-122). Головний бачить усі, як і за прямим посиланням,
+        // розкладом та історією; імена клієнтів однаково приховані.
+        if (onDemand && !me.IsLead) query = query.Where(c => c.StaffId == me.Id);
         var rows = await query.OrderByDescending(c => c.HeldOn).ThenByDescending(c => c.StartsAt).Take(200).ToListAsync(ct);
         // Fail-closed: журнал зберігається до розшифрування імен клієнтів.
         if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);

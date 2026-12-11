@@ -48,13 +48,14 @@ public sealed record VacancyDetailDto(
     VacancySummaryDto Vacancy, int ApplicationsTotal, int ApplicationsActive, IReadOnlyList<PublicationDto> Publications);
 
 /// <summary>
-/// Картка найму на дошці. <c>Version</c> — версія найму для <c>moveApplication</c> (перетягування шле її назад); <c>DaysOnStage</c> і
-/// <c>OverdueDays</c> — календарні доби за Києвом (<c>OverdueDays</c> — <c>null</c>, якщо не прострочено).
+/// Картка найму на дошці. <c>Version</c> — версія етапу найму для <c>moveApplication</c> (перетягування шле її назад); вона росте лише
+/// при зміні етапу чи статусу. <c>DaysOnStage</c> і <c>OverdueDays</c> — календарні доби за Києвом, лише для активного найму
+/// (<c>OverdueDays</c> — <c>null</c>, якщо не прострочено; для закритого обидва <c>null</c>).
 /// </summary>
 public sealed record BoardCardDto(
     Guid ApplicationId, Guid CandidateId, string CandidateName, string Status, DateTimeOffset StageEnteredAt,
     DateTimeOffset? SlaDueAt, bool IsOverdue, bool Shortlisted = false, string? ShortlistSource = null, int? AiScore = null,
-    long Number = 0, uint Version = 0, int DaysOnStage = 0, int? OverdueDays = null);
+    long Number = 0, int Version = 0, int? DaysOnStage = null, int? OverdueDays = null);
 
 public sealed record BoardColumnDto(StageDto Stage, IReadOnlyList<BoardCardDto> Cards);
 
@@ -76,14 +77,16 @@ public static class LetterStatuses
 }
 
 /// <summary>
-/// Найм (кандидат × вакансія). <c>Version</c> — <c>xmin</c> рядка, її шле клієнт у <c>moveApplication</c>. <c>SlaDays</c> — SLA поточного етапу
-/// з довідника; <c>SlaDueAt</c> зафіксовано при вході на етап. <c>OverdueDays</c> і <c>DaysOnStage</c> — календарні доби за Києвом
-/// (<c>OverdueDays</c> — <c>null</c>, якщо не прострочено). <c>TransitionId</c> і <c>Letter</c> — лише у відповіді на перехід і створення.
+/// Найм (кандидат × вакансія). <c>Version</c> — версія етапу (<c>stage_version</c>), її шле клієнт у <c>moveApplication</c>; росте лише при
+/// зміні етапу чи статусу. <c>SlaDays</c> — SLA поточного етапу з довідника; <c>SlaDueAt</c> зафіксовано при вході на етап. <c>OverdueDays</c> і
+/// <c>DaysOnStage</c> — календарні доби за Києвом (<c>OverdueDays</c> — <c>null</c>, якщо не прострочено). SLA-поля (<c>SlaDays</c>,
+/// <c>DaysOnStage</c>, <c>OverdueDays</c>) є лише в активного найму, у закритого — <c>null</c>. <c>TransitionId</c> і <c>Letter</c> — лише у
+/// відповіді на перехід і створення.
 /// </summary>
 public sealed record ApplicationDto(
     Guid Id, Guid CandidateId, Guid VacancyId, string Stage, string StageName, string Status, string? RejectReason,
     DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, bool IsOverdue, Guid? RecruiterId, bool Shortlisted = false,
-    long Number = 0, uint Version = 0, int? SlaDays = null, int? OverdueDays = null, int DaysOnStage = 0, Guid? TransitionId = null,
+    long Number = 0, int Version = 0, int? SlaDays = null, int? OverdueDays = null, int? DaysOnStage = null, Guid? TransitionId = null,
     LetterStatusDto? Letter = null);
 
 public sealed record HiringCardCandidateDto(Guid Id, string FullName, string? Email, IReadOnlyList<string> Phones, string? City);
@@ -103,22 +106,30 @@ public sealed record LetterPreviewDto(string Stage, string StageName, bool HasTe
 
 public sealed record PublicationTextDto(Guid VacancyId, string Title, string Text);
 
+/// <summary>SLA-поля найму: лише для активного (<c>Active</c>); закритий найм — <c>isOverdue: false</c> і <c>null</c> у решті.</summary>
+internal readonly record struct Sla(bool IsOverdue, int? OverdueDays, int? DaysOnStage)
+{
+    public static Sla Of(ApplicationStatus status, DateTimeOffset? slaDueAt, DateTimeOffset stageEnteredAt, DateTimeOffset now)
+    {
+        if (status != ApplicationStatus.Active) return new(false, null, null);
+        var overdue = SlaCalculator.IsOverdue(slaDueAt, now);
+        return new(overdue, overdue ? SlaCalculator.OverdueDays(slaDueAt, now) : null, SlaCalculator.DaysOnStage(stageEnteredAt, now));
+    }
+}
+
 internal static class Mapping
 {
     public static StageDto ToDto(this PipelineStage s) =>
         new(s.Code, s.Name, s.SortOrder, s.SlaDays, s.IsTerminal, s.NotifyManager, s.CandidateTemplate is not null);
 
     public static ApplicationDto ToDto(
-        this JobApplication a, DateTimeOffset now, string stageName, uint version, int? slaDays, Guid? transitionId = null, LetterStatusDto? letter = null)
+        this JobApplication a, DateTimeOffset now, string stageName, int? slaDays, Guid? transitionId = null, LetterStatusDto? letter = null)
     {
-        var overdue = a.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(a.SlaDueAt, now);
+        var sla = Sla.Of(a.Status, a.SlaDueAt, a.StageEnteredAt, now);
         return new(a.Id, a.CandidateId, a.VacancyId, a.StageCode, stageName, a.Status.ToString().ToLowerInvariant(), a.RejectReason,
-            a.StageEnteredAt, a.SlaDueAt, overdue, a.RecruiterId, a.IsShortlisted, a.Number, version, slaDays,
-            overdue ? SlaCalculator.OverdueDays(a.SlaDueAt, now) : null, SlaCalculator.DaysOnStage(a.StageEnteredAt, now), transitionId, letter);
+            a.StageEnteredAt, a.SlaDueAt, sla.IsOverdue, a.RecruiterId, a.IsShortlisted, a.Number, a.StageVersion,
+            a.Status == ApplicationStatus.Active ? slaDays : null, sla.OverdueDays, sla.DaysOnStage, transitionId, letter);
     }
-
-    /// <summary>Версія рядка (<c>xmin</c>) відстежуваної сутності; після <c>SaveChanges</c> це вже нова версія.</summary>
-    public static uint VersionOf(this RecruitingDbContext db, object entity) => (uint)db.Entry(entity).Property("xmin").CurrentValue!;
 
     public static CandidateFileDto ToDto(this CandidateFile f, StoredFile stored) =>
         new(f.FileId, f.Kind, stored.Name, stored.Size, stored.ScanStatus, f.CreatedAt);

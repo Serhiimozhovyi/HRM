@@ -124,6 +124,17 @@ public class BulkRequestRulesTests
     }
 
     [Fact]
+    public void Exclusions_are_capped_by_the_hard_bulk_limit()
+    {
+        var p = new BulkParams(Guid.NewGuid(), null, null, null, null, null);
+        BulkSelection Excluding(int count) =>
+            new(null, null, null, new CandidateFilter(), 10, Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToList());
+
+        Fields(new("add_to_vacancy", Excluding(BulkSettings.HardMax), p)).ShouldNotContain("selection.excludeIds");
+        Fields(new("add_to_vacancy", Excluding(BulkSettings.HardMax + 1), p)).ShouldContain("selection.excludeIds");
+    }
+
+    [Fact]
     public void Filter_of_the_selection_is_validated_like_the_search_filter()
     {
         var bad = new BulkSelection(null, null, null, new CandidateFilter(ApplicationStatuses: ["zzz"]), 1, null);

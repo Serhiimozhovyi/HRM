@@ -7,6 +7,12 @@ public static class BulkSettings
 {
     public const string Max = "recruiting.bulk-max";
     public const int DefaultMax = 500;
+
+    /// <summary>
+    /// Верхня межа <c>recruiting.bulk-max</c> (більше значення налаштування обрізається) і кількості <c>excludeIds</c>. Так відповідь на
+    /// 500 записів гарантовано вміщується в 256 КБ, які зберігає <c>Idempotency-Key</c> для повтору (ADR-0019).
+    /// </summary>
+    public const int HardMax = 500;
 }
 
 /// <summary>
@@ -44,9 +50,14 @@ public sealed record BulkParams(
 public sealed record CandidateBulkRequest(string Action, BulkSelection? Selection, BulkParams? Params);
 
 /// <summary>Результат по кандидату: <c>code</c> — <c>ok</c> чи код помилки; без ПІБ і контактів. <c>ClosedApplications</c> — лише для резерву.</summary>
-public sealed record BulkItemResultDto(Guid Id, bool Ok, string Code, string? Message, int? ClosedApplications = null);
+public sealed record BulkItemResultDto(Guid Id, bool Ok, string Code, int? ClosedApplications = null);
 
-public sealed record BulkResultDto(Guid OperationId, int Total, int Succeeded, int Failed, IReadOnlyList<BulkItemResultDto> Items);
+/// <summary>
+/// Підсумок масової дії. <c>Messages</c> — текст для кожного коду з <c>items</c>, крім <c>ok</c> (один раз на код, а не в кожному рядку): так
+/// відповідь на 500 записів не перевищує ліміт збереженої відповіді <c>Idempotency-Key</c> (256 КБ) і повтор віддає те саме.
+/// </summary>
+public sealed record BulkResultDto(
+    Guid OperationId, int Total, int Succeeded, int Failed, IReadOnlyList<BulkItemResultDto> Items, IReadOnlyDictionary<string, string> Messages);
 
 /// <summary>Підсумок масової операції без рядків результату.</summary>
 public sealed record CandidateBulkOperationDto(

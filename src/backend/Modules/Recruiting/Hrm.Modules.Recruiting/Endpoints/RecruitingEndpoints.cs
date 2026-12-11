@@ -20,7 +20,7 @@ public sealed record MatchCandidatesRequest(string? FullName, string? Email, IRe
 public sealed record MergeCandidateRequest(Guid SourceId);
 public sealed record ApplyRequest(Guid CandidateId, bool? SendLetter);
 public sealed record ApplyByContactRequest(string? Email, string? Phone, bool? SendLetter);
-public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter, string? RejectReason, uint? Version = null);
+public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter, string? RejectReason, int? Version = null);
 public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Scores, string Recommendation, string? Comment);
 public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
@@ -197,10 +197,11 @@ internal static class RecruitingEndpoints
                 "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage " +
                 "(params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи " +
                 "keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою " +
-                "expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500) записів — " +
+                "expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — " +
                 "422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, " +
                 "code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, " +
-                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve) і message. " +
+                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти " +
+                "кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. " +
                 "У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — " +
                 "recruiting.application.move, резерв із close_applications — обидва (403 до обробки).")
             .Produces<BulkResultDto>()
@@ -297,11 +298,13 @@ internal static class RecruitingEndpoints
                 d.Send(new MoveApplicationCommand(id, body.Stage, body.Comment, body.SendLetter ?? true, body.RejectReason, body.Version), ct))
             .WithName("moveApplication")
             .WithDescription(
-                "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія найму з відповіді чи дошки: " +
-                "застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById, changedByName, " +
-                "changedAt (хто змінив найм востаннє), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). " +
-                "Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом), transitionId " +
-                "і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.")
+                "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти " +
+                "чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): " +
+                "застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt " +
+                "(останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше " +
+                "(повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за " +
+                "Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист " +
+                "поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireFeature(feature).RequirePermission(RecruitingPermissions.ApplicationMove);
 

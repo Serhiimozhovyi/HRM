@@ -62,6 +62,58 @@ public class PsychNamesTests(HrmFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task With_the_toggle_the_lead_lists_all_consultations_without_names()
+    {
+        var mine = await Card();
+        var lead = await _psych.Lead();
+        await OnDemand(true);
+
+        var response = await lead.Get($"{B}/consultations?staffId={mine.Psych.StaffId}");
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+        var row = OwnRow(JsonNode.Parse(text)!, mine.Consultation);
+        row["isMine"]!.GetValue<bool>().ShouldBeFalse();
+        row["clientName"].ShouldBeNull();
+        row["clientCode"]!.GetValue<long>().ShouldBeGreaterThan(0);
+        text.ShouldNotContain(mine.Name);
+    }
+
+    [Fact]
+    public async Task List_schedule_and_history_return_no_names_when_the_access_log_write_fails()
+    {
+        var p = await _psych.NewPsychologist();
+        var (employee, e) = await _psych.NewEmployee();
+        var booking = await _psych.BookOk(e, await _psych.Slot(p, 220));
+        var card = await _psych.OpenConsultation(p, booking);
+        var client = (await p.Client.Read<JsonNode>(await p.Client.Get($"{B}/consultations/{card}")))["consultation"]!["client"]!["id"]!.GetValue<Guid>();
+        var from = DateTimeOffset.UtcNow.AddDays(-1).ToString("O");
+        var to = DateTimeOffset.UtcNow.AddDays(30).ToString("O");
+        await OnDemand(false);
+
+        await fx.Exec("revoke insert on psych.access_log from hrm_psych");
+        try
+        {
+            foreach (var url in new[]
+                     {
+                         $"{B}/consultations", $"{B}/schedule?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}",
+                         $"{B}/clients/{client}/history"
+                     })
+            {
+                var response = await p.Client.Get(url);
+                var text = await response.Content.ReadAsStringAsync();
+                response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, $"{url}: {text}");
+                (await response.Code()).ShouldBe("access_log_unavailable");
+                text.ShouldNotContain(employee.Name);
+            }
+        }
+        finally { await fx.Exec("grant select, insert on psych.access_log to hrm_psych"); }
+
+        // Після відновлення журналу ті самі запити віддають дані (без тогла — з іменем).
+        (await p.Client.Get($"{B}/consultations")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await p.Client.Get($"{B}/clients/{client}/history")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Without_the_toggle_everything_works_as_before()
     {
         var mine = await Card();

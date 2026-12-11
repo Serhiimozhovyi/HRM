@@ -126,7 +126,7 @@ internal sealed class SearchCandidatesHandler(
                                   select new
                                   {
                                       a.Id, a.Number, a.CandidateId, a.VacancyId, VacancyTitle = v.Title, a.StageCode, a.StageEnteredAt, a.SlaDueAt,
-                                      Version = EF.Property<uint>(a, "xmin")
+                                      Version = a.StageVersion
                                   }).ToListAsync(ct);
         var byCandidate = applications.ToLookup(a => a.CandidateId);
 

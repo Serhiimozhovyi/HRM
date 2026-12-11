@@ -1,3 +1,4 @@
+using System.Data;
 using FluentValidation;
 using FluentValidation.Results;
 using Hrm.Modules.Recruiting.Domain;
@@ -34,6 +35,8 @@ public static class BulkRequestRules
         }
         else
         {
+            if (selection.ExcludeIds is { Count: > BulkSettings.HardMax })
+                Fail("selection.excludeIds", $"Виключити можна не більше {BulkSettings.HardMax} кандидатів.");
             if (selection.ExpectedTotal is not { } expected || expected < 0)
                 Fail("selection.expectedTotal", "Для вибору за умовою вкажіть expectedTotal — кількість, яку бачив користувач.");
             errors.AddRange(CandidateFilterRules.Validate(selection.Filter, "selection.filter"));
@@ -92,7 +95,7 @@ internal sealed class RunCandidateBulkHandler(
         };
         if (user.UserId is not { } me || required.Any(p => !user.Has(p))) throw new ForbiddenException();
 
-        var max = Math.Max(1, await settings.Get(BulkSettings.Max, BulkSettings.DefaultMax, ct));
+        var max = Math.Clamp(await settings.Get(BulkSettings.Max, BulkSettings.DefaultMax, ct), 1, BulkSettings.HardMax);
         var filterJson = "{}";
         var hasQuery = false;
         List<Guid> ids;
@@ -111,16 +114,8 @@ internal sealed class RunCandidateBulkHandler(
             var view = selection.ViewId is { } viewId ? await views.Resolve(viewId, ct) : null;
             var plan = await engine.Plan(selection.Filter ?? view?.Filter, term, ct);
             filterJson = ViewJson.Write(plan.Filter);
-            var total = await engine.Candidates(plan).CountAsync(ct);
-            if (total != selection.ExpectedTotal)
-                throw new AppException("selection_changed", "Склад вибірки змінився: перегляньте нову кількість і підтвердіть дію ще раз.", 409,
-                    new Dictionary<string, object?> { ["total"] = total });
-            var excluded = (selection.ExcludeIds ?? []).ToHashSet();
-            if (total > max + excluded.Count) throw TooLarge(total - excluded.Count);
-            ids = (await engine.Candidates(plan).OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(ct)).Where(id => !excluded.Contains(id)).ToList();
-            if (ids.Count > max) throw TooLarge(ids.Count);
+            ids = await Select(plan, selection.ExpectedTotal!.Value, (selection.ExcludeIds ?? []).Distinct().ToList(), max, ct);
         }
-
         var target = await runner.Prepare(request.Action, parameters, ct);
 
         var operation = new BulkOperation(request.Action, me, kind, filterJson, hasQuery, ParamsJson(parameters), ids.Count);
@@ -130,9 +125,15 @@ internal sealed class RunCandidateBulkHandler(
         db.ChangeTracker.Clear();
 
         var items = new List<BulkItemResultDto>(ids.Count);
+        var messages = new SortedDictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            foreach (var id in ids) items.Add(await runner.Run(request.Action, id, parameters, target, operationId, ct));
+            foreach (var id in ids)
+            {
+                var (item, message) = await runner.Run(request.Action, id, parameters, target, operationId, ct);
+                items.Add(item);
+                if (message is not null) messages.TryAdd(item.Code, message);
+            }
         }
         catch
         {
@@ -141,7 +142,26 @@ internal sealed class RunCandidateBulkHandler(
             throw;
         }
         await Finish(operationId, items, BulkStatuses.Done, ct);
-        return new BulkResultDto(operationId, ids.Count, items.Count(i => i.Ok), items.Count(i => !i.Ok), items);
+        return new BulkResultDto(operationId, ids.Count, items.Count(i => i.Ok), items.Count(i => !i.Ok), items, messages);
+    }
+
+    /// <summary>
+    /// Кількість для звірки з <c>expectedTotal</c> і id до обробки читаються в одній транзакції REPEATABLE READ, тобто з одного знімка:
+    /// кандидат, доданий між підрахунком і вибіркою, не потрапить у дію, про яку користувач не знав. <c>excludeIds</c> віднімаються в SQL;
+    /// id читаються не більше <paramref name="max"/> + 1.
+    /// </summary>
+    private async Task<List<Guid>> Select(SearchPlan plan, int expectedTotal, List<Guid> excluded, int max, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var total = await engine.Candidates(plan).CountAsync(ct);
+        if (total != expectedTotal)
+            throw new AppException("selection_changed", "Склад вибірки змінився: перегляньте нову кількість і підтвердіть дію ще раз.", 409,
+                new Dictionary<string, object?> { ["total"] = total });
+        var remaining = engine.Candidates(plan).Where(c => !excluded.Contains(c.Id));
+        var ids = await remaining.OrderBy(c => c.Id).Select(c => c.Id).Take(max + 1).ToListAsync(ct);
+        if (ids.Count > max) throw TooLarge(await remaining.CountAsync(ct));
+        await tx.CommitAsync(ct);
+        return ids;
     }
 
     private async Task Finish(Guid operationId, List<BulkItemResultDto> items, string status, CancellationToken ct)
@@ -187,7 +207,9 @@ internal sealed class BulkRunner(
         }
     }
 
-    public async Task<BulkItemResultDto> Run(string action, Guid candidateId, BulkParams p, BulkTarget target, Guid operationId, CancellationToken ct)
+    /// <summary>Рядок результату й текст його коду (<c>null</c> для <c>ok</c>): тексти йдуть у відповідь один раз на код.</summary>
+    public async Task<(BulkItemResultDto Item, string? Message)> Run(
+        string action, Guid candidateId, BulkParams p, BulkTarget target, Guid operationId, CancellationToken ct)
     {
         try
         {
@@ -222,18 +244,20 @@ internal sealed class BulkRunner(
         }
     }
 
-    private static BulkItemResultDto Fail(Guid id, string code, string message) => new(id, false, code, message);
+    private static (BulkItemResultDto, string?) Fail(Guid id, string code, string message) => (new(id, false, code), message);
 
-    private async Task<BulkItemResultDto> AddToVacancy(Guid candidateId, BulkParams p, BulkTarget target, Guid operationId, CancellationToken ct)
+    private static (BulkItemResultDto, string?) Ok(Guid id) => (new(id, true, "ok"), null);
+
+    private async Task<(BulkItemResultDto, string?)> AddToVacancy(Guid candidateId, BulkParams p, BulkTarget target, Guid operationId, CancellationToken ct)
     {
         var candidate = await visibility.Candidate(candidateId, RecruitingPermissions.CandidateWrite, ct);
         // Вакансію перечитуємо: її могли закрити посеред операції.
         var vacancy = await db.Vacancies.AsNoTracking().FirstAsync(v => v.Id == target.Vacancy!.Id, ct);
         await starter.Start(vacancy, candidate, p.SendLetter ?? true, ct, operationId);
-        return new BulkItemResultDto(candidateId, true, "ok", null);
+        return Ok(candidateId);
     }
 
-    private async Task<BulkItemResultDto> MoveStage(Guid candidateId, BulkParams p, BulkTarget target, Guid operationId, CancellationToken ct)
+    private async Task<(BulkItemResultDto, string?)> MoveStage(Guid candidateId, BulkParams p, BulkTarget target, Guid operationId, CancellationToken ct)
     {
         await visibility.Candidate(candidateId, RecruitingPermissions.CandidateRead, ct);
         var applicationId = await db.Applications.AsNoTracking()
@@ -241,10 +265,10 @@ internal sealed class BulkRunner(
             ?? throw new AppException("application_not_found", "Кандидат не має найму на цій вакансії.", 404);
         var application = await visibility.Application(applicationId, RecruitingPermissions.ApplicationMove, ct);
         await mover.Move(application, target.Stage!, p.Comment, p.SendLetter ?? true, p.RejectReason, operationId, ct);
-        return new BulkItemResultDto(candidateId, true, "ok", null);
+        return Ok(candidateId);
     }
 
-    private async Task<BulkItemResultDto> MoveToReserve(Guid candidateId, BulkParams p, Guid operationId, CancellationToken ct)
+    private async Task<(BulkItemResultDto, string?)> MoveToReserve(Guid candidateId, BulkParams p, Guid operationId, CancellationToken ct)
     {
         var candidate = await visibility.Candidate(candidateId, RecruitingPermissions.CandidateWrite, ct);
         if (candidate.MergedIntoId is not null)
@@ -276,8 +300,8 @@ internal sealed class BulkRunner(
         else if (closed > 0) db.ReserveEntries.Add(new ReserveEntry(candidateId, ReserveActions.ApplicationsClosed, p.ReserveMode, closed, operationId));
         await db.SaveChangesAsync(ct);
         return entered
-            ? new BulkItemResultDto(candidateId, true, "ok", null, closed)
-            : new BulkItemResultDto(candidateId, true, "already_in_reserve", "Кандидат уже в резерві.", closed);
+            ? (new BulkItemResultDto(candidateId, true, "ok", closed), null)
+            : (new BulkItemResultDto(candidateId, true, "already_in_reserve", closed), "Кандидат уже в резерві.");
     }
 }
 
