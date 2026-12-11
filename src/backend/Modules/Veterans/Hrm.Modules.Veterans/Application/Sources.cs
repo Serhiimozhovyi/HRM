@@ -19,6 +19,9 @@ public static class VeteranActionKinds
 
     /// <summary>Закінчились трудові відносини: перевірте, чи завершувати супровід (картку джоба не закриває).</summary>
     public const string CaseCheck = "veterans.case-check";
+
+    /// <summary>Керівнику супроводу (<c>veterans.case.assign</c> в підрозділі картки): координатор картки не має прав у її підрозділі — передайте картку.</summary>
+    public const string CoordinatorOutOfScope = "veterans.coordinator-out-of-scope";
 }
 
 /// <summary>
@@ -40,7 +43,8 @@ internal sealed class VeteransActionSource(
         var today = Kyiv.Today(time);
         var closed = VeteranStages.Closed;
         var open = RequestStatuses.Open.ToList();
-        var cases = db.Cases.AsNoTracking().InScope(scope).Where(c => c.Stage != closed);
+        // Власні картки координатора видимі й поза областю (джоба синхронізації могла перенести картку): посилання нагадувань і передачі не ламаються.
+        var cases = db.Cases.AsNoTracking().InScope(scope, me).Where(c => c.Stage != closed);
         var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
 
         // Наступні дії: свої (виконавець — я) і ті, де виконавець — текстова роль, а координатор — я.
@@ -81,21 +85,39 @@ internal sealed class VeteransActionSource(
             parts.Add((rows.Select(r => new PendingAction($"{VeteranActionKinds.CaseCheck}:{r.Id}", Module, VeteranActionKinds.CaseCheck,
                 $"Перевірте, чи завершувати супровід: {VeteranCaseCode.Format(r.Code)}", "Перевірка картки", null, null, false, $"/veterans/cases/{r.Id}")), checkTotal, 0));
         }
+        // Координатор поза областю картки: керівнику супроводу, який може її передати.
+        if (user.Has(VeteransPermissionCodes.CaseAssign))
+        {
+            var assign = await access.Assign(ct);
+            var lost = db.Cases.AsNoTracking().InScope(assign).Where(c => c.Stage != closed && c.CoordinatorOutOfScopeSince != null);
+            var lostTotal = await lost.CountAsync(ct);
+            if (lostTotal > 0)
+            {
+                var rows = await lost.OrderBy(c => c.CoordinatorOutOfScopeSince).ThenBy(c => c.Code).Take(max)
+                    .Select(c => new { c.Id, c.Code, Since = c.CoordinatorOutOfScopeSince!.Value }).ToListAsync(ct);
+                parts.Add((rows.Select(r => new PendingAction($"{VeteranActionKinds.CoordinatorOutOfScope}:{r.Id}", Module, VeteranActionKinds.CoordinatorOutOfScope,
+                    $"Координатор поза областю картки: {VeteranCaseCode.Format(r.Code)}, передайте супровід", "Передача супроводу", null, null, false, $"/veterans/cases/{r.Id}")),
+                    lostTotal, 0));
+            }
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 }
 
 /// <summary>Дані для повідомлень: лише код картки й номер запиту (без ПІБ, теми, назви й категорії).</summary>
-internal sealed class VeteranNoticeDirectory(VeteransDbContext db) : IVeteranNoticeDirectory
+internal sealed class VeteranNoticeDirectory(VeteransDbContext db, VeteransApproval approval) : IVeteranNoticeDirectory
 {
+    public bool IsSupportApproved => approval.Approved;
+
     public async Task<VeteranNotice?> GetNotice(Guid caseId, Guid? requestId, CancellationToken ct = default)
     {
         var c = await db.Cases.AsNoTracking().Where(x => x.Id == caseId)
-            .Select(x => new { x.Id, x.Code, x.Stage, x.Version, x.NextMeetingOn }).FirstOrDefaultAsync(ct);
+            .Select(x => new { x.Id, x.Code, x.Stage, x.Version, x.NextMeetingOn, x.CoordinatorUserId }).FirstOrDefaultAsync(ct);
         if (c is null) return null;
         var r = requestId is { } id
             ? await db.Requests.AsNoTracking().Where(x => x.Id == id && x.CaseId == caseId).Select(x => new { x.Id, x.Number, x.Status, x.NextActionDueOn }).FirstOrDefaultAsync(ct)
             : null;
-        return new VeteranNotice(c.Id, c.Code, c.Stage != VeteranStages.Closed, c.Version, r?.Id, r?.Number, r is not null && VeteranRules.IsOpen(r.Status), r?.NextActionDueOn, c.NextMeetingOn);
+        return new VeteranNotice(c.Id, c.Code, c.Stage != VeteranStages.Closed, c.Version, r?.Id, r?.Number, r is not null && VeteranRules.IsOpen(r.Status), r?.NextActionDueOn, c.NextMeetingOn,
+            c.CoordinatorUserId);
     }
 }

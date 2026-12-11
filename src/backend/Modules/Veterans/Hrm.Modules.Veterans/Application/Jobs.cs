@@ -1,3 +1,4 @@
+using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Modules.Veterans.Domain;
@@ -15,8 +16,8 @@ namespace Hrm.Modules.Veterans.Application;
 /// працюють лише з увімкненим супроводом (через <see cref="VeteransGate"/>, тобто й з висновком юриста поза Local, CI і Testing), ретенція — з тоглом модуля.
 /// </summary>
 internal sealed class VeteransJobs(
-    VeteransDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, VeteransGate gate, ISettings settings, IEmploymentFacts facts, TimeProvider time,
-    ILogger<VeteransJobs> logger) : IVeteransJobs
+    VeteransDbContext db, IServiceScopeFactory scopes, IFeatureToggles toggles, VeteransGate gate, ISettings settings, IEmploymentFacts facts, IAccessDirectory users,
+    TimeProvider time, ILogger<VeteransJobs> logger) : IVeteransJobs
 {
     private const int Batch = 200;
 
@@ -67,11 +68,22 @@ internal sealed class VeteransJobs(
         while (true)
         {
             var batch = await db.Cases.AsNoTracking().Where(c => c.Id.CompareTo(after) > 0 && c.Stage != closed).OrderBy(c => c.Id)
-                .Select(c => new { c.Id, c.PersonId }).Take(Batch).ToListAsync(ct);
+                .Select(c => new { c.Id, c.PersonId, c.DepartmentId, c.CoordinatorUserId }).Take(Batch).ToListAsync(ct);
             if (batch.Count == 0) break;
             var placements = (await facts.GetPlacements(batch.Select(b => b.PersonId).Distinct().ToList(), today, ct)).ToDictionary(p => p.PersonId);
+            // Хто має case.write у підрозділі картки після звірки: один пакетний запит на сторінку (без запиту на кожну картку).
+            Guid? Target(Guid? current, PersonPlacement? p) => p is { Active: true } ? p.DepartmentId : current;
+            var targets = batch.Select(b => Target(b.DepartmentId, placements.GetValueOrDefault(b.PersonId))).Where(d => d is not null).Select(d => d!.Value).Distinct().ToList();
+            var writers = targets.Count == 0 ? new Dictionary<Guid, IReadOnlyList<UserRef>>() : await users.FindUsersByPermission(VeteransPermissionCodes.CaseWrite, targets, ct);
+            var everywhere = (await users.FindUsersByPermissionInAllScope(VeteransPermissionCodes.CaseWrite, ct)).Select(u => u.UserId).ToHashSet();
             foreach (var item in batch)
-                if (placements.TryGetValue(item.PersonId, out var placement)) done += await Each(item.Id.ToString(), (w, c) => w.Sync(item.Id, placement, c), ct);
+            {
+                if (!placements.TryGetValue(item.PersonId, out var placement)) continue;
+                var target = Target(item.DepartmentId, placement);
+                var inScope = everywhere.Contains(item.CoordinatorUserId)
+                              || (target is { } t && writers.TryGetValue(t, out var list) && list.Any(u => u.UserId == item.CoordinatorUserId));
+                done += await Each(item.Id.ToString(), (w, c) => w.Sync(item.Id, placement, inScope, today, c), ct);
+            }
             if (batch.Count < Batch) break;
             after = batch[^1].Id;
         }
@@ -161,28 +173,53 @@ internal sealed class VeteransWorker(VeteransDbContext db, VeteranHistory histor
 
     /// <summary>
     /// Підрозділ (область картки) з Org; закінчення трудових відносин лише позначається (<c>employment_ended_on</c>, подія історії, вид вхідних) — картку джоба не
-    /// закриває (Q-129). Версію картки не змінює: відкрита картка не отримує хибного 409.
+    /// закриває (Q-129). Кожна зміна має подію історії: <c>department_changed</c>, <c>employment_ended</c>, <c>employment_resumed</c> (повторний прийом знімає
+    /// позначку), <c>coordinator_out_of_scope</c> (координатор без <c>case.write</c> у підрозділі картки: він і далі бачить і веде свою картку, а керівник супроводу
+    /// отримує вид вхідних). Версію картки не змінює: відкрита картка не отримує хибного 409.
     /// </summary>
-    public async Task<bool> Sync(Guid caseId, PersonPlacement placement, CancellationToken ct)
+    public async Task<bool> Sync(Guid caseId, PersonPlacement placement, bool coordinatorInScope, DateOnly today, CancellationToken ct)
     {
         var c = await db.Cases.FirstOrDefaultAsync(x => x.Id == caseId && x.Stage != VeteranStages.Closed, ct);
         if (c is null) return false;
+        var changed = false;
         if (placement.Active)
         {
-            if (c.DepartmentId == placement.DepartmentId && c.EmploymentEndedOn is null) return false;
-            c.SyncPlacement(placement.DepartmentId, null);
+            if (c.DepartmentId != placement.DepartmentId)
+            {
+                history.Add(c.Id, null, null, CaseEventKinds.DepartmentChanged, [VeteranHistory.Change("department", c.DepartmentId?.ToString(), placement.DepartmentId?.ToString())]);
+                changed = true;
+            }
+            if (c.EmploymentEndedOn is { } was)
+            {
+                history.Add(c.Id, null, null, CaseEventKinds.EmploymentResumed, [VeteranHistory.Change("employmentEndedOn", was, null)]);
+                changed = true;
+            }
+            if (changed) c.SyncPlacement(placement.DepartmentId, null);
         }
-        else
+        else if (c.EmploymentEndedOn is null && placement.LastEnd is { } ended)
         {
-            if (c.EmploymentEndedOn is not null || placement.LastEnd is not { } ended) return false;
             c.SyncPlacement(c.DepartmentId, ended);
             history.Add(c.Id, null, null, CaseEventKinds.EmploymentEnded, [VeteranHistory.Change("employmentEndedOn", null, ended)]);
+            changed = true;
         }
+
+        DateOnly? mark = coordinatorInScope ? null : c.CoordinatorOutOfScopeSince ?? today;
+        if (mark != c.CoordinatorOutOfScopeSince)
+        {
+            if (mark is not null)
+                history.Add(c.Id, null, null, CaseEventKinds.CoordinatorOutOfScope, [VeteranHistory.Change("coordinatorInScope", "true", "false")]);
+            c.MarkCoordinatorScope(mark);
+            changed = true;
+        }
+        if (!changed) return false;
         await db.SaveChangesAsync(ct);
         return true;
     }
 
-    /// <summary>Закрита картка за строком ретенції: історія, кроки нагадувань, запити й сама картка (через відстежувані сутності, щоб аудит бачив видалення).</summary>
+    /// <summary>
+    /// Закрита картка за строком ретенції: історія, кроки нагадувань, запити й сама картка (через відстежувані сутності, щоб аудит бачив видалення; EF видаляє
+    /// залежні рядки раніше за картку, FK <c>Restrict</c>) і подія <see cref="VeteranCasePurged"/> для Notifications.
+    /// </summary>
     public async Task<bool> Purge(Guid caseId, DateOnly before, CancellationToken ct)
     {
         var c = await db.Cases.FirstOrDefaultAsync(x => x.Id == caseId && x.Stage == VeteranStages.Closed && x.ClosedOn != null && x.ClosedOn < before, ct);
@@ -193,6 +230,8 @@ internal sealed class VeteransWorker(VeteransDbContext db, VeteranHistory histor
         db.Events.RemoveRange(await db.Events.Where(e => e.CaseId == caseId).ToListAsync(ct));
         db.Requests.RemoveRange(requests);
         db.Cases.Remove(c);
+        // Notifications стирає повідомлення картки й запитів у тій самій транзакції з видаленням (outbox).
+        db.Publish(new VeteranCasePurged(caseId, requests.Select(r => r.Id).ToList()), time);
         await db.SaveChangesAsync(ct);
         return true;
     }

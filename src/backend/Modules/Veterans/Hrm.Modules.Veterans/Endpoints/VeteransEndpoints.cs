@@ -29,8 +29,12 @@ internal static class VeteransEndpoints
 
         g.MapPost("/people/search", (VeteranPeopleSearchRequest body, VeteranCaseService s, CancellationToken ct) => s.SearchPeople(body, ct))
             .WithName("searchVeteranPeople")
-            .WithDescription("Пошук особи для нової картки за ПІБ (від 3 символів, до 20 осіб області користувача). Рядок пошуку ходить лише в тілі POST. 422 validation — короткий запит.")
+            .WithDescription("Пошук особи для нової картки за ПІБ (від 3 символів, до 20 осіб). Потребує й veterans.case.reveal (інакше 403): область — перетин case.write і case.reveal. " +
+                             "hasActiveCase = true лише для картки, яку користувач бачить з case.reveal (або веде). Рядок журналу доступу (veteran_person_search, list: id осіб і кількість, " +
+                             "без рядка пошуку) зберігається до відповіді: збій журналу — 503 access_log_unavailable без імен. Рядок пошуку ходить лише в тілі POST. 422 validation — короткий запит.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite);
 
         g.MapGet("/cases", (string? view, string? stage, string? category, Guid? coordinatorId, string? q, string? cursor, int? limit, VeteranCaseService s, CancellationToken ct) =>
@@ -47,11 +51,13 @@ internal static class VeteransEndpoints
                 return TypedResults.Created($"/api/v1/veterans/cases/{card.Id}", card);
             })
             .WithName("createVeteranCase")
-            .WithDescription(Created + "Дата згоди обов'язкова. Коди: veteran_person_not_found (404, особа поза областю чи відсутня), veteran_case_exists (409, existingCaseId), " +
-                             "veteran_coordinator_invalid (422), validation (422).")
+            .WithDescription(Created + "Дата згоди обов'язкова. Коди: veteran_person_not_found (404, особа поза областю чи відсутня), veteran_case_exists (409; existingCaseId — лише " +
+                             "тому, хто бачить ту картку з case.reveal або веде її), veteran_coordinator_invalid (422), validation (422), access_log_unavailable (503: рядок view нової картки " +
+                             "пишеться до створення).")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite)
             .WithIdempotency(required: false);
 
@@ -65,8 +71,9 @@ internal static class VeteransEndpoints
 
         g.MapPut("/cases/{id:guid}", (Guid id, VeteranCaseUpdateRequest body, VeteranCaseService s, CancellationToken ct) => s.Update(id, body, ct))
             .WithName("updateVeteranCase")
-            .WithDescription("Зміна картки з версією. nextMeetingOn = null стирає дату зустрічі; deliveryEmail: null — не змінювати, порожній рядок — стерти; закриття — окремою дією. " +
-                             "Коди: veteran_case_not_found (404), veteran_case_version_conflict (409, version і changedAt), veteran_case_closed (409), validation (422).")
+            .WithDescription("Зміна картки з версією, часткове тіло: відсутнє чи null поле — без змін. Дату зустрічі стирає лише clearMeeting: true (разом з nextMeetingOn — 422); " +
+                             "deliveryEmail: null — не змінювати, порожній рядок — стерти; закриття — окремою дією. " +
+                             "Коди: veteran_case_not_found (404), veteran_case_version_conflict (409, version і changedAt), veteran_case_closed (409), validation (422), access_log_unavailable (503).")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -82,7 +89,8 @@ internal static class VeteransEndpoints
 
         g.MapPost("/cases/{id:guid}/handover", (Guid id, VeteranCaseHandOverRequest body, VeteranCaseService s, CancellationToken ct) => s.HandOver(id, body, ct))
             .WithName("handOverVeteranCase")
-            .WithDescription("Передача супроводу координатору з явним одержувачем. Свою картку передає координатор (veterans.case.write), чужу — лише veterans.case.assign. " +
+            .WithDescription("Передача супроводу координатору з явним одержувачем. Свою картку передає координатор (veterans.case.write) і тоді, коли вона вже поза його областю; " +
+                             "чужу — лише veterans.case.assign (403). " +
                              "Одержувач має veterans.case.write в області картки (інакше 422 veteran_coordinator_invalid). Наступні дії попереднього координатора переходять до нового.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -126,11 +134,13 @@ internal static class VeteransEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite)
+            .LogCaseBeforeReplay()
             .WithIdempotency(required: false);
 
         g.MapGet("/coordinators", (Guid? caseId, VeteranCaseService s, CancellationToken ct) => s.Coordinators(caseId, ct))
             .WithName("listVeteranCoordinators")
-            .WithDescription("Координатори, яких можна призначити чи кому можна передати картку (veterans.case.write в області картки) з кількістю активних карток. " +
+            .WithDescription("Координатори, яких можна призначити чи кому можна передати картку (veterans.case.write в області картки) з кількістю активних карток " +
+                             "в області поточного користувача. " +
                              "Без caseId — користувачі з областю «все» й ті, чия область охоплює область поточного користувача.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite);
@@ -149,6 +159,7 @@ internal static class VeteransEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite)
+            .LogCaseBeforeReplay()
             .WithIdempotency(required: false);
 
         g.MapPut("/requests/{id:guid}", (Guid id, VeteranRequestUpdateRequest body, VeteranRequestService s, CancellationToken ct) => s.Update(id, body, ct))
@@ -176,6 +187,23 @@ internal static class VeteransEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireSupport().RequirePermission(VeteransPermissionCodes.CaseWrite);
+    }
+
+    /// <summary>
+    /// Перед фільтром ідемпотентності: з <c>Idempotency-Key</c> права й область картки (404) і рядок <c>view</c> в журналі доступу пишуться до того, як платформа
+    /// поверне збережену відповідь (нотатку чи запит). Без ключа — лише обробник (той самий рядок, один на запит).
+    /// </summary>
+    private static TBuilder LogCaseBeforeReplay<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            if (http.Request.Headers.ContainsKey(IdempotencyEndpointExtensions.HeaderName)
+                && Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var id))
+                await http.RequestServices.GetRequiredService<VeteranCaseService>().EnsureWritableAndLogged(id, http.RequestAborted);
+            return await next(ctx);
+        });
+        return builder;
     }
 
     /// <summary>Тогл супроводу й юридичний замок: без висновку юриста поза Local, CI і Testing ендпоінт поводиться як вимкнений (404).</summary>

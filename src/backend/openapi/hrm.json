@@ -9521,7 +9521,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Пошук особи для нової картки за ПІБ (від 3 символів, до 20 осіб області користувача). Рядок пошуку ходить лише в тілі POST. 422 validation — короткий запит.",
+        "description": "Пошук особи для нової картки за ПІБ (від 3 символів, до 20 осіб). Потребує й veterans.case.reveal (інакше 403): область — перетин case.write і case.reveal. hasActiveCase = true лише для картки, яку користувач бачить з case.reveal (або веде). Рядок журналу доступу (veteran_person_search, list: id осіб і кількість, без рядка пошуку) зберігається до відповіді: збій журналу — 503 access_log_unavailable без імен. Рядок пошуку ходить лише в тілі POST. 422 validation — короткий запит.",
         "operationId": "searchVeteranPeople",
         "requestBody": {
           "content": {
@@ -9547,8 +9547,28 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9651,7 +9671,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. Дата згоди обов'язкова. Коди: veteran_person_not_found (404, особа поза областю чи відсутня), veteran_case_exists (409, existingCaseId), veteran_coordinator_invalid (422), validation (422).",
+        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. Дата згоди обов'язкова. Коди: veteran_person_not_found (404, особа поза областю чи відсутня), veteran_case_exists (409; existingCaseId — лише тому, хто бачить ту картку з case.reveal або веде її), veteran_coordinator_invalid (422), validation (422), access_log_unavailable (503: рядок view нової картки пишеться до створення).",
         "operationId": "createVeteranCase",
         "parameters": [
           {
@@ -9705,6 +9725,16 @@
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9771,7 +9801,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Зміна картки з версією. nextMeetingOn = null стирає дату зустрічі; deliveryEmail: null — не змінювати, порожній рядок — стерти; закриття — окремою дією. Коди: veteran_case_not_found (404), veteran_case_version_conflict (409, version і changedAt), veteran_case_closed (409), validation (422).",
+        "description": "Зміна картки з версією, часткове тіло: відсутнє чи null поле — без змін. Дату зустрічі стирає лише clearMeeting: true (разом з nextMeetingOn — 422); deliveryEmail: null — не змінювати, порожній рядок — стерти; закриття — окремою дією. Коди: veteran_case_not_found (404), veteran_case_version_conflict (409, version і changedAt), veteran_case_closed (409), validation (422), access_log_unavailable (503).",
         "operationId": "updateVeteranCase",
         "parameters": [
           {
@@ -9895,7 +9925,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Передача супроводу координатору з явним одержувачем. Свою картку передає координатор (veterans.case.write), чужу — лише veterans.case.assign. Одержувач має veterans.case.write в області картки (інакше 422 veteran_coordinator_invalid). Наступні дії попереднього координатора переходять до нового.",
+        "description": "Передача супроводу координатору з явним одержувачем. Свою картку передає координатор (veterans.case.write) і тоді, коли вона вже поза його областю; чужу — лише veterans.case.assign (403). Одержувач має veterans.case.write в області картки (інакше 422 veteran_coordinator_invalid). Наступні дії попереднього координатора переходять до нового.",
         "operationId": "handOverVeteranCase",
         "parameters": [
           {
@@ -10229,7 +10259,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Координатори, яких можна призначити чи кому можна передати картку (veterans.case.write в області картки) з кількістю активних карток. Без caseId — користувачі з областю «все» й ті, чия область охоплює область поточного користувача.",
+        "description": "Координатори, яких можна призначити чи кому можна передати картку (veterans.case.write в області картки) з кількістю активних карток в області поточного користувача. Без caseId — користувачі з областю «все» й ті, чия область охоплює область поточного користувача.",
         "operationId": "listVeteranCoordinators",
         "parameters": [
           {
@@ -28063,6 +28093,12 @@
               "string"
             ],
             "format": "date"
+          },
+          "clearMeeting": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

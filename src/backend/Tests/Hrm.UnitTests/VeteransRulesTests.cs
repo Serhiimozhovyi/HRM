@@ -122,6 +122,24 @@ public class VeteransRulesTests
         e.CaseId.ShouldBe(c.Id);
         e.ToUserId.ShouldBe(to);
         e.FromUserId.ShouldBe(Coordinator);
+        e.Version.ShouldBe(2, "передача піднімає версію, і подія несе її для дедуплікації сповіщення");
+        c.Version.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Handover_clears_the_out_of_scope_mark_and_reopen_keeps_the_end_of_employment()
+    {
+        var c = NewCase();
+        c.MarkCoordinatorScope(Today);
+        c.CoordinatorOutOfScopeSince.ShouldBe(Today);
+        c.HandOver(Guid.NewGuid());
+        c.CoordinatorOutOfScopeSince.ShouldBeNull();
+
+        var left = NewCase();
+        left.SyncPlacement(null, Today);
+        left.Close(VeteranCloseReasons.LeftCompany, Today);
+        left.Reopen();
+        left.EmploymentEndedOn.ShouldBe(Today, "позначку знімає лише синхронізація з Org з подією employment_resumed");
     }
 
     [Fact]

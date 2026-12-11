@@ -61,6 +61,9 @@ public sealed record EmployeeCard(
 public sealed record EmployeeSearchHit(
     Guid PersonId, string FullName, string? EnterpriseName, string? DepartmentName, string? PositionName);
 
+/// <summary>Результат пошуку в області: основне чинне призначення (<see cref="DepartmentId"/> null — чинного призначення немає).</summary>
+public sealed record ScopedEmployeeHit(Guid PersonId, string FullName, Guid? DepartmentId, string? DepartmentName, string? PositionName);
+
 /// <summary>
 /// Трудові відносини особи з копії 1С без окладу (звільнення, Onboarding). <see cref="EndDate"/> — дата закінчення з імпорту;
 /// <see cref="PersonId"/> додано для пошуку за id трудових відносин.
@@ -80,6 +83,13 @@ public interface IEmployeeDirectory
 {
     /// <summary>Пошук за ПІБ (підрядок, без урахування регістру); найновіше призначення. Порожній результат для коротшого за 3 символи запиту.</summary>
     Task<IReadOnlyList<EmployeeSearchHit>> Search(string query, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    /// Пошук за ПІБ в області викликача: лише особи, чиє основне чинне на <paramref name="today"/> призначення (найпізніший початок, як у
+    /// <c>IEmploymentFacts.GetPlacements</c>) у <paramref name="departmentIds"/>; <c>null</c> — без обмеження (разом з особами без чинного
+    /// призначення). Ліміт (1…50) застосовується після фільтра області; запитів до БД — сталі (без запиту на кожну особу).
+    /// </summary>
+    Task<IReadOnlyList<ScopedEmployeeHit>> SearchInDepartments(string query, IReadOnlyCollection<Guid>? departmentIds, DateOnly today, int limit, CancellationToken ct = default);
 
     Task<EmployeeCard?> GetCard(Guid personId, CancellationToken ct = default);
 

@@ -29,6 +29,13 @@ public sealed class VeteranCase : Entity
 
     [Sensitive] public DateOnly? EmploymentEndedOn { get; private set; }
     [Sensitive] public string Source { get; private set; } = VeteranCaseSources.Manual;
+
+    /// <summary>
+    /// З якого дня координатор не має <c>veterans.case.write</c> в підрозділі картки (джоба синхронізації перенесла картку чи змінились ролі): вид вхідних
+    /// <c>veterans.coordinator-out-of-scope</c> керівнику супроводу. Знімається передачею або наступною синхронізацією. Версію не змінює.
+    /// </summary>
+    [Sensitive] public DateOnly? CoordinatorOutOfScopeSince { get; private set; }
+
     public int Version { get; private set; } = 1;
 
     private VeteranCase() { }
@@ -72,13 +79,18 @@ public sealed class VeteranCase : Entity
 
     public void Bump() => Version++;
 
-    /// <summary>Передача іншому координатору; сповіщення одержувача — подією (лише id).</summary>
+    /// <summary>
+    /// Передача іншому координатору (одержувача перевірено в області картки) з підняттям версії; сповіщення одержувача — подією (id і версія картки).
+    /// Позначка «координатор поза областю» знімається.
+    /// </summary>
     public void HandOver(Guid toUserId)
     {
         EnsureOpen();
         var from = CoordinatorUserId;
         CoordinatorUserId = toUserId;
-        Raise(new VeteranCaseHandedOver(Id, toUserId, from));
+        CoordinatorOutOfScopeSince = null;
+        Bump();
+        Raise(new VeteranCaseHandedOver(Id, toUserId, from, Version));
     }
 
     public void Close(string reason, DateOnly today)
@@ -89,22 +101,27 @@ public sealed class VeteranCase : Entity
         ClosedOn = today;
     }
 
-    /// <summary>Повторне відкриття: картка повертається на етап «active», причина закриття стирається.</summary>
+    /// <summary>
+    /// Повторне відкриття: картка повертається на етап «active», причина закриття стирається. Позначка кінця трудових відносин лишається: її знімає лише
+    /// синхронізація з Org, коли людина знову працює (подія історії <c>employment_resumed</c>).
+    /// </summary>
     public void Reopen()
     {
         if (!IsClosed) throw new AppException("veteran_case_not_closed", "Картку не закрито.", 409);
         Stage = VeteranStages.Active;
         ClosedOn = null;
         CloseReason = null;
-        EmploymentEndedOn = null;
     }
 
-    /// <summary>Службова синхронізація з Org (джоба): без зміни версії.</summary>
+    /// <summary>Службова синхронізація з Org (джоба): без зміни версії. Події історії пише викликач.</summary>
     public void SyncPlacement(Guid? departmentId, DateOnly? employmentEndedOn)
     {
         DepartmentId = departmentId;
         EmploymentEndedOn = employmentEndedOn;
     }
+
+    /// <summary>Позначка «координатор поза областю картки» (джоба синхронізації): без зміни версії.</summary>
+    public void MarkCoordinatorScope(DateOnly? outOfScopeSince) => CoordinatorOutOfScopeSince = outOfScopeSince;
 }
 
 /// <summary>Запит ветерана з наступною дією: що зробити, хто виконує (користувач чи текстова роль) і до коли.</summary>

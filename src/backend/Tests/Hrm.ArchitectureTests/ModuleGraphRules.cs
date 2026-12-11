@@ -361,7 +361,7 @@ public class ModuleGraphRules
             .Where(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Length > 0).ToList();
         events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList()
-            .ShouldBe(["veterans.case-handed-over", "veterans.meeting-soon", "veterans.next-action-due"]);
+            .ShouldBe(["veterans.case-handed-over", "veterans.case-purged", "veterans.meeting-soon", "veterans.next-action-due"]);
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty("події Veterans несуть лише id, дати й прапорці");
     }

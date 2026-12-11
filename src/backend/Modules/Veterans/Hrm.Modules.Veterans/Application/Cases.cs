@@ -22,14 +22,15 @@ internal static class VeteranDb
 /// → запис у журнал доступу (fail-closed, до розшифрування) → перевірки стану → зміна.
 /// </summary>
 internal sealed class VeteranCaseService(
-    VeteransDbContext db, VeteransAccess access, VeteranViews views, VeteranHistory history, VeteranCrypto crypto, IAccessLog accessLog, IEmployeeDirectory directory,
-    IEmploymentFacts facts, IAccessDirectory users, VeteranCursor cursors, ISettings settings, TimeProvider time)
+    VeteransDbContext db, VeteransAccess access, VeteranViews views, VeteranHistory history, VeteranCrypto crypto, IAccessLog accessLog, VeteranAccessJournal journal,
+    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessDirectory users, VeteranCursor cursors, ISettings settings, TimeProvider time)
 {
     private const int PageSize = 25;
     private const int MaxPage = 100;
     private const int HistoryPage = 50;
     private static readonly string[] Views = ["mine", "attention", "closed", "all"];
-    private const string EntityType = "veteran_case";
+    private const string EntityType = VeteranAccessJournal.CaseEntity;
+    private const int SearchLimit = 20;
 
     // ---- Довідник ----
 
@@ -52,19 +53,34 @@ internal sealed class VeteranCaseService(
 
     // ---- Пошук особи ----
 
+    /// <summary>
+    /// Пошук за ПІБ показує імена, тому потребує й <c>veterans.case.reveal</c> (інакше 403): область — перетин <c>case.write</c> і <c>case.reveal</c>, фільтр області
+    /// й ліміт — в Org одним запитом (<see cref="IEmployeeDirectory.SearchInDepartments"/>). <c>hasActiveCase</c> = true лише для картки, яку користувач сам бачить з
+    /// <c>case.reveal</c> (або веде); інакше false. Перед відповіддю — рядок <c>veteran_person_search</c> / <c>list</c> в журналі доступу (id осіб і кількість, без рядка
+    /// пошуку), fail-closed.
+    /// </summary>
     public async Task<IReadOnlyList<VeteranPersonOptionDto>> SearchPeople(VeteranPeopleSearchRequest body, CancellationToken ct)
     {
-        var scope = await access.Write(ct);
+        var write = await access.Write(ct);
+        if (!access.Has(VeteransPermissionCodes.CaseReveal)) throw new ForbiddenException();
+        var reveal = await access.Reveal(ct);
+        var scope = VeteransAccess.Intersect(write, reveal);
         var q = (body.Q ?? "").Trim();
         if (q.Length < 3) throw VeteranRules.Invalid("Введіть щонайменше 3 символи.");
-        var hits = await directory.Search(q, 100, ct);
-        if (hits.Count == 0) return [];
-        var placements = (await facts.GetPlacements(hits.Select(h => h.PersonId).ToList(), Kyiv.Today(time), ct)).ToDictionary(p => p.PersonId);
-        var visible = hits.Where(h => scope.Allows(placements.TryGetValue(h.PersonId, out var p) && p.Active ? p.DepartmentId : null)).Take(20).ToList();
-        var ids = visible.Select(h => h.PersonId).ToList();
-        var withCase = (await db.Cases.AsNoTracking().Where(c => ids.Contains(c.PersonId) && c.Stage != VeteranStages.Closed).Select(c => c.PersonId).ToListAsync(ct)).ToHashSet();
-        return visible.Select(h => new VeteranPersonOptionDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName, withCase.Contains(h.PersonId))).ToList();
+        // Порожня область дає порожній результат уже в Org (порожній перелік підрозділів).
+        var hits = await directory.SearchInDepartments(q, scope.Unrestricted ? null : scope.DepartmentIds, Kyiv.Today(time), SearchLimit, ct);
+        var ids = hits.Select(h => h.PersonId).ToList();
+        var me = access.Me;
+        var active = await db.Cases.AsNoTracking().Where(c => ids.Contains(c.PersonId) && c.Stage != VeteranStages.Closed)
+            .Select(c => new { c.PersonId, c.DepartmentId, c.CoordinatorUserId }).ToListAsync(ct);
+        var read = await access.Read(ct);
+        var visible = active.Where(c => c.CoordinatorUserId == me || (reveal.Allows(c.DepartmentId) && read.Allows(c.DepartmentId))).Select(c => c.PersonId).ToHashSet();
+        // Fail-closed: імена віддаються лише після запису; рядок пошуку в журнал не йде.
+        await accessLog.RecordMany(PersonSearchEntity, ids.Count == 0 ? [Guid.Empty] : ids, AccessActions.List, $"count={ids.Count}", ct);
+        return hits.Select(h => new VeteranPersonOptionDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName, visible.Contains(h.PersonId))).ToList();
     }
+
+    public const string PersonSearchEntity = "veteran_person_search";
 
     // ---- Список ----
 
@@ -84,7 +100,7 @@ internal sealed class VeteranCaseService(
         var open = RequestStatuses.Open.ToList();
         var closed = VeteranStages.Closed;
 
-        var cases = db.Cases.AsNoTracking().InScope(scope);
+        var cases = db.Cases.AsNoTracking().InScope(scope, me);
         cases = view switch
         {
             "mine" => cases.Where(c => c.Stage != closed && (c.CoordinatorUserId == me
@@ -134,7 +150,7 @@ internal sealed class VeteranCaseService(
 
     private async Task<VeteranCase> Find(Guid id, DepartmentScope scope, CancellationToken ct, bool track = true)
     {
-        var q = db.Cases.InScope(scope);
+        var q = db.Cases.InScope(scope, access.Me);
         if (!track) q = q.AsNoTracking();
         return await q.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw VeteransAccess.CaseNotFound();
     }
@@ -142,7 +158,7 @@ internal sealed class VeteranCaseService(
     public async Task<VeteranCaseDto> Get(Guid id, CancellationToken ct)
     {
         var c = await Find(id, await access.Read(ct), ct, track: false);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         return await views.Card(c, ct);
     }
 
@@ -188,6 +204,8 @@ internal sealed class VeteranCaseService(
         }
 
         var id = Guid.CreateVersion7();
+        // Fail-closed: картка у відповіді — перегляд; без запису в журнал нічого не створюється (503).
+        await journal.View(id, ct);
         var c = VeteranCase.Create(id, body.PersonId, department, category, stage, coordinator, today, body.ConsentGivenOn, contact, body.NextMeetingOn, body.SubscribePosts ?? false,
             crypto.DeliveryEmail(id, email), VeteranCaseSources.Manual);
         db.Cases.Add(c);
@@ -209,13 +227,18 @@ internal sealed class VeteranCaseService(
         return await views.Card(c, ct);
     }
 
+    /// <summary>
+    /// 409 <c>veteran_case_exists</c>. <c>existingCaseId</c> пов'язує особу (обрану за ПІБ) з карткою, тому його отримує лише той, хто бачить цю картку з
+    /// <c>case.read</c> і <c>case.reveal</c> у її підрозділі (або сам її веде), і лише після рядка <c>view</c> в журналі доступу.
+    /// </summary>
     private async Task EnsureNoActiveCase(Guid personId, CancellationToken ct)
     {
         var existing = await db.Cases.AsNoTracking().Where(c => c.PersonId == personId && c.Stage != VeteranStages.Closed)
-            .Select(c => new { c.Id, c.DepartmentId }).FirstOrDefaultAsync(ct);
+            .Select(c => new { c.Id, c.DepartmentId, c.CoordinatorUserId }).FirstOrDefaultAsync(ct);
         if (existing is null) return;
-        // id показуємо лише тому, хто сам бачить цю картку.
-        var visible = (await access.Read(ct)).Allows(existing.DepartmentId);
+        var visible = existing.CoordinatorUserId == access.Me
+                      || (access.Has(VeteransPermissionCodes.CaseReveal) && (await access.Reveal(ct)).Allows(existing.DepartmentId) && (await access.Read(ct)).Allows(existing.DepartmentId));
+        if (visible) await journal.View(existing.Id, ct);
         throw new AppException("veteran_case_exists", "Активна картка на цю особу вже є.", 409,
             visible ? new Dictionary<string, object?> { ["existingCaseId"] = existing.Id } : null);
     }
@@ -240,17 +263,19 @@ internal sealed class VeteranCaseService(
     public async Task<VeteranCaseDto> Update(Guid id, VeteranCaseUpdateRequest body, CancellationToken ct)
     {
         var c = await Find(id, await access.Write(ct), ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         c.EnsureVersion(body.Version);
         c.EnsureOpen();
         var today = Kyiv.Today(time);
+        if (body.ClearMeeting == true && body.NextMeetingOn is not null) throw VeteranRules.Invalid("Вкажіть або нову дату зустрічі, або clearMeeting, а не обидва.");
 
         var category = body.Category is null ? c.Category : VeteranRules.OneOf(body.Category, VeteranCategories.All, "Категорія");
         var stage = body.Stage is null ? c.Stage : VeteranRules.OneOf(body.Stage, VeteranStages.Open, "Етап");
         var contact = body.PreferredContact is null ? c.PreferredContact : VeteranRules.OneOf(body.PreferredContact, VeteranContactChannels.All, "Канал контакту");
         var consent = body.ConsentGivenOn ?? c.ConsentGivenOn;
         if (consent > today) throw VeteranRules.Invalid("Дата згоди не може бути в майбутньому.");
-        var meeting = body.NextMeetingOn;
+        // Відсутнє поле — без змін; стерти дату — лише явним clearMeeting: true.
+        var meeting = body.ClearMeeting == true ? null : body.NextMeetingOn ?? c.NextMeetingOn;
         if (meeting is { } m && m != c.NextMeetingOn && m < today) throw VeteranRules.Invalid("Дата зустрічі не може бути в минулому.");
         var subscribe = body.SubscribePosts ?? c.SubscribePosts;
         var oldEmail = crypto.DeliveryEmail(c);
@@ -302,7 +327,7 @@ internal sealed class VeteranCaseService(
         var me = access.Me;
         // Свою картку передає будь-який координатор, чужу — лише з veterans.case.assign в області картки.
         if (c.CoordinatorUserId != me && !(await access.Assign(ct)).Allows(c.DepartmentId)) throw new ForbiddenException();
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         c.EnsureVersion(body.Version);
         c.EnsureOpen();
         if (body.ToUserId == c.CoordinatorUserId) throw new AppException("veteran_coordinator_invalid", "Картка вже веде цей координатор.", 422);
@@ -320,7 +345,6 @@ internal sealed class VeteranCaseService(
                 moved++;
             }
         c.HandOver(body.ToUserId);
-        c.Bump();
         history.Add(c.Id, null, me, CaseEventKinds.HandedOver,
             [VeteranHistory.Change("coordinator", from.ToString(), body.ToUserId.ToString()), VeteranHistory.Change("reassignedActions", null, moved.ToString())],
             string.IsNullOrEmpty(note) ? null : note);
@@ -331,7 +355,7 @@ internal sealed class VeteranCaseService(
     public async Task<VeteranCaseDto> Close(Guid id, VeteranCaseCloseRequest body, CancellationToken ct)
     {
         var c = await Find(id, await access.Write(ct), ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         c.EnsureVersion(body.Version);
         c.EnsureOpen();
         var reason = VeteranRules.OneOf(body.Reason, VeteranCloseReasons.All, "Причина закриття");
@@ -348,7 +372,7 @@ internal sealed class VeteranCaseService(
     public async Task<VeteranCaseDto> Reopen(Guid id, VeteranCaseVersionRequest body, CancellationToken ct)
     {
         var c = await Find(id, await access.Write(ct), ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         c.EnsureVersion(body.Version);
         if (!c.IsClosed) throw new AppException("veteran_case_not_closed", "Картку не закрито.", 409);
         await EnsureNoActiveCase(c.PersonId, ct);
@@ -395,8 +419,11 @@ internal sealed class VeteranCaseService(
     public async Task<(VeteranCaseEventDto Event, bool Created)> AddNote(Guid id, VeteranCaseNoteRequest body, string? key, CancellationToken ct)
     {
         var c = await Find(id, await access.Write(ct), ct, track: false);
+        // Fail-closed і для повтору: нотатка розшифровується лише після рядка view в журналі доступу.
+        await journal.View(c.Id, ct);
         var me = access.Me;
-        if (key is not null && await db.Events.AsNoTracking().FirstOrDefaultAsync(e => e.CaseId == id && e.CreatedWithKey == key, ct) is { } existing)
+        key = VeteranKeys.Of(me, key);
+        if (key is not null && await db.Events.AsNoTracking().FirstOrDefaultAsync(e => e.CaseId == id && e.CreatedWithKey == key && e.ActorUserId == me, ct) is { } existing)
             return (EventDto(existing, await views.Users([existing.ActorUserId], ct)), false);
         c.EnsureOpen();
         var text = VeteranRules.Required(body.Text, VeteranRules.NoteMax, "Нотатка");
@@ -409,10 +436,20 @@ internal sealed class VeteranCaseService(
         catch (Exception ex) when (key is not null && VeteranDb.IsUnique(ex))
         {
             db.ChangeTracker.Clear();
-            var saved = await db.Events.AsNoTracking().FirstAsync(x => x.CaseId == id && x.CreatedWithKey == key, ct);
+            var saved = await db.Events.AsNoTracking().FirstAsync(x => x.CaseId == id && x.CreatedWithKey == key && x.ActorUserId == me, ct);
             return (EventDto(saved, await views.Users([saved.ActorUserId], ct)), false);
         }
         return (EventDto(e, await views.Users([me], ct)), true);
+    }
+
+    /// <summary>
+    /// Для фільтра перед платформним повтором (<c>Idempotency-Key</c>): права й область картки (404) і рядок <c>view</c> в журналі доступу, щоб повтор збереженої
+    /// відповіді (нотатка, запит) теж ішов після запису. У межах запиту рядок пишеться один раз (<see cref="VeteranAccessJournal"/>).
+    /// </summary>
+    public async Task EnsureWritableAndLogged(Guid id, CancellationToken ct)
+    {
+        var c = await Find(id, await access.Write(ct), ct, track: false);
+        await journal.View(c.Id, ct);
     }
 
     // ---- Координатори ----
@@ -437,7 +474,8 @@ internal sealed class VeteranCaseService(
         }
         if (candidates.Count == 0) return [];
         var ids = candidates.Keys.ToList();
-        var counts = await db.Cases.AsNoTracking().Where(c => c.Stage != VeteranStages.Closed && ids.Contains(c.CoordinatorUserId))
+        // Навантаження — лише в області викликача: картки інших підрозділів не рахуються й не розкриваються лічильником.
+        var counts = await db.Cases.AsNoTracking().InScope(scope).Where(c => c.Stage != VeteranStages.Closed && ids.Contains(c.CoordinatorUserId))
             .GroupBy(c => c.CoordinatorUserId).Select(g => new { User = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.User, x => x.Count, ct);
         return candidates.Values.OrderBy(u => u.Name, StringComparer.CurrentCulture).Select(u => new VeteranCoordinatorDto(u.UserId, u.Name, counts.GetValueOrDefault(u.UserId))).ToList();
     }

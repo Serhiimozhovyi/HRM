@@ -94,6 +94,15 @@ public static class CaseEventKinds
     public const string Closed = "closed";
     public const string Reopened = "reopened";
     public const string EmploymentEnded = "employment_ended";
+
+    /// <summary>Людина знову працює (повторний прийом): позначку кінця трудових відносин знято джобою синхронізації.</summary>
+    public const string EmploymentResumed = "employment_resumed";
+
+    /// <summary>Джоба синхронізації змінила підрозділ картки (область): було/стало — id підрозділів.</summary>
+    public const string DepartmentChanged = "department_changed";
+
+    /// <summary>Координатор не має прав у підрозділі картки: картку бачить він сам і керівник супроводу, який має її передати.</summary>
+    public const string CoordinatorOutOfScope = "coordinator_out_of_scope";
 }
 
 public static class ReminderKinds

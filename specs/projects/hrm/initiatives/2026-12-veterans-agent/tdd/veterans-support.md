@@ -202,7 +202,8 @@ RFC уже називає модуль `Veterans` зі схемою `veterans`. 
 
 Види `case_event.kind`: `opened`, `updated` (поля в `data`), `stage_changed`, `meeting_set`, `handed_over`, `note`,
 `request_opened`, `request_updated`, `request_status_changed`, `next_action_set`, `next_action_cleared`, `closed`,
-`reopened`, `employment_ended`.
+`reopened`, `employment_ended`; після рев'ю PR 1 — `employment_resumed`, `department_changed`, `coordinator_out_of_scope` (див. «Зміни після
+рев'ю PR 1»).
 
 **Теми запиту** (`topic`, коди в коді, назви в довіднику; БВ-3 + прототип, припущення — Q-128): `workplace`
 (облаштування робочого місця), `schedule` (графік, відпустки), `legal` (юридична допомога), `benefits` (пільги й
@@ -291,6 +292,7 @@ RFC уже називає модуль `Veterans` зі схемою `veterans`. 
 | `veterans.next-action` | виконавець наступної дії або координатор картки | строк ≤ сьогодні + 3 дні |
 | `veterans.meeting` | координатор | зустріч ≤ сьогодні + `veterans.meeting-reminder-days` |
 | `veterans.case-check` | координатор | `employment_ended_on` є, картка не закрита |
+| `veterans.coordinator-out-of-scope` (рев'ю PR 1) | `veterans.case.assign` в підрозділі картки | координатор не має `veterans.case.write` у підрозділі картки |
 | `veterans.suggestion` (PR 2) | `veterans.suggestion.handle` в області | відкриті підказки |
 | `veterans.post-review` (PR 3) | `veterans.post.review` | дописи в `draft`, лічильник |
 
@@ -445,7 +447,8 @@ Facebook мають `kind = facebook`: агент без входу часто �
 |---|---|---|
 | `veterans.next-action-due` | `RequestId`, `CaseId`, `RecipientUserId`, `DueOn`, `Overdue` | 1 |
 | `veterans.meeting-soon` | `CaseId`, `RecipientUserId`, `MeetingOn` | 1 |
-| `veterans.case-handed-over` | `CaseId`, `ToUserId`, `FromUserId` | 1 |
+| `veterans.case-handed-over` | `CaseId`, `ToUserId`, `FromUserId`, `Version` | 1 |
+| `veterans.case-purged` | `CaseId`, `RequestIds` | 1 (рев'ю) |
 | `veterans.drafts-ready` | `RunId`, `DraftCount` | 3 |
 | `veterans.monitoring-failed` | `RunId` | 3 |
 | `veterans.publication-queued` | `PublicationId`, `Channel` | 3 |
@@ -755,7 +758,7 @@ Testing, інакше хост не стартує). Без `veterans.support` �
   в `AccessActions` і білий список `AccessLog`.
 - **Список.** Вигляд `all` включає закриті картки; сторінка 25 (максимум 100), історія по 50. Без `caseId` `listVeteranCoordinators` повертає
   користувачів області «все» й тих, чия область перетинає підрозділи автора запиту.
-- **Ретенція.** Закриті картки старші за `veterans.case-retention-days` (1095) видаляються разом із запитами, подіями й кроками нагадувань; таблиці
+- **Ретенція.** (Змінено після рев'ю: подія `veterans.case-purged` стирає й повідомлення, див. нижче.) Закриті картки старші за `veterans.case-retention-days` (1095) видаляються разом із запитами, подіями й кроками нагадувань; таблиці
   сповіщень не чіпаються, бо тексти там нейтральні.
 - **Версії.** `version` картки й запиту окрема колонка (не xmin); джоби її не піднімають, тож нічний запуск не дає 409 користувачеві.
 - **Юридичний замок.** `VeteransApproval` відсікає `Veterans:PersonalSupport:Approval` поза Local, CI і Testing без значення у файлі конфігурації;
@@ -764,6 +767,43 @@ Testing, інакше хост не стартує). Без `veterans.support` �
 - **Сід Local.** Користувачі `veterancoord` і `veteranlead`, картки В-001…В-005 (вигадані, лише коди й нейтральні тексти) створюються один раз, якщо
   карток ще немає.
 - **Нові відкриті питання:** Q-132, Q-133.
+
+## Зміни після рев'ю PR 1
+
+Записано 2026-12-11 після рев'ю PR 1 (лише бекенд). Міграція `20261211030427_PostReview` додає `veteran_case.coordinator_out_of_scope_since date null`.
+
+| № | Знахідка | Що зроблено |
+|---|---|---|
+| 1 | Пошук за ПІБ потребував лише `case.write`, віддавав імена й `hasActiveCase` без журналу; 409 `existingCaseId` пов'язував ім'я з карткою | `searchVeteranPeople` вимагає ще й `veterans.case.reveal` (403), область — перетин `case.write` і `case.reveal`. До відповіді пишеться `audit.access_log`: `entity_type = veteran_person_search`, `action = list`, рядок на кожну знайдену особу, `details = count=N` (без рядка пошуку), fail-closed 503. `hasActiveCase = true` лише для картки, яку користувач бачить з `case.read` і `case.reveal` у її підрозділі або веде сам; інакше `false`. `existingCaseId` у 409 — за тим самим правилом і лише після рядка `view` цієї картки |
+| 2 | Створення й нотатка (з повтором) віддавали дані без журналу; ключ повтору — на картку, не на користувача | `createVeteranCase` пише `view` нової картки до збереження (збій — 503, картки немає). `addVeteranCaseNote` пише `view` до будь-якого розшифрування, і для повтору теж. Платформне сховище ADR-0019 уже має простір ключів на виконавця (`user:<id>`), а модульний `created_with_key` був на картку: тепер це SHA-256 від `user:<id>:<key>` (сирий ключ у БД не потрапляє), і пошук повтору нотатки ще й за `actor_user_id`. Чужа нотатка чи запит з тим самим ключем не повертаються. Для `addVeteranCaseNote` і `createVeteranRequest` з `Idempotency-Key` фільтр перед платформним повтором перевіряє область картки (404) і пише `view`, тож збережена відповідь теж іде лише після журналу. Рядок `view` пишеться не більше одного разу на картку в межах запиту |
+| 3 | Синхронізація з Org могла вивести картку з області координатора | Координатор завжди бачить і веде картки, де `coordinator_user_id` — він (список, картка, ПІБ, історія, зміни, передача, вхідні); посилання нагадувань і передачі лишаються дійсними. Синхронізація пише подію `department_changed` (було/стало — id підрозділів), а коли координатор не має `case.write` у підрозділі картки — ставить `coordinator_out_of_scope_since` і подію `coordinator_out_of_scope`. Користувачі з `veterans.case.assign` у підрозділі картки бачать вид вхідних `veterans.coordinator-out-of-scope` («передайте супровід»). Передача знімає позначку, наступна синхронізація теж (якщо права повернулись). Права координатора рахуються одним пакетним запитом на сторінку джоби. Версію картки джоба не змінює. Відкрите питання — Q-134 |
+| 4 | Пошук брав 50 з Org і фільтрував область після, N+1 запитів | Новий контракт Org `IEmployeeDirectory.SearchInDepartments(query, departmentIds?, today, limit)`: фільтр за основним чинним призначенням (як `GetPlacements`) і ліміт в одному SQL, назви підрозділів і посад — двома пакетними запитами. `Search` для інших модулів не змінено |
+| 5 | `PUT /cases/{id}`: `nextMeetingOn = null` стирав дату | Часткове тіло: відсутнє чи `null` поле — без змін. Дату стирає лише `clearMeeting: true` (разом з `nextMeetingOn` — 422) |
+| 6 | Сповіщення про передачу: дедуплікація за поточною версією картки, одержувач міг уже не бути координатором | Подія `veterans.case-handed-over` несе `Version` (версія картки після передачі); ключ `veterans:{caseId}:handover:{Version}`. Обробник надсилає лише якщо `ToUserId` і досі координатор (`VeteranNotice.CoordinatorUserId`) |
+| 7 | Обробники Notifications перевіряли лише тогли | `IVeteranNoticeDirectory.IsSupportApproved` (юридичний замок `Veterans:PersonalSupport:Approval`): без нього сповіщення не надсилаються |
+| 8 | Навантаження координаторів рахувалось по всіх картках | `activeCases` у `listVeteranCoordinators` — лише картки в області `case.write` викликача |
+| 9 | Повторний прийом мовчки знімав `employment_ended_on`; так само `reopen` | Синхронізація пише подію `employment_resumed`. `reopen` позначку більше не знімає (її знімає лише синхронізація з подією). Строк зберігання відкритих карток звільнених — у Q-129 (без коду: TDD не задає ліміту) |
+| 10 | Тести | Ретенція (порядок FK, кроки нагадувань, межа строку, стирання повідомлень), IDOR через чужі id запитів, fail-closed для списку, створення, нотаток (і з ключем), передачі, закриття й усіх дій над запитом, справжня перевірка «джоба між читанням і записом не дає 409» (синхронізація пише рядок картки), тіла листів і повідомлень без вільного тексту й ПІБ, передача власної картки без `case.assign` (Q-132), пошук без чужих імен і з рядком журналу, той самий ключ іншого користувача, часткове оновлення |
+
+Ретенція також публікує `veterans.case-purged`: Notifications видаляє листи й повідомлення з ключами `veterans:{caseId}:…` і `veterans:{requestId}:…`.
+
+**Залишковий ризик.** Платформний повтор `createVeteranCase` (той самий користувач, той самий ключ, до 24 годин) віддає збережений знімок картки без нового
+рядка `view`: id картки до обробника невідомий. Знімок містить лише коди й дати (запитів у новій картці немає), а рядок `view` записано під час створення.
+
+### Зміни API для фронтенду
+
+- `searchVeteranPeople`: потрібен ще й `veterans.case.reveal` (403 без нього; ролі `veteran_coordinator` і `veteran_lead` його мають). Нові відповіді 403 і
+  503 `access_log_unavailable`. `hasActiveCase = false` може означати «є картка, якої ви не бачите»: тоді `createVeteranCase` дасть 409 `veteran_case_exists`
+  без `existingCaseId` (Q-135).
+- `createVeteranCase`: нова відповідь 503 `access_log_unavailable`; `existingCaseId` у 409 є лише для картки, яку користувач бачить.
+- `updateVeteranCase` (`VeteranCaseUpdateRequest`): нове поле `clearMeeting` (boolean, необов'язкове). `nextMeetingOn: null` або відсутнє більше **не**
+  стирає дату. Щоб стерти — `clearMeeting: true` без `nextMeetingOn`.
+- Картки, які веде користувач, доступні йому й поза областю (після переведення людини в інший підрозділ): `view=mine`, картка, ПІБ, історія, дії.
+- Вхідні: новий вид `veterans.coordinator-out-of-scope` (ключ `veterans.coordinator-out-of-scope:{caseId}`, посилання `/veterans/cases/{id}`) для керівника
+  супроводу.
+- Історія: нові `kind` — `employment_resumed`, `department_changed` (`changes`: `department` було/стало — id підрозділів), `coordinator_out_of_scope`.
+- `listVeteranCoordinators`: `activeCases` рахується лише в області поточного користувача.
+- Ключ `Idempotency-Key` для нотаток і запитів діє в межах користувача (той самий ключ колеги створює окремий запис).
 
 ## Ризики й відкриті питання
 
@@ -782,7 +822,9 @@ Testing, інакше хост не стартує). Без `veterans.support` �
 8. **Q-130.** Чи потрібне самообслуговування ветерана (свої запити, подання, відписка від розсилки).
 9. **Q-131.** Facebook: чи прийнятно ручне додавання дописів зі сторінок, які агент не може прочитати.
 10. **Q-132, Q-133** (нові з PR 1): передача власної картки координатором; повторне відкриття завершеного запиту.
-11. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
+11. **Q-134, Q-135** (нові з рев'ю PR 1): доступ координатора до власної картки поза його областю; що показувати в пошуку для активної картки, якої
+    користувач не бачить.
+12. Пов'язані: Q-13, Q-14 (Telegram і працівники без пошти), Q-52 (ветерани без облікового запису), Q-59 (що бачить
     керівник), Q-06 (висновок юриста щодо військового обліку).
 
 **Технічні ризики.**

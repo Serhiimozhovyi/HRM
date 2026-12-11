@@ -1,5 +1,4 @@
 using Hrm.Modules.Access.Contracts;
-using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Modules.Veterans.Domain;
 using Hrm.Modules.Veterans.Infrastructure;
@@ -13,21 +12,20 @@ namespace Hrm.Modules.Veterans.Application;
 /// доступу картки. <c>Version</c> запиту росте лише з дією користувача; версія картки від дій над запитами не залежить.
 /// </summary>
 internal sealed class VeteranRequestService(
-    VeteransDbContext db, VeteransAccess access, VeteranViews views, VeteranHistory history, VeteranCrypto crypto, IAccessLog accessLog, IAccessDirectory users, TimeProvider time)
+    VeteransDbContext db, VeteransAccess access, VeteranViews views, VeteranHistory history, VeteranCrypto crypto, VeteranAccessJournal journal, IAccessDirectory users,
+    TimeProvider time)
 {
-    private const string EntityType = "veteran_case";
-
     private async Task<VeteranCase> FindCase(Guid caseId, CancellationToken ct)
     {
         var scope = await access.Write(ct);
-        return await db.Cases.InScope(scope).FirstOrDefaultAsync(c => c.Id == caseId, ct) ?? throw VeteransAccess.CaseNotFound();
+        return await db.Cases.InScope(scope, access.Me).FirstOrDefaultAsync(c => c.Id == caseId, ct) ?? throw VeteransAccess.CaseNotFound();
     }
 
     private async Task<(SupportRequest Request, VeteranCase Case)> FindRequest(Guid requestId, CancellationToken ct)
     {
         var scope = await access.Write(ct);
         var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == requestId, ct) ?? throw VeteransAccess.RequestNotFound();
-        var c = await db.Cases.InScope(scope).FirstOrDefaultAsync(x => x.Id == r.CaseId, ct) ?? throw VeteransAccess.RequestNotFound();
+        var c = await db.Cases.InScope(scope, access.Me).FirstOrDefaultAsync(x => x.Id == r.CaseId, ct) ?? throw VeteransAccess.RequestNotFound();
         return (r, c);
     }
 
@@ -61,7 +59,8 @@ internal sealed class VeteranRequestService(
     public async Task<(VeteranRequestDto Request, bool Created)> Create(Guid caseId, VeteranRequestCreateRequest body, string? key, CancellationToken ct)
     {
         var c = await FindCase(caseId, ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
+        key = VeteranKeys.Of(access.Me, key);
         if (key is not null && await db.Requests.FirstOrDefaultAsync(r => r.CaseId == caseId && r.CreatedWithKey == key, ct) is { } existing) return (await Dto(existing, ct), false);
         c.EnsureOpen();
         var topic = VeteranRules.OneOf(body.Topic, RequestTopics.All, "Тема");
@@ -101,7 +100,7 @@ internal sealed class VeteranRequestService(
     public async Task<VeteranRequestDto> Update(Guid id, VeteranRequestUpdateRequest body, CancellationToken ct)
     {
         var (r, c) = await FindRequest(id, ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         r.EnsureVersion(body.Version);
         r.EnsureOpen();
         var topic = body.Topic is null ? r.Topic : VeteranRules.OneOf(body.Topic, RequestTopics.All, "Тема");
@@ -121,7 +120,7 @@ internal sealed class VeteranRequestService(
     public async Task<VeteranRequestDto> SetNextAction(Guid id, VeteranNextActionRequest body, CancellationToken ct)
     {
         var (r, c) = await FindRequest(id, ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         r.EnsureVersion(body.Version);
         r.EnsureOpen();
         var me = access.Me;
@@ -150,7 +149,7 @@ internal sealed class VeteranRequestService(
     public async Task<VeteranRequestDto> ChangeStatus(Guid id, VeteranRequestStatusRequest body, CancellationToken ct)
     {
         var (r, c) = await FindRequest(id, ct);
-        await accessLog.Record(EntityType, c.Id, AccessActions.View, ct);
+        await journal.View(c.Id, ct);
         r.EnsureVersion(body.Version);
         r.EnsureOpen();
         var to = VeteranRules.OneOf(body.Status, RequestStatuses.All, "Статус");

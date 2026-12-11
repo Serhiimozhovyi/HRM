@@ -55,6 +55,7 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
         public required ApiClient Coordinator2 { get; init; }
         public required TestUser LeadUser { get; init; }
         public required ApiClient Lead { get; init; }
+        public required TestUser ForeignUser { get; init; }
         public required ApiClient Foreign { get; init; }
         public required ApiClient HrAdmin { get; init; }
         public required ApiClient Hrbp { get; init; }
@@ -77,13 +78,14 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
         var coordinator = await fx.CreateUser("veteran_coordinator", ScopeKind.Subtree, dept.Id);
         var coordinator2 = await fx.CreateUser("veteran_coordinator", ScopeKind.Subtree, dept.Id);
         var lead = await fx.CreateUser("veteran_lead", ScopeKind.All, null);
+        var foreign = await fx.CreateUser("veteran_coordinator", ScopeKind.Subtree, other.Id);
         return new World
         {
             Org = org, Dept = dept, Other = other, Unit = unit, OtherUnit = otherUnit, Tag = tag,
             CoordinatorUser = coordinator, Coordinator = fx.ClientFor(coordinator),
             Coordinator2User = coordinator2, Coordinator2 = fx.ClientFor(coordinator2),
             LeadUser = lead, Lead = fx.ClientFor(lead),
-            Foreign = fx.ClientFor(await fx.CreateUser("veteran_coordinator", ScopeKind.Subtree, other.Id)),
+            ForeignUser = foreign, Foreign = fx.ClientFor(foreign),
             HrAdmin = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null)),
             Hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, dept.Id)),
             Manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, dept.Id)),
@@ -278,16 +280,19 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_card_without_a_department_is_visible_only_to_the_all_scope_user()
+    public async Task A_card_without_a_department_is_visible_only_to_the_all_scope_user_and_its_own_coordinator()
     {
         await using var w = await NewWorld();
         var s = await NewStaff(w);
         var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
         await fx.Exec($"update veterans.veteran_case set department_id = null where id = '{id}'");
 
-        (await w.Coordinator.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await w.Coordinator2.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await w.Coordinator2.GetJson($"{Api}/cases?view=all"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(id);
         (await w.Lead.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await w.Coordinator.GetJson($"{Api}/cases?view=all"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(id);
+        // Власну картку координатор веде й без підрозділу в області (посилання нагадувань і передачі лишаються дійсними).
+        (await w.Coordinator.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await w.Coordinator.GetJson($"{Api}/cases?view=mine"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldContain(id);
     }
 
     [Fact]
@@ -393,10 +398,16 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
         var notices = await fx.Sql<string>(
             "select coalesce((select string_agg(title, ' ') from notify.inbox_item where dedupe_key like 'veterans:%'), '') || ' ' || " +
             "coalesce((select string_agg(subject || ' ' || to_email, ' ') from notify.email_outbox where dedupe_key like 'veterans:%'), '')");
-        foreach (var secret in new[] { title, action, note, s.LastName, "Вигадана" })
+        var bodies = await fx.Sql<string>(
+            $"select coalesce((select string_agg(body, ' ') from notify.inbox_item where dedupe_key like 'veterans:{requestId}:%' or dedupe_key like 'veterans:{id}:%'), '') || ' ' || " +
+            $"coalesce((select string_agg(body, ' ') from notify.email_outbox where dedupe_key like 'veterans:{requestId}:%' or dedupe_key like 'veterans:{id}:%'), '')");
+        bodies.ShouldContain(VeteranCaseCode.Format(await fx.Sql<long>($"select code from veterans.veteran_case where id = '{id}'")), Case.Sensitive, "тіло листа й повідомлення відрендерено з кодом");
+        (await Count($"notify.email_outbox where dedupe_key like 'veterans:{requestId}:%' and body <> ''")).ShouldBeGreaterThan(0);
+        foreach (var secret in new[] { title, action, note, s.LastName, "Вигадана", email })
         {
             outbox.ShouldNotContain(secret);
             notices.ShouldNotContain(secret);
+            bodies.ShouldNotContain(secret);
         }
     }
 
@@ -454,10 +465,14 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
         (await Count($"notify.inbox_item where user_id = '{w.CoordinatorUser.Id}' and dedupe_key = 'veterans:{requestId}:due:{Today():yyyyMMdd}'")).ShouldBe(1);
         (await Count($"veterans.case_event where case_id = '{id}'")).ShouldBeGreaterThan(0);
 
-        var version = (await w.Coordinator.GetJson($"{Api}/cases/{id}"))["version"]!.GetValue<int>();
-        version.ShouldBe(1, "джоба не піднімає версію картки");
-        (await Send(w.Coordinator, HttpMethod.Put, $"{Api}/cases/{id}", new { version, stage = "active" })).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await Count($"notify.inbox_item where dedupe_key like 'veterans:{id}:meeting:%'")).ShouldBe(1);
+
+        // Версія, прочитана до запуску джоби, що справді пише рядок картки (звірка з Org змінює підрозділ), лишається чинною: 409 немає.
+        var version = (await w.Coordinator.GetJson($"{Api}/cases/{id}"))["version"]!.GetValue<int>();
+        await fx.Exec($"update org.employment set staffing_unit_id = '{w.OtherUnit.Id}' where id = '{s.Employment.Id}'");
+        await using (var factory = AtTime(KyivAt(Today(), 5, 30))) (await Run(factory, j => j.RunSync())).ShouldBeGreaterThanOrEqualTo(1);
+        (await fx.Sql<string>($"select department_id::text from veterans.veteran_case where id = '{id}'")).ShouldBe(w.Other.Id.ToString());
+        (await Send(w.Coordinator, HttpMethod.Put, $"{Api}/cases/{id}", new { version, stage = "active" })).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -508,6 +523,339 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
         (await Count($"notify.inbox_item where user_id = '{w.CoordinatorUser.Id}' and dedupe_key like 'veterans:{id}:handover:%'")).ShouldBe(0);
         (await fx.Sql<string>($"select title from notify.inbox_item where user_id = '{w.Coordinator2User.Id}' and dedupe_key like 'veterans:{id}:handover:%'")).ShouldNotContain(s.LastName);
         requestId.ShouldNotBe(Guid.Empty);
+    }
+
+    [Fact]
+    public async Task A_coordinator_hands_over_an_own_card_without_assign_and_the_notice_goes_only_to_the_current_coordinator_once_per_version()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
+
+        // Q-132 (як реалізовано): свою картку координатор передає без veterans.case.assign.
+        var first = await w.Coordinator.Post($"{Api}/cases/{id}/handover", new { toUserId = w.Coordinator2User.Id, version = 1 });
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        (await w.Coordinator.Read<JsonNode>(first))["version"]!.GetValue<int>().ShouldBe(2);
+        // Тепер чужа для першого координатора: без assign — 403.
+        (await w.Coordinator.Post($"{Api}/cases/{id}/handover", new { toUserId = w.CoordinatorUser.Id, version = 2 })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // Новий координатор повертає її до доставки першої події.
+        (await w.Coordinator2.Post($"{Api}/cases/{id}/handover", new { toUserId = w.CoordinatorUser.Id, version = 2 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Count($"platform.outbox_message where type = 'veterans.case-handed-over' and payload->>'CaseId' = '{id}'")).ShouldBe(2);
+
+        await Deliver();
+        (await Count($"notify.inbox_item where user_id = '{w.Coordinator2User.Id}' and dedupe_key like 'veterans:{id}:handover:%'")).ShouldBe(0, "одержувач уже не координатор");
+        (await Count($"notify.inbox_item where user_id = '{w.CoordinatorUser.Id}' and dedupe_key = 'veterans:{id}:handover:3'")).ShouldBe(1);
+        // Повтор події (та сама версія) нічого не дублює.
+        await fx.Exec($"update platform.outbox_message set status = 'pending', next_attempt_at = now() where type = 'veterans.case-handed-over' and payload->>'CaseId' = '{id}'");
+        await fx.Exec($"delete from platform.inbox_message where message_id in (select id from platform.outbox_message where type = 'veterans.case-handed-over' and payload->>'CaseId' = '{id}')");
+        await Deliver();
+        (await Count($"notify.inbox_item where dedupe_key like 'veterans:{id}:handover:%'")).ShouldBe(1);
+    }
+
+    // ---- Зміни після рев'ю PR 1 ----
+
+    [Fact]
+    public async Task People_search_returns_only_in_scope_names_logs_ids_and_count_before_answering_and_fails_closed()
+    {
+        await using var w = await NewWorld();
+        var prefix = $"Пошуковий{w.Tag}";
+        var inside = await w.Org.Person($"{prefix}Свій", "Тест");
+        await w.Org.Employ(inside, w.Unit, Today().AddDays(-100));
+        var outside = await w.Org.Person($"{prefix}Чужий", "Тест");
+        await w.Org.Employ(outside, w.OtherUnit, Today().AddDays(-100));
+        var withCase = await w.Org.Person($"{prefix}Зкарткою", "Тест");
+        await w.Org.Employ(withCase, w.Unit, Today().AddDays(-100));
+        var caseId = (await CreateCase(w.Coordinator, withCase.Id))["id"]!.GetValue<Guid>();
+
+        var response = await w.Coordinator.Post($"{Api}/people/search", new { q = prefix });
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+        var items = JsonNode.Parse(text)!.AsArray();
+        items.Select(i => i!["personId"]!.GetValue<Guid>()).Order().ShouldBe(new[] { inside.Id, withCase.Id }.Order());
+        text.ShouldNotContain($"{prefix}Чужий");
+        items.Single(i => i!["personId"]!.GetValue<Guid>() == withCase.Id)!["hasActiveCase"]!.GetValue<bool>().ShouldBeTrue();
+        items.Single(i => i!["personId"]!.GetValue<Guid>() == inside.Id)!["hasActiveCase"]!.GetValue<bool>().ShouldBeFalse();
+
+        string Log(Guid person) => $"audit.access_log where entity_type = 'veteran_person_search' and action = 'list' and entity_id = '{person}'";
+        (await Count(Log(inside.Id))).ShouldBe(1);
+        (await Count(Log(withCase.Id))).ShouldBe(1);
+        (await Count(Log(outside.Id))).ShouldBe(0);
+        (await fx.Sql<string>($"select details from {Log(inside.Id)} limit 1")).ShouldBe("count=2", "у журналі лише кількість, без рядка пошуку");
+
+        // Координатор іншої області бачить лише свою особу; про картку з області A не дізнається.
+        var foreign = JsonNode.Parse(await (await w.Foreign.Post($"{Api}/people/search", new { q = prefix })).Content.ReadAsStringAsync())!.AsArray();
+        foreign.Select(i => i!["personId"]!.GetValue<Guid>()).ShouldBe(new[] { outside.Id });
+
+        // 409 з existingCaseId лише тому, хто бачить картку; рядок view пишеться до відповіді.
+        var exists = await w.Coordinator2.Post($"{Api}/cases", CaseBody(withCase.Id));
+        exists.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        JsonNode.Parse(await exists.Content.ReadAsStringAsync())!["existingCaseId"]!.GetValue<Guid>().ShouldBe(caseId);
+        // Координатор іншої області отримує 404 особи (поза областю), без id картки.
+        (await w.Foreign.Post($"{Api}/cases", CaseBody(withCase.Id))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Count($"audit.access_log where entity_type = 'veteran_case' and entity_id = '{caseId}' and action = 'view' and user_id = '{w.Coordinator2User.Id}'")).ShouldBe(1);
+
+        await fx.Exec("revoke insert on audit.access_log from hrm_app");
+        try
+        {
+            var failed = await w.Coordinator.Post($"{Api}/people/search", new { q = prefix });
+            var failedText = await failed.Content.ReadAsStringAsync();
+            failed.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, failedText);
+            failedText.ShouldNotContain(prefix);
+        }
+        finally { await fx.Exec("grant select, insert on audit.access_log to hrm_app"); }
+    }
+
+    [Fact]
+    public async Task Every_mutation_and_the_list_fail_closed_without_the_access_log_and_change_nothing()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var fresh = await NewStaff(w);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
+        var requestId = (await CreateRequest(w.Coordinator, id, "Вигадана тема", "Вигадана дія", w.CoordinatorUser.Id, null, Today().AddDays(3)))["id"]!.GetValue<Guid>();
+        var events = await Count($"veterans.case_event where case_id = '{id}'");
+
+        await fx.Exec("revoke insert on audit.access_log from hrm_app");
+        try
+        {
+            var responses = new Dictionary<string, HttpResponseMessage>
+            {
+                ["list"] = await w.Coordinator.Get($"{Api}/cases?view=all"),
+                ["create"] = await w.Coordinator.Post($"{Api}/cases", CaseBody(fresh.Person.Id)),
+                ["note"] = await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Вигадана нотатка" }),
+                ["noteWithKey"] = await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Вигадана нотатка" }, $"f{Guid.NewGuid():N}"),
+                ["handover"] = await w.Coordinator.Post($"{Api}/cases/{id}/handover", new { toUserId = w.Coordinator2User.Id, version = 1 }),
+                ["close"] = await w.Coordinator.Post($"{Api}/cases/{id}/close", new { version = 1, reason = "other" }),
+                ["requestCreate"] = await w.Coordinator.Post($"{Api}/cases/{id}/requests", new { topic = "other", title = "Вигадана" }),
+                ["requestUpdate"] = await Send(w.Coordinator, HttpMethod.Put, $"{Api}/requests/{requestId}", new { version = 1, title = "Інша вигадана" }),
+                ["nextAction"] = await Send(w.Coordinator, HttpMethod.Put, $"{Api}/requests/{requestId}/next-action", new { version = 1, text = "" }),
+                ["status"] = await w.Coordinator.Post($"{Api}/requests/{requestId}/status", new { version = 1, status = "in_progress" })
+            };
+            foreach (var (name, response) in responses)
+            {
+                var text = await response.Content.ReadAsStringAsync();
+                response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, $"{name}: {text}");
+                JsonNode.Parse(text)!["code"]!.GetValue<string>().ShouldBe("access_log_unavailable", name);
+                text.ShouldNotContain("Вигадана", Case.Sensitive, name);
+            }
+        }
+        finally { await fx.Exec("grant select, insert on audit.access_log to hrm_app"); }
+
+        (await Count($"veterans.veteran_case where person_id = '{fresh.Person.Id}'")).ShouldBe(0);
+        (await Count($"veterans.case_event where case_id = '{id}'")).ShouldBe(events);
+        (await Count($"veterans.support_request where case_id = '{id}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select version from veterans.veteran_case where id = '{id}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select version from veterans.support_request where id = '{requestId}'")).ShouldBe(1);
+        (await fx.Sql<string>($"select coordinator_user_id::text from veterans.veteran_case where id = '{id}'")).ShouldBe(w.CoordinatorUser.Id.ToString());
+    }
+
+    [Fact]
+    public async Task Foreign_request_ids_are_the_same_404_as_random_ones_for_every_request_action()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
+        var requestId = (await CreateRequest(w.Coordinator, id, "Вигадана тема", "Вигадана дія", w.CoordinatorUser.Id, null, Today().AddDays(3)))["id"]!.GetValue<Guid>();
+
+        foreach (var target in new[] { requestId, Guid.NewGuid() })
+        {
+            var responses = new[]
+            {
+                await Send(w.Foreign, HttpMethod.Put, $"{Api}/requests/{target}", new { version = 1, title = "Чужа" }),
+                await Send(w.Foreign, HttpMethod.Put, $"{Api}/requests/{target}/next-action", new { version = 1, text = "" }),
+                await w.Foreign.Post($"{Api}/requests/{target}/status", new { version = 1, status = "cancelled" })
+            };
+            foreach (var response in responses)
+            {
+                var text = await response.Content.ReadAsStringAsync();
+                response.StatusCode.ShouldBe(HttpStatusCode.NotFound, text);
+                JsonNode.Parse(text)!["code"]!.GetValue<string>().ShouldBe("veteran_request_not_found");
+                text.ShouldNotContain("Вигадана");
+            }
+        }
+        // Нотатка з requestId чужої картки: 404 запиту, нотатка не пишеться.
+        var other = await NewStaff(w);
+        var otherCase = (await CreateCase(w.Coordinator, other.Person.Id))["id"]!.GetValue<Guid>();
+        var cross = await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{otherCase}/notes", new { text = "Вигадана", requestId });
+        cross.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await fx.Sql<string>($"select status from veterans.support_request where id = '{requestId}'")).ShouldBe("new");
+    }
+
+    [Fact]
+    public async Task The_same_idempotency_key_of_another_user_never_replays_a_foreign_note_and_a_replay_is_logged_first()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
+        var key = $"same{Guid.NewGuid():N}";
+
+        var mine = await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Нотатка першого" }, key);
+        mine.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var theirs = await Send(w.Coordinator2, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Нотатка другого" }, key);
+        var theirsText = await theirs.Content.ReadAsStringAsync();
+        theirs.StatusCode.ShouldBe(HttpStatusCode.Created, theirsText);
+        theirsText.ShouldNotContain("Нотатка першого");
+        (await Count($"veterans.case_event where case_id = '{id}' and kind = 'note'")).ShouldBe(2);
+        (await fx.Sql<string>($"select string_agg(created_with_key, ',') from veterans.case_event where case_id = '{id}' and kind = 'note'")).ShouldNotContain(key, Case.Sensitive, "сирий ключ у БД не зберігається");
+
+        // Те саме для запиту.
+        var requestKey = $"req{Guid.NewGuid():N}";
+        (await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{id}/requests", new { topic = "other", title = "Запит першого" }, requestKey)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        var second = await Send(w.Coordinator2, HttpMethod.Post, $"{Api}/cases/{id}/requests", new { topic = "other", title = "Запит другого" }, requestKey);
+        second.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await second.Content.ReadAsStringAsync()).ShouldNotContain("Запит першого");
+
+        // Платформний повтор того самого користувача теж іде після рядка view; збій журналу — 503 і без тексту нотатки.
+        var views = await Count($"audit.access_log where entity_type = 'veteran_case' and entity_id = '{id}' and action = 'view' and user_id = '{w.CoordinatorUser.Id}'");
+        var replay = await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Нотатка першого" }, key);
+        replay.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await Count($"audit.access_log where entity_type = 'veteran_case' and entity_id = '{id}' and action = 'view' and user_id = '{w.CoordinatorUser.Id}'")).ShouldBe(views + 1);
+        await fx.Exec("revoke insert on audit.access_log from hrm_app");
+        try
+        {
+            var failed = await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Нотатка першого" }, key);
+            failed.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+            (await failed.Content.ReadAsStringAsync()).ShouldNotContain("Нотатка першого");
+        }
+        finally { await fx.Exec("grant select, insert on audit.access_log to hrm_app"); }
+        // Чужа картка з ключем: 404 до платформного сховища.
+        (await Send(w.Foreign, HttpMethod.Post, $"{Api}/cases/{id}/notes", new { text = "Нотатка першого" }, key)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_partial_update_keeps_the_meeting_and_only_clear_meeting_erases_it()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var meeting = Today().AddDays(5);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id, meeting: meeting))["id"]!.GetValue<Guid>();
+
+        var partial = await Send(w.Coordinator, HttpMethod.Put, $"{Api}/cases/{id}", new { version = 1, stage = "active" });
+        partial.StatusCode.ShouldBe(HttpStatusCode.OK, await partial.Content.ReadAsStringAsync());
+        (await w.Coordinator.Read<JsonNode>(partial))["nextMeetingOn"]!.GetValue<string>().ShouldBe(meeting.ToString("yyyy-MM-dd"));
+
+        var both = await Send(w.Coordinator, HttpMethod.Put, $"{Api}/cases/{id}", new { version = 2, clearMeeting = true, nextMeetingOn = meeting.AddDays(1) });
+        both.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+
+        var cleared = await Send(w.Coordinator, HttpMethod.Put, $"{Api}/cases/{id}", new { version = 2, clearMeeting = true });
+        cleared.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await w.Coordinator.Read<JsonNode>(cleared))["nextMeetingOn"].ShouldBeNull();
+        (await Count($"veterans.case_event where case_id = '{id}' and kind = 'meeting_set'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_sync_that_moves_a_card_out_of_the_coordinator_scope_keeps_it_reachable_writes_history_and_flags_the_lead()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
+        (await CreateRequest(w.Coordinator, id, "Вигадана тема", "Вигадана дія", w.CoordinatorUser.Id, null, Today())).ShouldNotBeNull();
+        await fx.Exec($"update org.employment set staffing_unit_id = '{w.OtherUnit.Id}' where id = '{s.Employment.Id}'");
+
+        await using (var factory = AtTime(KyivAt(Today(), 5, 30)))
+        {
+            (await Run(factory, j => j.RunSync())).ShouldBeGreaterThanOrEqualTo(1);
+            (await Run(factory, j => j.RunSync())).ShouldBe(0);
+        }
+        (await Count($"veterans.case_event where case_id = '{id}' and kind = 'department_changed'")).ShouldBe(1);
+        (await Count($"veterans.case_event where case_id = '{id}' and kind = 'coordinator_out_of_scope'")).ShouldBe(1);
+
+        // Координатор і далі бачить і веде свою картку; колега з тієї самої області — ні; координатор нової області — так.
+        var card = await w.Coordinator.GetJson($"{Api}/cases/{id}");
+        card["version"]!.GetValue<int>().ShouldBe(1);
+        (await w.Coordinator.Post($"{Api}/cases/{id}/notes", new { text = "Вигадана" })).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await w.Coordinator2.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await w.Foreign.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await InboxKeys(w.Coordinator)).ShouldContain(k => k.StartsWith("veterans.next-action:", StringComparison.Ordinal));
+        (await InboxKeys(w.Lead)).ShouldContain($"veterans.coordinator-out-of-scope:{id}");
+        (await InboxKeys(w.Coordinator)).ShouldNotContain($"veterans.coordinator-out-of-scope:{id}");
+
+        // Новий координатор області — лише в області картки; передача знімає позначку.
+        (await w.Lead.Post($"{Api}/cases/{id}/handover", new { toUserId = w.Coordinator2User.Id, version = 1 })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await w.Lead.Post($"{Api}/cases/{id}/handover", new { toUserId = w.ForeignUser.Id, version = 1 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await InboxKeys(w.Lead)).ShouldNotContain($"veterans.coordinator-out-of-scope:{id}");
+        (await w.Coordinator.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Rehire_clears_the_end_of_employment_with_a_history_event()
+    {
+        await using var w = await NewWorld();
+        var s = await NewStaff(w);
+        var id = (await CreateCase(w.Coordinator, s.Person.Id))["id"]!.GetValue<Guid>();
+        await fx.Exec($"update org.employment set end_date = '{Today().AddDays(-10):yyyy-MM-dd}' where id = '{s.Employment.Id}'");
+        await using var factory = AtTime(KyivAt(Today(), 5, 30));
+        await Run(factory, j => j.RunSync());
+        (await w.Coordinator.GetJson($"{Api}/cases/{id}"))["employmentEnded"]!.GetValue<bool>().ShouldBeTrue();
+
+        await w.Org.Employ(s.Person, w.Unit, Today().AddDays(-1));
+        (await Run(factory, j => j.RunSync())).ShouldBeGreaterThanOrEqualTo(1);
+        var card = await w.Coordinator.GetJson($"{Api}/cases/{id}");
+        card["employmentEnded"]!.GetValue<bool>().ShouldBeFalse();
+        card["version"]!.GetValue<int>().ShouldBe(1);
+        var history = await w.Coordinator.GetJson($"{Api}/cases/{id}/history");
+        history["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()).ShouldContain("employment_resumed");
+    }
+
+    [Fact]
+    public async Task Coordinator_workload_counts_only_cards_in_the_caller_scope()
+    {
+        await using var w = await NewWorld();
+        var mine = await NewStaff(w);
+        var theirs = await NewStaff(w, w.OtherUnit);
+        var mineId = (await CreateCase(w.Coordinator, mine.Person.Id))["id"]!.GetValue<Guid>();
+        // Картка іншої області, яку веде той самий координатор (призначив керівник з областю «все»).
+        (await Send(w.Lead, HttpMethod.Post, $"{Api}/cases", new
+        {
+            personId = theirs.Person.Id, consentGivenOn = Today().AddDays(-1), category = "veteran", preferredContact = "phone", coordinatorUserId = w.ForeignUser.Id
+        })).StatusCode.ShouldBe(HttpStatusCode.Created);
+        await fx.Exec($"update veterans.veteran_case set coordinator_user_id = '{w.CoordinatorUser.Id}' where person_id = '{theirs.Person.Id}'");
+
+        var list = (await w.Coordinator.GetJson($"{Api}/coordinators")).AsArray();
+        list.Single(c => c!["userId"]!.GetValue<Guid>() == w.CoordinatorUser.Id)!["activeCases"]!.GetValue<int>().ShouldBe(1);
+        var all = (await w.Lead.GetJson($"{Api}/coordinators?caseId={mineId}")).AsArray();
+        all.Single(c => c!["userId"]!.GetValue<Guid>() == w.CoordinatorUser.Id)!["activeCases"]!.GetValue<int>().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Retention_purges_old_closed_cards_with_requests_history_steps_and_notifications_and_keeps_newer_ones()
+    {
+        await using var w = await NewWorld();
+        var old = await NewStaff(w);
+        var recent = await NewStaff(w);
+        var oldId = (await CreateCase(w.Coordinator, old.Person.Id))["id"]!.GetValue<Guid>();
+        var recentId = (await CreateCase(w.Coordinator, recent.Person.Id))["id"]!.GetValue<Guid>();
+        var requestId = (await CreateRequest(w.Coordinator, oldId, "Вигадана тема", "Вигадана дія", w.CoordinatorUser.Id, null, Today()))["id"]!.GetValue<Guid>();
+        (await Send(w.Coordinator, HttpMethod.Post, $"{Api}/cases/{oldId}/notes", new { text = "Вигадана" })).StatusCode.ShouldBe(HttpStatusCode.Created);
+        await Reminders(KyivAt(Today(), 8, 0));
+        await Deliver();
+        (await Count($"veterans.reminder_step where subject_key = 'request:{requestId}'")).ShouldBe(1);
+        (await Count($"notify.inbox_item where dedupe_key like 'veterans:{requestId}:%'")).ShouldBe(1);
+        (await Count($"notify.email_outbox where dedupe_key like 'veterans:{requestId}:%'")).ShouldBe(1);
+
+        (await w.Coordinator.Post($"{Api}/requests/{requestId}/status", new { version = 1, status = "cancelled" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        foreach (var id in new[] { oldId, recentId })
+            (await w.Coordinator.Post($"{Api}/cases/{id}/close", new { version = 1, reason = "goals_met" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var days = await fx.Sql<int>("select coalesce((select value::int from settings.setting where key = 'veterans.case-retention-days'), 1095)");
+        await fx.Exec($"update veterans.veteran_case set closed_on = '{Today().AddDays(-days - 1):yyyy-MM-dd}' where id = '{oldId}'");
+        await fx.Exec($"update veterans.veteran_case set closed_on = '{Today().AddDays(-days):yyyy-MM-dd}' where id = '{recentId}'");
+
+        await using (var factory = AtTime(KyivAt(Today(), 3, 45)))
+        {
+            (await Run(factory, j => j.RunRetention())).ShouldBeGreaterThanOrEqualTo(1);
+            (await Run(factory, j => j.RunRetention())).ShouldBe(0);
+        }
+        (await Count($"veterans.veteran_case where id = '{oldId}'")).ShouldBe(0);
+        (await Count($"veterans.support_request where case_id = '{oldId}'")).ShouldBe(0);
+        (await Count($"veterans.case_event where case_id = '{oldId}'")).ShouldBe(0);
+        (await Count($"veterans.reminder_step where subject_key in ('request:{requestId}', 'meeting:{oldId}')")).ShouldBe(0);
+        (await Count($"veterans.veteran_case where id = '{recentId}'")).ShouldBe(1, "межа строку: картка рівно N днів тому лишається");
+        (await Count($"veterans.case_event where case_id = '{recentId}'")).ShouldBeGreaterThan(0);
+        (await Count($"audit.access_log where entity_type = 'veteran_case' and entity_id = '{oldId}'")).ShouldBeGreaterThan(0, "журнал доступу лише на вставку й лишається");
+
+        await Deliver();
+        (await Count($"notify.inbox_item where dedupe_key like 'veterans:{requestId}:%' or dedupe_key like 'veterans:{oldId}:%'")).ShouldBe(0);
+        (await Count($"notify.email_outbox where dedupe_key like 'veterans:{requestId}:%' or dedupe_key like 'veterans:{oldId}:%'")).ShouldBe(0);
     }
 
     // ---- Тогли й юридичний замок ----

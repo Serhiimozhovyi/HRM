@@ -55,6 +55,7 @@ public sealed class VeteransModule : ModuleBase
         services.AddScoped<VeteranCrypto>();
         services.AddScoped<VeteransAccess>();
         services.AddScoped<VeteranCursor>();
+        services.AddScoped<VeteranAccessJournal>();
         services.AddScoped<VeteranViews>();
         services.AddScoped<VeteranHistory>();
         services.AddScoped<VeteranCaseService>();

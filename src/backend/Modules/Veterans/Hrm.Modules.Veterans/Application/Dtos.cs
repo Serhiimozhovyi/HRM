@@ -18,6 +18,7 @@ public sealed record VeteranPeopleSearchRequest([property: Sensitive] string? Q)
     private bool PrintMembers(StringBuilder builder) => false;
 }
 
+/// <summary>Особа для нової картки. <c>HasActiveCase</c> = true лише для активної картки, яку користувач бачить з <c>case.reveal</c> (або веде); інакше false.</summary>
 public sealed record VeteranPersonOptionDto(Guid PersonId, string FullName, string? DepartmentName, string? PositionName, bool HasActiveCase);
 
 public sealed record VeteranUserRefDto(Guid UserId, string Name);
@@ -58,10 +59,13 @@ public sealed record VeteranCaseCreateRequest(
     private bool PrintMembers(StringBuilder builder) => false;
 }
 
-/// <summary>Зміна картки (PUT): <c>NextMeetingOn = null</c> стирає дату; <c>DeliveryEmail</c>: null — не змінювати, порожній рядок — стерти.</summary>
+/// <summary>
+/// Зміна картки (PUT, часткове тіло): відсутнє чи <c>null</c> поле — без змін. Дату зустрічі стирає лише <c>ClearMeeting = true</c> (разом з
+/// <c>NextMeetingOn</c> — 422). <c>DeliveryEmail</c>: null — не змінювати, порожній рядок — стерти.
+/// </summary>
 public sealed record VeteranCaseUpdateRequest(
     int Version, string? Category, string? Stage, string? PreferredContact, DateOnly? NextMeetingOn, bool? SubscribePosts, [property: Sensitive] string? DeliveryEmail,
-    DateOnly? ConsentGivenOn)
+    DateOnly? ConsentGivenOn, bool? ClearMeeting = null)
 {
     private bool PrintMembers(StringBuilder builder) => false;
 }

@@ -322,6 +322,10 @@ namespace Hrm.Modules.Veterans.Migrations
                         .HasColumnType("date")
                         .HasColumnName("consent_given_on");
 
+                    b.Property<DateOnly?>("CoordinatorOutOfScopeSince")
+                        .HasColumnType("date")
+                        .HasColumnName("coordinator_out_of_scope_since");
+
                     b.Property<Guid>("CoordinatorUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("coordinator_user_id");

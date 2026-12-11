@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Modules.Veterans.Domain;
 using Hrm.Platform.Configuration;
@@ -127,17 +128,61 @@ internal sealed class VeteransAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Write(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseWrite, ct);
     public Task<DepartmentScope> Reveal(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseReveal, ct);
     public Task<DepartmentScope> Assign(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseAssign, ct);
+
+    /// <summary>Перетин двох областей (напр. <c>case.write</c> ∩ <c>case.reveal</c> для пошуку за ПІБ).</summary>
+    public static DepartmentScope Intersect(DepartmentScope a, DepartmentScope b) => (a.Unrestricted, b.Unrestricted) switch
+    {
+        (true, true) => a,
+        (true, false) => b,
+        (false, true) => a,
+        _ => new DepartmentScope(false, a.DepartmentIds.Where(b.DepartmentIds.Contains).ToHashSet(), false)
+    };
+}
+
+/// <summary>
+/// Ключ природного захисту повтору (ADR-0019, п. 7) у <c>created_with_key</c>: SHA-256 від користувача й <c>Idempotency-Key</c>. Простір ключів — користувач,
+/// як у платформного сховища (<c>user:&lt;id&gt;</c>): той самий ключ іншого користувача на тій самій картці не поверне чужу нотатку чи запит. Сирий ключ у БД не потрапляє.
+/// </summary>
+internal static class VeteranKeys
+{
+    public static string? Of(Guid userId, string? key) =>
+        key is null ? null : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"user:{userId:N}:{key}")));
+}
+
+/// <summary>
+/// Рядок <c>view</c> картки в журналі доступу (fail-closed: збій — 503 <c>access_log_unavailable</c>), не більше одного на картку в межах запиту: фільтр перед
+/// платформним повтором і сам обробник не пишуть два рядки.
+/// </summary>
+internal sealed class VeteranAccessJournal(IAccessLog log)
+{
+    public const string CaseEntity = "veteran_case";
+    private readonly HashSet<Guid> _viewed = [];
+
+    public async Task View(Guid caseId, CancellationToken ct)
+    {
+        if (_viewed.Contains(caseId)) return;
+        await log.Record(CaseEntity, caseId, AccessActions.View, ct);
+        _viewed.Add(caseId);
+    }
 }
 
 internal static class VeteranScopeFilter
 {
-    /// <summary>Картка без підрозділу (людина звільнилась, Org не знає місця) видима лише області «все».</summary>
-    public static IQueryable<VeteranCase> InScope(this IQueryable<VeteranCase> q, DepartmentScope s)
+    /// <summary>
+    /// Картка без підрозділу (людина звільнилась, Org не знає місця) видима лише області «все». <paramref name="coordinator"/> — поточний користувач:
+    /// власну картку (він її координатор) він бачить і веде й тоді, коли джоба синхронізації перенесла її в підрозділ поза його областю (керівник
+    /// супроводу отримує вид вхідних <c>veterans.coordinator-out-of-scope</c> і передає картку). Без нього — лише область.
+    /// </summary>
+    public static IQueryable<VeteranCase> InScope(this IQueryable<VeteranCase> q, DepartmentScope s, Guid? coordinator = null)
     {
         if (s.Unrestricted) return q;
         var ids = s.DepartmentIds.ToList();
+        if (coordinator is { } me) return q.Where(c => c.CoordinatorUserId == me || (c.DepartmentId != null && ids.Contains(c.DepartmentId.Value)));
         return q.Where(c => c.DepartmentId != null && ids.Contains(c.DepartmentId.Value));
     }
+
+    /// <summary>Те саме для однієї картки в пам'яті: власна картка координатора або підрозділ в області.</summary>
+    public static bool Allows(this DepartmentScope s, VeteranCase c, Guid me) => c.CoordinatorUserId == me || s.Allows(c.DepartmentId);
 
     public static bool Allows(this DepartmentScope s, Guid? departmentId) => s.Unrestricted || (departmentId is { } d && s.DepartmentIds.Contains(d));
 }
