@@ -298,6 +298,18 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
         return await db.Departments.AsNoTracking().Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
     }
 
+    public async Task<IReadOnlyList<HeldPosition>> GetHeldPositions(IReadOnlyCollection<Guid> personIds, DateOnly today, bool includeFuture, CancellationToken ct = default)
+    {
+        var ids = personIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var q = db.Employments.AsNoTracking().Where(e => ids.Contains(e.PersonId) && (e.EndDate == null || e.EndDate >= today));
+        if (!includeFuture) q = q.Where(e => e.StartDate <= today);
+        return await (
+            from e in q
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            select new HeldPosition(e.PersonId, e.Id, s.PositionId, s.DepartmentId, e.StartDate, e.EndDate)).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, string>> GetPositionNames(IReadOnlyCollection<Guid> positionIds, CancellationToken ct = default)
     {
         var ids = positionIds.Distinct().ToList();

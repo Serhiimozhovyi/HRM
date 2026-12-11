@@ -110,6 +110,7 @@ internal static class LocalSeeder
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
         if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
         if (sales is { } rulesRoot) await SeedLearningRules(sp, rulesRoot, ct);
+        if (sales is { } reserveRoot) await SeedReserve(sp, reserveRoot, ct);
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
@@ -402,6 +403,56 @@ internal static class LocalSeeder
         }
         await jobs.RunTriggers(ct);
         await jobs.RunSync(ct);
+    }
+
+    /// <summary>
+    /// Кадровий резерв (Local, зріз 2 розвитку): три ключові посади з штатних одиниць підрозділу зразка (одна без наступників) і чотири номінації з різною
+    /// готовністю; обґрунтування вигадані й зашифровані. Знімок основного місця вже заповнено проходом SeedLearningRules: резервісти — не ті, хто обіймає
+    /// посаду. Ідемпотентно: сід лише без ключових посад.
+    /// </summary>
+    private static async Task SeedReserve(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var toggles = sp.GetRequiredService<IFeatureToggles>();
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct)) return;
+        var db = sp.GetRequiredService<DevelopmentDbContext>();
+        if (await db.KeyPositions.AnyAsync(ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        var admin = await access.Users.AsNoTracking().Where(u => u.KeycloakId == LearningAdminSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        if (admin is null) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        var org = sp.GetRequiredService<OrgDbContext>();
+        var pairs = await org.StaffingUnits.AsNoTracking().Where(u => subtree.Contains(u.DepartmentId)).Select(u => new { u.PositionId, u.DepartmentId }).Distinct()
+            .OrderBy(u => u.DepartmentId).ThenBy(u => u.PositionId).Take(3).ToListAsync(ct);
+        var employments = await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(subtree, null, null, 100, ct);
+        if (pairs.Count < 3 || employments.Count < 4) return;
+        var protector = sp.GetRequiredService<IFieldProtector>();
+        var time = sp.GetRequiredService<TimeProvider>();
+        var now = time.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+        var keys = pairs.Select((p, i) => new KeyPosition(p.PositionId, p.DepartmentId, i == 2 ? "Вигадана посада без наступників" : null, admin.Value)).ToList();
+        db.KeyPositions.AddRange(keys);
+        var seen = await db.PlacementSeen.AsNoTracking().Where(p => employments.Select(e => e.PersonId).Contains(p.PersonId)).ToDictionaryAsync(p => p.PersonId, ct);
+        // Чотири номінації на дві перші посади: різна готовність, одна з наставником і одна з переглядом, що наближається (видно вхідну дію).
+        (int Key, string Readiness, int ReviewInDays)[] plan = [(0, ReserveReadiness.ReadyNow, 10), (0, ReserveReadiness.OneYear, 200), (1, ReserveReadiness.OverOneYear, 300), (1, ReserveReadiness.OneYear, -5)];
+        var candidates = employments.Select(e => e.PersonId).Distinct().ToList();
+        var used = new HashSet<(int, Guid)>();
+        foreach (var (key, readiness, reviewIn) in plan)
+        {
+            var k = keys[key];
+            var person = candidates.FirstOrDefault(p => !used.Contains((key, p)) && !(seen.TryGetValue(p, out var s) && s.PositionId == k.PositionId && s.DepartmentId == k.DepartmentId));
+            if (person == Guid.Empty) continue;
+            used.Add((key, person));
+            candidates.Remove(person);
+            candidates.Add(person);
+            var id = Guid.CreateVersion7();
+            Guid? mentor = key == 0 && readiness == ReserveReadiness.ReadyNow ? employments.Select(e => e.PersonId).FirstOrDefault(p => p != person) : null;
+            var n = new Nomination(id, k.Id, person, employments.First(e => e.PersonId == person).DepartmentId, readiness, mentor,
+                protector.Protect("Вигадане обґрунтування: стабільні результати й готовність до відповідальності.", $"develop.nomination:{id}:justification"), admin.Value,
+                now, today.AddDays(-30), today.AddDays(reviewIn));
+            db.Nominations.Add(n);
+            db.NominationReviews.Add(new NominationReview(Guid.CreateVersion7(), id, today.AddDays(-30), readiness, "", admin.Value));
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Один погоджений запит «навчання» (вигаданий): HR Admin передає його адміністратору навчання подією. Ідемпотентно.</summary>

@@ -14,6 +14,9 @@ public static class DevelopmentFeatureKeys
 
     /// <summary>Зріз 2, PR 1: програми, правила автопризначення, події тригерів і їх застосування. Потребує <c>development</c>.</summary>
     public const string Rules = "development.rules";
+
+    /// <summary>Зріз 2, PR 2: кадровий резерв — ключові посади, номінації наступників, перегляди готовності, вхідна дія перегляду. Подій і повідомлень немає.</summary>
+    public const string Reserve = "development.reserve";
 }
 
 public static class DevelopmentPermissionCodes
@@ -33,6 +36,12 @@ public static class DevelopmentPermissionCodes
 
     /// <summary>Правила автопризначення й проходи виявлення тригерів (рішення щодо проходу — лише область «все»).</summary>
     public const string RuleManage = "development.rule.manage";
+
+    /// <summary>Кадровий резерв на читання (керівник): номінації, де резервіст або ключова посада в області, без обґрунтування й коментарів.</summary>
+    public const string ReserveRead = "development.reserve.read";
+
+    /// <summary>Ведення кадрового резерву (HRBP, адміністратор навчання): ключові посади, номінації, перегляди в області ключової посади.</summary>
+    public const string ReserveManage = "development.reserve.manage";
 }
 
 public static class AssignmentKinds

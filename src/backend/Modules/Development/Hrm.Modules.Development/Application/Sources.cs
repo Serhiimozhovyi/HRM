@@ -20,11 +20,15 @@ public static class DevelopmentActionKinds
 
     /// <summary>Прохід виявлення тригерів утримано запобіжником: чекає рішення адміністратора з областю «все» (одна дія на прохід).</summary>
     public const string RulesRunHeld = "development.rules-run-held";
+
+    /// <summary>Перегляд готовності наступників ключової посади наближається (одна дія на ключову посаду; заголовок — посада й підрозділ, без ПІБ).</summary>
+    public const string ReserveReview = "development.reserve-review";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
 internal sealed class DevelopmentActionSource(
-    DevelopmentDbContext db, LearningAccess access, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IEmploymentFacts facts, TimeProvider time)
+    DevelopmentDbContext db, LearningAccess access, ReserveViewers viewers, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IEmploymentFacts facts,
+    TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
     : IPendingActionSource
 {
     public string Module => "Development";
@@ -103,7 +107,47 @@ internal sealed class DevelopmentActionSource(
                 parts.Add((items, total, items.Count(i => i.Overdue)));
             }
         }
+        if (user.Has(DevelopmentPermissionCodes.ReserveManage) && await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct))
+        {
+            var part = await ReserveReviews(today, max, ct);
+            if (part.Total > 0) parts.Add(part);
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>
+    /// Перегляд резерву: ключові посади області <c>reserve.manage</c>, крім тих, які обіймає сам користувач чи куди він сам номінований; строк — найближчий <c>next_review_on</c> активних
+    /// номінацій, крім власної номінації користувача; дія з'являється за <c>development.reserve.review-notice-days</c> (14) днів до строку.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> ReserveReviews(DateOnly today, int max, CancellationToken ct)
+    {
+        var v = await viewers.Current(ct);
+        var scope = v.Manage!;
+        var notice = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.ReserveReviewNoticeDays, DevelopmentSettings.DefaultReserveReviewNoticeDays, 0, 90, logger, ct);
+        var edge = today.AddDays(notice);
+        var q = db.Nominations.AsNoTracking().Where(n => n.Status == NominationStatuses.Active)
+            .Join(db.KeyPositions.Where(k => k.Status == KeyPositionStatuses.Active), n => n.KeyPositionId, k => k.Id, (n, k) => new { n.PersonId, n.NextReviewOn, k.Id, k.DepartmentId, k.PositionId });
+        if (!scope.Unrestricted)
+        {
+            var ids = scope.DepartmentIds.ToList();
+            q = q.Where(x => ids.Contains(x.DepartmentId));
+        }
+        if (v.EmployeeId is { } me) q = q.Where(x => x.PersonId != me);
+        var hidden = v.HiddenKeyPositionIds.ToList();
+        if (hidden.Count > 0) q = q.Where(x => !hidden.Contains(x.Id));
+        var due = await q.GroupBy(x => new { x.Id, x.DepartmentId, x.PositionId }).Select(g => new { g.Key.Id, g.Key.DepartmentId, g.Key.PositionId, Due = g.Min(x => x.NextReviewOn) })
+            .Where(x => x.Due <= edge).ToListAsync(ct);
+        if (due.Count == 0) return ([], 0, 0);
+        var rows = due.OrderBy(x => x.Due).ThenBy(x => x.Id).Take(max).ToList();
+        var depts = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
+        var positions = await facts.GetPositionNames(rows.Select(r => r.PositionId).Distinct().ToList(), ct);
+        var items = rows.Select(r =>
+        {
+            var dept = depts.GetValueOrDefault(r.DepartmentId);
+            return new PendingAction($"{DevelopmentActionKinds.ReserveReview}:{r.Id}", Module, DevelopmentActionKinds.ReserveReview,
+                $"Перегляд резерву: {positions.GetValueOrDefault(r.PositionId)} · {dept}", "Кадровий резерв", dept, r.Due, r.Due < today, $"/development/reserve/key-positions/{r.Id}");
+        }).ToList();
+        return (items, due.Count, due.Count(x => x.Due < today));
     }
 }
 

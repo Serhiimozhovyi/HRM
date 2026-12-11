@@ -24,9 +24,19 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<TriggerEvent> TriggerEvents => Set<TriggerEvent>();
     public DbSet<RuleApplication> RuleApplications => Set<RuleApplication>();
     public DbSet<TriggerRerunRequest> TriggerRerunRequests => Set<TriggerRerunRequest>();
+    public DbSet<KeyPosition> KeyPositions => Set<KeyPosition>();
+    public DbSet<Nomination> Nominations => Set<Nomination>();
+    public DbSet<NominationReview> NominationReviews => Set<NominationReview>();
 
-    /// <summary>Події тригерів — службові рядки з id (до десятків тисяч за прохід): у журнал змін не пишуться. Знімок і застосування — не <c>Entity</c>.</summary>
-    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not TriggerEvent;
+    /// <summary>
+    /// Не пишуться в <c>audit.change_log</c>: події тригерів — службові рядки з id (до десятків тисяч за прохід); кадровий резерв (ключові посади, номінації,
+    /// перегляди) — журнал змін читають ролі з <c>audit.read.all</c> без області й без виключення себе та своєї посади, і він зберігається без строку, тож
+    /// розкрив би, хто чий наступник (як <c>care.*</c> у Notifications). Слід змін резерву — власні поля модуля: <c>nominated_by_user_id</c>/<c>nominated_at</c>,
+    /// <c>nomination_review</c> (хто, коли, готовність), <c>mentor_set_by_user_id</c>/<c>mentor_set_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>,
+    /// <c>archived_by_user_id</c>/<c>archived_at</c>, <c>updated_by</c>/<c>updated_at</c>; лише id і дати, видаляються ретенцією резерву. Знімок і застосування — не <c>Entity</c>.
+    /// </summary>
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
+        entry.Entity is not (TriggerEvent or KeyPosition or Nomination or NominationReview);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -209,6 +219,34 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.ToTable("trigger_rerun_request");
             b.HasKey(x => x.Key);
             b.Property(x => x.Key).HasMaxLength(32);
+        });
+        modelBuilder.Entity<KeyPosition>(b =>
+        {
+            b.ToTable("key_position");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Note).HasMaxLength(500);
+            b.HasIndex(x => new { x.PositionId, x.DepartmentId }).IsUnique().HasFilter("status = 'active'");
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+        });
+        modelBuilder.Entity<Nomination>(b =>
+        {
+            b.ToTable("nomination");
+            b.Property(x => x.Readiness).HasMaxLength(16);
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.ClosedReason).HasMaxLength(32);
+            b.HasOne<KeyPosition>().WithMany().HasForeignKey(x => x.KeyPositionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.KeyPositionId, x.PersonId }).IsUnique().HasFilter("status = 'active'");
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+            b.HasIndex(x => new { x.Status, x.NextReviewOn });
+            b.HasIndex(x => x.PersonId);
+        });
+        modelBuilder.Entity<NominationReview>(b =>
+        {
+            b.ToTable("nomination_review");
+            b.Property(x => x.Readiness).HasMaxLength(16);
+            b.HasOne<Nomination>().WithMany().HasForeignKey(x => x.NominationId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.NominationId);
         });
     }
 }

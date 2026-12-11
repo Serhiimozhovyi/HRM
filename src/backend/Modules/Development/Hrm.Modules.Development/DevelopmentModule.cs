@@ -15,7 +15,7 @@ namespace Hrm.Modules.Development;
 /// <summary>
 /// Розвиток персоналу (схема <c>develop</c>), зріз 1: каталог курсів, призначення й обов'язкове навчання з дедлайнами й нагадуваннями, факти проходження, порт
 /// openLMS (ADR-0018) з імпортом файлу й заглушкою, навчання команди для керівника, погоджені запити HR на навчання. Зріз 2, PR 1: програми, правила
-/// автопризначення й тригери з звірки знімка місця роботи з Org (ADR-0023).
+/// автопризначення й тригери з звірки знімка місця роботи з Org (ADR-0023). PR 2: кадровий резерв (ключові посади, наступники, перегляди готовності).
 /// </summary>
 public sealed class DevelopmentModule : ModuleBase
 {
@@ -39,11 +39,15 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Rules, "—", "Програми й правила автопризначення",
         "Зріз 2: програми навчання, запис на програму, правила «прийом / переведення / керівник → курс або програма», події тригерів (звірка знімка місця роботи з Org, ADR-0023), застосування в development-sync і вхідна дія утриманого проходу. Потребує development. Вимкнено — ендпоінти 404, development-triggers лише оновлює знімок без подій, правила нічого не призначають.");
 
+    public static readonly FeatureDefinition ReserveFeature = new(
+        DevelopmentFeatureKeys.Reserve, "—", "Кадровий резерв",
+        "Зріз 2: ключові посади, номінації наступників з готовністю, наставник (запис для HR), перегляди готовності, автозакриття номінацій у development-daily і вхідна дія перегляду. Резервісту й наставнику нічого не надсилається. Вимкнено — ендпоінти /reserve 404, вхідних немає, автозакриття не працює; дані лишаються.");
+
     public override string Name => "Development";
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -57,7 +61,9 @@ public sealed class DevelopmentModule : ModuleBase
         new(DevelopmentPermissionCodes.RequestHandle, "Погоджені запити HR на навчання: призначити курс або повернути кадровику"),
         new(DevelopmentPermissionCodes.LmsImport, "LMS: імпорт файлу каталогу й проходжень, вивантаження «очікує запису», журнал обмінів (лише область «все»)"),
         new(DevelopmentPermissionCodes.ProgramManage, "Програми навчання: створення, склад курсів, архів (запис на програму — з development.assignment.manage)"),
-        new(DevelopmentPermissionCodes.RuleManage, "Правила автопризначення за кадровими подіями (фільтр — у межах області); проходи виявлення й рішення щодо утриманого проходу — лише область «все»")
+        new(DevelopmentPermissionCodes.RuleManage, "Правила автопризначення за кадровими подіями (фільтр — у межах області); проходи виявлення й рішення щодо утриманого проходу — лише область «все»"),
+        new(DevelopmentPermissionCodes.ReserveRead, "Кадровий резерв на читання: наступники, де резервіст або ключова посада в області, без обґрунтування, переглядів і наставника; себе й наступників своєї посади не видно"),
+        new(DevelopmentPermissionCodes.ReserveManage, "Ведення кадрового резерву в області ключової посади: ключові посади, номінації, обґрунтування, перегляди, наставник, закриття (кожне читання наступників — у журналі доступу)")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -84,6 +90,9 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<LearningRules>();
         services.AddScoped<TriggerDetector>();
         services.AddScoped<RuleApplier>();
+        services.AddScoped<ReserveHoldings>();
+        services.AddScoped<ReserveViewers>();
+        services.AddScoped<LearningReserve>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();

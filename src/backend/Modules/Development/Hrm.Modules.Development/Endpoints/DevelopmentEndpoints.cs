@@ -6,6 +6,7 @@ using Hrm.Platform.Features;
 using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Hrm.Modules.Development.Endpoints;
@@ -127,6 +128,7 @@ internal static class DevelopmentEndpoints
             .WithName("returnLearningRequest").RequirePermission(DevelopmentPermissionCodes.RequestHandle);
 
         MapProgramsAndRules(g);
+        MapReserve(g);
 
         // ---- LMS ----
         var lms = g.MapGroup("/lms");
@@ -269,5 +271,104 @@ internal static class DevelopmentEndpoints
             .WithName("discardLearningTriggerRun")
             .WithDescription("Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівники проходу оброблені без застосувань (прийоми — ні). Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).")
             .RequirePermission(DevelopmentPermissionCodes.RuleManage);
+    }
+
+    /// <summary>
+    /// Перед фільтром ідемпотентності змін резерву: лише коли сховище (ADR-0019) уже має завершену відповідь на (виконавець, <c>Idempotency-Key</c>) цієї
+    /// операції — видимість (404, як у першого запиту) і журнал доступу до повтору збереженої відповіді. Перший запит із ключем перевіряє й журналює обробник.
+    /// </summary>
+    private static TBuilder CheckReserveBeforeReplay<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var header = http.Request.Headers[IdempotencyEndpointExtensions.HeaderName];
+            if (header.Count == 1
+                && IdempotencyActor.Of(http.RequestServices.GetRequiredService<ICurrentActor>()) is { } actor
+                && http.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName is { } operation
+                && await http.RequestServices.GetRequiredService<IIdempotencyStore>().FindCompleted(actor, header.ToString(), operation, http.RequestAborted) is { } stored)
+            {
+                Guid? id = Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var g) ? g : null;
+                var body = ctx.Arguments.FirstOrDefault(a => a is ReserveKeyPositionBody or ReserveNominationBody);
+                await http.RequestServices.GetRequiredService<LearningReserve>().EnsureVisibleBeforeReplay(operation, id, body, stored, http.RequestAborted);
+            }
+            return await next(ctx);
+        });
+        return builder;
+    }
+
+    /// <summary>
+    /// Зріз 2, PR 2 (тогл <c>development.reserve</c>): кадровий резерв. Себе й наступників своєї посади не бачить ніхто; без зв'язку з особою читання за
+    /// <c>reserve.read</c> порожнє; читання наступників — з журналом доступу до відповіді (збій — 503 access_log_unavailable).
+    /// </summary>
+    private static void MapReserve(RouteGroupBuilder g)
+    {
+        const string Hidden = "Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, " +
+                              "і відсутній об'єкт — однаковий 404, і для читання, і для змін.";
+        const string Replay = " Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).";
+        var r = g.MapGroup("/reserve").RequireFeature(DevelopmentFeatureKeys.Reserve);
+        string[] read = [DevelopmentPermissionCodes.ReserveRead, DevelopmentPermissionCodes.ReserveManage];
+
+        r.MapGet("/summary", (Guid? departmentId, LearningReserve s, CancellationToken ct) => s.Summary(departmentId, ct))
+            .WithName("getReserveSummary")
+            .WithDescription("Лічильники резерву області (без своїх посад і себе). Без зв'язку з особою для reserve.read — нулі. Коди: department_not_found (404).")
+            .RequireAnyPermission(read);
+        r.MapGet("/key-positions", (Guid? departmentId, string? coverage, string? cursor, LearningReserve s, CancellationToken ct) => s.KeyPositions(departmentId, coverage, cursor, ct))
+            .WithName("listReserveKeyPositions")
+            .WithDescription("Активні ключові посади області без тих, які обіймає користувач; coverage — none, not_ready, ready. Коди: department_not_found (404), validation (422).")
+            .RequireAnyPermission(read);
+        r.MapGet("/key-positions/{id:guid}", (Guid id, LearningReserve s, CancellationToken ct) => s.KeyPosition(id, ct))
+            .WithName("getReserveKeyPosition")
+            .WithDescription("Картка з наступниками (рядок журналу доступу reserve_list до відповіді). Коди: key_position_not_found (404), access_log_unavailable (503). " + Hidden)
+            .RequireAnyPermission(read);
+        r.MapPost("/key-positions", (ReserveKeyPositionBody body, LearningReserve s, CancellationToken ct) => s.CreateKeyPosition(body, ct))
+            .WithName("createReserveKeyPosition")
+            .WithDescription("Посада має штатну одиницю в підрозділі. Коди: department_not_found (404); key_position_invalid (422, зокрема посада, яку обіймає автор); " +
+                             "key_position_exists (409, з keyPositionId; без нього — посада, прихована від користувача)." + Replay)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage)
+            .CheckReserveBeforeReplay()
+            .WithIdempotency(required: false);
+        r.MapPost("/key-positions/{id:guid}/archive", (Guid id, LearningVersionBody? body, LearningReserve s, CancellationToken ct) => s.ArchiveKeyPosition(id, body, ct))
+            .WithName("archiveReserveKeyPosition")
+            .WithDescription("Активні номінації закриваються (key_position_archived). Коди: key_position_not_found (404), key_position_invalid (422, уже в архіві), concurrency (409). " + Hidden)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
+
+        r.MapGet("/nominations", (Guid? departmentId, string? readiness, bool? reviewDue, string? cursor, LearningReserve s, CancellationToken ct) =>
+                s.Nominations(departmentId, readiness, reviewDue, cursor, ct))
+            .WithName("listReserveNominations")
+            .WithDescription("Активні номінації: для reserve.manage — ключова посада в області; для reserve.read — резервіст або ключова посада в області (лише зі зв'язком з особою). " +
+                             "Без обґрунтування й переглядів. reviewDue — перегляд протягом review-notice-days. Рядки сторінки — у журнал доступу (reserve_list). " +
+                             "Коди: department_not_found (404), readiness_invalid (422), access_log_unavailable (503).")
+            .RequireAnyPermission(read);
+        r.MapGet("/nominations/{id:guid}", (Guid id, LearningReserve s, CancellationToken ct) => s.Nomination(id, ct))
+            .WithName("getReserveNomination")
+            .WithDescription("Картка (рядок журналу доступу reserve_view до відповіді). justification, closeComment, reviews, mentor — лише для reserve.manage. " +
+                             "Коди: nomination_not_found (404), access_log_unavailable (503). " + Hidden)
+            .RequireAnyPermission(read);
+        r.MapPost("/nominations", (ReserveNominationBody body, LearningReserve s, CancellationToken ct) => s.Nominate(body, ct))
+            .WithName("createReserveNomination")
+            .WithDescription("Без подій і повідомлень. Коди: key_position_not_found, person_not_found (404); reserve_person_invalid, reserve_mentor_invalid, readiness_invalid, " +
+                             "justification_required, reserve_successors_limit (422); nomination_exists (409, з nominationId), concurrency (409)." + " Рядок reserve_view — до збереження: access_log_unavailable (503) — нічого не збережено. " + Hidden + Replay)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage)
+            .CheckReserveBeforeReplay()
+            .WithIdempotency(required: false);
+        r.MapPut("/nominations/{id:guid}/mentor", (Guid id, ReserveMentorBody body, LearningReserve s, CancellationToken ct) => s.SetMentor(id, body, ct))
+            .WithName("setReserveNominationMentor")
+            .WithDescription("Наставник — запис для HR: йому нічого не надсилається. mentorPersonId null — прибрати; version обов'язкова. Рядок reserve_view — до збереження. " +
+                             "Коди: nomination_not_found (404), reserve_mentor_invalid, version_required (422), nomination_closed, concurrency (409), access_log_unavailable (503, нічого не збережено). " + Hidden)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
+        r.MapPost("/nominations/{id:guid}/reviews", (Guid id, ReserveReviewBody body, LearningReserve s, CancellationToken ct) => s.Review(id, body, ct))
+            .WithName("reviewReserveNomination")
+            .WithDescription("Нова готовність, коментар (шифр), наступний перегляд (за замовчуванням +review-months); version обов'язкова. Рядок reserve_view — до збереження. " +
+                             "Коди: nomination_not_found (404); readiness_invalid, comment_invalid, next_review_invalid, version_required (422); nomination_closed, concurrency (409); " +
+                             "access_log_unavailable (503, нічого не збережено). " + Hidden + Replay)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage)
+            .CheckReserveBeforeReplay()
+            .WithIdempotency(required: false);
+        r.MapPost("/nominations/{id:guid}/close", (Guid id, ReserveCloseBody? body, LearningReserve s, CancellationToken ct) => s.Close(id, body, ct))
+            .WithName("closeReserveNomination")
+            .WithDescription("Закриття вручну (by_hr), коментар необов'язковий (шифр). Рядок reserve_view — до збереження. Коди: nomination_not_found (404), comment_invalid (422), " +
+                             "nomination_closed, concurrency (409), access_log_unavailable (503, нічого не збережено). " + Hidden)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
     }
 }
