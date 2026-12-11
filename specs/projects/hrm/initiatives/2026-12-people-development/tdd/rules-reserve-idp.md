@@ -640,7 +640,8 @@ detected_at`. Прийоми за час вимкнення виявляться
   резервіст і наставник (від цього залежать тригери `reserve`/`mentor`); **Q-179** наставники адаптації; **Q-180**
   ІПР; **Q-181** оціночні сесії; **Q-182** запити HR; **Q-183** строки зберігання; **Q-184** Org: «примарні»
   відносини й id осіб при зміні джерела. Після PR 1: **Q-185** події невдалого проходу; **Q-186**
-  повідомлення програм у ретенції; **Q-187** дата старту програми. Пов'язані: Q-33, Q-80, Q-100, Q-104.
+  повідомлення програм у ретенції; **Q-187** дата старту програми. Після PR 2: **Q-188** чи бачить керівник наставника;
+  **Q-189** хто веде посади, які обіймає HRBP чи адміністратор навчання; **Q-190** сумісництво як «обіймає» для виключення. Пов'язані: Q-33, Q-80, Q-100, Q-104.
 
 **Технічні ризики.**
 
@@ -729,3 +730,40 @@ detected_at`. Прийоми за час вимкнення виявляться
 - **Тести:** перевірки — за власними особами й проходами з часу початку тесту, без «останнього проходу»; тест першого
   проходу зберігає й відновлює знімок інших осіб; прибирання відкидає лише проходи свого тесту.
 - Міграція Development `TriggerRerunRequest` (таблиця `develop.trigger_rerun_request`).
+
+## Відхилення в реалізації PR 2
+
+Реалізовано 2026-12-11. Що зроблено інакше, ніж у розділах вище:
+
+| # | Дизайн | Реалізація й причина |
+|---|---|---|
+| 1 | «Свої посади» глядача — рядок `placement_seen` з `EmployeeId` | Для виключення глядача (списки, картки, лічильники, вхідні, зміни) — рядок знімка **або будь-які чинні трудові відносини** особи в Org (`IEmployeeDirectory.GetEmployments`), зокрема сумісництво й «примарні» відносини (Q-184). Суворіше за дизайн: власна посада випадає й тоді, коли прохід виявлення ще не бачив переведення. «Хто обіймає» в картці посади, перевірка резервіста й автозакриття `appointed` — лише за `placement_seen`, як у дизайні. Q-190 |
+| 2 | Керівник бачить номінації без `justification` і коментарів | Керівник (`reserve.read`) не бачить і наставника: `mentor` — null у списку, картці й наступниках. Наставник — «запис для HR» (Q-188) |
+| 3 | Ключову посаду створює `reserve.manage` в області | Посаду, яку обіймає сам автор (п. 1), створити не можна: 422 `key_position_invalid`. Інакше автор вів би власних наступників. Хто веде такі посади — Q-189 |
+| 4 | `closeReserveNomination {comment?}` — місце коментаря не визначено | Нова колонка `nomination.close_comment` (`[Sensitive]`, шифр, контекст `develop.nomination:{id}:close_comment`), показується лише `reserve.manage` у картці |
+| 5 | Коди помилок з таблиці | Додатково: 422 `next_review_invalid` (`nextReviewOn` — від завтра до +36 міс.), 422 `comment_invalid` (коментар понад 2000), 422 `validation` (невідомий `coverage`), 422 `key_position_invalid` для архіву вже архівованої посади. Резервіст поза областю ведення (за основним місцем) — 404 `person_not_found`; неактивний, з іншого підприємства, той, хто обіймає посаду, сам автор — 422 `reserve_person_invalid` |
+| 6 | Наставник — активний працівник | Активний працівник **в області `reserve.manage` автора** і не сам резервіст, інакше 422 `reserve_mentor_invalid`: id довільної особи не стає оракулом «чи працює» |
+| 7 | Журнал доступу: `entityType = develop.nomination`, дії `reserve_list`, `reserve_view` | Дії додано в `AccessActions` (Audit.Contracts) і білий список `AccessLog`. `details` — лише `key_position;count=N` чи `nominations;count=N`. Відповіді змін (створення, перегляд, наставник, закриття) — картка номінації з обґрунтуванням, тому теж пишуть `reserve_view`. Повтор за `Idempotency-Key` віддає збережену (зашифровану, ADR-0019) відповідь без нового рядка журналу |
+| 8 | `listReserveNominations` | Лише активні номінації, без `justification`, `closeComment`, `reviews` (null навіть для `reserve.manage`: тексти — лише в картці, з `reserve_view`). Порядок — `nextReviewOn`, id; сторінка 50 |
+| 9 | Лічильники `getReserveSummary` | Рахуються за видимими ключовими посадами: `readyNow` — посади з хоч одним наступником `ready_now`; `nominees` і `mentors` — різні особи серед наступників цих посад; `reviewOverdue` — номінації з `nextReviewOn` < сьогодні. Член команди керівника, номінований на посаду поза його областю, видно в списку номінацій, але не в лічильниках |
+| 10 | Ліміт `reserve.max-successors` | Номінація торкається версії (`xmin`) ключової посади: паралельні номінації не перевищують ліміт (одна з них — 409 `concurrency`) |
+| 11 | `development-daily`: закриття номінацій | Лише з увімкненим `development.reserve`. Без даних Org про особу номінація не закривається. Якщо закривати нічого, оновлюється підрозділ-знімок резервіста (`department_id`, область керівника), як у записах на програми. Закриття архівом посади — одразу в `archiveReserveKeyPosition`, джоба лише довершує |
+| 12 | Статус закритої номінації | `appointed` — для причини `appointed`; решта причин (`by_hr`, `employment_ended`, `key_position_archived`) — `removed` |
+| 13 | Ретенція номінацій — PR 3 | Зроблено в PR 2 (`development-retention`): закриті номінації з переглядами — 3 роки після `closed_at` (константа, Q-183); особа — 3 роки після звільнення (`development.retention-years-after-exit`) разом з номінаціями; звільнений наставник понад строк стирається із запису. Особи з номінаціями чи записом «наставник» додано до обходу ретенції |
+| 14 | Межі налаштувань | `max-successors` 1…20, `review-months` 1…36, `review-notice-days` 0…90; поза межами — значення за замовчуванням і попередження в журнал |
+| 15 | `listReserveKeyPositions` | Лише активні посади; сортування — назва підрозділу, назва посади, id; сторінка 50 (обсяг ключових посад малий, фільтр `coverage` — після підрахунку). Керівнику — посади, чий підрозділ у його області |
+| 16 | Вхідні `development.reserve-review` | Тема «Кадровий резерв», посилання `/development/reserve/key-positions/{id}`; власна номінація користувача не впливає на строк; прострочені рахуються. Без зв'язку з особою (`reserve.manage`) — усі посади області |
+
+## Зміни API для фронтенду (PR 2)
+
+| Що | Зміна |
+|---|---|
+| `/reserve/*` | 11 ендпоінтів за таблицею «PR 2 — резерв». Без тогла `development.reserve` — 404; без `reserve.read`/`reserve.manage` — 403; змінює лише `reserve.manage` |
+| `ReserveKeyPositionDto` | `id`, `positionId`, `positionName`, `departmentId`, `departmentName`, `status`, `note`, `successors` (кількість), `readyNow`, `bestReadiness`, `coverage` (`none`, `not_ready`, `ready`), `nextReviewOn` (найближчий перегляд), `canManage`, `createdAt`, `version` |
+| `ReserveKeyPositionDetailDto` | Ті самі поля, плюс `holders[]` (`ReservePersonDto`: хто обіймає за знімком основного місця) і `successorList[]` (`ReserveSuccessorDto`: `nominationId`, `person`, `readiness`, `mentor` (лише `reserve.manage`), `learning` (`completedYear`, `overdue`), `idp` (null до PR 3), `lastReviewOn`, `nextReviewOn`, `reviewOverdue`). Відповідь `createReserveKeyPosition` і `archiveReserveKeyPosition` |
+| `ReserveNominationDto` | `keyPositionId`, `positionName`, `keyPositionDepartmentId`/`Name`, `person`, `readiness`, `mentor`, `source`, `status`, `closedReason`, `nominatedAt`, `lastReviewOn`, `nextReviewOn`, `reviewOverdue`, `closedAt`, `learning`, `idp`, `canManage`, `justification`, `closeComment`, `reviews[]` (`id`, `reviewedOn`, `readiness`, `comment`, `byUserName`, `createdAt`), `version`. Тексти й `mentor` — лише `reserve.manage`, тексти — лише в картці. Відповідь усіх змін номінації |
+| `ReserveSummaryDto` | `keyPositions`, `covered`, `readyNow`, `withoutSuccessors`, `nominees`, `mentors`, `reviewOverdue` (див. відхилення 9) |
+| Тіла | `ReserveKeyPositionBody {positionId, departmentId, note?}`; `ReserveNominationBody {keyPositionId, personId, readiness, justification, mentorPersonId?}`; `ReserveMentorBody {mentorPersonId?, version?}`; `ReserveReviewBody {readiness, comment?, nextReviewOn?, version?}`; `ReserveCloseBody {comment?, version?}`; архів — `LearningVersionBody {version?}` |
+| Коди | Див. відхилення 5; `key_position_exists` — з `keyPositionId`, `nomination_exists` — з `nominationId` |
+| Вхідні | Нова дія `development.reserve-review` («Перегляд резерву: <посада> · <підрозділ>») за 14 днів до найближчого перегляду |
+| Резервіст і наставник | Шукати через наявний `listLearningTeam?q=&departmentId=`. Підказка: не показувати керівнику блок наставника (поле null) |
