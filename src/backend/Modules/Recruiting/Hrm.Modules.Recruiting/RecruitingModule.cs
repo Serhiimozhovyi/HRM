@@ -98,7 +98,8 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.AiRequest, "Запуск AI-задач рекрутингу (розбір резюме, short list, питання до інтерв'ю)"),
         new(RecruitingPermissions.ShortlistWrite, "Позначка short list на заявці кандидата"),
         new(RecruitingPermissions.InterviewQuestionsWrite, "Набір питань до інтерв'ю й критеріїв оцінки"),
-        new(RecruitingPermissions.PsychConclusionRead, "Висновок психолога про кандидата в карті найму й прийняття відповідальності за «умовно рекомендовано»", Isolated: true)
+        new(RecruitingPermissions.PsychConclusionRead, "Висновок психолога про кандидата в карті найму й прийняття відповідальності за «умовно рекомендовано»",
+            Isolated: true, GrantedWithRole: true)
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)

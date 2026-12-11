@@ -31,14 +31,19 @@ public class PsychConclusionPortRules
         implementations.ShouldAllBe(t => t.Assembly.GetName().Name == "Hrm.Modules.Psychology", "порт висновку реалізує лише Psychology");
     }
 
-    /// <summary>Порт (сам чи як IEnumerable) у конструкторі чи полі — лише в карті найму, переході заявки й прийнятті відповідальності.</summary>
+    /// <summary>
+    /// Порт (сам чи як IEnumerable) — лише в карті найму, переході заявки й прийнятті відповідальності. Споживачем вважається тип, у якого порт є
+    /// в параметрі конструктора чи методу (зокрема лямбди), полі, локальній змінній чи типі результату, або в IL якого є виклик члена порту,
+    /// generic-виклик із портом в аргументі типу (<c>GetService&lt;IPsychAssessmentStatusSource&gt;</c>) чи <c>typeof</c> порту (<c>GetService(typeof(...))</c>).
+    /// </summary>
     [Fact]
     public void Only_the_hiring_card_the_mover_and_the_acceptance_handler_depend_on_the_conclusion_port()
     {
-        static bool IsPort(Type type) =>
-            type == typeof(IPsychAssessmentStatusSource)
-            || (type.IsGenericType && type.GetGenericArguments().Any(IsPort))
-            || (type.IsArray && IsPort(type.GetElementType()!));
+        static bool IsPort(Type? type) =>
+            type is not null
+            && (type == typeof(IPsychAssessmentStatusSource)
+                || (type.IsGenericType && type.GetGenericArguments().Any(IsPort))
+                || ((type.IsArray || type.IsByRef) && IsPort(type.GetElementType())));
 
         // Машини станів async-методів і замикання (поля з локальними змінними) належать типу, у якому їх оголошено.
         static Type Owner(Type t)
@@ -47,8 +52,19 @@ public class PsychConclusionPortRules
             return t;
         }
 
+        static bool CallsPort(MethodBase callee) =>
+            IsPort(callee.DeclaringType)
+            || (callee is MethodInfo { IsGenericMethod: true } g && g.GetGenericArguments().Any(IsPort));
+
+        static bool UsesPort(MethodBase m) =>
+            m.GetParameters().Any(p => IsPort(p.ParameterType))
+            || (m is MethodInfo mi && IsPort(mi.ReturnType))
+            || (m.GetMethodBody()?.LocalVariables.Any(l => IsPort(l.LocalType)) ?? false)
+            || DependencyRules.Callees(m).Any(CallsPort)
+            || TypeTokens(m).Any(t => IsPort(t));
+
         var consumers = ModuleTypes()
-            .Where(t => t.GetConstructors(All).Any(c => c.GetParameters().Any(p => IsPort(p.ParameterType)))
+            .Where(t => t.GetConstructors(All).Cast<MethodBase>().Concat(t.GetMethods(All)).Any(UsesPort)
                         || t.GetFields(All).Any(f => IsPort(f.FieldType)))
             .Select(Owner)
             .Where(t => !typeof(IPsychAssessmentStatusSource).IsAssignableFrom(t))
@@ -57,10 +73,52 @@ public class PsychConclusionPortRules
             .Order()
             .ToList();
         consumers.ShouldBe([
+            // Реєстрація реалізації в DI (AddScoped<IPsychAssessmentStatusSource, PsychConclusionSource>) — не споживання.
+            "Hrm.Modules.Psychology.PsychologyModule",
             "Hrm.Modules.Recruiting.Application.AcceptPsychConclusionResponsibilityHandler",
             "Hrm.Modules.Recruiting.Application.ApplicationMover",
             "Hrm.Modules.Recruiting.Application.GetHiringCardHandler"
         ]);
+    }
+
+    /// <summary>Сама перевірка бачить і виклик через сервіс-провайдер, і параметр лямбди.</summary>
+    [Fact]
+    public void Port_usage_analysis_detects_service_locator_and_lambda_parameters()
+    {
+        var types = typeof(PortUsageSamples).GetNestedTypes(All).Prepend(typeof(PortUsageSamples)).ToList();
+        var methods = types.SelectMany(t => t.GetMethods(All).Cast<MethodBase>()).ToList();
+        DependencyRules.Callees(methods.Single(m => m.Name == nameof(PortUsageSamples.Locate)))
+            .Any(c => c is MethodInfo { IsGenericMethod: true } g && g.GetGenericArguments().Contains(typeof(IPsychAssessmentStatusSource))).ShouldBeTrue();
+        TypeTokens(methods.Single(m => m.Name == nameof(PortUsageSamples.LocateByType))).ShouldContain(typeof(IPsychAssessmentStatusSource));
+        methods.SelectMany(DependencyRules.Callees).ShouldContain(c => c.DeclaringType == typeof(IPsychAssessmentStatusSource), "виклик члена порту в лямбді");
+        methods.Where(m => m.GetParameters().Any(p => p.ParameterType == typeof(IPsychAssessmentStatusSource))).ShouldNotBeEmpty("параметр лямбди");
+    }
+
+    /// <summary>Типи з <c>ldtoken</c> (<c>typeof</c>) у тілі методу.</summary>
+    private static IEnumerable<Type> TypeTokens(MethodBase method)
+    {
+        var il = method.GetMethodBody()?.GetILAsByteArray();
+        if (il is null) yield break;
+        var typeArgs = method.DeclaringType is { IsGenericType: true } dt ? dt.GetGenericArguments() : null;
+        var methodArgs = method is MethodInfo { IsGenericMethod: true } mi ? mi.GetGenericArguments() : null;
+        for (var i = 0; i < il.Length - 4; i++)
+        {
+            if (il[i] != 0xD0) continue;                                                            // ldtoken
+            var token = BitConverter.ToInt32(il, i + 1);
+            if ((token >> 24) is not (0x01 or 0x02 or 0x1B)) continue;                               // TypeRef, TypeDef, TypeSpec
+            Type? type = null;
+            try { type = method.Module.ResolveType(token, typeArgs, methodArgs); }
+            catch (ArgumentException) { }
+            catch (BadImageFormatException) { }
+            if (type is not null) yield return type;
+        }
+    }
+
+    private static class PortUsageSamples
+    {
+        public static object? Locate(IServiceProvider sp) => sp.GetService<IPsychAssessmentStatusSource>();
+        public static object? LocateByType(IServiceProvider sp) => sp.GetService(typeof(IPsychAssessmentStatusSource));
+        public static Func<IPsychAssessmentStatusSource, Task<PsychFinalPresence?>> Lambda() => source => source.HasFinal(Guid.Empty);
     }
 
     [Fact]

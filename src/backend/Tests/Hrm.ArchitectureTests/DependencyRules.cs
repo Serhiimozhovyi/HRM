@@ -109,7 +109,9 @@ public class DependencyRules
 
     /// <summary>
     /// ADR-0024: висновок психолога недосяжний з AI. З AI-обробників Recruiting (IL-граф, як вище) не досяжні ні виклики членів порту
-    /// <c>IPsychAssessmentStatusSource</c>, ні конструктор <c>GetHiringCardQuery</c> (тобто <c>IDispatcher</c> AI-обробника не може запитати карту найму).
+    /// <c>IPsychAssessmentStatusSource</c>, ні конструктори <c>GetHiringCardQuery</c>, <c>AcceptPsychConclusionResponsibilityCommand</c> і
+    /// <c>MoveApplicationCommand</c> (тобто <c>IDispatcher</c> AI-обробника не може ні запитати карту найму, ні прийняти відповідальність, ні
+    /// перемістити заявку, де перевіряється висновок).
     /// </summary>
     [Fact]
     public void Recruiting_ai_handlers_never_reach_the_psych_conclusion_port_or_the_hiring_card_query()
@@ -124,6 +126,8 @@ public class DependencyRules
         ForbiddenPath(recruiting, recruiting.GetTypes().Where(t => t.Name == "GetHiringCardHandler").SelectMany(Methods), IsPsychConclusion).ShouldNotBeNull();
         ForbiddenPath(recruiting, recruiting.GetTypes().Where(t => t.Namespace == "Hrm.Modules.Recruiting.Endpoints").SelectMany(Methods), IsPsychConclusion)
             .ShouldNotBeNull();
+        foreach (var command in new[] { "AcceptPsychConclusionResponsibilityCommand", "MoveApplicationCommand" })
+            recruiting.GetTypes().Single(t => t.Name == command).GetConstructors().ShouldNotBeEmpty($"Немає типу {command}");
     }
 
     /// <summary>AiTasks (разом з MCP AgentToolbox) не посилається ні на реалізацію Recruiting, ні на його Contracts (ADR-0024).</summary>
@@ -138,7 +142,7 @@ public class DependencyRules
 
     private static bool IsPsychConclusion(System.Reflection.MethodBase m) =>
         m.DeclaringType?.Name == "IPsychAssessmentStatusSource"
-        || (m.DeclaringType?.Name == "GetHiringCardQuery" && m.IsConstructor);
+        || (m.DeclaringType?.Name is "GetHiringCardQuery" or "AcceptPsychConclusionResponsibilityCommand" or "MoveApplicationCommand" && m.IsConstructor);
 
     /// <summary>Сам аналіз знаходить непрямий виклик: з обробника переміщення заявки досяжний MoveTo.</summary>
     [Fact]
@@ -200,7 +204,7 @@ public class DependencyRules
     }
 
     /// <summary>Цілі call/callvirt/newobj/ldftn/ldvirtftn у тілі методу.</summary>
-    private static IEnumerable<System.Reflection.MethodBase> Callees(System.Reflection.MethodBase method)
+    internal static IEnumerable<System.Reflection.MethodBase> Callees(System.Reflection.MethodBase method)
     {
         var il = method.GetMethodBody()?.GetILAsByteArray();
         if (il is null) yield break;

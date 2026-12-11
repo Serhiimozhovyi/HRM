@@ -4,7 +4,12 @@ namespace Hrm.Platform.Modules;
 /// Ізольований дозвіл (напр. <c>psych.*</c>): Access не дає додати його до жодної ролі, крім тієї, що задана міграцією модуля-власника;
 /// роль із таким дозволом призначає лише модуль-власник.
 /// </param>
-public sealed record Permission(string Code, string Description, bool Isolated = false);
+/// <param name="GrantedWithRole">
+/// Лише для ізольованого дозволу, який міграція власника вже поклала в роль, що її видає адміністратор доступу (єдиний випадок —
+/// <c>recruiting.psych-conclusion.read</c> у <c>recruiter</c> і <c>hiring_manager</c>, ADR-0024): під час призначення такої ролі
+/// цей дозвіл не входить у перевірку «підмножини прав виконавця». Решта ізольованих дозволів (<c>psych.*</c>) перевіряються як звичайно.
+/// </param>
+public sealed record Permission(string Code, string Description, bool Isolated = false, bool GrantedWithRole = false);
 
 public sealed record FeatureDefinition(string Key, string Ticket, string Title, string Purpose);
 

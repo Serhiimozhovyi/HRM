@@ -110,10 +110,12 @@ internal sealed class PsychConclusionSource(
                 if (attempt >= Attempts)
                 {
                     var current = await db.Assessments.AsNoTracking().Where(a => a.Id == assessmentId).Select(a => (int?)a.Revision).FirstOrDefaultAsync(ct);
+                    // Конфлікт виникає лише після перевірок Accept (картка цієї заявки, передана), а відповідь розкриває поточну редакцію.
+                    if (current is not null) await ShownInError(assessmentId, ct);
                     throw Changed(current ?? revision);
                 }
             }
-            catch (Exception ex) when (ex is DbUpdateException or NpgsqlException or TimeoutException)
+            catch (Exception ex) when (Infrastructure(ex))
             {
                 db.ChangeTracker.Clear();
                 Warn(ex, nameof(AcceptResponsibility));
@@ -129,8 +131,15 @@ internal sealed class PsychConclusionSource(
         // Чернетка, ручна картка, картка іншої заявки й відсутня — той самий 404.
         if (card is null || !card.IsFinal || card.ApplicationHash != hash) throw PsychErrors.NotFound();
         if (card.Conclusion != AssessmentConclusions.Conditional)
+        {
+            await ShownInError(card.Id, ct);
             throw new AppException(PsychConclusionErrors.NotConditional, "Висновок не «умовно рекомендовано»: прийняття відповідальності не потрібне.");
-        if (card.Revision != revision) throw Changed(card.Revision);
+        }
+        if (card.Revision != revision)
+        {
+            await ShownInError(card.Id, ct);
+            throw Changed(card.Revision);
+        }
 
         var others = await db.Assessments.AsNoTracking()
             .Where(a => a.ApplicationHash == hash && a.Status == AssessmentStatuses.Final && a.Id != card.Id).ToListAsync(ct);
@@ -144,8 +153,26 @@ internal sealed class PsychConclusionSource(
         // Відповідь містить усі передані картки заявки: показ пишеться в журнал тією самою транзакцією, до відповіді.
         log.Add(PsychAccessLogger.RecruitingKind, AccessActions.ViewStatus, AccessEntityTypes.Assessment, cards.Select(c => c.Id));
         await db.SaveChangesAsync(ct);
-        return await Build(cards, ct);
+        try
+        {
+            return await Build(cards, ct);
+        }
+        catch (Exception ex) when (Infrastructure(ex))
+        {
+            // Прийняття вже збережено: збій після коміту (тогл, розшифрування) не робить його 500 чи 503 — карта покаже стан «недоступний»,
+            // а повторне прийняття тієї самої редакції нічого не змінить.
+            Warn(ex, nameof(AcceptResponsibility));
+            return PsychHiringConclusion.Unavailable;
+        }
     }
+
+    /// <summary>
+    /// Відмова 422 <c>psych_conclusion_not_conditional</c> чи 409 <c>psych_conclusion_changed</c> розкриває висновок або редакцію картки:
+    /// рядок <c>view_status</c> зберігається окремим комітом до відмови (fail-closed: збій журналу — 503 замість відмови з даними).
+    /// Картка в контексті не змінена, тож <c>SaveChanges</c> пише лише рядок журналу.
+    /// </summary>
+    private Task ShownInError(Guid assessmentId, CancellationToken ct) =>
+        log.Write(PsychAccessLogger.RecruitingKind, AccessActions.ViewStatus, AccessEntityTypes.Assessment, [assessmentId], ct);
 
     /// <summary>Передані картки заявки (зв'язок — лише HMAC <c>psych-application</c>); чернетки й ручні картки назовні не видні.</summary>
     private async Task<List<Assessment>> Finals(Guid applicationId, CancellationToken ct)

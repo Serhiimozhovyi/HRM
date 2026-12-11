@@ -31,10 +31,7 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
     {
         await fx.Exec("grant select, insert on psych.access_log to hrm_psych");
         // Тогли — у стан до тесту, зокрема відсутній рядок (видаляється).
-        foreach (var (key, enabled) in _toggles)
-            await fx.Exec(enabled is { } on
-                ? $"update settings.feature_toggle set enabled = {(on ? "true" : "false")} where key = '{key}'"
-                : $"delete from settings.feature_toggle where key = '{key}'");
+        foreach (var key in _toggles.Keys) await RestoreToggle(key);
         if (_applications.Count > 0)
             await fx.Exec($"update recruit.application set status = 'Withdrawn' where id in ({string.Join(",", _applications.Select(a => $"'{a}'"))}) and status = 'Active'");
     }
@@ -49,6 +46,19 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
             await fx.Exec($"insert into settings.feature_toggle (id, key, ticket, title, purpose, enabled, created_at) values (gen_random_uuid(), '{key}', '—', 'Тест', 'Тест', {(enabled ? "true" : "false")}, now()) on conflict (key) do update set enabled = excluded.enabled");
         else await fx.Exec($"update settings.feature_toggle set enabled = {(enabled ? "true" : "false")} where key = '{key}'");
     }
+
+    /// <summary>Тогл на час кроку тесту; у finally — значення до тесту (зокрема відсутній рядок), навіть якщо крок упав.</summary>
+    private async Task WithToggle(string key, bool enabled, Func<Task> body)
+    {
+        await Toggle(key, enabled);
+        try { await body(); }
+        finally { await RestoreToggle(key); }
+    }
+
+    private Task RestoreToggle(string key) =>
+        fx.Exec(_toggles[key] is { } on
+            ? $"update settings.feature_toggle set enabled = {(on ? "true" : "false")} where key = '{key}'"
+            : $"delete from settings.feature_toggle where key = '{key}'");
 
     private static string Yesterday => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime)
         .AddDays(-1).ToString("yyyy-MM-dd");
@@ -142,27 +152,31 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
         var draftOnly = applicants[1].Application;
         await CreateCard(p, draftOnly);
 
-        await Toggle(NotesToggle, false);
-        var conclusion = (await Conclusion(s.RecruiterEast, a))!;
-        conclusion["state"]!.GetValue<string>().ShouldBe("final");
-        var items = conclusion["items"]!.AsArray();
-        items.Select(i => i!["assessmentId"]!.GetValue<Guid>()).ShouldBe([interview, diagnostics], ignoreOrder: true);
-        var conditional = items.Single(i => i!["assessmentId"]!.GetValue<Guid>() == interview)!;
-        conditional["conclusion"]!.GetValue<string>().ShouldBe("conditional");
-        conditional["activityType"]!.GetValue<string>().ShouldBe("interview");
-        conditional["revision"]!.GetValue<int>().ShouldBe(1);
-        conditional["responsibilityCurrent"]!.GetValue<bool>().ShouldBeFalse();
-        conditional["adaptationNotes"].ShouldBeNull();
-        items.Single(i => i!["assessmentId"]!.GetValue<Guid>() == diagnostics)!["conclusion"]!.GetValue<string>().ShouldBe("recommended");
-        conclusion.ToJsonString().ShouldNotContain(CommentText);
-        (await LogRows("view_status", s.RecruiterEastUser.Id, diagnostics, interview)).ShouldBe(1);
-        (await Ok(await p.Client.Get($"{B}/{interview}")))["adaptationNotesShared"]!.GetValue<bool>().ShouldBeFalse();
+        await WithToggle(NotesToggle, false, async () =>
+        {
+            var conclusion = (await Conclusion(s.RecruiterEast, a))!;
+            conclusion["state"]!.GetValue<string>().ShouldBe("final");
+            var items = conclusion["items"]!.AsArray();
+            items.Select(i => i!["assessmentId"]!.GetValue<Guid>()).ShouldBe([interview, diagnostics], ignoreOrder: true);
+            var conditional = items.Single(i => i!["assessmentId"]!.GetValue<Guid>() == interview)!;
+            conditional["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+            conditional["activityType"]!.GetValue<string>().ShouldBe("interview");
+            conditional["revision"]!.GetValue<int>().ShouldBe(1);
+            conditional["responsibilityCurrent"]!.GetValue<bool>().ShouldBeFalse();
+            conditional["adaptationNotes"].ShouldBeNull();
+            items.Single(i => i!["assessmentId"]!.GetValue<Guid>() == diagnostics)!["conclusion"]!.GetValue<string>().ShouldBe("recommended");
+            conclusion.ToJsonString().ShouldNotContain(CommentText);
+            (await LogRows("view_status", s.RecruiterEastUser.Id, diagnostics, interview)).ShouldBe(1);
+            (await Ok(await p.Client.Get($"{B}/{interview}")))["adaptationNotesShared"]!.GetValue<bool>().ShouldBeFalse();
+        });
 
         // Тогл рекомендацій: поле виходить у карту найму.
-        await Toggle(NotesToggle, true);
-        (await Conclusion(s.RecruiterEast, a))!["items"]!.AsArray().Single(i => i!["assessmentId"]!.GetValue<Guid>() == interview)!["adaptationNotes"]!
-            .GetValue<string>().ShouldBe(NotesText);
-        (await Ok(await p.Client.Get($"{B}/{interview}")))["adaptationNotesShared"]!.GetValue<bool>().ShouldBeTrue();
+        await WithToggle(NotesToggle, true, async () =>
+        {
+            (await Conclusion(s.RecruiterEast, a))!["items"]!.AsArray().Single(i => i!["assessmentId"]!.GetValue<Guid>() == interview)!["adaptationNotes"]!
+                .GetValue<string>().ShouldBe(NotesText);
+            (await Ok(await p.Client.Get($"{B}/{interview}")))["adaptationNotesShared"]!.GetValue<bool>().ShouldBeTrue();
+        });
 
         // Перехід на офер: «умовно» співбесіди блокує, хоч діагностика «рекомендовано» (критерій 8).
         await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
@@ -185,11 +199,12 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<int>($"select count(*)::int from psych.access_log where user_id = '{s.RecruiterEastUser.Id}'")).ShouldBe(before);
 
         // Вимкнений psych.assessments не знімає висновок з карти й перевірку переходу (критерій 12).
-        await Toggle("psych.assessments", false);
-        (await Conclusion(s.RecruiterEast, a))!["state"]!.GetValue<string>().ShouldBe("final");
-        await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
-        (await p.Client.Get($"{B}/{interview}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        await Toggle("psych.assessments", true);
+        await WithToggle("psych.assessments", false, async () =>
+        {
+            (await Conclusion(s.RecruiterEast, a))!["state"]!.GetValue<string>().ShouldBe("final");
+            await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
+            (await p.Client.Get($"{B}/{interview}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        });
     }
 
     // ---- Відповідальність за редакцією (інтеграційний 6; критерії 5, 6, 13) ----
@@ -211,6 +226,8 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
 
         // Прийняття: керівник, що наймає (decision.write + psych-conclusion.read в області).
         await Fails(await Accept(s.Manager, recommendedApp, recommended, 1), HttpStatusCode.UnprocessableEntity, "psych_conclusion_not_conditional");
+        // Відмова розкриває висновок: рядок view_status збережено, хоча запит завершився помилкою.
+        (await LogRows("view_status", s.ManagerUser.Id, recommended)).ShouldBe(1);
         var accepted = await Ok(await Accept(s.Manager, a, card, 1));
         accepted["state"]!.GetValue<string>().ShouldBe("final");
         var item = accepted["items"]!.AsArray().Single()!;
@@ -237,8 +254,10 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
         current["revision"]!.GetValue<int>().ShouldBe(2);
         current["responsibilityCurrent"]!.GetValue<bool>().ShouldBeFalse();
         await Fails(await Move(s.RecruiterEast, a, "hired"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
+        var shownBefore = await LogRows("view_status", s.ManagerUser.Id, card);
         var stale = await Accept(s.Manager, a, card, 1);
         await Fails(stale, HttpStatusCode.Conflict, "psych_conclusion_changed");
+        (await LogRows("view_status", s.ManagerUser.Id, card)).ShouldBe(shownBefore + 1);
         JsonNode.Parse(await stale.Content.ReadAsStringAsync())!["currentRevision"]!.GetValue<int>().ShouldBe(2);
         (await Ok(await Accept(s.Manager, a, card, 2)))["items"]!.AsArray().Single()!["responsibilityCurrent"]!.GetValue<bool>().ShouldBeTrue();
 
@@ -458,9 +477,19 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
 
         // Адміністратор доступу не додасть ізольований дозвіл іншій ролі.
         var itAdmin = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.All, null));
+        const string itAdminRoleWrite = "role_id = md5('access.role:it_admin')::uuid and permission_code = 'access.role.write'";
+        var hadRoleWrite = await fx.Sql<int>($"select count(*)::int from access.role_permission where {itAdminRoleWrite}") > 0;
         await fx.Exec("insert into access.role_permission (role_id, permission_code) values (md5('access.role:it_admin')::uuid, 'access.role.write') on conflict do nothing");
-        var add = await itAdmin.Post("/api/v1/access/roles/hrbp/permissions", new { permission = "recruiting.psych-conclusion.read" });
-        await Fails(add, HttpStatusCode.UnprocessableEntity, "permission_isolated");
+        try
+        {
+            var add = await itAdmin.Post("/api/v1/access/roles/hrbp/permissions", new { permission = "recruiting.psych-conclusion.read" });
+            await Fails(add, HttpStatusCode.UnprocessableEntity, "permission_isolated");
+        }
+        finally
+        {
+            // Склад ролі it_admin — точно як до тесту.
+            if (!hadRoleWrite) await fx.Exec($"delete from access.role_permission where {itAdminRoleWrite}");
+        }
         (await fx.Sql<int>("select count(*)::int from access.role_permission rp join access.role r on r.id = rp.role_id where r.code = 'hrbp' and rp.permission_code = 'recruiting.psych-conclusion.read'"))
             .ShouldBe(0);
         // Гранти міграції: recruiter і hiring_manager, і більше ніхто.

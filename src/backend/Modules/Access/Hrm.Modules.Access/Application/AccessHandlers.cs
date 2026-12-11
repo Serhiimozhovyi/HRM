@@ -85,11 +85,13 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
 
         var rolePermissions = await db.RolePermissions.AsNoTracking()
             .Where(p => p.RoleId == role.Id).Select(p => p.PermissionCode).ToListAsync(ct);
-        // Ізольовані дозволи ролі, яку видає адміністратор (напр. recruiting.psych-conclusion.read у recruiter і hiring_manager, ADR-0024), у
-        // перевірку «підмножини» не входять: їх додає до ролі лише міграція, тож склад ролі вже рецензований, а адміністратор доступу, який сам
-        // не має права на висновок психолога, мусить і далі призначати рекрутерів і керівників.
-        var isolated = catalog.All.Where(p => p.Isolated).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
-        if (!rolePermissions.Where(p => !isolated.Contains(p)).All(caller.Permissions.Contains))
+        // Виняток із перевірки «підмножини» — лише явно позначені дозволи (Permission.GrantedWithRole; єдиний —
+        // recruiting.psych-conclusion.read у recruiter і hiring_manager, ADR-0024): їх додає до ролі лише міграція, тож склад ролі вже
+        // рецензований, а адміністратор доступу, який сам не має права на висновок психолога, мусить і далі призначати рекрутерів і
+        // керівників. Наслідок: адміністратор фактично вирішує, хто бачить висновок (Q-195). Решта ізольованих дозволів (psych.*)
+        // перевіряються як звичайно.
+        var grantedWithRole = catalog.All.Where(p => p.Isolated && p.GrantedWithRole).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
+        if (!rolePermissions.Where(p => !grantedWithRole.Contains(p)).All(caller.Permissions.Contains))
             throw new AppException("role_exceeds_permissions",
                 "Не можна призначити роль із правами, яких немає у вас.", StatusCodes.Status403Forbidden);
 

@@ -102,6 +102,9 @@ public class PsychologyRules
         // Поза Psychology ізольований рівно один дозвіл — висновок психолога в карті найму (ADR-0024): гранти лише міграцією Access.
         all.Where(x => x.Module != "Psychology" && x.Permission.Isolated).Select(x => (x.Module, x.Permission.Code)).ToList()
             .ShouldBe([("Recruiting", Hrm.Modules.Recruiting.RecruitingPermissions.PsychConclusionRead)]);
+        // Виняток із перевірки «підмножини» під час призначення ролі — рівно цей дозвіл; жоден psych.* його не має.
+        all.Where(x => x.Permission.GrantedWithRole).Select(x => (x.Module, x.Permission.Code, x.Permission.Isolated)).ToList()
+            .ShouldBe([("Recruiting", Hrm.Modules.Recruiting.RecruitingPermissions.PsychConclusionRead, true)]);
     }
 
     [Fact]
