@@ -16,6 +16,7 @@ public static class OffboardingNoticeCodes
     public const string TaskDueSoon = "offboarding.task-due-soon";
     public const string TaskOverdue = "offboarding.task-overdue";
     public const string TaskEscalated = "offboarding.task-escalated";
+    public const string AssigneesReminded = "offboarding.assignees-reminded";
     public const string InterviewInvited = "offboarding.interview-invited";
     public const string LastDayTomorrow = "offboarding.last-day-tomorrow";
     public const string Separated = "offboarding.separated";
@@ -34,6 +35,7 @@ internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverCo
 
     public Task<LeaverContact?> Contact(Guid caseId, CancellationToken ct) => contacts.Get(caseId, ct);
     public Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct) => contacts.GetTask(taskId, ct);
+    public Task<IReadOnlyList<LeaverTaskInfo>> OpenTasks(Guid caseId, IEnumerable<Guid> taskIds, CancellationToken ct) => contacts.OpenTasks(caseId, taskIds.ToList(), ct);
     public Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct) => contacts.OpenAssignees(caseId, ct);
     public OnboardingNotifier Inner => notifier;
 
@@ -64,9 +66,14 @@ internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverCo
     public static string AssigneeLink(Guid caseId, string kind) => kind switch
     {
         AssigneeKinds.Role => "/onboarding/tasks",
-        AssigneeKinds.Manager => $"/offboarding/{caseId}",
-        _ => "/my-exit"
+        AssigneeKinds.Leaver => "/my-exit",
+        // Керівник і невідомий вид: справа звільнення (безпечніше, ніж чужий екран працівника).
+        _ => $"/offboarding/{caseId}"
     };
+
+    /// <summary>Посилання для людини, що має пункти кількох видів (напр. керівник, який ще й у ролі): загальне — справа; один вид — як <see cref="AssigneeLink(Guid, string)"/>.</summary>
+    public static string AssigneeLink(Guid caseId, IReadOnlyCollection<string> kinds) =>
+        kinds.Distinct().Count() == 1 ? AssigneeLink(caseId, kinds.First()) : $"/offboarding/{caseId}";
 }
 
 /// <summary>Справу створено: кадровик і HRBP підрозділу та керівник справи (TDD, «Події»); сам працівник — ні.</summary>
@@ -151,6 +158,76 @@ internal sealed class OffboardingTaskOverdueHandler(NotificationsDbContext db, O
         }
         await InboxSaver.Save(db, realtime, ct);
     }
+}
+
+/// <summary>
+/// Ручне нагадування виконавцям («Нагадати виконавцям»): кожен виконавець отримує одне повідомлення зі списком своїх відкритих пунктів
+/// (назви пунктів з обхідного листа, ПІБ і посада працівника, посилання; без причин, рекомендацій і відповідей). Працівник, що звільняється,
+/// отримує лише пункти, призначені особисто йому, а не пункти ролей, до яких він належить. Пункт, закритий після запиту, пропускається.
+/// </summary>
+internal sealed class OffboardingAssigneesRemindedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingAssigneesReminded>
+{
+    public async Task Handle(OffboardingAssigneesReminded evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+        {
+            var open = (await notifier.OpenTasks(evt.CaseId, evt.Targets.Select(t => t.TaskId), ct)).ToDictionary(t => t.TaskId);
+            var byUser = new Dictionary<Guid, Reminder>();
+            foreach (var target in evt.Targets)
+            {
+                if (!open.TryGetValue(target.TaskId, out var task)) continue;
+                var users = target.AssigneeKind == AssigneeKinds.Role && target.AssigneeRole is { } role
+                    ? await notifier.Role(role, c, ct)
+                    : await notifier.Inner.Users([target.AssigneeUserId], ct);
+                foreach (var user in users)
+                {
+                    if (!byUser.TryGetValue(user.UserId, out var entry)) byUser[user.UserId] = entry = new Reminder(user);
+                    entry.Add(task, target.AssigneeKind);
+                }
+            }
+            foreach (var entry in byUser.Values)
+            {
+                var link = OffboardingNotifier.AssigneeLink(evt.CaseId, entry.Kinds);
+                var count = entry.Count.ToString();
+                await notifier.Inner.Send([entry.User], OffboardingNoticeCodes.AssigneesReminded,
+                    OffboardingNotifier.Model(c, link, ("tasks", string.Join("; ", entry.AppTitles)), ("count", count)),
+                    $"{OffboardingNoticeCodes.AssigneesReminded}:{evt.CaseId}:{evt.ReminderId}", ct,
+                    emailModel: OffboardingNotifier.Model(c, link, ("tasks", entry.EmailTasks()), ("count", count)));
+            }
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>
+/// Пункти одного адресата в нагадуванні. У застосунку — усі назви; у листі — лише назви з шаблону обхідного листа, а пункти, додані
+/// кадровиком вручну (вільний текст), — нейтральним «Додаткова задача».
+/// </summary>
+internal sealed class Reminder(UserRef user)
+{
+    public const string ExtraTaskLabel = "Додаткова задача";
+
+    private readonly HashSet<Guid> _seen = [];
+    private readonly List<string> _templateTitles = [];
+    private int _extra;
+
+    public UserRef User { get; } = user;
+    public int Count => _seen.Count;
+    public HashSet<string> Kinds { get; } = [];
+    public List<string> AppTitles { get; } = [];
+
+    public void Add(LeaverTaskInfo task, string kind)
+    {
+        if (!_seen.Add(task.TaskId)) return;
+        Kinds.Add(kind);
+        if (!AppTitles.Contains(task.Title)) AppTitles.Add(task.Title);
+        if (task.FromTemplate) { if (!_templateTitles.Contains(task.Title)) _templateTitles.Add(task.Title); }
+        else _extra++;
+    }
+
+    public string EmailTasks() =>
+        string.Join("; ", _extra == 0 ? _templateTitles : [.._templateTitles, _extra == 1 ? ExtraTaskLabel : $"{ExtraTaskLabel} ({_extra})"]);
 }
 
 /// <summary>Запрошення працівнику заповнити анкету звільнення (лише в застосунку й на робочий email; без змісту питань).</summary>

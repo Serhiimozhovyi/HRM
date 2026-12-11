@@ -88,6 +88,12 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             : await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
                 .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<UserRef>> GetActiveUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) =>
+        userIds.Count == 0
+            ? []
+            : await db.Users.AsNoTracking().Where(u => u.IsActive && userIds.Contains(u.Id))
+                .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
+
     public async Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) =>
         await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
 
@@ -168,7 +174,7 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
 
         var rows = await db.RoleAssignments.AsNoTracking()
             .Join(db.Roles.Where(r => r.Code == roleCode), a => a.RoleId, r => r.Id, (a, _) => a)
-            .Join(db.Users, a => a.UserId, u => u.Id, (a, u) => new { a.Scope, a.RootDepartmentId, u.Id, u.Name, u.Email })
+            .Join(db.Users.Where(u => u.IsActive), a => a.UserId, u => u.Id, (a, u) => new { a.Scope, a.RootDepartmentId, u.Id, u.Name, u.Email })
             .ToListAsync(ct);
 
         return rows

@@ -148,6 +148,88 @@
         }
       }
     },
+    "/api/v1/settings/values": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Тогли й налаштування, що редагуються через API, з поточними значеннями, межами й версіями.",
+        "operationId": "listSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOverviewDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/batch": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Атомарно зберегти кілька тоглів і налаштувань: усе або нічого.",
+        "description": "Кожен елемент несе version з GET /settings/values (оптимістичне блокування). Дозволи: тогли й технічні налаштування — settings.toggle.write, налаштування кадрової політики — settings.setting.write (кожен елемент перевіряється окремо: інакше 422 з кодом toggle_not_editable чи setting_not_editable по ключу). Спершу перевіряються всі елементи (ключ, тип, межі, перевірки вмикання тоглів): помилка хоча б одного — 422 settings_batch_invalid з errors[{kind, key, code, message}], нічого не змінено. Потім версії: розбіжність — 409 settings_version_conflict з conflicts[{kind, key, expectedVersion, currentVersion}], нічого не змінено. Інакше всі зміни в одній транзакції, у журналі змін по запису на кожен змінений елемент; незмінені елементи не пишуться. До 100 елементів. Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. Метод POST, а не PUT, бо ADR-0019 дозволяє ключ ідемпотентності лише на POST.",
+        "operationId": "applySettingsBatch",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplySettingsBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBatchResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/access/roles": {
       "get": {
         "tags": [
@@ -7888,6 +7970,102 @@
         }
       }
     },
+    "/api/v1/offboarding/cases/{id}/remind": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "summary": "Нагадати виконавцям відкритих пунктів обхідного листа (усім або вибраним taskIds).",
+        "description": "Дозвіл offboarding.case.manage в області підрозділу справи; чужа чи неіснуюча справа — 404. Нагадування йде тим самим конвеєром сповіщень (застосунок і email), у тексті немає причин, рекомендацій і відповідей. Працівник, що звільняється, отримує лише нагадування за власними пунктами. Не частіше ніж раз на offboarding.remind-cooldown-hours (4 за замовчуванням) на справу: 429 remind_rate_limited із Retry-After і nextAllowedAt. 409 remind_nothing_to_send — немає відкритих пунктів із виконавцем (ліміт не витрачається); 409 case_closed; 422 remind_task_unknown — серед taskIds є пункт не цієї справи. Заголовок Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. У відповіді — кількості по виконавцях. Подія додається в історію справи (assignees_reminded).",
+        "operationId": "remindExitAssignees",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemindExitAssigneesRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitReminderResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/offboarding/cases/{id}/history": {
       "get": {
         "tags": [
@@ -12264,6 +12442,33 @@
           }
         }
       },
+      "ApplySettingsBatchRequest": {
+        "required": [
+          "toggles",
+          "settings"
+        ],
+        "type": "object",
+        "properties": {
+          "toggles": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SettingsBatchToggle"
+            }
+          },
+          "settings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SettingsBatchValue"
+            }
+          }
+        }
+      },
       "ApplyTemplateRequest": {
         "required": [
           "templateId"
@@ -16383,6 +16588,131 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "ExitReminderAssigneeDto": {
+        "required": [
+          "kind",
+          "role",
+          "userId",
+          "userName",
+          "tasks",
+          "recipients"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tasks": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recipients": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ExitReminderResultDto": {
+        "required": [
+          "reminderId",
+          "sentAt",
+          "nextAllowedAt",
+          "tasksReminded",
+          "assigneesReminded",
+          "recipients",
+          "skippedNotOpen",
+          "skippedNoRecipient",
+          "assignees"
+        ],
+        "type": "object",
+        "properties": {
+          "reminderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextAllowedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tasksReminded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "assigneesReminded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recipients": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedNotOpen": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedNoRecipient": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExitReminderAssigneeDto"
             }
           }
         }
@@ -24133,6 +24463,24 @@
           }
         }
       },
+      "RemindExitAssigneesRequest": {
+        "required": [
+          "taskIds"
+        ],
+        "type": "object",
+        "properties": {
+          "taskIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "RequiredWhen": {
         "required": [
           "field",
@@ -25059,6 +25407,173 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "SettingDto": {
+        "required": [
+          "key",
+          "title",
+          "module",
+          "type",
+          "value",
+          "default",
+          "isDefault",
+          "min",
+          "max",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "default": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "min": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "max": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "editable": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "SettingsBatchResult": {
+        "required": [
+          "toggles",
+          "settings",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "toggles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToggleDto"
+            }
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingDto"
+            }
+          },
+          "changed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SettingsBatchToggle": {
+        "required": [
+          "key",
+          "enabled",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "SettingsBatchValue": {
+        "required": [
+          "key",
+          "value",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "SettingsOverviewDto": {
+        "required": [
+          "toggles",
+          "settings"
+        ],
+        "type": "object",
+        "properties": {
+          "toggles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToggleDto"
+            }
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingDto"
+            }
           }
         }
       },
@@ -26659,6 +27174,15 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32",
+            "default": 0
           }
         }
       },

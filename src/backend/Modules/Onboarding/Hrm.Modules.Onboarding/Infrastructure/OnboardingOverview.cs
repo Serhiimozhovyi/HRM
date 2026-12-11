@@ -84,7 +84,11 @@ internal sealed class LeaverContactDirectory(OnboardingDbContext db) : ILeaverCo
 
     public async Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default) =>
         await db.ExitTasks.AsNoTracking().Where(t => t.Id == taskId)
-            .Select(t => new LeaverTaskInfo(t.Id, t.CaseId, t.Title, t.Category, t.DueDate)).FirstOrDefaultAsync(ct);
+            .Select(t => new LeaverTaskInfo(t.Id, t.CaseId, t.Title, t.Category, t.DueDate, t.ItemId != null)).FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<LeaverTaskInfo>> OpenTasks(Guid caseId, IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default) =>
+        await db.ExitTasks.AsNoTracking().Where(t => t.CaseId == caseId && taskIds.Contains(t.Id) && t.Status == TaskStatuses.Open)
+            .OrderBy(t => t.SortOrder).Select(t => new LeaverTaskInfo(t.Id, t.CaseId, t.Title, t.Category, t.DueDate, t.ItemId != null)).ToListAsync(ct);
 
     public async Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct = default) =>
         (await db.ExitTasks.AsNoTracking()

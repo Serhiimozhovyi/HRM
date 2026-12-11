@@ -190,6 +190,7 @@ public class HrRequestReviewTests(HrmFixture fixture) : HrRequestHarness(fixture
             (await inner.FindUsersByPermissionInAllScope(permission, ct)).Where(u => allowed.Contains(u.UserId)).ToList();
 
         public Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) => inner.GetUsers(userIds, ct);
+        public Task<IReadOnlyList<UserRef>> GetActiveUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) => inner.GetActiveUsers(userIds, ct);
         public Task<IReadOnlyList<UserRef>> SearchUsers(string query, int take, CancellationToken ct = default) => inner.SearchUsers(query, take, ct);
         public Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) => inner.GetCreatedAt(userId, ct);
         public Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default) => inner.FindUserByEmployee(employeeId, ct);

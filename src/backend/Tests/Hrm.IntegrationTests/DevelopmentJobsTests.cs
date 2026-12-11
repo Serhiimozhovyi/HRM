@@ -266,6 +266,7 @@ public class DevelopmentJobsTests(HrmFixture fixture) : DevelopmentHarness(fixtu
         public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> FindUsersByPermission(string permission, Guid departmentId, CancellationToken ct = default) => inner.FindUsersByPermission(permission, departmentId, ct);
         public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> FindUsersByPermissionInAllScope(string permission, CancellationToken ct = default) => inner.FindUsersByPermissionInAllScope(permission, ct);
         public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) => inner.GetUsers(userIds, ct);
+        public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> GetActiveUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) => inner.GetActiveUsers(userIds, ct);
         public Task<IReadOnlyList<Hrm.Modules.Access.Contracts.UserRef>> SearchUsers(string query, int take, CancellationToken ct = default) => inner.SearchUsers(query, take, ct);
         public Task<DateTimeOffset?> GetCreatedAt(Guid userId, CancellationToken ct = default) => inner.GetCreatedAt(userId, ct);
         public Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default) => inner.FindUserByEmployee(employeeId, ct);
