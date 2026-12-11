@@ -6,7 +6,7 @@ status: in-dev
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: [https://github.com/Serhiimozhovyi/HRM/pull/31]
+pr: [https://github.com/Serhiimozhovyi/HRM/pull/31, https://github.com/Serhiimozhovyi/HRM/pull/32]
 created: 2026-12-11
 updated: 2026-12-11
 ---
