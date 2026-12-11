@@ -25,6 +25,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<InterviewQuestionSet> QuestionSets => Set<InterviewQuestionSet>();
     public DbSet<AiSuggestionDecision> AiDecisions => Set<AiSuggestionDecision>();
     public DbSet<SavedView> SavedViews => Set<SavedView>();
+    public DbSet<BulkOperation> BulkOperations => Set<BulkOperation>();
+    public DbSet<ReserveEntry> ReserveEntries => Set<ReserveEntry>();
 
     public const string CandidateNumberSequence = "candidate_number";
     public const string ApplicationNumberSequence = "application_number";
@@ -89,6 +91,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             // Сортування за замовчуванням і за номером у списку (без об'єднаних). Індекс за ПІБ з ICU-колацією
             // (ix_candidate_live_name) створює міграція SQL-ом: колація залежить від кластера.
             b.HasIndex(x => x.Id, "ix_candidate_live_id").IsDescending().HasFilter("merged_into_id is null").HasDatabaseName("ix_candidate_live_id");
+            b.HasIndex(x => x.ReserveSince).HasFilter("reserve_since is not null").HasDatabaseName("ix_candidate_reserve");
             b.HasIndex(x => x.Number, "ix_candidate_live_number").HasFilter("merged_into_id is null").HasDatabaseName("ix_candidate_live_number");
         });
         modelBuilder.Entity<CandidateIdentity>(b =>
@@ -135,6 +138,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.HasIndex(x => x.VacancyId).HasFilter("shortlisted_at is not null").HasDatabaseName("ix_application_shortlist");
             b.HasIndex(x => x.SlaDueAt).HasFilter("status = 'Active' and sla_notified_at is null")
                 .HasDatabaseName("ix_application_sla_pending");
+            b.HasOne<BulkOperation>().WithMany().HasForeignKey(x => x.BulkOperationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.BulkOperationId).HasFilter("bulk_operation_id is not null").HasDatabaseName("ix_application_bulk_operation");
         });
         modelBuilder.Entity<StageTransition>(b =>
         {
@@ -144,6 +149,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Comment).HasMaxLength(2000);
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
             b.HasIndex(x => new { x.ApplicationId, x.ChangedAt });
+            b.HasOne<BulkOperation>().WithMany().HasForeignKey(x => x.BulkOperationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.BulkOperationId).HasFilter("bulk_operation_id is not null").HasDatabaseName("ix_stage_transition_bulk_operation");
         });
         modelBuilder.Entity<Scorecard>(b =>
         {
@@ -221,6 +228,25 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             // Унікальність назви без урахування регістру — індекс за виразом lower(name) (ux_saved_view_owner_list_lower_name), який
             // EF не моделює: його створює міграція SavedViewNameIgnoreCase сирим SQL.
             b.HasIndex(x => new { x.OwnerUserId, x.ListKey }).IsUnique().HasFilter("is_default").HasDatabaseName("ux_saved_view_default");
+        });
+        modelBuilder.Entity<BulkOperation>(b =>
+        {
+            b.ToTable("bulk_operation");
+            b.Property(x => x.Action).HasMaxLength(32);
+            b.Property(x => x.SelectionKind).HasMaxLength(16);
+            b.Property(x => x.FilterJson).HasColumnName("filter").HasColumnType("jsonb");
+            b.Property(x => x.ParamsJson).HasColumnName("params").HasColumnType("jsonb");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasIndex(x => new { x.ByUserId, x.CreatedAt });
+        });
+        modelBuilder.Entity<ReserveEntry>(b =>
+        {
+            b.ToTable("reserve_entry");
+            b.Property(x => x.Action).HasMaxLength(16);
+            b.Property(x => x.Mode).HasMaxLength(24);
+            b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<BulkOperation>().WithMany().HasForeignKey(x => x.BulkOperationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.CandidateId, x.CreatedAt });
         });
         modelBuilder.Entity<VacancyPublication>(b =>
         {

@@ -273,7 +273,8 @@ public sealed class HrmFixture : IAsyncLifetime
         foreach (var f in ModuleCatalog.All.SelectMany(m => m.Features))
         {
             // Автонадсилання анкети на етапі security_check тести зрізу 1 не очікують: portal-тести вмикають його самі.
-            var enabled = f.Key != "portal.auto-send";
+            // Так само psych.names-on-demand: тогл змінює відповіді Psychology (імена зникають зі списків); тести цього зрізу вмикають його самі.
+            var enabled = f.Key is not ("portal.auto-send" or "psych.names-on-demand");
             var row = rows.FirstOrDefault(r => r.Key == f.Key);
             if (row is null) db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enabled));
             else row.SetEnabled(enabled);

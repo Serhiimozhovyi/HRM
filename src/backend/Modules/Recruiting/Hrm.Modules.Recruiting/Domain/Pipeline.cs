@@ -61,4 +61,18 @@ public static class SlaCalculator
         slaDays is > 0 ? enteredAt.AddDays(slaDays.Value) : null;
 
     public static bool IsOverdue(DateTimeOffset? dueAt, DateTimeOffset now) => dueAt is { } due && due < now;
+
+    private static readonly TimeZoneInfo Kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+
+    private static int KyivDay(DateTimeOffset at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, Kyiv).DateTime).DayNumber;
+
+    /// <summary>Скільки календарних діб за Києвом минуло від входу на етап (0 — увійшов сьогодні).</summary>
+    public static int DaysOnStage(DateTimeOffset enteredAt, DateTimeOffset now) => Math.Max(0, KyivDay(now) - KyivDay(enteredAt));
+
+    /// <summary>
+    /// На скільки календарних діб за Києвом прострочено строк: різниця дат «зараз» і строку; <c>0</c> — прострочено сьогодні
+    /// (строк минув, але дата та сама). <c>null</c>, якщо не прострочено або строку немає.
+    /// </summary>
+    public static int? OverdueDays(DateTimeOffset? dueAt, DateTimeOffset now) =>
+        dueAt is { } due && due < now ? Math.Max(0, KyivDay(now) - KyivDay(due)) : null;
 }

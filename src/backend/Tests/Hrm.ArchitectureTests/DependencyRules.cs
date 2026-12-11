@@ -130,7 +130,9 @@ public class DependencyRules
     private static string? ForbiddenPath(System.Reflection.Assembly assembly, IEnumerable<System.Reflection.MethodBase> roots)
     {
         var types = assembly.GetTypes();
-        var queue = new Queue<(System.Reflection.MethodBase Method, string Path)>(roots.Select(r => (r, $"{r.DeclaringType?.Name}.{r.Name}")));
+        // Корінь — і сам метод, і тіло async-методу (MoveNext його машини станів): інакше async-корінь лишився б заглушкою без викликів.
+        var queue = new Queue<(System.Reflection.MethodBase Method, string Path)>(
+            roots.SelectMany(r => Implementations(r, types).Prepend(r).Distinct()).Select(r => (r, $"{r.DeclaringType?.Name}.{r.Name}")));
         var seen = new HashSet<System.Reflection.MethodBase>(queue.Select(q => q.Method));
         while (queue.Count > 0)
         {

@@ -3,17 +3,27 @@ using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Psychology.Domain;
 using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Psychology.Application;
 
 public sealed record ManualClientRequest(string FullName, string? Enterprise, string? Department, string? Position, string? Category, Guid? EnterpriseId);
 
-public sealed record ClientView(Guid Id, string FullName, string Category, string? Enterprise, string? Department, string? Position, string Source, Guid? EnterpriseId);
+/// <summary>
+/// Клієнт у відповідях служби. <c>Code</c> — код клієнта (показ <c>П-0042</c>). Із тоглом <c>psych.names-on-demand</c> <c>FullName</c>,
+/// <c>Department</c> і <c>Position</c> дорівнюють <c>null</c>: ім'я віддає окремий запит <c>readPsychClientName</c> після запису в журнал.
+/// </summary>
+public sealed record ClientView(
+    Guid Id, string? FullName, string Category, string? Enterprise, string? Department, string? Position, string Source, Guid? EnterpriseId,
+    long Code = 0);
+
+/// <summary>Ім'я клієнта й знімок Org (окремий запит після запису в журнал доступу).</summary>
+public sealed record PsychClientNameDto(string FullName, string? Enterprise, string? Department, string? Position);
 
 /// <summary>Клієнти служби: прив'язка до користувача/особи Org лише через HMAC; ім'я, ідентичність і знімок Org — шифротекст.</summary>
 public sealed class ClientService(
-    PsychDbContext db, PsychCrypto crypto, IAccessDirectory access, IEmployeeDirectory org, TimeProvider time)
+    PsychDbContext db, PsychCrypto crypto, IAccessDirectory access, IEmployeeDirectory org, TimeProvider time, IFeatureToggles toggles)
 {
     public const string SourceOneC = "1c";
     public const string SourceManual = "manual";
@@ -116,11 +126,26 @@ public sealed class ClientService(
         return client;
     }
 
-    public ClientView Describe(Client c)
+    /// <summary>Ім'я клієнта лише за окремою дією (тогл <c>psych.names-on-demand</c>); також звужує списки до власних записів психолога.</summary>
+    public Task<bool> NamesOnDemand(CancellationToken ct) => toggles.IsEnabled(PsychologyModule.NamesOnDemand.Key, ct);
+
+    /// <summary>
+    /// Опис клієнта. <paramref name="hideName"/> — тогл <c>psych.names-on-demand</c>: ім'я, підрозділ і посада не розшифровуються взагалі
+    /// (разом вони впізнають людину), лишається код. Виклик із <c>hideName = false</c> робить лише той, хто вже записав журнал доступу.
+    /// </summary>
+    public ClientView Describe(Client c, bool hideName = false)
     {
         var snapshot = crypto.UnprotectJson<OrgSnapshot>("client", c.Id, "org", c.OrgSnapshotProtected) ?? new OrgSnapshot(null, null, null, SourceManual);
-        return new ClientView(c.Id, crypto.Unprotect("client", c.Id, "name", c.NameProtected), c.Category,
-            snapshot.Enterprise, snapshot.Department, snapshot.Position, snapshot.Source, c.EnterpriseId);
+        return hideName
+            ? new ClientView(c.Id, null, c.Category, snapshot.Enterprise, null, null, snapshot.Source, c.EnterpriseId, c.Code)
+            : new ClientView(c.Id, crypto.Unprotect("client", c.Id, "name", c.NameProtected), c.Category,
+                snapshot.Enterprise, snapshot.Department, snapshot.Position, snapshot.Source, c.EnterpriseId, c.Code);
+    }
+
+    public PsychClientNameDto Name(Client c)
+    {
+        var snapshot = crypto.UnprotectJson<OrgSnapshot>("client", c.Id, "org", c.OrgSnapshotProtected) ?? new OrgSnapshot(null, null, null, SourceManual);
+        return new PsychClientNameDto(crypto.Unprotect("client", c.Id, "name", c.NameProtected), snapshot.Enterprise, snapshot.Department, snapshot.Position);
     }
 
     public ClientIdentity Identity(Client c) =>

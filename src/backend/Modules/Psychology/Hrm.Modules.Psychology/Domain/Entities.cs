@@ -72,6 +72,12 @@ public sealed class Client : Entity
     public string ConsentSource { get; private set; } = ConsentSources.SelfService;
     public DateTimeOffset? LastActivityAt { get; private set; }
 
+    /// <summary>
+    /// Код клієнта (показ <c>П-0042</c>): послідовність <c>psych.client_code</c>, ставить БД. Не несе ПД й не зв'язується з особою без
+    /// ключа модуля; замінює ім'я в списках, коли ввімкнено <c>psych.names-on-demand</c>.
+    /// </summary>
+    public long Code { get; private set; }
+
     private Client() { }
 
     public Client(string? userHash, string? personHash, Guid? enterpriseId, string category, int consentVersion, DateTimeOffset consentAt, string consentSource)

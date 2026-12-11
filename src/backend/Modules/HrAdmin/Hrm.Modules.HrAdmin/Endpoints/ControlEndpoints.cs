@@ -94,7 +94,11 @@ internal static class ControlEndpoints
             .WithName("listMilitaryRecords").RequirePermission(HrControlPermissionCodes.MilitaryRead);
 
         g.MapGet("/records/{id:guid}", (Guid id, MilitaryViews v, CancellationToken ct) => v.Card(id, ct))
-            .WithName("getMilitaryRecord").RequirePermission(HrControlPermissionCodes.MilitaryRead);
+            .WithName("getMilitaryRecord")
+            .WithDescription("Картка військового обліку. Рядок журналу доступу зберігається до читання й розшифрування реквізитів; якщо журнал " +
+                             "недоступний — 503 access_log_unavailable без жодного поля даних (закрита секція з повтором). Відповідь: Cache-Control: no-store.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(HrControlPermissionCodes.MilitaryRead);
 
         g.MapGet("/changes", (DateOnly? from, DateOnly? to, string? kind, string? cursor, int? limit, MilitaryViews v, CancellationToken ct) =>
                 v.Changes(from, to, kind, cursor, limit ?? 25, ct))

@@ -20,7 +20,7 @@ public sealed record MatchCandidatesRequest(string? FullName, string? Email, IRe
 public sealed record MergeCandidateRequest(Guid SourceId);
 public sealed record ApplyRequest(Guid CandidateId, bool? SendLetter);
 public sealed record ApplyByContactRequest(string? Email, string? Phone, bool? SendLetter);
-public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter, string? RejectReason);
+public sealed record MoveRequest(string Stage, string? Comment, bool? SendLetter, string? RejectReason, uint? Version = null);
 public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Scores, string Recommendation, string? Comment);
 public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
@@ -189,6 +189,33 @@ internal static class RecruitingEndpoints
             .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite)
             .WithIdempotency(required: false);
 
+        g.MapPost("/candidates/bulk", (CandidateBulkRequest body, [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey,
+                IDispatcher d, CancellationToken ct) => d.Send(new RunCandidateBulkCommand(body), ct))
+            .WithName("runCandidateBulkAction")
+            .WithSummary("Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.")
+            .WithDescription(
+                "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage " +
+                "(params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи " +
+                "keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою " +
+                "expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500) записів — " +
+                "422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, " +
+                "code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, " +
+                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve) і message. " +
+                "У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — " +
+                "recruiting.application.move, резерв із close_applications — обидва (403 до обробки).")
+            .Produces<BulkResultDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequireFeature(RecruitingModule.BulkFeature.Key).RequirePermission(RecruitingPermissions.CandidateRead)
+            .WithIdempotency(required: true);
+
+        g.MapGet("/bulk-operations/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetCandidateBulkOperationQuery(id), ct))
+            .WithName("getCandidateBulkOperation")
+            .WithDescription("Підсумок масової операції (без рядків результату). Бачить автор і той, хто має audit.read.all; чужа й неіснуюча — однаковий 404.")
+            .RequireFeature(feature).RequireFeature(RecruitingModule.BulkFeature.Key)
+            .RequireAnyPermission(RecruitingPermissions.CandidateRead, GetCandidateBulkOperationHandler.AuditReadAll);
+
         g.MapGet("/candidates/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetCandidateQuery(id), ct))
             .WithName("getCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
@@ -267,8 +294,16 @@ internal static class RecruitingEndpoints
             .WithName("getApplication").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
         g.MapPost("/applications/{id:guid}/move", (Guid id, MoveRequest body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new MoveApplicationCommand(id, body.Stage, body.Comment, body.SendLetter ?? true, body.RejectReason), ct))
-            .WithName("moveApplication").RequireFeature(feature).RequirePermission(RecruitingPermissions.ApplicationMove);
+                d.Send(new MoveApplicationCommand(id, body.Stage, body.Comment, body.SendLetter ?? true, body.RejectReason, body.Version), ct))
+            .WithName("moveApplication")
+            .WithDescription(
+                "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія найму з відповіді чи дошки: " +
+                "застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById, changedByName, " +
+                "changedAt (хто змінив найм востаннє), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). " +
+                "Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом), transitionId " +
+                "і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.ApplicationMove);
 
         g.MapGet("/applications/{id:guid}/letter-preview", (Guid id, string stage, IDispatcher d, CancellationToken ct) =>
                 d.Query(new LetterPreviewQuery(id, stage), ct))

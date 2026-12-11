@@ -26,9 +26,10 @@ public sealed record ConsultationCardDto(ConsultationDto Consultation, IReadOnly
 
 public sealed record NotesDto(string? Notes, string? Request);
 
+/// <summary>Рядок списку. Із тоглом <c>psych.names-on-demand</c> <c>ClientName</c> — <c>null</c> (є <c>ClientCode</c>), а список містить лише власні консультації.</summary>
 public sealed record ConsultationListItemDto(
-    Guid Id, Guid ClientId, string ClientName, Guid StaffId, string StaffName, DateOnly HeldOn, string Format, string VisitType,
-    string? TopicCode, string Status, bool IsMine);
+    Guid Id, Guid ClientId, string? ClientName, Guid StaffId, string StaffName, DateOnly HeldOn, string Format, string VisitType,
+    string? TopicCode, string Status, bool IsMine, long ClientCode = 0);
 
 public sealed record ClientHistoryDto(ClientView Client, IReadOnlyList<ConsultationHistoryItemDto> Consultations);
 
@@ -117,9 +118,13 @@ public sealed class ConsultationService(
         var me = await gate.RequireStaff(ct);
         // Відстежуваний запит: версія рядка (xmin) для оптимістичної перевірки береться з відстеження.
         var consultation = await db.Consultations.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw PsychErrors.NotFound();
+        var onDemand = await clients.NamesOnDemand(ct);
+        // З тоглом психолог бачить лише свої консультації й за прямим посиланням; головний — будь-яку (нотатки чужих — лише з причиною).
+        if (onDemand && consultation.StaffId != me.Id && !me.IsLead) throw PsychErrors.NotFound();
+        // Fail-closed: журнал зберігається до розшифрування імені клієнта.
+        await log.Write(me.Kind, AccessActions.View, "consultation", [id], ct);
         var dto = await ToDto(consultation, me, ct);
         var viewers = await db.Staff.AsNoTracking().Where(s => s.Active).OrderBy(s => s.DisplayName).Select(s => s.DisplayName).ToListAsync(ct);
-        await log.Write(me.Kind, AccessActions.View, "consultation", [id], ct);
         return new ConsultationCardDto(dto, viewers);
     }
 
@@ -127,19 +132,26 @@ public sealed class ConsultationService(
         DateOnly? from, DateOnly? to, string? status, string? topic, Guid? staffId, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
+        var onDemand = await clients.NamesOnDemand(ct);
         var query = db.Consultations.AsNoTracking().AsQueryable();
         if (from is { } f) query = query.Where(c => c.HeldOn >= f);
         if (to is { } t) query = query.Where(c => c.HeldOn <= t);
         if (status is not null) query = query.Where(c => c.Status == status);
         if (topic is not null) query = query.Where(c => c.TopicCode == topic);
         if (staffId is { } s) query = query.Where(c => c.StaffId == s);
+        // З тоглом список — лише власні консультації психолога (і головного): чужі видно лише за прямим посиланням.
+        if (onDemand) query = query.Where(c => c.StaffId == me.Id);
         var rows = await query.OrderByDescending(c => c.HeldOn).ThenByDescending(c => c.StartsAt).Take(200).ToListAsync(ct);
+        // Fail-closed: журнал зберігається до розшифрування імен клієнтів.
+        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);
         var clientRows = await ClientsOf(rows.Select(r => r.ClientId), ct);
         var staffNames = await StaffNames(rows.Select(r => r.StaffId), ct);
-        var items = rows.Select(r => new ConsultationListItemDto(r.Id, r.ClientId, clients.Describe(clientRows[r.ClientId]).FullName, r.StaffId,
-            staffNames.GetValueOrDefault(r.StaffId, ""), r.HeldOn, r.Format, r.VisitType, r.TopicCode, r.Status, r.StaffId == me.Id)).ToList();
-        if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, "consultation", rows.Select(r => r.Id), ct);
-        return items;
+        return rows.Select(r =>
+        {
+            var client = clients.Describe(clientRows[r.ClientId], onDemand);
+            return new ConsultationListItemDto(r.Id, r.ClientId, client.FullName, r.StaffId, staffNames.GetValueOrDefault(r.StaffId, ""), r.HeldOn,
+                r.Format, r.VisitType, r.TopicCode, r.Status, r.StaffId == me.Id, client.Code);
+        }).ToList();
     }
 
     public async Task<ConsultationDto> Update(Guid id, UpdateConsultationRequest request, CancellationToken ct)
@@ -183,14 +195,14 @@ public sealed class ConsultationService(
             if (loggedReason is null || loggedReason.Length < MinReasonLength)
                 throw new AppException("reason_required", $"Вкажіть причину перегляду (щонайменше {MinReasonLength} символів).");
         }
+        // Fail-closed: журнал зберігається до розшифрування нотаток; збій журналу — 503 access_log_unavailable без тексту.
+        await log.Write(me.Kind, AccessActions.ViewNotes, "consultation", [id], ct, loggedReason);
         var request = c.BookingId is { } bookingId
             ? await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId).Select(b => b.RequestProtected).FirstOrDefaultAsync(ct)
             : null;
-        var dto = new NotesDto(
+        return new NotesDto(
             crypto.UnprotectOrNull("consultation", c.Id, "notes", c.NotesProtected),
             c.BookingId is { } bid ? crypto.UnprotectOrNull("booking", bid, "request", request) : null);
-        await log.Write(me.Kind, AccessActions.ViewNotes, "consultation", [id], ct, loggedReason);
-        return dto;
     }
 
     public async Task SetNotes(Guid id, NotesRequest request, CancellationToken ct)
@@ -220,11 +232,31 @@ public sealed class ConsultationService(
     {
         var me = await gate.RequireStaff(ct);
         var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
+        var onDemand = await clients.NamesOnDemand(ct);
+        if (onDemand && !await HasRelation(me, clientId, ct)) throw PsychErrors.NotFound();
         var rows = await db.Consultations.AsNoTracking().Where(c => c.ClientId == clientId).OrderByDescending(c => c.HeldOn).ToListAsync(ct);
         await log.Write(me.Kind, AccessActions.View, "client", [clientId], ct);
-        return new ClientHistoryDto(clients.Describe(client),
+        return new ClientHistoryDto(clients.Describe(client, onDemand),
             rows.Select(r => new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
     }
+
+    /// <summary>
+    /// Ім'я клієнта окремим запитом (<c>psych.names-on-demand</c>). Відкрити може психолог, у якого з клієнтом є запис чи консультація, і
+    /// головний; іншим — 404. Рядок <c>view_name</c> зберігається до розшифрування (збій — 503 <c>access_log_unavailable</c> без імені).
+    /// </summary>
+    public async Task<PsychClientNameDto> ReadName(Guid clientId, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
+        if (!await HasRelation(me, clientId, ct)) throw PsychErrors.NotFound();
+        await log.Write(me.Kind, AccessActions.ViewName, "client", [clientId], ct);
+        return clients.Name(client);
+    }
+
+    private async Task<bool> HasRelation(Staff me, Guid clientId, CancellationToken ct) =>
+        me.IsLead
+        || await db.Consultations.AsNoTracking().AnyAsync(c => c.ClientId == clientId && c.StaffId == me.Id, ct)
+        || await db.Bookings.AsNoTracking().AnyAsync(b => b.ClientId == clientId && b.StaffId == me.Id, ct);
 
     /// <summary>
     /// Дата консультації не в майбутньому (за Києвом) і, якщо є запис, не далі ніж ±1 день від його дати: від <c>held_on</c>
@@ -245,7 +277,7 @@ public sealed class ConsultationService(
     {
         var client = await db.Clients.AsNoTracking().FirstAsync(x => x.Id == c.ClientId, ct);
         var staffName = await db.Staff.AsNoTracking().Where(s => s.Id == c.StaffId).Select(s => s.DisplayName).FirstAsync(ct);
-        return new ConsultationDto(c.Id, c.BookingId, clients.Describe(client), c.StaffId, staffName, c.HeldOn, c.StartsAt, c.Format, c.VisitType,
+        return new ConsultationDto(c.Id, c.BookingId, clients.Describe(client, await clients.NamesOnDemand(ct)), c.StaffId, staffName, c.HeldOn, c.StartsAt, c.Format, c.VisitType,
             c.Category, c.TopicCode, c.VeteranStage, c.DurationMin, c.Status, c.NotesProtected is not null, c.StaffId == me.Id,
             db.Entry(c).Property<uint>("xmin").CurrentValue);
     }

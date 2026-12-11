@@ -291,6 +291,64 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'military_record' and entity_id = '{id}'")).ShouldBe(1);
     }
 
+    // ---- Журнал доступу: fail-closed ----
+
+    private sealed class FailingAccessLog : Hrm.Modules.Audit.Contracts.IAccessLog
+    {
+        private static Hrm.Platform.Domain.AppException Down() =>
+            new("access_log_unavailable", "Журнал доступу недоступний, тому дані не показано. Спробуйте пізніше.", 503);
+
+        public Task Record(string entityType, Guid entityId, string action, CancellationToken ct = default) => throw Down();
+        public Task RecordMany(string entityType, IReadOnlyCollection<Guid> entityIds, string action, CancellationToken ct = default) => throw Down();
+        public Task RecordMany(string entityType, IReadOnlyCollection<Guid> entityIds, string action, string? details, CancellationToken ct = default) => throw Down();
+    }
+
+    [Fact]
+    public async Task The_military_card_gives_503_and_no_data_when_the_access_log_write_fails_and_succeeds_with_a_log_row_otherwise()
+    {
+        await using var s = await Build();
+        await Imported(s, Reserved("MF1", s.P1, 120));
+        var id = await RecordId(s, "MF1");
+        string Rows() => $"select count(*)::int from audit.access_log where entity_type = 'military_record' and entity_id = '{id}'";
+
+        // 1. Підміна IAccessLog: запис падає, відповідь без даних.
+        using (var failing = fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+               {
+                   services.RemoveAll<Hrm.Modules.Audit.Contracts.IAccessLog>();
+                   services.AddScoped<Hrm.Modules.Audit.Contracts.IAccessLog, FailingAccessLog>();
+               })))
+        {
+            var client = HrmFixture.ClientOn(failing, s.ClerkUser);
+            var response = await client.Get($"{Mp}/records/{id}");
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, text);
+            JsonNode.Parse(text)!["code"]!.GetValue<string>().ShouldBe("access_log_unavailable");
+            text.ShouldNotContain(TccText);
+            text.ShouldNotContain(RefText);
+            text.ShouldNotContain(s.P1.LastName);
+            (response.Headers.CacheControl?.NoStore).ShouldBe(true);
+        }
+
+        // 2. Справжній збій БД: у hrm_app відібрано право запису в журнал.
+        await fx.Exec("revoke insert on audit.access_log from hrm_app");
+        try
+        {
+            var response = await s.Clerk.Get($"{Mp}/records/{id}");
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, text);
+            JsonNode.Parse(text)!["code"]!.GetValue<string>().ShouldBe("access_log_unavailable");
+            text.ShouldNotContain(TccText);
+            text.ShouldNotContain(RefText);
+        }
+        finally { await fx.Exec("grant select, insert on audit.access_log to hrm_app"); }
+        (await fx.Sql<int>(Rows())).ShouldBe(0);
+
+        // 3. Журнал працює: дані є, рядок записано.
+        var ok = await s.Clerk.GetJson($"{Mp}/records/{id}");
+        ok["tcc"]!.GetValue<string>().ShouldBe(TccText);
+        (await fx.Sql<int>(Rows())).ShouldBe(1);
+    }
+
     // ---- Права й області ----
 
     [Fact]

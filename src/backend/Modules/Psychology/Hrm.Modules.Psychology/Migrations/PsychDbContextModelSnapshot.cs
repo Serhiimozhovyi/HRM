@@ -24,6 +24,8 @@ namespace Hrm.Modules.Psychology.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("client_code");
+
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Booking", b =>
                 {
                     b.Property<Guid>("Id")
@@ -138,6 +140,12 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("category");
 
+                    b.Property<long>("Code")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("code")
+                        .HasDefaultValueSql("nextval('psych.client_code')");
+
                     b.Property<DateTimeOffset>("ConsentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("consent_at");
@@ -209,6 +217,10 @@ namespace Hrm.Modules.Psychology.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_client");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_client_code");
 
                     b.HasIndex("EnterpriseId")
                         .HasDatabaseName("ix_client_enterprise_id");

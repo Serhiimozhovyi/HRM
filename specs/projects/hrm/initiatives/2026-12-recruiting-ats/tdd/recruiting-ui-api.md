@@ -663,6 +663,48 @@ version}`.
   підрозділу / для області «все», мс: 1 — 170 / 113; 2 — 51 / 43; 3 — 39 / 13; 4 — 21 / 11; 5 (`nextDueAt`) — 72 / 28;
   5 (`fullName`) — 19 / 11; 6 (10 видів) — 159 / 81. Межі 500 мс і 1 с із запасом.
 
+## Відхилення в реалізації PR 2
+
+Записано 2026-12-10 після реалізації. Зміни контракту для фронтенду позначено **API**.
+
+- **Кадровий резерв раніше не існував** (Q-117). Змодельовано мінімально: `recruit.candidate.reserve_since` (позначка й час входу) і
+  журнал `recruit.reserve_entry` (кандидат, дія `added`/`applications_closed`, режим, кількість закритих наймів, `bulk_operation_id`).
+  Виходу з резерву і фільтра за резервом поки немає (Q-120). **API:** рядок списку й картка кандидата віддають `reserveSince`.
+- **Масова дія «у резерв»** `move_to_reserve` з обов'язковим `params.reserveMode`: `close_applications` або `keep_applications`.
+  Режиму за замовчуванням немає, відсутній чи невідомий режим — 400. `close_applications` знімає (`withdrawn`, причина «Кандидата
+  переведено в кадровий резерв») лише видимі користувачу активні найми, які він має право рухати; решту не чіпає й не лічить (Q-121).
+  У результаті по кандидату — `closedApplications`; повторний вхід у резерв дає `ok` з кодом `already_in_reserve`.
+- **Таблиця `recruit.bulk_operation`** замість поля `at` використовує `created_at`/`created_by` сутності, додає `by_user_id`, `has_query`
+  (чи був пошуковий рядок; сам рядок `q`, коментар і причина відмови не зберігаються), `params` без коментаря й причини. Найми й
+  переходи мають `bulk_operation_id`. Міграція `BulkOperations`.
+- **API:** `POST /recruiting/candidates/bulk` (`runCandidateBulkAction`; `Idempotency-Key` обов'язковий; тогли `recruiting.candidates`
+  і `recruiting.bulk`), `GET /recruiting/bulk-operations/{id}` (`getCandidateBulkOperation`; автор або `audit.read.all`, інакше 404 як для
+  неіснуючої). Ліміт — налаштування `recruiting.bulk-max` (500): 422 `bulk_too_large` з `total`; вибір за умовою з `expectedTotal`, що не
+  збігся, — 409 `selection_changed` з `total`, нічого не змінюється. Помилка по кандидату — рядок результату (`not_found` однаковий для
+  чужого й неіснуючого, `application_exists`, `application_not_found`, `application_not_active`, `concurrent_update` тощо), інші
+  записи обробляються далі; кожен запис — окрема транзакція.
+- **API:** `moveApplication` приймає `version`; застаріла версія — 409 `application_version_conflict` з `currentStage`,
+  `currentStageName`, `currentStatus`, `version`, `changedById`, `changedByName`, `changedAt` (Q-123). Без `version` поведінка стара
+  (повтор при конкуренції). Відповідь і картка найму: `number`, `version`, `slaDays`, `overdueDays`, `daysOnStage`, `transitionId`,
+  `letter { requested, status }` (`queued`, `toggle_off`, `no_template`, `no_email`, `not_requested`). Картка дошки: `number`,
+  `version`, `daysOnStage`, `overdueDays`.
+- **SLA за календарними днями Києва.** `daysOnStage` і `overdueDays` — різниця київських календарних дат; прострочення в межах тієї ж
+  київської доби дає `0`, без прострочення — `null`.
+- **Журнал доступу fail-closed.** Збій запису в `audit.access_log` і `psych.access_log` дає 503 `access_log_unavailable` без даних.
+  Картка військового обліку пише журнал до розшифрування; психологія — до розшифрування імен і нотаток (картка, список, розклад,
+  історія, нотатки). Журнал пишеться тією ж транзакцією, що й читання.
+- **Психологія.** Тогл `psych.names-on-demand` (вимкнений): імена клієнтів приховані, віддається `code`/`clientCode` (послідовність
+  `psych.client_code`, міграція `ClientCode` заповнює наявних). Ім'я — окремий `POST /psych/clients/{id}/name/read`
+  (`readPsychClientName`) із записом `view_name` до розшифрування; доступ має психолог зі зв'язком із клієнтом і головний, решта — 404.
+  З тоглом список і розклад — лише власні, чужа картка за посиланням і історія — 404 (головний — виняток); назва підприємства
+  лишається видимою (Q-122). **API:** `fullName`/`clientName` у `ClientView`, `ConsultationListItemDto`, `ScheduleBookingDto` стали
+  nullable.
+- **Тогли й налаштування.** Міграція Settings `BulkAndNamesToggles`: тогли `recruiting.bulk`, `psych.names-on-demand` (вимкнені, у
+  Local вмикає сидер) і налаштування `recruiting.bulk-max`. У тестовому харнесі `psych.names-on-demand` не входить до
+  `EnableAllToggles` (як `portal.auto-send`).
+- **Тести.** Архітектурний тест заборонених викликів тепер розгортає асинхронні кореневі методи (стейт-машини) через
+  `Implementations`.
+
 ## Зміни після рев'ю PR 1
 
 Записано 2026-12-10. Зміни контракту для фронтенду позначено **API**.
@@ -857,6 +899,7 @@ Local і CI.
 4. **Q-115.** Хто може розкрити ім'я клієнта психолога: лише психолог, що веде клієнта, будь-який психолог служби чи
    головний з причиною. Чи показувати ім'я в розкладі самого психолога.
 5. **Q-116.** Формат людських номерів кандидата й найму (`К-1042`, `Н-…`) і чи показувати номер кандидату в листах.
+   З PR 2: **Q-120** (вихід із резерву), **Q-121** (найми поза областю при закритті), **Q-122** (межі тогла імен), **Q-123** (ім'я в 409).
 6. Пов'язані: Q-18 (SLA), Q-40 (що рекрутер бачить про психодіагностику), Q-98 (журнал списків військового обліку).
 
 **Технічні ризики.**

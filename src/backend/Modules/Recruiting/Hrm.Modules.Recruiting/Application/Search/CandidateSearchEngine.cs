@@ -235,6 +235,7 @@ internal sealed class CandidateSearchEngine(
         public Guid SourceId { get; set; }
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset? NextDue { get; set; }
+        public DateTimeOffset? ReserveSince { get; set; }
     }
 
     /// <summary>Колація ICU для ПІБ (міграція CandidateSearch гарантує її наявність у кластері).</summary>
@@ -246,7 +247,7 @@ internal sealed class CandidateSearchEngine(
         return Candidates(p).Select(c => new Row
         {
             Id = c.Id, Number = c.Number, FullName = c.FullName, Email = c.Email, Phones = c.Phones, City = c.City,
-            SourceId = c.SourceId, CreatedAt = c.CreatedAt,
+            SourceId = c.SourceId, CreatedAt = c.CreatedAt, ReserveSince = c.ReserveSince,
             // Найближчий строк серед видимих активних наймів: денормалізація розкрила б чужі найми.
             NextDue = apps.Where(a => a.CandidateId == c.Id && a.Status == ApplicationStatus.Active && a.SlaDueAt != null).Min(a => a.SlaDueAt)
         });

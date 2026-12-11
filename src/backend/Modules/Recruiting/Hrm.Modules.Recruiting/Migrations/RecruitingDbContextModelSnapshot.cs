@@ -138,6 +138,96 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.ToTable("application_comment", "recruit");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.BulkOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("Failed")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed");
+
+                    b.Property<string>("FilterJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filter");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<bool>("HasQuery")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_query");
+
+                    b.Property<string>("ParamsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("params");
+
+                    b.Property<string>("SelectionKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("selection_kind");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("Succeeded")
+                        .HasColumnType("integer")
+                        .HasColumnName("succeeded");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("integer")
+                        .HasColumnName("total");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bulk_operation");
+
+                    b.HasIndex("ByUserId", "CreatedAt")
+                        .HasDatabaseName("ix_bulk_operation_by_user_id_created_at");
+
+                    b.ToTable("bulk_operation", "recruit");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.Candidate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -188,6 +278,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("phones");
 
+                    b.Property<DateTimeOffset?>("ReserveSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserve_since");
+
                     b.Property<Guid>("SourceId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_id");
@@ -211,6 +305,10 @@ namespace Hrm.Modules.Recruiting.Migrations
 
                     b.HasIndex("MergedIntoId")
                         .HasDatabaseName("ix_candidate_merged_into_id");
+
+                    b.HasIndex("ReserveSince")
+                        .HasDatabaseName("ix_candidate_reserve")
+                        .HasFilter("reserve_since is not null");
 
                     b.HasIndex("SourceId")
                         .HasDatabaseName("ix_candidate_source_id");
@@ -599,6 +697,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("ai_task_id");
 
+                    b.Property<Guid?>("BulkOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bulk_operation_id");
+
                     b.Property<Guid>("CandidateId")
                         .HasColumnType("uuid")
                         .HasColumnName("candidate_id");
@@ -687,6 +789,10 @@ namespace Hrm.Modules.Recruiting.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_application");
+
+                    b.HasIndex("BulkOperationId")
+                        .HasDatabaseName("ix_application_bulk_operation")
+                        .HasFilter("bulk_operation_id is not null");
 
                     b.HasIndex("DepartmentId")
                         .HasDatabaseName("ix_application_department_id");
@@ -957,6 +1063,70 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.ToTable("requisition", "recruit");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ReserveEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("BulkOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bulk_operation_id");
+
+                    b.Property<Guid>("CandidateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("candidate_id");
+
+                    b.Property<int>("ClosedApplications")
+                        .HasColumnType("integer")
+                        .HasColumnName("closed_applications");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Mode")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("mode");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reserve_entry");
+
+                    b.HasIndex("BulkOperationId")
+                        .HasDatabaseName("ix_reserve_entry_bulk_operation_id");
+
+                    b.HasIndex("CandidateId", "CreatedAt")
+                        .HasDatabaseName("ix_reserve_entry_candidate_id_created_at");
+
+                    b.ToTable("reserve_entry", "recruit");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.SavedView", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1164,6 +1334,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("application_id");
 
+                    b.Property<Guid?>("BulkOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bulk_operation_id");
+
                     b.Property<DateTimeOffset>("ChangedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("changed_at");
@@ -1216,6 +1390,10 @@ namespace Hrm.Modules.Recruiting.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_stage_transition");
+
+                    b.HasIndex("BulkOperationId")
+                        .HasDatabaseName("ix_stage_transition_bulk_operation")
+                        .HasFilter("bulk_operation_id is not null");
 
                     b.HasIndex("ApplicationId", "ChangedAt")
                         .HasDatabaseName("ix_stage_transition_application_id_changed_at");
@@ -1592,6 +1770,12 @@ namespace Hrm.Modules.Recruiting.Migrations
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.JobApplication", b =>
                 {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.BulkOperation", null)
+                        .WithMany()
+                        .HasForeignKey("BulkOperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_application_bulk_operations_bulk_operation_id");
+
                     b.HasOne("Hrm.Modules.Recruiting.Domain.Candidate", null)
                         .WithMany()
                         .HasForeignKey("CandidateId")
@@ -1615,6 +1799,22 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_manager_decision_application_application_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ReserveEntry", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.BulkOperation", null)
+                        .WithMany()
+                        .HasForeignKey("BulkOperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_reserve_entry_bulk_operation_bulk_operation_id");
+
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.Candidate", null)
+                        .WithMany()
+                        .HasForeignKey("CandidateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reserve_entry_candidate_candidate_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.Scorecard", b =>
@@ -1645,6 +1845,12 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_stage_transition_application_application_id");
+
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.BulkOperation", null)
+                        .WithMany()
+                        .HasForeignKey("BulkOperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stage_transition_bulk_operations_bulk_operation_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.Vacancy", b =>

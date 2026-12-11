@@ -50,10 +50,14 @@ public sealed class PsychologyModule : ModuleBase
         "psych.retention", "—", "Ретенція даних психологічної підтримки",
         "Вмикає нічну джобу psych-retention: знищує картки старші за Settings psych.retention.years (3 роки) і журнали. Вимкнено — джоба лише попереджає в логах.");
 
+    public static readonly FeatureDefinition NamesOnDemand = new(
+        "psych.names-on-demand", "—", "Імена клієнтів лише за окремою дією",
+        "Ім'я клієнта (і посада з підрозділом знімка Org) зникає зі списку консультацій, розкладу, картки й історії: інтерфейс показує код клієнта, а ім'я віддає окремий запит після запису в журнал доступу. Також список консультацій і розклад показують лише власні (головний бачить чужий розклад і картки). Вмикати разом із фронтендом v4. Вимкнено — поведінка як раніше.");
+
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand];
 
     public override IReadOnlyList<Permission> Permissions =>
     [

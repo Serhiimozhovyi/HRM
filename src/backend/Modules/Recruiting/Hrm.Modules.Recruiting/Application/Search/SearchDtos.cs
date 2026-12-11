@@ -56,7 +56,8 @@ public sealed record PrimaryApplicationDto(
 
 public sealed record CandidateRowDto(
     Guid Id, long Number, string FullName, string? Email, IReadOnlyList<string> Phones, string? City, string Source,
-    DateTimeOffset CreatedAt, int ActiveApplications, DateTimeOffset? NextDueAt, PrimaryApplicationDto? PrimaryApplication);
+    DateTimeOffset CreatedAt, int ActiveApplications, DateTimeOffset? NextDueAt, PrimaryApplicationDto? PrimaryApplication,
+    DateTimeOffset? ReserveSince = null);
 
 public sealed record FacetOptionDto(string Value, string Label, int Count, bool Selected);
 

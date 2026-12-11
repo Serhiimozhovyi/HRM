@@ -17,7 +17,23 @@ public sealed class Candidate : Entity
     /// <summary>Людський номер (<c>К-1042</c> у прототипі): послідовність <c>recruit.candidate_number</c>, ставить БД. В URL лишається id.</summary>
     public long Number { get; private set; }
 
+    /// <summary>
+    /// Кадровий резерв (Q-117): коли кандидата переведено в резерв; <c>null</c> — не в резерві. Історія входів і виходів —
+    /// <see cref="ReserveEntry"/>. Резерв не закриває найми сам: це робить режим групової дії (<c>close_applications</c>).
+    /// </summary>
+    public DateTimeOffset? ReserveSince { get; private set; }
+
     private Candidate() { }
+
+    public bool InReserve => ReserveSince is not null;
+
+    /// <summary>Переводить у резерв; повторний виклик нічого не міняє (повертає <c>false</c>).</summary>
+    public bool EnterReserve(DateTimeOffset now)
+    {
+        if (ReserveSince is not null) return false;
+        ReserveSince = now;
+        return true;
+    }
 
     public static Candidate Create(string fullName, string? email, IEnumerable<string> phones, string? city, Guid sourceId, DateOnly consentGivenOn) => new()
     {
@@ -170,5 +186,46 @@ public sealed class CandidateProfile : Entity
         Source = source;
         AiTaskId = aiTaskId;
         Model = model;
+    }
+}
+
+public static class ReserveActions
+{
+    public const string Added = "added";
+    public const string ApplicationsClosed = "applications_closed";
+}
+
+public static class ReserveModes
+{
+    /// <summary>Завершити всі активні найми кандидата (статус «знято», без листа).</summary>
+    public const string CloseApplications = "close_applications";
+
+    /// <summary>Лишити активні найми як є.</summary>
+    public const string KeepApplications = "keep_applications";
+
+    public static readonly IReadOnlyList<string> All = [CloseApplications, KeepApplications];
+}
+
+/// <summary>
+/// Історія кадрового резерву: кожен вхід і завершення наймів (хто — <c>CreatedBy</c>, коли — <c>CreatedAt</c>), режим, скільки наймів завершено
+/// й операція, у межах якої це зроблено. Без персональних даних: лише id й коди.
+/// </summary>
+public sealed class ReserveEntry : Entity
+{
+    public Guid CandidateId { get; private set; }
+    public string Action { get; private set; } = ReserveActions.Added;
+    public string? Mode { get; private set; }
+    public int ClosedApplications { get; private set; }
+    public Guid? BulkOperationId { get; private set; }
+
+    private ReserveEntry() { }
+
+    public ReserveEntry(Guid candidateId, string action, string? mode, int closedApplications, Guid? bulkOperationId)
+    {
+        CandidateId = candidateId;
+        Action = action;
+        Mode = mode;
+        ClosedApplications = closedApplications;
+        BulkOperationId = bulkOperationId;
     }
 }

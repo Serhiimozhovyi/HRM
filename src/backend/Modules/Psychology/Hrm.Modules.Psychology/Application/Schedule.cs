@@ -14,7 +14,7 @@ public sealed record SlotPatternRequest(
 public sealed record PatternResult(int Created, int Skipped);
 
 public sealed record ScheduleBookingDto(
-    Guid Id, Guid ClientId, string ClientName, string Format, string Status, bool HasMeetingLink, Guid? ConsultationId);
+    Guid Id, Guid ClientId, string? ClientName, string Format, string Status, bool HasMeetingLink, Guid? ConsultationId, long ClientCode = 0);
 
 public sealed record ScheduleItemDto(Guid SlotId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, IReadOnlyList<string> Formats, string SlotStatus, ScheduleBookingDto? Booking);
 
@@ -29,6 +29,9 @@ public sealed class ScheduleService(
         var me = await gate.RequireStaff(ct);
         if (to <= from || to - from > TimeSpan.FromDays(62)) throw PsychErrors.Invalid("Період розкладу — до 62 днів.");
         var target = staffId ?? me.Id;
+        var onDemand = await clients.NamesOnDemand(ct);
+        // З тоглом чужий розклад бачить лише головний психолог (для звичайного — 404, як для неіснуючого).
+        if (onDemand && target != me.Id && !me.IsLead) throw PsychErrors.NotFound();
         if (!await db.Staff.AnyAsync(s => s.Id == target && s.Active, ct)) throw PsychErrors.NotFound();
 
         var slots = await db.Slots.AsNoTracking().Where(s => s.StaffId == target && s.StartsAt >= from && s.StartsAt < to)
@@ -37,6 +40,9 @@ public sealed class ScheduleService(
         var bookings = await db.Bookings.AsNoTracking()
             .Where(b => slotIds.Contains(b.SlotId) && (b.Status == BookingStatuses.Booked || b.Status == BookingStatuses.Held || b.Status == BookingStatuses.NoShow))
             .ToListAsync(ct);
+        // Fail-closed: усі показані записи йдуть у журнал доступу тією ж транзакцією до розшифрування імен клієнтів.
+        if (bookings.Count > 0)
+            await log.Write(me.Kind, AccessActions.List, "booking", bookings.Select(b => b.Id), ct);
         var clientIds = bookings.Select(b => b.ClientId).Distinct().ToList();
         var clientRows = await db.Clients.AsNoTracking().Where(c => clientIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
         var consultations = await db.Consultations.AsNoTracking()
@@ -49,16 +55,13 @@ public sealed class ScheduleService(
             ScheduleBookingDto? dto = null;
             if (b is not null)
             {
-                var view = clients.Describe(clientRows[b.ClientId]);
+                var view = clients.Describe(clientRows[b.ClientId], onDemand);
                 dto = new ScheduleBookingDto(b.Id, b.ClientId, view.FullName, b.Format, b.Status, b.MeetingLinkProtected is not null,
-                    consultations.FirstOrDefault(c => c.BookingId == b.Id)?.Id);
+                    consultations.FirstOrDefault(c => c.BookingId == b.Id)?.Id, view.Code);
             }
             return new ScheduleItemDto(s.Id, s.StartsAt, s.EndsAt, s.Formats, s.Status, dto);
         }).ToList();
 
-        // Імена клієнтів у відповіді: усі показані записи йдуть у журнал доступу тією ж транзакцією.
-        if (bookings.Count > 0)
-            await log.Write(me.Kind, AccessActions.List, "booking", bookings.Select(b => b.Id), ct);
         return new ScheduleItemDtoList(target, items);
     }
 

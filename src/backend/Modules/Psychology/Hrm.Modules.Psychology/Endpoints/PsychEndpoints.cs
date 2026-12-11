@@ -134,7 +134,10 @@ internal static class PsychEndpoints
             .WithName("updatePsychConsultation").RequirePermission(perm).RequirePsych();
         // POST з тілом, а не GET ?reason=: причина перегляду чужих нотаток не потрапляє в URL (журнали проксі, історія браузера).
         g.MapPost("/consultations/{id:guid}/notes/read", (Guid id, ReadNotesRequest? r, ConsultationService s, CancellationToken ct) => s.GetNotes(id, r?.Reason, ct))
-            .WithName("readPsychConsultationNotes").RequirePermission(perm).RequirePsych();
+            .WithName("readPsychConsultationNotes")
+            .WithDescription("Нотатки консультації. Рядок журналу доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych();
         g.MapPut("/consultations/{id:guid}/notes", async (Guid id, NotesRequest r, ConsultationService s, CancellationToken ct) =>
             {
                 await s.SetNotes(id, r, ct);
@@ -143,6 +146,13 @@ internal static class PsychEndpoints
             .WithName("setPsychConsultationNotes").RequirePermission(perm).RequirePsych();
         g.MapPost("/consultations/{id:guid}/finalize", (Guid id, ConsultationService s, CancellationToken ct) => s.Finalize(id, ct))
             .WithName("finalizePsychConsultation").RequirePermission(perm).RequirePsych();
+        g.MapPost("/clients/{id:guid}/name/read", (Guid id, ConsultationService s, CancellationToken ct) => s.ReadName(id, ct))
+            .WithName("readPsychClientName")
+            .WithDescription("Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу " +
+                             "зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом " +
+                             "є запис чи консультація, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(PsychologyModule.NamesOnDemand.Key);
         g.MapGet("/clients/{id:guid}/history", (Guid id, ConsultationService s, CancellationToken ct) => s.ClientHistory(id, ct))
             .WithName("getPsychClientHistory").RequirePermission(perm).RequirePsych();
 

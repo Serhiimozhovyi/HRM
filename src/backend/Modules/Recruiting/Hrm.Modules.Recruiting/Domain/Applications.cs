@@ -26,6 +26,11 @@ public sealed class JobApplication : Entity
     /// <summary>Людський номер найму (<c>Н-…</c>): послідовність <c>recruit.application_number</c>, ставить БД.</summary>
     public long Number { get; private set; }
 
+    /// <summary>Остання зміна зроблена масовою операцією (<c>recruit.bulk_operation</c>); одиничний перехід скидає в <c>null</c>.</summary>
+    public Guid? BulkOperationId { get; private set; }
+
+    public void SetBulkOperation(Guid? bulkOperationId) => BulkOperationId = bulkOperationId;
+
     /// <summary>Коли рекрутера повідомили про прострочення поточного етапу; скидається при переході.</summary>
     public DateTimeOffset? SlaNotifiedAt { get; private set; }
 
@@ -156,6 +161,11 @@ public sealed class StageTransition : Entity
 
     /// <summary>true, якщо за цим переходом кандидату поставлено лист.</summary>
     public bool LetterSent { get; private set; }
+
+    /// <summary>Масова операція, у межах якої зроблено перехід (<c>null</c> — одиничний).</summary>
+    public Guid? BulkOperationId { get; private set; }
+
+    public void SetBulkOperation(Guid? bulkOperationId) => BulkOperationId = bulkOperationId;
 
     private StageTransition() { }
 
