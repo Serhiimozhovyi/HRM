@@ -18,7 +18,7 @@ const queue: CandidateSearchResult = {
   items: [{ id: 'c1', number: 1, fullName: 'Тест Перший', email: null, phones: [], city: null, source: 'site', createdAt: '2026-12-01T00:00:00Z',
     activeApplications: 1, nextDueAt: '2026-12-08T00:00:00Z',
     primaryApplication: { id: 'a1', number: 1, isOverdue: true, slaDueAt: '2026-12-08T00:00:00Z', stage: 'received', stageName: 'Отримано',
-      stageEnteredAt: '2026-12-05T00:00:00Z', vacancyId: 'v1', vacancyTitle: 'Агроном', version: 1 } }],
+      stageEnteredAt: '2026-12-05T00:00:00Z', vacancyId: 'v1', vacancyTitle: 'Агроном', version: 1, aiScore: 82 } }],
 };
 
 describe('RecruiterHome', () => {
@@ -56,6 +56,7 @@ describe('RecruiterHome', () => {
     expect(queueCall.sort).toEqual({ field: 'nextDueAt', dir: 'asc' });
     const row = el.querySelector<HTMLButtonElement>('[data-test="queue-row"]')!;
     expect(row.textContent).toContain('Тест Перший');
+    expect(el.querySelector('[data-test="queue-score"]')!.textContent).toContain('82');
     row.click();
     await f.whenStable();
     expect(el.querySelector('app-application-peek')).not.toBeNull();

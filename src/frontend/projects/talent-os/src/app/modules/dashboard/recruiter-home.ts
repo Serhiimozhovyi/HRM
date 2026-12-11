@@ -5,6 +5,7 @@ import { CandidateFilter, CandidateRowDto, CandidateSearchResult, FacetDto, Recr
 import { UiButton, UiEmptyState, UiIcon } from 'ui';
 import { ApplicationPeek } from '../recruiting/applications/application-peek';
 import { SlaBadge } from '../recruiting/sla';
+import { scoreTone } from '../recruiting/ai-score';
 
 /** Черги робочого дня: кожна плитка — фільтр списку під нею. */
 export type QueueKey = 'overdue' | 'received' | 'shortlist' | 'active';
@@ -72,6 +73,7 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
                     <span class="who"><strong>{{ r.fullName }}</strong>
                       <span class="ui-mute">{{ r.primaryApplication?.vacancyTitle }}</span></span>
                     <span class="stg">{{ r.primaryApplication?.stageName }}</span>
+                    <span class="ai">@if (aiScore(r); as sc) { <span class="sc ui-mono" [class]="'sc ui-mono t-' + tone(sc)" [attr.title]="'board.aiScoreTitle' | transloco: { score: sc }" data-test="queue-score">AI {{ sc }}</span> }</span>
                     <app-sla-badge [slaDueAt]="r.primaryApplication?.slaDueAt" [isOverdue]="r.primaryApplication?.isOverdue ?? false" />
                   </button>
                 </li>
@@ -141,11 +143,15 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
     .side { display: flex; flex-direction: column; gap: 12px; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 12px 14px; font-size: 13px; }
     ul { list-style: none; margin: 0; padding: 0; }
-    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 10px; align-items: center; text-align: left; min-height: 48px;
+    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 140px 56px auto; gap: 10px; align-items: center; text-align: left; min-height: 48px;
       border: 0; border-bottom: 1px solid var(--ui-line); background: none; padding: 6px 4px; cursor: pointer; font: 13px var(--ui-sans); color: var(--ui-ink); }
     .row:hover, .row.active { background: var(--ui-bg-2); }
     .who { display: flex; flex-direction: column; min-width: 0; } .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .stg { font-size: 12px; color: var(--ui-ink-2); }
+    .sc { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--ui-line); }
+    .t-ok { color: var(--ui-ok); border-color: var(--ui-ok); background: var(--ui-ok-2); }
+    .t-warn { color: var(--ui-warn); border-color: var(--ui-warn); background: var(--ui-warn-2); }
+    .t-bad { color: var(--ui-bad); border-color: var(--ui-bad); background: var(--ui-bad-2); }
     .all { display: inline-block; margin-top: 8px; font-size: 12px; }
     .fr { display: grid; grid-template-columns: 130px 1fr 36px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px; }
     .fl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -238,6 +244,13 @@ export class RecruiterHome implements OnInit {
       error: () => { if (mine === this.seq) this.loading.set(false); },
     });
   }
+
+  /** Бал AI основного найму (є після прийняття рейтингу short list). */
+  protected aiScore(r: CandidateRowDto): number | null {
+    const v = r.primaryApplication?.aiScore;
+    return v === null || v === undefined || v === '' ? null : Number(v) || null;
+  }
+  protected tone(s: number) { return scoreTone(s); }
 
   protected open(r: CandidateRowDto): void { if (r.primaryApplication) this.peekId.set(r.primaryApplication.id); }
 
