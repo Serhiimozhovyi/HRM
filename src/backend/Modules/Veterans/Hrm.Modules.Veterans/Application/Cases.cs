@@ -267,8 +267,11 @@ internal sealed class VeteranCaseService(
 
     // ---- Зміна ----
 
-    /// <param name="beforeSave">Зміна інших відстежуваних сутностей у тій самій транзакції (прийнята підказка <c>update_category</c>), навіть якщо картка не змінилась.</param>
-    public async Task<VeteranCaseDto> Update(Guid id, VeteranCaseUpdateRequest body, CancellationToken ct, Action<VeteranCase>? beforeSave = null)
+    /// <param name="beforeSave">
+    /// Зміна інших відстежуваних сутностей у тій самій транзакції (прийнята підказка <c>update_category</c>), навіть якщо картка не змінилась; другий аргумент —
+    /// чи змінилась картка.
+    /// </param>
+    public async Task<VeteranCaseDto> Update(Guid id, VeteranCaseUpdateRequest body, CancellationToken ct, Action<VeteranCase, bool>? beforeSave = null)
     {
         var c = await Find(id, await access.Write(ct), ct);
         await journal.View(c.Id, ct);
@@ -302,7 +305,7 @@ internal sealed class VeteranCaseService(
         {
             if (beforeSave is not null)
             {
-                beforeSave(c);
+                beforeSave(c, false);
                 await db.SaveChangesAsync(ct);
             }
             return await views.Card(c, ct);
@@ -314,19 +317,22 @@ internal sealed class VeteranCaseService(
         if (meetingChanged) history.Add(c.Id, null, actor, CaseEventKinds.MeetingSet, [VeteranHistory.Change("nextMeetingOn", c.NextMeetingOn, meeting)]);
         c.Edit(category, stage, contact, meeting, subscribe, emailChanged ? crypto.DeliveryEmail(c.Id, newEmail) : c.DeliveryEmail, consent);
         c.Bump();
-        beforeSave?.Invoke(c);
+        beforeSave?.Invoke(c, true);
         await SaveVersioned(c, ct);
         return await views.Card(c, ct);
     }
 
-    /// <summary>Паралельна зміна (xmin) між читанням і записом — той самий 409, що й застаріла версія.</summary>
+    /// <summary>
+    /// Паралельна зміна картки (xmin) між читанням і записом — той самий 409, що й застаріла версія. Конфлікт іншої сутності тієї самої транзакції (підказка, яку
+    /// паралельно відхилили чи закрила джоба) не видається за конфлікт картки: виняток іде далі, і викликач відповідає своїм кодом.
+    /// </summary>
     private async Task SaveVersioned(VeteranCase c, CancellationToken ct)
     {
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.All(e => e.Entity is VeteranCase))
         {
             db.ChangeTracker.Clear();
             var current = await db.Cases.AsNoTracking().FirstOrDefaultAsync(x => x.Id == c.Id, ct) ?? throw VeteransAccess.CaseNotFound();

@@ -1,3 +1,5 @@
+extern alias workerhost;
+
 using Shouldly;
 
 namespace Hrm.ArchitectureTests;
@@ -415,14 +417,57 @@ public class ModuleGraphRules
             MentionedTypes(module.Implementation).Where(t => t.Namespace == feed.Namespace).Select(t => t.FullName).Distinct()
                 .ShouldBeEmpty($"ADR-0020: стрічку статусу служби використовує лише Veterans, а не {module.Name}");
         // Хости (Web, Worker) теж не беруть стрічку напряму.
-        foreach (var host in new[] { typeof(Program).Assembly })
-            MentionedTypes(host).Where(t => t.Namespace == feed.Namespace).ShouldBeEmpty();
+        foreach (var host in Hosts)
+            MentionedTypes(host).Where(t => t.Namespace == feed.Namespace).ShouldBeEmpty($"ADR-0020: хост {host.GetName().Name} не бере стрічку напряму");
 
         var hrAdminContracts = feed.Assembly;
         var veterans = Modules.All.Single(m => m.Name == "Veterans").Implementation;
         MentionedTypes(veterans).Where(t => t.Assembly == hrAdminContracts && t.Namespace != feed.Namespace).Select(t => t.FullName).Distinct()
             .ShouldBeEmpty("ADR-0020: з HR Admin Veterans бере лише IMilitaryServiceFeed");
         MentionedTypes(veterans).ShouldContain(feed);
+    }
+
+    private static readonly System.Reflection.Assembly[] Hosts = [typeof(Program).Assembly, typeof(workerhost::Hrm.Worker.Jobs.VeteransMilitaryLinkJob).Assembly];
+
+    /// <summary>
+    /// Посилання на типи з метаданих збірки (таблиця TypeRef: кожен тип іншої збірки, згаданий будь-де — у сигнатурах, атрибутах, generic-аргументах і в тілах
+    /// методів, зокрема в лямбдах і async-машинах), як (збірка, простір імен, ім'я). Вкладені типи — за зовнішнім.
+    /// </summary>
+    private static IEnumerable<(string Assembly, string Namespace, string Name)> ReferencedTypes(System.Reflection.Assembly assembly)
+    {
+        using var stream = File.OpenRead(assembly.Location);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        var result = new List<(string, string, string)>();
+        foreach (var handle in reader.TypeReferences)
+        {
+            var type = reader.GetTypeReference(handle);
+            var name = reader.GetString(type.Name);
+            while (type.ResolutionScope.Kind == System.Reflection.Metadata.HandleKind.TypeReference)
+                type = reader.GetTypeReference((System.Reflection.Metadata.TypeReferenceHandle)type.ResolutionScope);
+            if (type.ResolutionScope.Kind != System.Reflection.Metadata.HandleKind.AssemblyReference) continue;
+            var scope = reader.GetAssemblyReference((System.Reflection.Metadata.AssemblyReferenceHandle)type.ResolutionScope);
+            result.Add((reader.GetString(scope.Name), reader.GetString(type.Namespace), name));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Те саме на рівні IL (тіла методів, лямбди, локальні змінні, виклики): жоден модуль, крім HR Admin і Veterans, і жоден хост не посилається на простір імен
+    /// стрічки; Veterans з Contracts HR Admin посилається лише на нього.
+    /// </summary>
+    [Fact]
+    public void At_il_level_only_veterans_references_the_military_service_feed_and_nothing_else_of_hr_admin_contracts()
+    {
+        var feed = typeof(Hrm.Modules.HrAdmin.Contracts.VeteransFeed.IMilitaryServiceFeed);
+        var contracts = feed.Assembly.GetName().Name!;
+        foreach (var assembly in Modules.All.Where(m => m.Name is not ("HrAdmin" or "Veterans")).SelectMany(m => new[] { m.Implementation, m.Contracts }).Concat(Hosts))
+            ReferencedTypes(assembly).Where(t => t.Assembly == contracts && t.Namespace == feed.Namespace).Select(t => t.Name).Distinct()
+                .ShouldBeEmpty($"ADR-0020: {assembly.GetName().Name} посилається на стрічку статусу служби");
+        var veterans = ReferencedTypes(Modules.All.Single(m => m.Name == "Veterans").Implementation).Where(t => t.Assembly == contracts).ToList();
+        veterans.Where(t => t.Namespace != feed.Namespace).Select(t => $"{t.Namespace}.{t.Name}").Distinct()
+            .ShouldBeEmpty("ADR-0020: з Contracts HR Admin Veterans бере лише стрічку статусу служби");
+        veterans.Select(t => t.Name).ShouldContain(nameof(Hrm.Modules.HrAdmin.Contracts.VeteransFeed.IMilitaryServiceFeed));
     }
 
     [Fact]
@@ -434,6 +479,8 @@ public class ModuleGraphRules
         typeof(Hrm.Modules.HrAdmin.Contracts.VeteransFeed.MilitaryServiceChange).GetProperties().Select(p => $"{p.Name}:{p.PropertyType.Name}").Order().ToList()
             .ShouldBe(["Change:String", "ChangedOn:DateOnly", "ChangeId:Guid", "PersonId:Guid"]);
         typeof(Hrm.Modules.HrAdmin.Contracts.VeteransFeed.MilitaryServicePage).GetProperties().Select(p => p.Name).Order().ToList().ShouldBe(["Items", "NextCursor"]);
+        typeof(Hrm.Modules.HrAdmin.Contracts.VeteransFeed.IMilitaryServiceFeed).GetMethods().Select(m => m.Name).Order().ToList()
+            .ShouldBe(["CursorAt", "CursorTime", "IsAvailable", "ListServiceChanges"]);
         // Інші контракти HR Admin без військових полів; подій не додано (Hr_admin_event_names_are_stable).
         typeof(Hrm.Modules.HrAdmin.Contracts.VeteransFeed.MilitaryServiceChanges).GetFields().Select(f => (string)f.GetValue(null)!).Order().ToList()
             .ShouldBe(["demobilized", "mobilized"]);

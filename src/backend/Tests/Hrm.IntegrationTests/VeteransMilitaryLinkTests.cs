@@ -23,18 +23,33 @@ public class VeteransMilitaryLinkTests(HrmFixture fx) : IAsyncLifetime
     private const string Api = "/api/v1/veterans";
     private const string TccText = "Вигаданий ТЦК Підказок № 9";
     private const string RefText = "БР-ПІДК-0009";
-    private string _started = "";
+    private static readonly string[] Toggles = ["hr-military", "veterans.military-link"];
+    private DateTimeOffset _started;
+    private string _suggestionsBefore = "";
+    private string _togglesBefore = "";
 
-    public async ValueTask InitializeAsync() => _started = await fx.Sql<string>("select now()::text");
+    public async ValueTask InitializeAsync()
+    {
+        // Час застосунку (той самий процес, що й WebApplicationFactory), а не now() БД: created_at пише застосунок.
+        _started = DateTimeOffset.UtcNow;
+        _suggestionsBefore = await fx.Sql<string>("select coalesce(string_agg(id::text, ','), '') as \"Value\" from veterans.military_suggestion");
+        _togglesBefore = await fx.Sql<string>(
+            $"select coalesce(string_agg(key || '=' || enabled::text, ','), '') as \"Value\" from settings.feature_toggle where key in ({string.Join(", ", Toggles.Select(t => $"'{t}'"))})");
+    }
 
     public async ValueTask DisposeAsync()
     {
-        // Підказки, створені тестом (і, після скидання курсора, — для записів інших тестів за вікно lookback), прибираємо; інші тести від них не залежать.
-        await fx.Exec($"delete from veterans.military_suggestion where created_at >= '{_started}'::timestamptz");
-        await fx.Exec("update settings.feature_toggle set enabled = true where key in ('hr-military', 'veterans.military-link')");
+        // Підказки, створені тестом (і, після скидання курсора, — для записів інших тестів за вікно lookback), прибираємо за id: лишаються ті, що були до тесту.
+        await fx.Exec($"delete from veterans.military_suggestion where not (id::text = any(string_to_array('{_suggestionsBefore}', ',')))");
+        // Тогли повертаємо в стан до тесту, а не примусово вмикаємо.
+        foreach (var pair in _togglesBefore.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var (key, enabled) = (pair[..pair.IndexOf('=')], pair[(pair.IndexOf('=') + 1)..]);
+            await fx.Exec($"update settings.feature_toggle set enabled = {enabled} where key = '{key}'");
+        }
         await fx.Exec("update platform.outbox_message set next_attempt_at = now() where status = 'pending' and next_attempt_at > now()");
         await fx.Drain();
-        await fx.Exec($"delete from notify.email_outbox where dedupe_key like 'veterans:%' or dedupe_key like 'hr-military.%' or (status = 'pending' and created_at >= '{_started}'::timestamptz)");
+        await fx.Exec($"delete from notify.email_outbox where dedupe_key like 'veterans:%' or dedupe_key like 'hr-military.%' or (status = 'pending' and created_at >= '{_started:O}'::timestamptz)");
     }
 
     private static DateOnly Today() =>
@@ -314,11 +329,14 @@ public class VeteransMilitaryLinkTests(HrmFixture fx) : IAsyncLifetime
         var s2New = await SuggestionOf(p2);
         s2New.ShouldNotBe(s2);
 
-        // Ретенція: оброблені старші за 90 днів після рішення стираються, свіжі й відкриті лишаються.
-        await fx.Exec($"update veterans.military_suggestion set handled_at = now() - interval '91 days' where id in ('{s1}', '{s2}')");
-        await RunJob(j => j.RunRetention());
-        (await Count($"veterans.military_suggestion where id in ('{s1}', '{s2}')")).ShouldBe(0);
-        (await Count($"veterans.military_suggestion where id = '{s2New}'")).ShouldBe(1);
+        // Ретенція (налаштування задано явно, 30 днів): оброблені старші за строк після рішення стираються, свіжі й відкриті лишаються.
+        await WithSetting("veterans.suggestion-retention-days", "30", async () =>
+        {
+            await fx.Exec($"update veterans.military_suggestion set handled_at = now() - interval '31 days' where id in ('{s1}', '{s2}')");
+            await RunJob(j => j.RunRetention());
+            (await Count($"veterans.military_suggestion where id in ('{s1}', '{s2}')")).ShouldBe(0);
+            (await Count($"veterans.military_suggestion where id = '{s2New}'")).ShouldBe(1);
+        });
         (await Count($"audit.access_log where entity_type = 'veteran_suggestion' and entity_id = '{s1}'")).ShouldBeGreaterThan(0, "журнал доступу лише на вставку й лишається");
     }
 
@@ -349,12 +367,21 @@ public class VeteransMilitaryLinkTests(HrmFixture fx) : IAsyncLifetime
                 JsonNode.Parse(text)!["code"]!.GetValue<string>().ShouldBe("access_log_unavailable", name);
                 text.ShouldNotContain(p.LastName);
             }
-            // Стрічка теж не віддає даних без журналу: джоба падає, курсор і підказки не змінюються.
-            await ResetCursor();
+            // Стрічка теж не віддає даних без журналу: джоба падає, курсор і підказки не змінюються (нова зміна підказки не отримує).
+            var other = await NewPerson(w);
+            await fx.Exec("grant select, insert on audit.access_log to hrm_app");
+            await Import(w, Row("F2", other, "none"));
+            await Import(w, Row("F2", other, "mobilized", Iso(Today())));
+            await fx.Exec("revoke insert on audit.access_log from hrm_app");
+            var cursorBefore = await fx.Sql<string>("select cursor || '|' || xmin::text as \"Value\" from veterans.feed_state where key = 'military'");
+            var suggestionsBefore = await fx.Sql<string>("select coalesce(string_agg(id::text || status, ',' order by id), '') as \"Value\" from veterans.military_suggestion");
             var failed = false;
             try { await RunJob(); }
             catch (Exception) { failed = true; }
             failed.ShouldBeTrue("стрічка без журналу доступу не віддає даних");
+            (await fx.Sql<string>("select cursor || '|' || xmin::text as \"Value\" from veterans.feed_state where key = 'military'")).ShouldBe(cursorBefore);
+            (await fx.Sql<string>("select coalesce(string_agg(id::text || status, ',' order by id), '') as \"Value\" from veterans.military_suggestion")).ShouldBe(suggestionsBefore);
+            (await Count($"veterans.military_suggestion where person_id = '{other.Id}'")).ShouldBe(0);
         }
         finally { await fx.Exec("grant select, insert on audit.access_log to hrm_app"); }
         (await fx.Sql<string>($"select status as \"Value\" from veterans.military_suggestion where id = '{id}'")).ShouldBe("open");
@@ -421,6 +448,354 @@ public class VeteransMilitaryLinkTests(HrmFixture fx) : IAsyncLifetime
             (await RunJob()).ShouldBe(0);
         }
         finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'veterans.military-link'"); }
+    }
+
+    /// <summary>Налаштування на час дії; після — попереднє значення (чи відсутність рядка).</summary>
+    private async Task WithSetting(string key, string value, Func<Task> action)
+    {
+        var before = await fx.Sql<string?>($"select value as \"Value\" from settings.setting where key = '{key}'");
+        await fx.Exec($"insert into settings.setting (id, key, value, created_at) values (gen_random_uuid(), '{key}', '{value}', now()) on conflict (key) do update set value = excluded.value");
+        try { await action(); }
+        finally
+        {
+            await fx.Exec(before is null ? $"delete from settings.setting where key = '{key}'" : $"update settings.setting set value = '{before}' where key = '{key}'");
+        }
+    }
+
+    private static void Decorate<T>(IServiceCollection services, Func<T, T> wrap) where T : class
+    {
+        var original = services.Last(d => d.ServiceType == typeof(T));
+        services.RemoveAll<T>();
+        services.Add(new ServiceDescriptor(typeof(T), sp => wrap((T)(original.ImplementationFactory?.Invoke(sp)
+            ?? original.ImplementationInstance ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!))), original.Lifetime));
+    }
+
+    /// <summary>Журнал доступу, що перед записом виконує «гонку» (паралельне відхилення підказки між читанням і збереженням).</summary>
+    private sealed class RacingLog(Hrm.Modules.Audit.Contracts.IAccessLog inner, Func<string, Guid, string, Task> race) : Hrm.Modules.Audit.Contracts.IAccessLog
+    {
+        public async Task Record(string entityType, Guid entityId, string action, CancellationToken ct = default)
+        {
+            await race(entityType, entityId, action);
+            await inner.Record(entityType, entityId, action, ct);
+        }
+
+        public Task RecordMany(string entityType, IReadOnlyCollection<Guid> entityIds, string action, CancellationToken ct = default) => inner.RecordMany(entityType, entityIds, action, ct);
+
+        public Task RecordMany(string entityType, IReadOnlyCollection<Guid> entityIds, string action, string? details, CancellationToken ct = default) =>
+            inner.RecordMany(entityType, entityIds, action, details, ct);
+    }
+
+    private Task Dismissed(Guid suggestion) =>
+        fx.Exec($"update veterans.military_suggestion set status = 'dismissed', dismiss_reason = 'other', handled_at = now() where id = '{suggestion}' and status = 'open'");
+
+    private async Task<JsonNode> NewCase(World w, Person p, string category) =>
+        await w.Coordinator.Read<JsonNode>(await w.Coordinator.Post($"{Api}/cases",
+            new { personId = p.Id, consentGivenOn = Today().AddDays(-5), category, preferredContact = "in_person" }));
+
+    // ---- Виправлення після рев'ю ----
+
+    [Fact]
+    public async Task A_change_matching_the_case_category_closes_the_older_open_suggestion_without_creating_a_new_one_and_update_category_takes_the_case_department()
+    {
+        await using var w = await NewWorld();
+        var p = await NewPerson(w);
+        var card = await NewCase(w, p, "serving");
+        var caseId = card["id"]!.GetValue<Guid>();
+        // Підрозділ картки відстає від Org (veterans-sync ще не звірив): область update_category — підрозділ картки.
+        var cardDept = await w.Org.Dept($"Підрозділ Картки {Guid.NewGuid():N}"[..30]);
+        await fx.Exec($"update veterans.veteran_case set department_id = '{cardDept.Id}' where id = '{caseId}'");
+
+        await Import(w, Row("C1", p, "mobilized", Iso(Today().AddDays(-100))));
+        await Import(w, Row("C1", p, "demobilized", Iso(Today().AddDays(-100)), Iso(Today().AddDays(-2))));
+        await ResetCursor();
+        await RunJob();
+        var update = await SuggestionOf(p);
+        (await fx.Sql<string>($"select kind || '/' || change || '/' || department_id::text as \"Value\" from veterans.military_suggestion where id = '{update}'"))
+            .ShouldBe($"update_category/demobilized/{cardDept.Id}");
+
+        // Знову мобілізація: категорія картки (serving) уже відповідає — нової підказки немає, а стара demobilized закрита як duplicate.
+        await Import(w, Row("C1", p, "mobilized", Iso(Today().AddDays(-1))));
+        await RunJob();
+        (await fx.Sql<string>($"select status || '/' || coalesce(dismiss_reason, '-') as \"Value\" from veterans.military_suggestion where id = '{update}'")).ShouldBe("dismissed/duplicate");
+        (await Count($"veterans.military_suggestion where person_id = '{p.Id}' and status = 'open'")).ShouldBe(0);
+        (await Count($"veterans.military_suggestion where person_id = '{p.Id}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_change_committed_behind_the_cursor_is_picked_up_by_the_overlap_re_read_and_known_changes_are_skipped_without_side_effects()
+    {
+        await using var w = await NewWorld();
+        var early = await NewPerson(w);
+        var late = await NewPerson(w);
+        await Import(w, Row("O1", early, "none"), Row("O2", late, "none"));
+        await Import(w, Row("O1", early, "mobilized", Iso(Today())));
+        await ResetCursor();
+        await RunJob();
+        var first = await SuggestionOf(early);
+        var cursorAt = await fx.Sql<DateTime>("select max(at) as \"Value\" from hradmin.military_change where kind in ('mobilized', 'demobilized')");
+
+        // Імпорт іншого джерела почався раніше (at — початок транзакції), а закомітився вже після того, як курсор пройшов далі.
+        await Import(w, Row("O2", late, "mobilized", Iso(Today())));
+        var record = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.military_record where person_id = '{late.Id}'");
+        await fx.Exec($"update hradmin.military_change set at = '{cursorAt:O}'::timestamptz - interval '1 hour' where record_id = '{record}' and kind = 'mobilized'");
+
+        // Без перекриття (0 годин) курсор цю зміну минає.
+        await WithSetting("veterans.military-link.overlap-hours", "0", async () => await RunJob());
+        (await Count($"veterans.military_suggestion where person_id = '{late.Id}'")).ShouldBe(0);
+
+        // З перекриттям (налаштування задано явно) — підхоплює; уже відомі зміни вікна (early) нічого не змінюють: стара підказка відкрита, дубля немає.
+        // (Кількість нових не перевіряємо: у вікні є й зміни інших тестів, чиї підказки вони прибрали.)
+        await WithSetting("veterans.military-link.overlap-hours", "24", async () => await RunJob());
+        (await fx.Sql<string>($"select kind || '/' || status as \"Value\" from veterans.military_suggestion where person_id = '{late.Id}'")).ShouldBe("serving/open");
+        (await fx.Sql<string>($"select status as \"Value\" from veterans.military_suggestion where id = '{first}'")).ShouldBe("open");
+        (await Count($"veterans.military_suggestion where person_id = '{early.Id}'")).ShouldBe(1);
+
+        // Курсор назад не рухається: стоїть не раніше за останню зміну.
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var feed = scope.ServiceProvider.GetRequiredService<IMilitaryServiceFeed>();
+        var saved = feed.CursorTime(await fx.Sql<string>("select cursor as \"Value\" from veterans.feed_state where key = 'military'"));
+        saved.ShouldNotBeNull();
+        saved.Value.ShouldBeGreaterThanOrEqualTo(new DateTimeOffset(DateTime.SpecifyKind(cursorAt, DateTimeKind.Utc)).AddTicks(-10));
+    }
+
+    [Fact]
+    public async Task The_feed_pages_by_at_and_id_when_one_import_writes_many_changes_with_the_same_at()
+    {
+        await using var w = await NewWorld();
+        var people = new List<Person>();
+        for (var i = 0; i < 5; i++) people.Add(await NewPerson(w));
+        await Import(w, people.Select((p, i) => Row($"P{i}", p, "none")).ToArray());
+        await Import(w, people.Select((p, i) => Row($"P{i}", p, "mobilized", Iso(Today()))).ToArray());
+        var records = string.Join(",", people.Select(p => $"'{p.Id}'"));
+        var ours = (await fx.Sql<string>($"select string_agg(c.id::text, ',') as \"Value\" from hradmin.military_change c join hradmin.military_record r on r.id = c.record_id where r.person_id in ({records}) and c.kind = 'mobilized'"))
+            .Split(',').Select(Guid.Parse).ToHashSet();
+        ours.Count.ShouldBe(5);
+        (await fx.Sql<int>($"select count(distinct c.at)::int from hradmin.military_change c join hradmin.military_record r on r.id = c.record_id where r.person_id in ({records}) and c.kind = 'mobilized'"))
+            .ShouldBe(1, "один імпорт — один at");
+        var at = await fx.Sql<DateTime>($"select min(c.at) as \"Value\" from hradmin.military_change c join hradmin.military_record r on r.id = c.record_id where r.person_id in ({records}) and c.kind = 'mobilized'");
+
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var feed = scope.ServiceProvider.GetRequiredService<IMilitaryServiceFeed>();
+        var cursor = feed.CursorAt(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)).AddTicks(-10));
+        var seen = new List<Guid>();
+        for (var i = 0; i < 50; i++)
+        {
+            var page = await feed.ListServiceChanges(cursor, 2);
+            page.Items.Count.ShouldBeLessThanOrEqualTo(2);
+            seen.AddRange(page.Items.Select(x => x.ChangeId));
+            if (page.Items.Count < 2) break;
+            cursor = page.NextCursor;
+        }
+        seen.Where(ours.Contains).Order().ToList().ShouldBe(ours.Order().ToList(), "кожна зміна рівно один раз, межа сторінки всередині одного at");
+        seen.Distinct().Count().ShouldBe(seen.Count);
+        // ToString контракту не друкує ні особи, ні зміни.
+        var sample = (await feed.ListServiceChanges(feed.CursorAt(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)).AddTicks(-10)), 1)).Items.Single();
+        sample.ToString().ShouldNotContain(sample.PersonId.ToString());
+        sample.ToString().ShouldNotContain(sample.ChangeId.ToString());
+        sample.ToString().ShouldNotContain("mobilized");
+    }
+
+    [Fact]
+    public async Task A_first_run_with_the_feed_off_creates_no_feed_state_and_a_corrupt_cursor_restarts_from_the_lookback_window()
+    {
+        await using var w = await NewWorld();
+        var p = await NewPerson(w);
+        await Import(w, Row("K1", p, "none"));
+        await Import(w, Row("K1", p, "mobilized", Iso(Today())));
+
+        await ResetCursor();
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'hr-military'");
+        try
+        {
+            (await RunJob()).ShouldBe(0);
+            (await Count("veterans.feed_state where key = 'military'")).ShouldBe(0, "з вимкненої стрічки новий курсор не зберігається");
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'hr-military'"); }
+
+        // Пошкоджений курсор: джоба не падає щоразу, а починає з вікна lookback.
+        await fx.Exec("insert into veterans.feed_state (id, key, cursor, created_at) values (gen_random_uuid(), 'military', 'не-курсор!!', now())");
+        await RunJob();
+        var cursor = await fx.Sql<string>("select cursor as \"Value\" from veterans.feed_state where key = 'military'");
+        cursor.ShouldNotBe("не-курсор!!");
+        await using (var scope = fx.Factory.Services.CreateAsyncScope())
+            scope.ServiceProvider.GetRequiredService<IMilitaryServiceFeed>().CursorTime(cursor).ShouldNotBeNull();
+        (await Count($"veterans.military_suggestion where person_id = '{p.Id}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Turning_hr_military_off_hides_stored_suggestions_everywhere()
+    {
+        await using var w = await NewWorld();
+        var p = await NewPerson(w);
+        await Import(w, Row("H1", p, "none"));
+        await Import(w, Row("H1", p, "mobilized", Iso(Today())));
+        await ResetCursor();
+        await RunJob();
+        var id = await SuggestionOf(p);
+        (await w.Coordinator.GetJson("/api/v1/manager/inbox?limit=200"))["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>()).ShouldContain($"veterans.suggestion:{id}");
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'hr-military'");
+        try
+        {
+            (await w.Coordinator.Get($"{Api}/suggestions")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await w.Coordinator.Post($"{Api}/suggestions/{id}/person/read")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await w.Coordinator.Post($"{Api}/suggestions/{id}/accept", new { consentGivenOn = Today(), preferredContact = "phone" })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await w.Coordinator.Post($"{Api}/suggestions/{id}/dismiss", new { reason = "other" })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await w.Coordinator.GetJson("/api/v1/manager/inbox?limit=200"))["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>())
+                .ShouldNotContain($"veterans.suggestion:{id}");
+            (await RunJob()).ShouldBe(0);
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'hr-military'"); }
+        (await fx.Sql<string>($"select status as \"Value\" from veterans.military_suggestion where id = '{id}'")).ShouldBe("open");
+        (await Count($"veterans.veteran_case where person_id = '{p.Id}'")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_suggestion_dismissed_between_load_and_save_answers_409_handled_on_both_accept_paths_and_confirming_the_same_category_writes_history()
+    {
+        await using var w = await NewWorld();
+        var withCase = await NewPerson(w);
+        var noCase = await NewPerson(w);
+        var same = await NewPerson(w);
+        var card = await NewCase(w, withCase, "veteran");
+        var caseId = card["id"]!.GetValue<Guid>();
+        var sameCard = await NewCase(w, same, "veteran");
+        var sameId = sameCard["id"]!.GetValue<Guid>();
+        await Import(w, Row("R1", withCase, "none"), Row("R2", noCase, "none"), Row("R3", same, "none"));
+        await Import(w, Row("R1", withCase, "mobilized", Iso(Today())), Row("R2", noCase, "mobilized", Iso(Today())), Row("R3", same, "mobilized", Iso(Today())));
+        await ResetCursor();
+        await RunJob();
+        var update = await SuggestionOf(withCase);
+        var serving = await SuggestionOf(noCase);
+        var confirm = await SuggestionOf(same);
+
+        // Паралельне відхилення між читанням підказки й збереженням: перед рядком view картки (його пишуть і Update, і Create) — хтось відхиляє підказку.
+        Guid? target = null;
+        await using var racing = fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            Decorate<Hrm.Modules.Audit.Contracts.IAccessLog>(services, inner => new RacingLog(inner, async (entity, _, action) =>
+            {
+                if (entity == "veteran_case" && action == "view" && target is { } t)
+                {
+                    target = null;
+                    await Dismissed(t);
+                }
+            }))));
+        var client = HrmFixture.ClientOn(racing, w.CoordinatorUser);
+
+        target = update;
+        var conflict = await client.Post($"{Api}/suggestions/{update}/accept", new { version = card["version"]!.GetValue<int>() });
+        conflict.StatusCode.ShouldBe(HttpStatusCode.Conflict, await conflict.Content.ReadAsStringAsync());
+        (await conflict.Code()).ShouldBe("veteran_suggestion_handled");
+        (await fx.Sql<string>($"select category || '/' || version::text as \"Value\" from veterans.veteran_case where id = '{caseId}'"))
+            .ShouldBe($"veteran/{card["version"]!.GetValue<int>()}");
+
+        target = serving;
+        var created = await client.Post($"{Api}/suggestions/{serving}/accept", new { consentGivenOn = Today(), preferredContact = "phone" });
+        created.StatusCode.ShouldBe(HttpStatusCode.Conflict, await created.Content.ReadAsStringAsync());
+        (await created.Code()).ShouldBe("veteran_suggestion_handled");
+        (await Count($"veterans.veteran_case where person_id = '{noCase.Id}'")).ShouldBe(0, "картка й підказка — одна транзакція");
+
+        // Категорію вже змінили вручну: прийняття не змінює картку (версія та сама), але пише подію category_confirmed.
+        var edited = await w.Coordinator.Read<JsonNode>(await w.Coordinator.Put($"{Api}/cases/{sameId}", new { version = sameCard["version"]!.GetValue<int>(), category = "serving" }));
+        var version = edited["version"]!.GetValue<int>();
+        var accepted = await w.Coordinator.Read<JsonNode>(await w.Coordinator.Post($"{Api}/suggestions/{confirm}/accept", new { version }));
+        accepted["suggestion"]!["status"]!.GetValue<string>().ShouldBe("accepted");
+        accepted["case"]!["version"]!.GetValue<int>().ShouldBe(version);
+        (await Count($"veterans.case_event where case_id = '{sameId}' and kind = 'category_confirmed'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Two_simultaneous_accepts_of_one_suggestion_give_one_200_and_one_409_without_a_second_card()
+    {
+        await using var w = await NewWorld();
+        var noCase = await NewPerson(w);
+        var withCase = await NewPerson(w);
+        var card = await NewCase(w, withCase, "veteran");
+        await Import(w, Row("T1", noCase, "none"), Row("T2", withCase, "none"));
+        await Import(w, Row("T1", noCase, "mobilized", Iso(Today())), Row("T2", withCase, "mobilized", Iso(Today())));
+        await ResetCursor();
+        await RunJob();
+        var serving = await SuggestionOf(noCase);
+        var update = await SuggestionOf(withCase);
+        await w.Coordinator.EnsureAntiforgery();
+
+        var both = await Task.WhenAll(
+            w.Coordinator.Post($"{Api}/suggestions/{serving}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }),
+            w.Coordinator.Post($"{Api}/suggestions/{serving}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }));
+        both.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+        var loser = both.Single(r => r.StatusCode != HttpStatusCode.OK);
+        loser.StatusCode.ShouldBe(HttpStatusCode.Conflict, await loser.Content.ReadAsStringAsync());
+        (await loser.Code()).ShouldBe("veteran_suggestion_handled");
+        (await Count($"veterans.veteran_case where person_id = '{noCase.Id}'")).ShouldBe(1);
+
+        var version = card["version"]!.GetValue<int>();
+        var updates = await Task.WhenAll(
+            w.Coordinator.Post($"{Api}/suggestions/{update}/accept", new { version }),
+            w.Coordinator.Post($"{Api}/suggestions/{update}/accept", new { version }));
+        updates.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+        var second = updates.Single(r => r.StatusCode != HttpStatusCode.OK);
+        second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await second.Code()).ShouldBeOneOf("veteran_suggestion_handled", "veteran_case_version_conflict");
+        (await fx.Sql<string>($"select category || '/' || version::text as \"Value\" from veterans.veteran_case where id = '{card["id"]!.GetValue<Guid>()}'"))
+            .ShouldBe($"serving/{version + 1}");
+
+        // Прийняття проти відхилення: рівно одне рішення.
+        var p3 = await NewPerson(w);
+        await Import(w, Row("T3", p3, "none"));
+        await Import(w, Row("T3", p3, "mobilized", Iso(Today())));
+        await RunJob();
+        var third = await SuggestionOf(p3);
+        var race = await Task.WhenAll(
+            w.Coordinator.Post($"{Api}/suggestions/{third}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }),
+            w.Coordinator.Post($"{Api}/suggestions/{third}/dismiss", new { reason = "other" }));
+        race.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+        (await race.Single(r => r.StatusCode != HttpStatusCode.OK).Code()).ShouldBe("veteran_suggestion_handled");
+        var status = await fx.Sql<string>($"select status as \"Value\" from veterans.military_suggestion where id = '{third}'");
+        (await Count($"veterans.veteran_case where person_id = '{p3.Id}'")).ShouldBe(status == "accepted" ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_keyed_accept_logs_views_before_replay_only_when_a_stored_response_exists_including_a_stored_409_with_the_existing_case()
+    {
+        await using var w = await NewWorld();
+        var p = await NewPerson(w);
+        var q = await NewPerson(w);
+        await Import(w, Row("L1", p, "none"), Row("L2", q, "none"));
+        await Import(w, Row("L1", p, "mobilized", Iso(Today())), Row("L2", q, "mobilized", Iso(Today())));
+        await ResetCursor();
+        await RunJob();
+        var id = await SuggestionOf(p);
+        var other = await SuggestionOf(q);
+        string Views(string entity, Guid entityId) => $"audit.access_log where entity_type = '{entity}' and entity_id = '{entityId}' and action = 'view' and user_id = '{w.CoordinatorUser.Id}'";
+
+        // Новий ключ, відповіді ще немає: рядок view підказки пише лише обробник (один), фільтр — нічого.
+        var key = $"k{Guid.NewGuid():N}";
+        (await Send(w.Coordinator, $"{Api}/suggestions/{id}/accept", new { preferredContact = "phone" }, key)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Count(Views("veteran_suggestion", id))).ShouldBe(1);
+
+        var ok = await Send(w.Coordinator, $"{Api}/suggestions/{id}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }, key);
+        ok.StatusCode.ShouldBe(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        var caseId = (await w.Coordinator.Read<JsonNode>(ok))["case"]!["id"]!.GetValue<Guid>();
+        var suggestionViews = await Count(Views("veteran_suggestion", id));
+        var caseViews = await Count(Views("veteran_case", caseId));
+
+        // Повтор збереженої 200: рядки view підказки й картки — до відповіді.
+        var replay = await Send(w.Coordinator, $"{Api}/suggestions/{id}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }, key);
+        replay.Headers.GetValues("Idempotency-Replayed").ShouldContain("true");
+        (await Count(Views("veteran_suggestion", id))).ShouldBe(suggestionViews + 1);
+        (await Count(Views("veteran_case", caseId))).ShouldBe(caseViews + 1);
+
+        // Збережена 409 veteran_case_exists з existingCaseId: повтор пише view тієї картки (координатор її бачить).
+        var manual = (await NewCase(w, q, "veteran"))["id"]!.GetValue<Guid>();
+        var key2 = $"k{Guid.NewGuid():N}";
+        var exists = await Send(w.Coordinator, $"{Api}/suggestions/{other}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }, key2);
+        exists.StatusCode.ShouldBe(HttpStatusCode.Conflict, await exists.Content.ReadAsStringAsync());
+        JsonNode.Parse(await exists.Content.ReadAsStringAsync())!["existingCaseId"]!.GetValue<Guid>().ShouldBe(manual);
+        var manualViews = await Count(Views("veteran_case", manual));
+        var again = await Send(w.Coordinator, $"{Api}/suggestions/{other}/accept", new { consentGivenOn = Today(), preferredContact = "phone" }, key2);
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        again.Headers.GetValues("Idempotency-Replayed").ShouldContain("true");
+        (await Count(Views("veteran_case", manual))).ShouldBe(manualViews + 1);
     }
 
     private sealed class FakeEnvironment(string name) : Microsoft.Extensions.Hosting.IHostEnvironment

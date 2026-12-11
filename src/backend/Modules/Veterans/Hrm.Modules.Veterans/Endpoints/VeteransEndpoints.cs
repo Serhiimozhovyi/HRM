@@ -6,6 +6,7 @@ using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 
 namespace Hrm.Modules.Veterans.Endpoints;
 
@@ -238,16 +239,22 @@ internal static class VeteransEndpoints
     }
 
     /// <summary>
-    /// Перед фільтром ідемпотентності прийняття підказки: область підказки (404) і рядок журналу доступу до повтору збереженої відповіді (картки).
+    /// Перед фільтром ідемпотентності прийняття підказки: лише коли сховище (ADR-0019) уже має завершену відповідь на (виконавець, <c>Idempotency-Key</c>) цієї
+    /// операції — область підказки (404) і рядки журналу доступу (підказка, картка з відповіді, якщо користувач її бачить) до повтору збереженої відповіді.
+    /// Перший запит із ключем журнал пише сам обробник.
     /// </summary>
     private static TBuilder LogSuggestionBeforeReplay<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
     {
         builder.AddEndpointFilter(async (ctx, next) =>
         {
             var http = ctx.HttpContext;
-            if (http.Request.Headers.ContainsKey(IdempotencyEndpointExtensions.HeaderName)
-                && Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var id))
-                await http.RequestServices.GetRequiredService<VeteranSuggestionService>().EnsureLoggedBeforeReplay(id, http.RequestAborted);
+            var header = http.Request.Headers[IdempotencyEndpointExtensions.HeaderName];
+            if (header.Count == 1
+                && Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var id)
+                && IdempotencyActor.Of(http.RequestServices.GetRequiredService<ICurrentActor>()) is { } actor
+                && http.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName is { } operation
+                && await http.RequestServices.GetRequiredService<IIdempotencyStore>().FindCompleted(actor, header.ToString(), operation, http.RequestAborted) is { } stored)
+                await http.RequestServices.GetRequiredService<VeteranSuggestionService>().EnsureLoggedBeforeReplay(id, stored, http.RequestAborted);
             return await next(ctx);
         });
         return builder;

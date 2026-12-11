@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hrm.Modules.Audit.Contracts;
+using Hrm.Modules.HrAdmin.Contracts.VeteransFeed;
 using Hrm.Modules.Veterans.Contracts;
 using Hrm.Modules.Veterans.Domain;
 using Hrm.Platform.Configuration;
@@ -21,6 +22,10 @@ public static class VeteransSettings
     public const int DefaultCaseRetentionDays = 1095;
     public const string MilitaryLinkLookbackDays = "veterans.military-link.lookback-days";
     public const int DefaultMilitaryLinkLookbackDays = 30;
+
+    /// <summary>Вікно перекриття стрічки: кожен запуск перечитує зміни від <c>момент курсора − N годин</c> (паралельні імпорти різних джерел).</summary>
+    public const string MilitaryLinkOverlapHours = "veterans.military-link.overlap-hours";
+    public const int DefaultMilitaryLinkOverlapHours = 24;
     public const string SuggestionRetentionDays = "veterans.suggestion-retention-days";
     public const int DefaultSuggestionRetentionDays = 90;
 }
@@ -78,7 +83,7 @@ internal sealed class VeteransFeatureGuard(VeteransApproval approval) : IFeature
 /// Замок під час роботи: тогл міг бути ввімкнений раніше (до зміни конфігурації чи прямим записом у БД), тож кожна перевірка «супровід увімкнено»
 /// в ендпоінтах, вхідних і джобах іде через цей шлюз. Без висновку юриста супровід поводиться як вимкнений, а в журнал раз на процес іде попередження.
 /// </summary>
-internal sealed class VeteransGate(IFeatureToggles toggles, VeteransApproval approval, ILogger<VeteransGate> logger)
+internal sealed class VeteransGate(IFeatureToggles toggles, VeteransApproval approval, IMilitaryServiceFeed feed, ILogger<VeteransGate> logger)
 {
     private static int _warned;
     private static int _warnedLink;
@@ -95,17 +100,21 @@ internal sealed class VeteransGate(IFeatureToggles toggles, VeteransApproval app
     public async Task<bool> IsRemindersOn(CancellationToken ct) => await IsSupportOn(ct) && await toggles.IsEnabled(VeteransFeatureKeys.Reminders, ct);
 
     /// <summary>
-    /// Підказки з військового обліку: супровід, тогл <c>veterans.military-link</c> і висновок <c>Veterans:MilitaryLink:Approval</c>. Тогл <c>hr-military</c> перевіряє
-    /// сама стрічка HR Admin (без нього вона порожня).
+    /// Підказки з військового обліку: супровід, тогл <c>veterans.military-link</c>, висновок <c>Veterans:MilitaryLink:Approval</c> і доступна стрічка HR Admin
+    /// (<see cref="IMilitaryServiceFeed.IsAvailable"/>: тогл <c>hr-military</c> з його юридичним замком). Вимкнений військовий облік ховає й збережені підказки:
+    /// список, особа, прийняття, відхилення, вхідні й джоба поводяться як вимкнені.
     /// </summary>
     public async Task<bool> IsMilitaryLinkOn(CancellationToken ct)
     {
         if (!await IsSupportOn(ct) || !await toggles.IsEnabled(VeteransFeatureKeys.MilitaryLink, ct)) return false;
-        if (approval.MilitaryLinkApproved) return true;
-        if (Interlocked.Exchange(ref _warnedLink, 1) == 0)
-            logger.LogWarning("Тогл {Key} увімкнено без {Approval}: підказки з військового обліку працюють як вимкнені", VeteransFeatureKeys.MilitaryLink,
-                VeteransApproval.MilitaryLinkApprovalKey);
-        return false;
+        if (!approval.MilitaryLinkApproved)
+        {
+            if (Interlocked.Exchange(ref _warnedLink, 1) == 0)
+                logger.LogWarning("Тогл {Key} увімкнено без {Approval}: підказки з військового обліку працюють як вимкнені", VeteransFeatureKeys.MilitaryLink,
+                    VeteransApproval.MilitaryLinkApprovalKey);
+            return false;
+        }
+        return await feed.IsAvailable(ct);
     }
 }
 

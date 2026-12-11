@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.HrAdmin.Contracts.VeteransFeed;
 using Hrm.Modules.Org.Contracts;
@@ -6,8 +7,10 @@ using Hrm.Modules.Veterans.Domain;
 using Hrm.Modules.Veterans.Infrastructure;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
+using Hrm.Platform.Idempotency;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Veterans.Application;
 
@@ -17,7 +20,7 @@ namespace Hrm.Modules.Veterans.Application;
 /// </summary>
 internal sealed class VeteranSuggestionService(
     VeteransDbContext db, VeteransAccess access, VeteranCaseService cases, VeteranViews views, VeteranCursor cursors, IAccessLog accessLog,
-    VeteranAccessJournal journal, IEmployeeDirectory directory, TimeProvider time)
+    VeteranAccessJournal journal, VeteranHistory history, IEmployeeDirectory directory, TimeProvider time)
 {
     public const string EntityType = "veteran_suggestion";
     private const int PageSize = 25;
@@ -72,7 +75,12 @@ internal sealed class VeteranSuggestionService(
                 if (body.Version is not { } version) throw new AppException("validation", "Вкажіть версію картки (version).", 400);
                 if (s.CaseId is not { } caseId) throw VeteransAccess.CaseNotFound();
                 var category = body.Category is null ? SuggestionChanges.CategoryFor(s.Change) : VeteranRules.OneOf(body.Category, VeteranCategories.All, "Категорія");
-                card = await cases.Update(caseId, new VeteranCaseUpdateRequest(version, category, null, null, null, null, null, null), ct, c => s.Accept(c.Id, me, now));
+                card = await cases.Update(caseId, new VeteranCaseUpdateRequest(version, category, null, null, null, null, null, null), ct, (c, changed) =>
+                {
+                    // Категорія вже така: картка не змінюється, але рішення координатора лишає слід в історії.
+                    if (!changed) history.Add(c.Id, null, me, CaseEventKinds.CategoryConfirmed, [VeteranHistory.Change("category", c.Category, c.Category)]);
+                    s.Accept(c.Id, me, now);
+                });
             }
             else
             {
@@ -85,8 +93,15 @@ internal sealed class VeteranSuggestionService(
         }
         catch (DbUpdateConcurrencyException)
         {
+            // Підказку паралельно відхилили, прийняли чи закрила джоба (xmin підказки); конфлікт самої картки Cases уже видав як veteran_case_version_conflict.
             db.ChangeTracker.Clear();
             throw Handled();
+        }
+        catch (AppException e) when (e.Code == "veteran_case_exists")
+        {
+            // Два одночасні прийняття однієї підказки: друге впирається в унікальну активну картку. Якщо підказку вже оброблено — це 409 handled.
+            if (!await db.Suggestions.AsNoTracking().AnyAsync(x => x.Id == s.Id && x.Status == SuggestionStatuses.Open, ct)) throw Handled();
+            throw;
         }
         return new VeteranSuggestionAcceptResult((await Dtos([s], ct))[0], card);
     }
@@ -111,14 +126,32 @@ internal sealed class VeteranSuggestionService(
     }
 
     /// <summary>
-    /// Для фільтра перед платформним повтором (<c>Idempotency-Key</c>): область підказки (404) і рядок <c>view</c> підказки, а для прийнятої — і картки, щоб
-    /// збережена відповідь (картка) теж ішла лише після запису в журнал доступу.
+    /// Для фільтра перед платформним повтором (<c>Idempotency-Key</c>), лише коли сховище ідемпотентності вже має завершену відповідь на (виконавець, ключ):
+    /// область підказки (404, і повтору немає) і рядок <c>view</c> підказки, а для картки з відповіді (200 — <c>case.id</c>, збережений 409 —
+    /// <c>existingCaseId</c>) — рядок <c>view</c> картки, якщо користувач бачить її з <c>case.read</c> в області (або веде). Так збережена відповідь іде лише після
+    /// запису в журнал доступу.
     /// </summary>
-    public async Task EnsureLoggedBeforeReplay(Guid id, CancellationToken ct)
+    public async Task EnsureLoggedBeforeReplay(Guid id, StoredResponse stored, CancellationToken ct)
     {
         var s = await Find(id, await access.Suggestions(ct), ct, track: false);
         await accessLog.Record(EntityType, s.Id, AccessActions.View, ct);
-        if (s.CaseId is { } caseId && s.Status == SuggestionStatuses.Accepted) await journal.View(caseId, ct);
+        if (ReplayedCaseId(stored) is { } caseId
+            && await db.Cases.AsNoTracking().InScope(await access.Read(ct), access.Me).AnyAsync(c => c.Id == caseId, ct))
+            await journal.View(caseId, ct);
+    }
+
+    private static Guid? ReplayedCaseId(StoredResponse stored)
+    {
+        try
+        {
+            var body = JsonNode.Parse(stored.Body);
+            var id = stored.Status is >= 200 and < 300 ? body?["case"]?["id"] : body?["existingCaseId"];
+            return id is JsonValue v && v.TryGetValue<string>(out var text) && Guid.TryParse(text, out var g) ? g : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     private static AppException Handled() => new("veteran_suggestion_handled", "Підказку вже оброблено.", 409);
@@ -156,40 +189,76 @@ internal sealed class VeteranSuggestionService(
 }
 
 /// <summary>
-/// Джоба <c>veterans-military-link</c> (ADR-0020): читає стрічку HR Admin сторінками по 200 з курсора <c>feed_state</c> (перший запуск — від
-/// <c>now − veterans.military-link.lookback-days</c>) і на кожну зміну створює підказку (унікальний <c>feed_change_id</c>). Курсор зберігається в тій самій
-/// транзакції, що й підказки сторінки. Нова підказка особи закриває її попередню відкриту як <c>duplicate</c> (система).
+/// Джоба <c>veterans-military-link</c> (ADR-0020): читає стрічку HR Admin сторінками по 200 і на кожну зміну створює підказку (унікальний <c>feed_change_id</c>).
+/// Перший запуск — від <c>now − veterans.military-link.lookback-days</c>. Кожен наступний перечитує вікно перекриття від <c>момент курсора −
+/// veterans.military-link.overlap-hours</c>: <c>military_change.at</c> — початок транзакції імпорту, а імпорти різних джерел ідуть паралельно, тож зміна з ранішим
+/// <c>at</c> може закомітитись уже після того, як курсор її минув. Уже відомі зміни (є підказка) пропускаються без жодних наслідків. Курсор зберігається в тій
+/// самій транзакції, що й підказки сторінки, і назад не рухається. Нова зміна особи закриває її попередню відкриту підказку як <c>duplicate</c> (система).
+/// Новий курсор без жодної прочитаної зміни не зберігається; пошкоджений — замінюється вікном lookback (попередження в журналі, без даних).
 /// </summary>
-internal sealed class VeteranMilitaryLink(VeteransDbContext db, IMilitaryServiceFeed feed, IEmploymentFacts facts, ISettings settings, TimeProvider time)
+internal sealed class VeteranMilitaryLink(
+    VeteransDbContext db, IMilitaryServiceFeed feed, IEmploymentFacts facts, ISettings settings, TimeProvider time, ILogger<VeteranMilitaryLink> logger)
 {
     public const int Page = 200;
     private const int MaxPages = 1000;
 
     public async Task<int> Run(CancellationToken ct)
     {
+        // Без hr-military (і його юридичного замка) нічого не читаємо й нового стану не створюємо.
+        if (!await feed.IsAvailable(ct)) return 0;
         var now = time.GetUtcNow();
         var today = Kyiv.Today(time);
         var state = await db.FeedStates.FirstOrDefaultAsync(x => x.Key == FeedState.MilitaryKey, ct);
+        var isNew = state is null;
+        string cursor;
         if (state is null)
         {
-            var days = Math.Clamp(await settings.Get(VeteransSettings.MilitaryLinkLookbackDays, VeteransSettings.DefaultMilitaryLinkLookbackDays, ct), 0, 365);
-            state = new FeedState(FeedState.MilitaryKey, feed.CursorAt(now.AddDays(-days)));
-            db.FeedStates.Add(state);
+            cursor = await LookbackCursor(now, ct);
+            state = new FeedState(FeedState.MilitaryKey, cursor);
         }
+        else if (feed.CursorTime(state.Cursor) is { } at)
+        {
+            var hours = Math.Clamp(await settings.Get(VeteransSettings.MilitaryLinkOverlapHours, VeteransSettings.DefaultMilitaryLinkOverlapHours, ct), 0, 24 * 14);
+            // Раніший з двох: збережений курсор чи момент курсора мінус перекриття.
+            cursor = hours == 0 ? state.Cursor : feed.CursorAt(at.AddHours(-hours));
+        }
+        else
+        {
+            logger.LogWarning("veterans-military-link: збережений курсор стрічки недійсний; читання почнеться з вікна lookback");
+            cursor = await LookbackCursor(now, ct);
+            state.MoveTo(cursor);
+        }
+        var savedAt = feed.CursorTime(state.Cursor);
+
         var created = 0;
         for (var i = 0; i < MaxPages; i++)
         {
-            var page = await feed.ListServiceChanges(state.Cursor, Page, ct);
+            var page = await feed.ListServiceChanges(cursor, Page, ct);
+            if (page.NextCursor is { } next) cursor = next;
+            if (isNew)
+            {
+                // Новий курсор зберігаємо лише тоді, коли стрічка щось віддала: порожня сторінка (зокрема з вимкненої стрічки) стану не створює.
+                if (page.Items.Count == 0) break;
+                db.FeedStates.Add(state);
+                isNew = false;
+            }
             var items = page.Items.Where(x => SuggestionChanges.All.Contains(x.Change)).ToList();
             var added = await Apply(items, today, now, ct);
-            if (page.NextCursor is { } next) state.MoveTo(next);
+            // Курсор назад не рухається: перечитане вікно перекриття закінчується не раніше за збережену позицію.
+            if (page.NextCursor is { } moved && feed.CursorTime(moved) is { } movedAt && (savedAt is null || movedAt >= savedAt))
+            {
+                state.MoveTo(moved);
+                savedAt = movedAt;
+            }
             try
             {
                 await db.SaveChangesAsync(ct);
             }
             catch (DbUpdateException ex) when (VeteranDb.IsUnique(ex) || ex is DbUpdateConcurrencyException)
             {
-                // Паралельний запуск уже обробив сторінку: наступний запуск продовжить з його курсора.
+                // Паралельний запуск уже обробив сторінку: наступний запуск продовжить з його курсора. Лише лічильники й тип помилки, без даних.
+                logger.LogWarning("veterans-military-link: конфлікт з паралельним запуском ({ErrorType}) на сторінці {Page}; сторінку ({Items} змін, {Added} нових підказок) " +
+                                  "не збережено, раніше в цьому запуску створено {Created}; наступний запуск продовжить", ex.GetType().Name, i + 1, page.Items.Count, added, created);
                 db.ChangeTracker.Clear();
                 return created;
             }
@@ -199,16 +268,24 @@ internal sealed class VeteranMilitaryLink(VeteransDbContext db, IMilitaryService
         return created;
     }
 
+    private async Task<string> LookbackCursor(DateTimeOffset now, CancellationToken ct)
+    {
+        var days = Math.Clamp(await settings.Get(VeteransSettings.MilitaryLinkLookbackDays, VeteransSettings.DefaultMilitaryLinkLookbackDays, ct), 0, 365);
+        return feed.CursorAt(now.AddDays(-days));
+    }
+
     private async Task<int> Apply(IReadOnlyList<MilitaryServiceChange> items, DateOnly today, DateTimeOffset now, CancellationToken ct)
     {
         if (items.Count == 0) return 0;
         var ids = items.Select(x => x.ChangeId).ToList();
+        // Уже відомі зміни (перечитане вікно перекриття, повторний запуск) пропускаються повністю: ні нової підказки, ні закриття старих.
         var known = (await db.Suggestions.AsNoTracking().Where(x => ids.Contains(x.FeedChangeId)).Select(x => x.FeedChangeId).ToListAsync(ct)).ToHashSet();
         var fresh = items.Where(x => !known.Contains(x.ChangeId)).ToList();
         if (fresh.Count == 0) return 0;
         var persons = fresh.Select(x => x.PersonId).Distinct().ToList();
         var closed = VeteranStages.Closed;
-        var active = (await db.Cases.AsNoTracking().Where(c => persons.Contains(c.PersonId) && c.Stage != closed).Select(c => new { c.PersonId, c.Id, c.Category }).ToListAsync(ct))
+        var active = (await db.Cases.AsNoTracking().Where(c => persons.Contains(c.PersonId) && c.Stage != closed)
+                .Select(c => new { c.PersonId, c.Id, c.Category, c.DepartmentId }).ToListAsync(ct))
             .ToDictionary(c => c.PersonId);
         var placements = (await facts.GetPlacements(persons, today, ct)).ToDictionary(p => p.PersonId);
         var open = (await db.Suggestions.Where(x => persons.Contains(x.PersonId) && x.Status == SuggestionStatuses.Open).ToListAsync(ct))
@@ -216,19 +293,28 @@ internal sealed class VeteranMilitaryLink(VeteransDbContext db, IMilitaryService
         var added = 0;
         foreach (var item in fresh)
         {
+            // Нова зміна робить попередні відкриті підказки особи неактуальними — і тоді, коли нової підказки не буде (категорія вже відповідає).
+            if (open.TryGetValue(item.PersonId, out var older))
+                foreach (var o in older.Where(o => o.IsOpen)) o.Dismiss(SuggestionDismissReasons.Duplicate, null, now);
+            open[item.PersonId] = [];
+
             string kind;
             Guid? caseId = null;
+            Guid? department;
             if (active.TryGetValue(item.PersonId, out var c))
             {
                 // Категорія вже відповідає зміні: підказці немає що оновлювати.
                 if (c.Category == SuggestionChanges.CategoryFor(item.Change)) continue;
                 kind = SuggestionKinds.UpdateCategory;
                 caseId = c.Id;
+                // Область update_category — підрозділ картки (його звіряє veterans-sync), а не поточне місце роботи з Org.
+                department = c.DepartmentId;
             }
-            else kind = item.Change == SuggestionChanges.Demobilized ? SuggestionKinds.OfferSupport : SuggestionKinds.Serving;
-            var department = placements.TryGetValue(item.PersonId, out var p) && p.Active ? p.DepartmentId : null;
-            if (open.TryGetValue(item.PersonId, out var older))
-                foreach (var o in older.Where(o => o.IsOpen)) o.Dismiss(SuggestionDismissReasons.Duplicate, null, now);
+            else
+            {
+                kind = item.Change == SuggestionChanges.Demobilized ? SuggestionKinds.OfferSupport : SuggestionKinds.Serving;
+                department = placements.TryGetValue(item.PersonId, out var p) && p.Active ? p.DepartmentId : null;
+            }
             var s = MilitarySuggestion.Create(item.ChangeId, item.PersonId, kind, item.Change, item.ChangedOn, department, caseId);
             db.Suggestions.Add(s);
             open[item.PersonId] = [s];

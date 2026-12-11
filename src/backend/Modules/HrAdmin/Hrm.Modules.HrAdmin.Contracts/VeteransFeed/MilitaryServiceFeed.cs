@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Hrm.Modules.HrAdmin.Contracts.VeteransFeed;
 
 /// <summary>
@@ -16,13 +18,33 @@ public interface IMilitaryServiceFeed
     /// Даних не читає й у журнал доступу нічого не пише.
     /// </summary>
     string CursorAt(DateTimeOffset since);
+
+    /// <summary>
+    /// Момент, на якому стоїть курсор (час запису зміни в журналі HR Admin), щоб споживач міг перечитати вікно перекриття (<c>CursorAt(момент − перекриття)</c>):
+    /// імпорти різних джерел ідуть паралельно, і зміна з ранішим часом може закомітитись уже після того, як курсор її минув. <c>null</c> — курсор недійсний
+    /// (пошкоджений). Даних не читає й у журнал доступу нічого не пише.
+    /// </summary>
+    DateTimeOffset? CursorTime(string cursor);
+
+    /// <summary>
+    /// Чи доступна стрічка: тогл <c>hr-military</c> і висновок юриста HR Admin (<c>MilitaryGate</c>). Вимкнено — споживач поводиться як вимкнений (і збережених
+    /// підказок не показує). Даних не читає й у журнал доступу нічого не пише.
+    /// </summary>
+    Task<bool> IsAvailable(CancellationToken ct = default);
 }
 
 /// <summary>Одна зміна: <c>Change</c> — лише <c>mobilized</c> або <c>demobilized</c>; <c>ChangedOn</c> — дата мобілізації чи демобілізації (або день запису зміни).</summary>
-public sealed record MilitaryServiceChange(Guid ChangeId, Guid PersonId, string Change, DateOnly ChangedOn);
+/// <remarks><c>ToString</c> не друкує полів: особа й зміна статусу служби не потрапляють у журнали й тексти винятків.</remarks>
+public sealed record MilitaryServiceChange(Guid ChangeId, Guid PersonId, string Change, DateOnly ChangedOn)
+{
+    private bool PrintMembers(StringBuilder builder) => false;
+}
 
 /// <summary><c>NextCursor</c> — позиція після останньої зміни сторінки; для порожньої сторінки — переданий курсор (позиція не змінюється).</summary>
-public sealed record MilitaryServicePage(IReadOnlyList<MilitaryServiceChange> Items, string? NextCursor);
+public sealed record MilitaryServicePage(IReadOnlyList<MilitaryServiceChange> Items, string? NextCursor)
+{
+    private bool PrintMembers(StringBuilder builder) => false;
+}
 
 /// <summary>Значення <see cref="MilitaryServiceChange.Change"/>.</summary>
 public static class MilitaryServiceChanges

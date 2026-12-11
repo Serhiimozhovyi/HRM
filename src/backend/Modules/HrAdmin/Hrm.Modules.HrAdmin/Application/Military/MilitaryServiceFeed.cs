@@ -22,6 +22,20 @@ internal sealed class MilitaryServiceFeed(HrAdminDbContext db, MilitaryGate gate
 
     public string CursorAt(DateTimeOffset since) => Encode(since.ToUniversalTime(), Guid.Empty);
 
+    public DateTimeOffset? CursorTime(string cursor)
+    {
+        try
+        {
+            return Decode(cursor)?.At;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    public Task<bool> IsAvailable(CancellationToken ct = default) => gate.IsOn(ct);
+
     public async Task<MilitaryServicePage> ListServiceChanges(string? cursor, int take, CancellationToken ct = default)
     {
         var after = Decode(cursor);

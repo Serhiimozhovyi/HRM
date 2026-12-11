@@ -34,6 +34,12 @@ public interface IIdempotencyStore
     Task<Reservation> Reserve(string actor, string key, string operation, string requestHash, CancellationToken ct);
     Task Complete(Guid id, int status, string? location, string body, CancellationToken ct);
     Task Release(Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// Завершена (не прострочена) відповідь на (виконавець, ключ) для операції <paramref name="operation"/>, без бронювання — для фільтрів, які мають записати
+    /// журнал доступу лише перед справжнім повтором. Відбиток запиту не перевіряє: остаточне рішення (повтор чи 422) ухвалює фільтр ідемпотентності.
+    /// </summary>
+    Task<StoredResponse?> FindCompleted(string actor, string key, string operation, CancellationToken ct);
 }
 
 public sealed class IdempotencyStore(IServiceScopeFactory scopes, IFieldProtector protector, TimeProvider time) : IIdempotencyStore
@@ -110,6 +116,18 @@ public sealed class IdempotencyStore(IServiceScopeFactory scopes, IFieldProtecto
             set status = {IdempotencyStatus.Completed}, response_status = {status}, response_protected = {cipher}, location = {location}, locked_until = null
             where id = {id}
             """, ct);
+    }
+
+    public async Task<StoredResponse?> FindCompleted(string actor, string key, string operation, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var now = time.GetUtcNow();
+        var existing = await db.Set<IdempotencyKey>().AsNoTracking()
+            .FirstOrDefaultAsync(k => k.Actor == actor && k.Key == key && k.Operation == operation && k.Status == IdempotencyStatus.Completed && k.ExpiresAt > now, ct);
+        if (existing is null) return null;
+        var body = protector.Unprotect(existing.ResponseProtected ?? "", ResponseContext(existing.Id));
+        return new StoredResponse(existing.ResponseStatus ?? StatusCodes.Status200OK, existing.Location, body);
     }
 
     public async Task Release(Guid id, CancellationToken ct)

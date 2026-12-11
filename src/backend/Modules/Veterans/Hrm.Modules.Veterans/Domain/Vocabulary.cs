@@ -103,6 +103,9 @@ public static class CaseEventKinds
 
     /// <summary>Координатор не має прав у підрозділі картки: картку бачить він сам і керівник супроводу, який має її передати.</summary>
     public const string CoordinatorOutOfScope = "coordinator_out_of_scope";
+
+    /// <summary>Координатор прийняв підказку <c>update_category</c>, а категорія картки вже була такою: картка не змінюється (версія та сама), лише подія.</summary>
+    public const string CategoryConfirmed = "category_confirmed";
 }
 
 public static class ReminderKinds
