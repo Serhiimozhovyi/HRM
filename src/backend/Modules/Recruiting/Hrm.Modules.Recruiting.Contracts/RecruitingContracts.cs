@@ -113,11 +113,21 @@ public interface IQuestionnaireStatusSource
 
 /// <summary>
 /// Заявка в черзі психологів служби (етап <see cref="RecruitingStages.PsychCheck"/>): ПІБ кандидата, вакансія, підрозділ, рекрутер і SLA етапу.
-/// <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>. Без контактів, резюме й інших даних кандидата.
+/// <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>. <see cref="ReachedPsychCheck"/> — заявка зараз на етапі
+/// <see cref="RecruitingStages.PsychCheck"/> чи пройшла через нього (історія етапів). Без контактів, резюме й інших даних кандидата.
 /// </summary>
 public sealed record PsychCheckCandidate(
     Guid ApplicationId, Guid CandidateId, string CandidateFullName, Guid VacancyId, string VacancyTitle, Guid DepartmentId,
-    string DepartmentName, Guid? RecruiterId, DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, string Status);
+    string DepartmentName, Guid? RecruiterId, DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, string Status, bool ReachedPsychCheck)
+{
+    // ToString не друкує ПІБ кандидата (логи, винятки).
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(nameof(ApplicationId)).Append(" = ").Append(ApplicationId).Append(", ")
+            .Append(nameof(Status)).Append(" = ").Append(Status);
+        return true;
+    }
+}
 
 /// <summary>
 /// Черга психологів служби (ADR-0024, TDD «Психологія, зріз 2»), реалізує Recruiting. Прав не перевіряє: доступ дає викликач

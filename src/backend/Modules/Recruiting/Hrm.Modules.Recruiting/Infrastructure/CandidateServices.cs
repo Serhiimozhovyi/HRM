@@ -79,5 +79,7 @@ internal sealed class PsychCheckDirectory(RecruitingDbContext db) : IPsychCheckD
             a.StageEnteredAt, a.SlaDueAt,
             a.Status == Domain.ApplicationStatus.Active ? ApplicationStatuses.Active
             : a.Status == Domain.ApplicationStatus.Hired ? ApplicationStatuses.Hired
-            : a.Status == Domain.ApplicationStatus.Rejected ? ApplicationStatuses.Rejected : ApplicationStatuses.Withdrawn);
+            : a.Status == Domain.ApplicationStatus.Rejected ? ApplicationStatuses.Rejected : ApplicationStatuses.Withdrawn,
+            a.StageCode == RecruitingStages.PsychCheck
+            || db.Transitions.Any(t => t.ApplicationId == a.Id && t.ToStage == RecruitingStages.PsychCheck));
 }

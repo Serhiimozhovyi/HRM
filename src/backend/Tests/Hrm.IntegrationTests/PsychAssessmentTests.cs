@@ -16,6 +16,9 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
     private const string CommentText = "ТЕСТ-КОМЕНТАР-ПСИХОЛОГА-313";
     private const string NotesText = "ТЕСТ-РЕКОМЕНДАЦІЇ-АДАПТАЦІЇ-414";
 
+    /// <summary>Заявки, створені цим тестом: після тесту знімаються з черги, щоб черга (до 200 найстаріших) не накопичувала їх.</summary>
+    private readonly List<Guid> _applications = [];
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync()
@@ -25,10 +28,13 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
             update settings.feature_toggle set enabled = false where key = 'psych.names-on-demand';
             grant select, insert on psych.access_log to hrm_psych;
             """);
+        if (_applications.Count > 0)
+            await fx.Exec($"update recruit.application set status = 'Withdrawn' where id in ({string.Join(",", _applications.Select(a => $"'{a}'"))}) and status = 'Active'");
     }
 
-    private static string Yesterday => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime)
-        .AddDays(-1).ToString("yyyy-MM-dd");
+    private static DateOnly KyivToday => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+
+    private static string Yesterday => KyivToday.AddDays(-1).ToString("yyyy-MM-dd");
 
     private sealed record Applicant(Guid Application, Guid Candidate, Guid Vacancy, string Name);
 
@@ -43,11 +49,22 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
             var name = $"Кандидат{s.Tag}{i} Вигаданий";
             var candidate = await s.NewCandidate(s.RecruiterEast, name);
             var application = await s.Apply(s.RecruiterEast, vacancy, candidate, sendLetter: false);
+            _applications.Add(application);
             await s.MoveOk(s.RecruiterEast, application, "psych_check", sendLetter: false);
             list.Add(new Applicant(application, candidate, vacancy, name));
         }
         return (s, list);
     }
+
+    /// <summary>
+    /// Черга — до 200 найстаріших за входом на етап і спільна для всіх тестів (інші класи теж ставлять заявки на psych_check). Щоб власні
+    /// заявки гарантовано потрапили в чергу, вхід на етап зсувається на <paramref name="days"/> днів назад (дні на етапі — відповідно).
+    /// </summary>
+    private Task MakeOldest(IEnumerable<Applicant> applicants, int days = 3650) =>
+        fx.Exec($"update recruit.application set stage_entered_at = stage_entered_at - interval '{days} days' where id in ({string.Join(",", applicants.Select(a => $"'{a.Application}'"))})");
+
+    private async Task<JsonNode> QueueRow(ApiClient client, Guid application) =>
+        (await Ok(await client.Get($"{B}/queue"))).AsArray().Single(r => r!["applicationId"]!.GetValue<Guid>() == application)!;
 
     private static Task<HttpResponseMessage> Create(ApiClient client, Guid application, string activity = "diagnostics", string? consent = "psychologist_written") =>
         client.Post(B, new { applicationId = application, activityType = activity, heldOn = Yesterday, consent = consent is null ? null : new { source = consent } });
@@ -94,6 +111,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         draft["fromRecruiting"]!.GetValue<bool>().ShouldBeTrue();
         draft["consent"]!["source"]!.GetValue<string>().ShouldBe("psychologist_written");
 
+        await MakeOldest(applicants);
         var queue = await Ok(await p.Client.Get($"{B}/queue"));
         var mine = queue.AsArray().Where(r => applicants.Any(a => a.Application == r!["applicationId"]!.GetValue<Guid>())).ToList();
         mine.Count.ShouldBe(3);
@@ -102,7 +120,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         withCard["assessments"]!.AsArray().Single()!["status"]!.GetValue<string>().ShouldBe("draft");
         withCard["candidateFullName"]!.GetValue<string>().ShouldBe(applicants[0].Name);
         withCard["recruiterName"]!.GetValue<string>().ShouldBe(s.RecruiterEastUser.Name);
-        withCard["daysOnStage"]!.GetValue<int>().ShouldBe(0);
+        withCard["daysOnStage"]!.GetValue<int>().ShouldBeInRange(3649, 3651);
         withCard["isOverdue"]!.GetValue<bool>().ShouldBeFalse();
         mine.Count(r => r!["assessments"]!.AsArray().Count == 0).ShouldBe(2);
 
@@ -146,8 +164,28 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         await Fails(await p.Client.Post(B, new { activityType = "diagnostics", heldOn = Yesterday, consent = new { source = "psychologist_oral" } }),
             HttpStatusCode.UnprocessableEntity, "validation");
 
+        // Дата старша за строк ретенції (psych.retention.years = 3) — 422 held_on_too_old.
+        await Fails(await p.Client.Post(B, new { applicationId = applicants[0].Application, activityType = "diagnostics",
+                heldOn = KyivToday.AddYears(-3).AddDays(-1).ToString("yyyy-MM-dd"), consent = new { source = "psychologist_oral" } }),
+            HttpStatusCode.UnprocessableEntity, "held_on_too_old");
+
         await s.MoveOk(s.RecruiterEast, applicants[1].Application, "rejected", sendLetter: false, rejectReason: "Вигадана причина відмови");
         await Fails(await Create(p.Client, applicants[1].Application), HttpStatusCode.UnprocessableEntity, "application_closed");
+
+        // Заявка, що ніколи не була на «Перевірці психолога», — 422 application_not_in_psych_check без даних заявки.
+        var vacancy = await s.OpenVacancy(headcount: 2);
+        var outsiderName = $"Поза{s.Tag} Психологом";
+        var outsider = await s.Apply(s.RecruiterEast, vacancy, await s.NewCandidate(s.RecruiterEast, outsiderName), sendLetter: false);
+        _applications.Add(outsider);
+        var notInCheck = await Create(p.Client, outsider);
+        (await notInCheck.Content.ReadAsStringAsync()).ShouldNotContain(outsiderName);
+        await Fails(notInCheck, HttpStatusCode.UnprocessableEntity, "application_not_in_psych_check");
+        (await fx.Sql<int>("select count(*)::int from psych.access_log where action = 'create' and entity_type = 'assessment' and occurred_at > now() - interval '1 minute' " +
+                           $"and user_id = '{p.User.Id}'")).ShouldBe(0);
+        // Пройшла етап і пішла далі — картку створити можна.
+        await s.MoveOk(s.RecruiterEast, outsider, "psych_check", sendLetter: false);
+        await s.MoveOk(s.RecruiterEast, outsider, "manager_interview", sendLetter: false);
+        (await CreateOk(p.Client, outsider))["status"]!.GetValue<string>().ShouldBe("draft");
 
         // Ручна картка: без заявки, висновок нікуди не виходить; дата народження не зберігається.
         var manual = await Ok(await p.Client.Post(B, new
@@ -236,7 +274,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         await Fails(await colleague.Client.Post($"{B}/{id}/comment/read", new { reason = "Колега хоче подивитися" }), HttpStatusCode.NotFound, "not_found");
         await Fails(await colleague.Client.Put($"{B}/{id}", new { activityType = "interview", version = V(card) }), HttpStatusCode.NotFound, "not_found");
         await Fails(await colleague.Client.Post($"{B}/{id}/finalize", new { version = V(card) }), HttpStatusCode.NotFound, "not_found");
-        await Fails(await colleague.Client.Delete($"{B}/{id}"), HttpStatusCode.NotFound, "not_found");
+        await Fails(await colleague.Client.Delete($"{B}/{id}?version={V(card)}"), HttpStatusCode.NotFound, "not_found");
         (await colleague.Client.Get($"{B}/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         var own = await Ok(await author.Client.Post($"{B}/{id}/comment/read", new { }));
@@ -299,15 +337,23 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
 
         await Fails(await p.Client.Put($"{B}/{id}", new { activityType = "interview", version = V(card) }), HttpStatusCode.Conflict, "assessment_final");
         await Fails(await p.Client.Put($"{B}/{id}/comment", new { comment = "інше", version = V(card) }), HttpStatusCode.Conflict, "assessment_final");
-        await Fails(await p.Client.Delete($"{B}/{id}"), HttpStatusCode.Conflict, "assessment_final");
+        await Fails(await p.Client.Delete($"{B}/{id}?version={V(card)}"), HttpStatusCode.Conflict, "assessment_final");
 
         await Fails(await p.Client.Post($"{B}/{id}/amend", new { conclusion = "conditional", version = V(card) }), HttpStatusCode.UnprocessableEntity, "reason_required");
+        // Редакція без змін (той самий висновок, рекомендацій немає) — 422 nothing_changed, нової редакції немає.
+        await Fails(await p.Client.Post($"{B}/{id}/amend", new { conclusion = "not_recommended", reason = "Повторна передача без змін", version = V(card) }),
+            HttpStatusCode.UnprocessableEntity, "nothing_changed");
         card = await Ok(await p.Client.Post($"{B}/{id}/amend", new { conclusion = "conditional", adaptationNotes = NotesText, reason = "Уточнення після повторної бесіди", version = V(card) }));
         card["revision"]!.GetValue<int>().ShouldBe(2);
         card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
         card["amendedAt"].ShouldNotBeNull();
         card["hasAdaptationNotes"]!.GetValue<bool>().ShouldBeTrue();
         (await fx.Sql<string>($"select reason from psych.access_log where action = 'amend' and '{id}' = any(entity_ids)")).ShouldBe("Уточнення після повторної бесіди");
+        // Ті самі висновок і рекомендації — теж без змін; рядка amend не додається.
+        await Fails(await p.Client.Post($"{B}/{id}/amend", new { conclusion = "conditional", adaptationNotes = NotesText, reason = "Повторна передача без змін", version = V(card) }),
+            HttpStatusCode.UnprocessableEntity, "nothing_changed");
+        (await Ok(await p.Client.Get($"{B}/{id}")))["revision"]!.GetValue<int>().ShouldBe(2);
+        (await LogRows("amend", id)).ShouldBe(1);
 
         // Головний теж може змінити висновок колеги.
         card = await Ok(await lead.Post($"{B}/{id}/amend", new { conclusion = "recommended", reason = "Рішення головного психолога", version = V(card) }));
@@ -320,10 +366,107 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
 
         // Чернетку видаляє автор: рядок delete у журналі, картки немає.
         var (_, more) = await AtPsychCheck(1);
-        var draft = (await CreateOk(p.Client, more[0].Application))["id"]!.GetValue<Guid>();
-        (await p.Client.Delete($"{B}/{draft}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var draftCard = await CreateOk(p.Client, more[0].Application);
+        var draft = draftCard["id"]!.GetValue<Guid>();
+        // Видалення з версією, як і інші дії: стара версія — 409 concurrency, картка лишається.
+        var changed = await Ok(await p.Client.Put($"{B}/{draft}", new { conclusion = "recommended", version = V(draftCard) }));
+        await Fails(await p.Client.Delete($"{B}/{draft}?version={V(draftCard)}"), HttpStatusCode.Conflict, "concurrency");
+        (await fx.Sql<int>($"select count(*)::int from psych.assessment where id = '{draft}'")).ShouldBe(1);
+        (await p.Client.Delete($"{B}/{draft}?version={V(changed)}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await fx.Sql<int>($"select count(*)::int from psych.assessment where id = '{draft}'")).ShouldBe(0);
         (await LogRows("delete", draft, p.User.Id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Update_is_partial_and_the_conclusion_is_cleared_only_explicitly()
+    {
+        var (_, applicants) = await AtPsychCheck(1);
+        var p = await _psych.NewPsychologist();
+        var card = await CreateOk(p.Client, applicants[0].Application);
+        var id = card["id"]!.GetValue<Guid>();
+        card = await Ok(await p.Client.Put($"{B}/{id}", new { conclusion = "conditional", version = V(card) }));
+        card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+
+        // Без conclusion і heldOn — збережені значення лишаються.
+        card = await Ok(await p.Client.Put($"{B}/{id}", new { activityType = "interview", version = V(card) }));
+        card["activityType"]!.GetValue<string>().ShouldBe("interview");
+        card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+        card["heldOn"]!.GetValue<string>().ShouldBe(Yesterday);
+        var twoDaysAgo = KyivToday.AddDays(-2).ToString("yyyy-MM-dd");
+        card = await Ok(await p.Client.Put($"{B}/{id}", new { heldOn = twoDaysAgo, version = V(card) }));
+        card["heldOn"]!.GetValue<string>().ShouldBe(twoDaysAgo);
+        card["activityType"]!.GetValue<string>().ShouldBe("interview");
+        card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+
+        await Fails(await p.Client.Put($"{B}/{id}", new { conclusion = "recommended", clearConclusion = true, version = V(card) }),
+            HttpStatusCode.UnprocessableEntity, "validation");
+        await Fails(await p.Client.Put($"{B}/{id}", new { heldOn = KyivToday.AddYears(-4).ToString("yyyy-MM-dd"), version = V(card) }),
+            HttpStatusCode.UnprocessableEntity, "held_on_too_old");
+        card = await Ok(await p.Client.Put($"{B}/{id}", new { clearConclusion = true, version = V(card) }));
+        card["conclusion"].ShouldBeNull();
+        card["activityType"]!.GetValue<string>().ShouldBe("interview");
+    }
+
+    [Fact]
+    public async Task With_names_on_demand_the_queue_shows_card_ids_only_for_cards_the_caller_may_open()
+    {
+        var (_, applicants) = await AtPsychCheck(2);
+        await MakeOldest(applicants);
+        var author = await _psych.NewPsychologist();
+        var colleague = await _psych.NewPsychologist();
+        var lead = await _psych.Lead();
+        var foreign = (await CreateOk(author.Client, applicants[0].Application))["id"]!.GetValue<Guid>();
+        var own = (await CreateOk(colleague.Client, applicants[1].Application))["id"]!.GetValue<Guid>();
+
+        // Без тогла — id і код видно всім психологам.
+        (await QueueRow(colleague.Client, applicants[0].Application))["assessments"]!.AsArray().Single()!["id"]!.GetValue<Guid>().ShouldBe(foreign);
+
+        await fx.Exec("update settings.feature_toggle set enabled = true where key = 'psych.names-on-demand'");
+        try
+        {
+            // Колега бачить у чужому рядку лише вид і стан: інакше ПІБ черги зв'язало б кандидата з кодом картки.
+            var hidden = (await QueueRow(colleague.Client, applicants[0].Application))["assessments"]!.AsArray().Single()!;
+            hidden["id"].ShouldBeNull();
+            hidden["code"].ShouldBeNull();
+            hidden["status"]!.GetValue<string>().ShouldBe("draft");
+            hidden["activityType"]!.GetValue<string>().ShouldBe("diagnostics");
+            var mine = (await QueueRow(colleague.Client, applicants[1].Application))["assessments"]!.AsArray().Single()!;
+            mine["id"]!.GetValue<Guid>().ShouldBe(own);
+            mine["code"]!.GetValue<long>().ShouldBeGreaterThan(0);
+            (await QueueRow(author.Client, applicants[0].Application))["assessments"]!.AsArray().Single()!["id"]!.GetValue<Guid>().ShouldBe(foreign);
+            // Головний відкриває будь-яку картку — бачить усі id.
+            (await QueueRow(lead, applicants[0].Application))["assessments"]!.AsArray().Single()!["id"]!.GetValue<Guid>().ShouldBe(foreign);
+            (await QueueRow(lead, applicants[1].Application))["assessments"]!.AsArray().Single()!["id"]!.GetValue<Guid>().ShouldBe(own);
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = false where key = 'psych.names-on-demand'"); }
+    }
+
+    [Fact]
+    public async Task List_pages_by_cursor_from_the_latest_without_gaps_or_repeats()
+    {
+        var p = await _psych.NewPsychologist();
+        var created = new List<Guid>();
+        for (var i = 0; i < 52; i++)
+            created.Add((await Ok(await p.Client.Post(B, new
+            {
+                manualCandidate = new { fullName = $"Сторінковий{i} Кандидат Вигаданий" },
+                activityType = "diagnostics", heldOn = KyivToday.AddDays(-1 - i % 5).ToString("yyyy-MM-dd"), consent = new { source = "psychologist_oral" }
+            })))["id"]!.GetValue<Guid>());
+
+        var first = await Ok(await p.Client.Get($"{B}?staffId={p.StaffId}"));
+        var firstItems = first["items"]!.AsArray();
+        firstItems.Count.ShouldBe(50);
+        var cursor = first["nextCursor"]!.GetValue<string>();
+        cursor.ShouldNotBeNullOrEmpty();
+        var second = await Ok(await p.Client.Get($"{B}?staffId={p.StaffId}&cursor={Uri.EscapeDataString(cursor)}"));
+        var secondItems = second["items"]!.AsArray();
+        secondItems.Count.ShouldBe(2);
+        second["nextCursor"].ShouldBeNull();
+
+        var all = firstItems.Concat(secondItems).Select(i => (Id: i!["id"]!.GetValue<Guid>(), HeldOn: DateOnly.Parse(i["heldOn"]!.GetValue<string>()))).ToList();
+        all.Select(x => x.Id).ShouldBe(created, ignoreOrder: true);
+        all.Select(x => x.HeldOn).ShouldBe(all.Select(x => x.HeldOn).OrderByDescending(d => d));
+        await Fails(await p.Client.Get($"{B}?cursor=не-курсор"), HttpStatusCode.UnprocessableEntity, "validation");
     }
 
     // ---- Історія, список, імена за запитом (інтеграційний 12) ----
@@ -382,16 +525,27 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
     {
         var (_, applicants) = await AtPsychCheck(1);
         var p = await _psych.NewPsychologist();
+        var lead = await _psych.Lead();
         var card = await CreateOk(p.Client, applicants[0].Application);
         var id = card["id"]!.GetValue<Guid>();
         await Ok(await p.Client.Put($"{B}/{id}/comment", new { comment = CommentText, version = V(card) }));
+        // Картка в переліку «до видалення за 30 днів», щоб /retention/pending мав що показати (і що записати в журнал).
+        await fx.Exec($"update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(10):yyyy-MM-dd}' where id = '{id}'");
 
-        await fx.Exec("revoke insert on psych.access_log from hrm_psych");
+        await fx.Exec("""
+            revoke insert on psych.access_log from hrm_psych;
+            update settings.feature_toggle set enabled = true where key = 'psych.names-on-demand';
+            """);
         try
         {
-            foreach (var (method, url) in new[] { ("GET", $"{B}/queue"), ("GET", $"{B}/{id}"), ("POST", $"{B}/{id}/comment/read"), ("GET", $"{B}/{id}/history"), ("GET", B) })
+            foreach (var (client, method, url) in new[]
+                     {
+                         (p.Client, "GET", $"{B}/queue"), (p.Client, "GET", $"{B}/{id}"), (p.Client, "POST", $"{B}/{id}/comment/read"),
+                         (p.Client, "GET", $"{B}/{id}/history"), (p.Client, "GET", B), (p.Client, "POST", $"{B}/{id}/candidate/read"),
+                         (lead, "GET", $"{PsychHarness.Base}/retention/pending")
+                     })
             {
-                var response = method == "GET" ? await p.Client.Get(url) : await p.Client.Post(url, new { });
+                var response = method == "GET" ? await client.Get(url) : await client.Post(url, new { });
                 var text = await response.Content.ReadAsStringAsync();
                 response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, $"{url}: {text}");
                 (await response.Code()).ShouldBe("access_log_unavailable");
@@ -399,7 +553,13 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
                 text.ShouldNotContain(CommentText);
             }
         }
-        finally { await fx.Exec("grant select, insert on psych.access_log to hrm_psych"); }
+        finally
+        {
+            await fx.Exec("""
+                grant select, insert on psych.access_log to hrm_psych;
+                update settings.feature_toggle set enabled = false where key = 'psych.names-on-demand';
+                """);
+        }
         (await Ok(await p.Client.Post($"{B}/{id}/comment/read", new { })))["comment"]!.GetValue<string>().ShouldBe(CommentText);
     }
 
@@ -439,9 +599,10 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var warning = await Final(applicants[1].Application);
         var abandoned = (await CreateOk(p.Client, applicants[2].Application))["id"]!.GetValue<Guid>();
         var freshDraft = (await CreateOk(p.Client, applicants[3].Application))["id"]!.GetValue<Guid>();
+        // Дати за Києвом, як рахує джоба (current_date БД — за UTC і біля опівночі дає інший день).
         await fx.Exec($"""
-            update psych.assessment set held_on = current_date - interval '3 years 1 day' where id = '{old}';
-            update psych.assessment set held_on = current_date - interval '3 years' + interval '10 days' where id = '{warning}';
+            update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(-1):yyyy-MM-dd}' where id = '{old}';
+            update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(10):yyyy-MM-dd}' where id = '{warning}';
             update psych.assessment set created_at = now() - interval '120 days', updated_at = now() - interval '91 days' where id = '{abandoned}';
             """);
 
@@ -459,7 +620,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<int>($"select count(*)::int from psych.access_log where action = 'purge' and entity_type = 'assessment' and '{old}' = any(entity_ids) and '{abandoned}' = any(entity_ids)"))
             .ShouldBe(1);
         // Видалену картку заявки можна створити наново: у черзі заявка знову без картки.
-        var queue = await Ok(await p.Client.Get($"{B}/queue"));
-        queue.AsArray().Single(r => r!["applicationId"]!.GetValue<Guid>() == applicants[0].Application)!["assessments"]!.AsArray().Count.ShouldBe(0);
+        await MakeOldest([applicants[0]]);
+        (await QueueRow(p.Client, applicants[0].Application))["assessments"]!.AsArray().Count.ShouldBe(0);
     }
 }

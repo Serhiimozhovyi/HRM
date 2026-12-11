@@ -13,16 +13,23 @@ namespace Hrm.Migrator;
 /// <summary>
 /// Local: психодіагностика кандидатів (TDD «Психологія, зріз 2», PR 1). Дві вигадані вакансії «Полтавського кластера», три заявки
 /// вигаданих кандидатів на етапі «Перевірка психолога», одна чернетка картки й одна передана картка «умовно рекомендовано». Усі імена
-/// й тексти вигадані. Ідемпотентно (за ПІБ першого кандидата); без ключів Psychology картки не створюються.
+/// й тексти вигадані. Ідемпотентно: заявки — за ПІБ першого кандидата, картки — окремо (за <c>application_hash</c> заявок сіду), тож
+/// перший прогін без ключів Psychology чи без складу служби добудовується наступним. Без ключів Psychology картки не створюються.
 /// </summary>
 internal static class PsychCandidatesSeed
 {
     private const string Marker = "Кандидат Психодіагностики Вигаданий-1";
+    private static readonly string[] Names = [Marker, "Кандидат Психодіагностики Вигаданий-2", "Кандидат Психодіагностики Вигаданий-3"];
 
     public static async Task Run(IServiceProvider sp, Guid manager, Guid hr, Guid? recruiter, Guid psychologistUserId, CancellationToken ct)
     {
         var db = sp.GetRequiredService<RecruitingDbContext>();
-        if (await db.Candidates.AnyAsync(c => c.FullName == Marker, ct)) return;
+        if (!await db.Candidates.AnyAsync(c => c.FullName == Marker, ct)) await SeedRecruiting(sp, db, manager, hr, recruiter, ct);
+        await SeedCards(sp, db, psychologistUserId, ct);
+    }
+
+    private static async Task SeedRecruiting(IServiceProvider sp, RecruitingDbContext db, Guid manager, Guid hr, Guid? recruiter, CancellationToken ct)
+    {
         var org = sp.GetRequiredService<OrgDbContext>();
         var departments = await org.Departments.AsNoTracking().Where(d => d.Source == PoltavaSeed.Source).ToListAsync(ct);
         if (departments.Count == 0) return;
@@ -53,8 +60,7 @@ internal static class PsychCandidatesSeed
         var agronomist = await Open("FIELD", "Агроном", 25);
         var source = await db.Sources.AsNoTracking().OrderBy(s => s.SortOrder).FirstAsync(ct);
         var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, ct);
-        var applications = new List<(JobApplication Application, string Name, Vacancy Vacancy)>();
-        foreach (var (name, vacancy, daysAgo) in new[] { (Marker, storekeeper, 6), ("Кандидат Психодіагностики Вигаданий-2", storekeeper, 3), ("Кандидат Психодіагностики Вигаданий-3", agronomist, 1) })
+        foreach (var (name, vacancy, daysAgo) in new[] { (Names[0], storekeeper, 6), (Names[1], storekeeper, 3), (Names[2], agronomist, 1) })
         {
             var candidate = Candidate.Create(name, null, [], "Полтава", source.Id, DateOnly.FromDateTime(now.UtcDateTime));
             db.Candidates.Add(candidate);
@@ -66,15 +72,28 @@ internal static class PsychCandidatesSeed
             db.Transitions.Add(application.MoveTo(stages["received"], null, now.AddDays(-daysAgo - 3), null, null, false, null, context));
             db.Transitions.Add(application.MoveTo(stages[RecruitingStages.PsychCheck], "received", now.AddDays(-daysAgo), null, null, false, null, context));
             await db.SaveChangesAsync(ct);
-            applications.Add((application, name, vacancy));
         }
         await transaction.CommitAsync(ct);
+    }
 
+    private static async Task SeedCards(IServiceProvider sp, RecruitingDbContext db, Guid psychologistUserId, CancellationToken ct)
+    {
         if (FieldProtectionRegistration.TryCreateDomain(sp.GetRequiredService<IConfiguration>(), "Psychology:Encryption", "psych") is not null) return;
         var psych = sp.GetRequiredService<PsychDbContext>();
         var crypto = sp.GetRequiredService<PsychCrypto>();
         var staff = await psych.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == psychologistUserId, ct);
         if (staff is null) return;
+        // Заявки сіду за ПІБ вигаданих кандидатів, у порядку Names.
+        var rows = await (from a in db.Applications.AsNoTracking()
+                          join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
+                          join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+                          where Names.Contains(c.FullName)
+                          select new { Application = a, c.FullName, Vacancy = v }).ToListAsync(ct);
+        var applications = Names.Select(n => rows.FirstOrDefault(r => r.FullName == n)).ToList();
+        if (applications[0] is null || applications[1] is null) return;
+        var hashes = new[] { crypto.ApplicationHash(applications[0]!.Application.Id), crypto.ApplicationHash(applications[1]!.Application.Id) };
+        if (await psych.Assessments.AnyAsync(x => x.ApplicationHash != null && hashes.Contains(x.ApplicationHash), ct)) return;
+        var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
         var enterprises = await sp.GetRequiredService<IEmployeeDirectory>().ListEnterprises(ct);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
 
@@ -91,8 +110,8 @@ internal static class PsychCandidatesSeed
             return card;
         }
 
-        Card(applications[1], 1);
-        var final = Card(applications[0], 2);
+        Card((applications[1]!.Application, applications[1]!.FullName, applications[1]!.Vacancy), 1);
+        var final = Card((applications[0]!.Application, applications[0]!.FullName, applications[0]!.Vacancy), 2);
         final.UpdateMeta(ActivityTypes.Diagnostics, final.HeldOn, AssessmentConclusions.Conditional);
         final.SetComment(crypto.Protect("assessment", final.Id, "comment", "Вигаданий коментар психолога для тестового стенду."),
             crypto.Protect("assessment", final.Id, "adaptation_notes", "Вигадані рекомендації: наставник на перший місяць."));

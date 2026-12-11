@@ -4528,7 +4528,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_closed, consent_required, held_on_in_future, validation.",
+        "description": "Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.",
         "operationId": "createPsychAssessment",
         "requestBody": {
           "content": {
@@ -4672,7 +4672,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Вид, дата, висновок чернетки (автор і головний). 409 assessment_final — висновок передано; 409 concurrency — стара версія.",
+        "description": "Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.",
         "operationId": "updatePsychAssessment",
         "parameters": [
           {
@@ -4712,7 +4712,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Видалити чернетку (автор і головний); 409 assessment_final для переданої.",
+        "description": "Видалити чернетку (автор і головний), version — xmin картки в query; 409 assessment_final для переданої, 409 concurrency — стара версія.",
         "operationId": "deletePsychAssessment",
         "parameters": [
           {
@@ -4722,6 +4722,19 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
             }
           }
         ],
@@ -4878,7 +4891,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Змінити переданий висновок (автор і головний): нова редакція, причина ≥ 10 символів у журнал (422 reason_required); 409 assessment_not_final — висновок ще не передано. Прийнята за попередньою редакцією відповідальність втрачає силу.",
+        "description": "Змінити переданий висновок (автор і головний): нова редакція, причина ≥ 10 символів у журнал (422 reason_required); 409 assessment_not_final — висновок ще не передано; 422 nothing_changed — висновок і рекомендації ті самі (редакція не створюється). Прийнята за попередньою редакцією відповідальність втрачає силу.",
         "operationId": "amendPsychAssessment",
         "parameters": [
           {
@@ -31644,12 +31657,16 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "code": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
@@ -36998,6 +37015,10 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "clearConclusion": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -411,12 +411,12 @@ public interface IPsychAssessmentStatusSource
 | `POST /assessments` `{applicationId \| manualCandidate, activityType, heldOn, consent}` | `createPsychAssessment` | психологи служби (стає автором) | `create` |
 | `GET /assessments?from=&to=&status=&conclusion=&activityType=&staffId=&cursor=` | `listPsychAssessments` | психологи служби | `list` |
 | `GET /assessments/{id}` | `getPsychAssessment` | психологи служби; без коментаря й рекомендацій | `view` |
-| `PUT /assessments/{id}` `{activityType, heldOn, conclusion?, version}` | `updatePsychAssessment` | автор, головний; лише `draft` | `update` |
+| `PUT /assessments/{id}` `{activityType?, heldOn?, conclusion?, clearConclusion?, version}` (часткова) | `updatePsychAssessment` | автор, головний; лише `draft` | `update` |
 | `POST /assessments/{id}/comment/read` `{reason?}` | `readPsychAssessmentComment` | автор; головний з `reason` | `view_notes` |
 | `PUT /assessments/{id}/comment` `{comment?, adaptationNotes?, version}` | `updatePsychAssessmentComment` | автор, головний; лише `draft` | `update` |
 | `POST /assessments/{id}/finalize` `{version}` | `finalizePsychAssessment` | автор, головний | `finalize` |
 | `POST /assessments/{id}/amend` `{conclusion, adaptationNotes?, reason, version}` | `amendPsychAssessment` | автор, головний; лише `final` | `amend` з `reason` |
-| `DELETE /assessments/{id}` | `deletePsychAssessment` | автор, головний; лише `draft` | `delete` |
+| `DELETE /assessments/{id}?version=` | `deletePsychAssessment` | автор, головний; лише `draft` | `delete` |
 | `POST /assessments/{id}/candidate/read` | `readPsychAssessmentCandidate` | автор, головний; тогл `psych.names-on-demand` | `view_name` |
 | `GET /assessments/{id}/history` | `listPsychCandidateAssessments` | психологи служби | `list` |
 | `GET /dashboard` (наявний) | `getPsychDashboard` | + `assessments` | — |
@@ -430,7 +430,8 @@ DTO: `PsychAssessmentQueueItemDto`, `PsychAssessmentDto`, `PsychAssessmentListIt
 
 Помилки: 404 `not_found` (однаковий для відсутнього й чужого); 409 `assessment_exists`, `assessment_final`,
 `assessment_not_final`, `concurrency`; 422 `consent_required`, `application_closed`, `conclusion_required`,
-`comment_required`, `reason_required`, `held_on_in_future`, `validation`; 503 `psych_unavailable`,
+`comment_required`, `reason_required`, `held_on_in_future`, `held_on_too_old`, `application_not_in_psych_check`,
+`nothing_changed`, `validation`; 503 `psych_unavailable`,
 `psych_isolation_broken`, `access_log_unavailable`.
 
 **PR 2 — Recruiting:**
@@ -702,7 +703,7 @@ DTO: `PsychAssessmentQueueItemDto`, `PsychAssessmentDto`, `PsychAssessmentListIt
 
 | # | Дизайн | Реалізація й причина |
 |---|---|---|
-| 1 | Тест-еквівалентність на фікстурі `PsychStatsEquivalenceFixture`, знімок відповіді `GET /psych/stats` | Інтеграційний тест `PsychStatsEquivalenceTests`: вигадані консультації одного підприємства за 2025 рік (фіксовані id), п'ять запитів (два місяці, два квартали, рік), є приховані клітинки, прихований підперіод і додаткове приховування. Знімок `Snapshots/psych-stats-equivalence.json` знято на коді до переходу. Порівнюється канонічний JSON (властивості за абеткою, масиви відсортовані): порядок рядків із БД не гарантований, а з ним і порядок ключів розрізів і рівних часток тематик. Архітектурне правило `Small_cell_suppression_lives_in_platform` поширено на Psychology: у модулі немає типів `*SmallCell*`, `*Suppression*`, `AggregateThreshold` |
+| 1 | Тест-еквівалентність на фікстурі `PsychStatsEquivalenceFixture`, знімок відповіді `GET /psych/stats` | Інтеграційний тест `PsychStatsEquivalenceTests`: вигадані консультації одного підприємства за 2025 рік (фіксовані id), п'ять запитів (два місяці, два квартали, рік), є приховані клітинки, прихований підперіод і додаткове приховування. Знімок `Snapshots/psych-stats-equivalence.json` знято на коді до переходу. Знімок знято на старому коді в робочому дереві, але закомічено разом із переходом в одному коміті (`8b9d364`), а не окремим першим комітом; еквівалентність алгоритмів додатково підтверджено ручним порівнянням `StatsSuppression` і `SmallCellSuppression<TRow>`. Порівнюється канонічний JSON (властивості за абеткою, масиви відсортовані): порядок рядків із БД не гарантований, а з ним і порядок ключів розрізів і рівних часток тематик. Архітектурне правило `Small_cell_suppression_lives_in_platform` поширено на Psychology: у модулі немає типів `*SmallCell*`, `*Suppression*`, `AggregateThreshold` |
 | 2 | `PsychCheckCandidate(ApplicationId, …, SlaDueAt)` | Додано поле `Status` (значення `ApplicationStatuses`): `Get` повертає заявку будь-якого статусу, а створення картки має відповісти 422 `application_closed` для `rejected` і `withdrawn` |
 | 3 | Черга: «поруч позначено, чи є вже картка й у якому вона стані» | Рядок черги (`PsychAssessmentQueueItemDto`) має список `assessments[]` (`id`, `code`, `activityType`, `status`): у заявки може бути дві картки (діагностика й співбесіда). Висновку в черзі немає. Рядок `list` (`assessment_queue`) пишеться завжди, навіть з порожнім `entity_ids` |
 | 4 | `GET /assessments?…&cursor=` | Сторінки по 50, від пізніших (`held_on desc, id desc`), відповідь `PsychAssessmentPageDto { items, nextCursor }`; курсор — непрозорий base64 від дати й id останнього рядка. Рядок `list` — лише для непорожньої сторінки, як у списку консультацій |
@@ -717,3 +718,43 @@ DTO: `PsychAssessmentQueueItemDto`, `PsychAssessmentDto`, `PsychAssessmentListIt
 | 13 | Архітектурні тести PR 1 | Додано правило `Psychology_uses_only_the_psych_check_queue_from_recruiting_contracts`: з `Recruiting.Contracts` Psychology використовує лише `IPsychCheckDirectory`, `PsychCheckCandidate`, `RecruitingStages`, `ApplicationStatuses` (перевірка посилань на типи в метаданих збірки). Правило ендпоінтів перевіряє, що всі 12 `/api/v1/psych/assessments*` мають `psych.workspace` і обидва тогли |
 | 14 | LocalSeeder: дві вакансії, три заявки на `psych_check`, чернетка й передана `conditional` | `PsychCandidatesSeed`: вакансії «Комірник» і «Агроном» вигаданого «Полтавського кластера», рекрутер — «Рекрутер Тестовий», картки — від «Психолога Тестового». На тестовому стенді (`StandSeed:Vacancies`) і без ключів Psychology картки не сідяться. Тогл `psych.assessments` у Local вмикає наявний `SeedToggles` (усі тогли модулів) |
 | 15 | Інтеграційні тести PR 1 | `PsychAssessmentTests` покриває сценарії 1, 2, 3 (частина про `/assessments*`), 4 (частина про чергу, картку, коментар, історію й список), 11 (без карти найму), 12 і критерії 1–2. Перевірки карти найму, переходів і ізольованого дозволу — у PR 2. Лічильник `awaiting` перевіряється як «не менше двох»: черга спільна для всіх тестів |
+
+## Зміни після рев'ю PR 1
+
+2026-12-11, рев'ю коду PR 1. Внесено в код, OpenAPI і тести (`PsychAssessmentTests`, `PlatformTests`):
+
+1. **Черга й імена за запитом.** З тоглом `psych.names-on-demand` у `assessments[]` рядка черги `id` і `code` є лише для карток,
+   які викликач може відкрити по імені (власні; головному — усі). Для інших — лише `activityType` і `status`, `id`/`code` = `null`:
+   інакше ПІБ черги зв'язувало б кандидата з кодом картки й обходило б «імена за запитом». Рядок `list` (`assessment_queue`)
+   так само пише id усіх карток черги. Тест.
+2. **`PUT /assessments/{id}` — часткова зміна.** `null` в `activityType`, `heldOn`, `conclusion` лишає збережене значення; прибрати
+   висновок — `clearConclusion: true` (разом із `conclusion` — 422 `validation`). Раніше пропущений `conclusion` стирав висновок.
+   Тест.
+3. **Створення із заявки лише після `psych_check`.** `PsychCheckCandidate` отримав `ReachedPsychCheck` (заявка зараз на етапі чи
+   має перехід `ToStage = psych_check` в `recruit.stage_transition`). Інакше — 422 `application_not_in_psych_check` без даних
+   заявки й без рядка `create`: психолог не може прочитати ПІБ і знімок довільної заявки Recruiting. Тест (зокрема заявка, що
+   пройшла етап і пішла далі, — 201).
+4. **Нижня межа `heldOn`.** Дата старша за `psych.retention.years` (від сьогодні за Києвом) — 422 `held_on_too_old` у створенні й
+   `PUT`: таку картку нічна джоба видалила б одразу. Верхня межа (`held_on_in_future`) — як і була.
+5. **Ретенція чернеток.** Кожна покинута чернетка видаляється окремо з перевіркою `xmin`; `DbUpdateConcurrencyException`
+   (психолог саме змінив, передав чи видалив чернетку) пропускає картку, і джоба не падає без підсумкових рядків `purge`.
+   Видалення лишається через відстеження EF (потрапляє в `psych.change_log`).
+6. **`DELETE /assessments/{id}?version=`** — з версією (`xmin`), як інші дії; стара версія — 409 `concurrency`. Версія в query,
+   бо тіло DELETE не всі клієнти передають. Тест.
+7. **`amend` без змін** (той самий висновок, рекомендації не передано чи вони ті самі після розшифрування) — 422
+   `nothing_changed`, без нової редакції й рядка `amend`: «порожня» редакція скасовувала б прийняту відповідальність керівника.
+   Тест.
+8. **`PsychCheckCandidate.ToString`** не друкує ПІБ кандидата (перевизначений `PrintMembers`, лише `ApplicationId` і `Status`).
+9. **LocalSeeder.** `PsychCandidatesSeed` перевіряє картки окремо від маркера Recruiting (за `application_hash` заявок сіду): перший
+   прогін без ключів Psychology чи без рядка складу служби добудовується наступним; повторний прогін нічого не дублює.
+10. **Тести.** Власні заявки тестів знімаються з черги в `DisposeAsync` (`status = Withdrawn`), а перед перевіркою черги їхній
+    вхід на етап зсувається на 10 років назад: черга (200 найстаріших) не залежить від заявок, накопичених іншими тестами. Нові
+    тести: сторінки списку з курсором (52 картки, без пропусків і повторів, некоректний курсор — 422); у fail-closed додано
+    `candidate/read` і `retention/pending`; дати в тесті ретенції — за Києвом, а не `current_date` БД.
+11. **Еквівалентність статистики.** У відхиленні 1 уточнено: знімок знято на старому коді в робочому дереві, але закомічено разом
+    із переходом; еквівалентність підтверджено ручним порівнянням алгоритмів.
+12. **Тест повторів outbox** (`PlatformTests`) став детермінованим: кожен крок викликає `OutboxDispatcher.DispatchBatch` рівно один
+    раз (наше повідомлення найстаріше, тож воно перше в пачці) замість розбору черги циклом, який міг дати другу спробу в тому
+    самому кроці.
+
+Помилки PR 1 доповнено: 422 `application_not_in_psych_check`, `held_on_too_old`, `nothing_changed`.

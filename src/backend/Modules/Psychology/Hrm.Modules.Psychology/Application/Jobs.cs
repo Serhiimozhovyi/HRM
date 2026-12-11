@@ -121,7 +121,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
         var assessmentIds = new List<Guid>();
         var assessments = await Purge(db.Assessments.Where(a => a.HeldOn < cutoff), assessmentIds, ct);
         var draftsBefore = now.AddDays(-await settings.DraftRetentionDays(ct));
-        var drafts = await Purge(db.Assessments.Where(a => a.Status == AssessmentStatuses.Draft && (a.UpdatedAt ?? a.CreatedAt) < draftsBefore), assessmentIds, ct);
+        var drafts = await PurgeDrafts(draftsBefore, assessmentIds, ct);
         var logs = (int)await PurgeLogs(years, ct);
         var messages = await PurgeMessages(now.AddDays(-MessageRetentionDays), ct);
 
@@ -156,6 +156,40 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
             total += batch.Count;
+        }
+    }
+
+    /// <summary>
+    /// Покинуті чернетки карток кандидатів. Психолог може саме цієї миті змінити, передати чи видалити чернетку, тож кожна видаляється
+    /// окремо з перевіркою <c>xmin</c>: конфлікт означає, що картку змінено чи вже видалено, — її пропускаємо, і джоба не падає без
+    /// підсумкового рядка purge. Видалення через відстеження EF: проходить інтерцептор і потрапляє в psych.change_log.
+    /// </summary>
+    private async Task<int> PurgeDrafts(DateTimeOffset before, List<Guid> ids, CancellationToken ct)
+    {
+        var total = 0;
+        var after = Guid.Empty;
+        while (true)
+        {
+            var batch = await db.Assessments
+                .Where(a => a.Status == AssessmentStatuses.Draft && (a.UpdatedAt ?? a.CreatedAt) < before && a.Id.CompareTo(after) > 0)
+                .OrderBy(a => a.Id).Take(500).ToListAsync(ct);
+            if (batch.Count == 0) return total;
+            after = batch[^1].Id;
+            foreach (var card in batch)
+            {
+                db.Assessments.Remove(card);
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    ids.Add(card.Id);
+                    total++;
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // Паралельна зміна, передача чи видалення між вибіркою й записом: картка вже не покинута чернетка.
+                }
+                db.ChangeTracker.Clear();
+            }
         }
     }
 

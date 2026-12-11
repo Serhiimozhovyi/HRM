@@ -25,7 +25,11 @@ public sealed record PsychCandidateConsentRequest(string? Source);
 public sealed record CreatePsychAssessmentRequest(
     Guid? ApplicationId, ManualCandidateRequest? ManualCandidate, string? ActivityType, DateOnly? HeldOn, PsychCandidateConsentRequest? Consent);
 
-public sealed record UpdatePsychAssessmentRequest(string? ActivityType, DateOnly? HeldOn, string? Conclusion, uint Version);
+/// <summary>
+/// Часткова зміна чернетки: null у <c>activityType</c>, <c>heldOn</c> і <c>conclusion</c> лишає збережене значення. Прибрати висновок —
+/// <c>clearConclusion = true</c> (разом із <c>conclusion</c> — 422 validation).
+/// </summary>
+public sealed record UpdatePsychAssessmentRequest(string? ActivityType, DateOnly? HeldOn, string? Conclusion, uint Version, bool ClearConclusion = false);
 
 /// <summary>Коментар (лише для психолога) і рекомендації для адаптації; null — очистити поле. Лише чернетка.</summary>
 public sealed record UpdatePsychAssessmentCommentRequest([property: Sensitive] string? Comment, [property: Sensitive] string? AdaptationNotes, uint Version)
@@ -51,8 +55,11 @@ public sealed record ReadPsychAssessmentCommentRequest([property: Sensitive] str
     private bool PrintMembers(StringBuilder builder) => false;
 }
 
-/// <summary>Картка в рядку черги: id, вид, стан і код (без висновку).</summary>
-public sealed record PsychAssessmentRefDto(Guid Id, long Code, string ActivityType, string Status);
+/// <summary>
+/// Картка в рядку черги: id, вид, стан і код (без висновку). Із тоглом <c>psych.names-on-demand</c> <c>id</c> і <c>code</c> є лише для карток,
+/// які викликач може відкрити по імені (власні; головному — усі), для інших — null: інакше черга з ПІБ зв'язала б кандидата з карткою.
+/// </summary>
+public sealed record PsychAssessmentRefDto(Guid? Id, long? Code, string ActivityType, string Status);
 
 /// <summary>
 /// Рядок черги (заявка на етапі <c>psych_check</c>): дані Recruiting, які рекрутер і так бачить, наживо, без копії в <c>psych</c>.
@@ -135,6 +142,7 @@ public sealed class AssessmentService(
         var rows = await recruiting.ListAtStage(RecruitingStages.PsychCheck, await settings.QueueMax(ct), ct);
         var hashes = rows.ToDictionary(r => r.ApplicationId, r => crypto.ApplicationHash(r.ApplicationId));
         var cards = await CardsByApplication(hashes.Values, ct);
+        var hide = await NamesOnDemand(ct);
         // Fail-closed: до відповіді — рядок list з id показаних карток (id заявок у журнал не пишуться: це дані Recruiting).
         await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.AssessmentQueue, cards.Values.SelectMany(c => c).Select(c => c.Id), ct);
         var recruiters = await UserNames(rows.Where(r => r.RecruiterId is not null).Select(r => r.RecruiterId!.Value), ct);
@@ -145,17 +153,19 @@ public sealed class AssessmentService(
             r.RecruiterId is { } rid ? recruiters.GetValueOrDefault(rid) : null,
             r.StageEnteredAt, today.DayNumber - BookingRules.KyivDate(r.StageEnteredAt).DayNumber, r.SlaDueAt, r.SlaDueAt is { } due && due < now,
             cards.TryGetValue(hashes[r.ApplicationId], out var mine)
-                ? mine.OrderBy(c => c.ActivityType).Select(c => new PsychAssessmentRefDto(c.Id, c.Code, c.ActivityType, c.Status)).ToList()
+                ? mine.OrderBy(c => c.ActivityType).Select(c => !hide || c.StaffId == me.Id || me.IsLead
+                    ? new PsychAssessmentRefDto(c.Id, c.Code, c.ActivityType, c.Status)
+                    : new PsychAssessmentRefDto(null, null, c.ActivityType, c.Status)).ToList()
                 : [])).ToList();
     }
 
-    private sealed record CardRef(Guid Id, long Code, string ActivityType, string Status, string ApplicationHash);
+    private sealed record CardRef(Guid Id, long Code, string ActivityType, string Status, Guid StaffId, string ApplicationHash);
 
     private async Task<Dictionary<string, List<CardRef>>> CardsByApplication(IEnumerable<string> hashes, CancellationToken ct)
     {
         var list = hashes.Distinct().ToList();
         var rows = await db.Assessments.AsNoTracking().Where(a => a.ApplicationHash != null && list.Contains(a.ApplicationHash))
-            .Select(a => new CardRef(a.Id, a.Code, a.ActivityType, a.Status, a.ApplicationHash!)).ToListAsync(ct);
+            .Select(a => new CardRef(a.Id, a.Code, a.ActivityType, a.Status, a.StaffId, a.ApplicationHash!)).ToListAsync(ct);
         return rows.GroupBy(r => r.ApplicationHash).ToDictionary(g => g.Key, g => g.ToList());
     }
 
@@ -184,7 +194,7 @@ public sealed class AssessmentService(
             throw PsychErrors.Invalid("Вкажіть рівно одне з: applicationId, manualCandidate.");
         if (!ActivityTypes.IsValid(request.ActivityType)) throw PsychErrors.Invalid("Вид активності: diagnostics або interview.");
         var heldOn = request.HeldOn ?? throw PsychErrors.Invalid("Вкажіть дату проведення.");
-        EnsureHeldOn(heldOn);
+        await EnsureHeldOn(heldOn, ct);
         if (!CandidateConsentSources.IsValid(request.Consent?.Source))
             throw new AppException("consent_required", "Зафіксуйте згоду кандидата (письмову чи усну) перед створенням картки.");
         var activity = request.ActivityType!;
@@ -198,6 +208,10 @@ public sealed class AssessmentService(
         if (request.ApplicationId is { } applicationId)
         {
             var application = await recruiting.Get(applicationId, ct) ?? throw PsychErrors.NotFound();
+            // Лише заявка, що є чи була на етапі «Перевірка психолога»: інакше будь-який психолог читав би ПІБ і знімок будь-якої заявки
+            // Recruiting. Відповідь без даних заявки.
+            if (!application.ReachedPsychCheck)
+                throw new AppException("application_not_in_psych_check", "Заявка не проходила етап «Перевірка психолога»: картку створити не можна.");
             if (application.Status is ApplicationStatuses.Rejected or ApplicationStatuses.Withdrawn)
                 throw new AppException("application_closed", "Заявку кандидата закрито: картку створити не можна.");
             var hash = crypto.ApplicationHash(applicationId);
@@ -247,11 +261,18 @@ public sealed class AssessmentService(
                 new Dictionary<string, object?> { ["assessmentId"] = existing });
     }
 
-    /// <summary>Дата не в майбутньому за Києвом: від неї рахується ретенція, тож майбутня дата продовжила б зберігання поза строк.</summary>
-    private void EnsureHeldOn(DateOnly heldOn)
+    /// <summary>
+    /// Дата не в майбутньому за Києвом (від неї рахується ретенція, тож майбутня дата продовжила б зберігання поза строк) і не старша за строк
+    /// ретенції <c>psych.retention.years</c> (таку картку нічна джоба видалила б одразу).
+    /// </summary>
+    private async Task EnsureHeldOn(DateOnly heldOn, CancellationToken ct)
     {
-        if (heldOn > BookingRules.KyivDate(time.GetUtcNow()))
+        var today = BookingRules.KyivDate(time.GetUtcNow());
+        if (heldOn > today)
             throw new AppException("held_on_in_future", "Дата проведення не може бути в майбутньому.");
+        var years = await settings.Years(ct);
+        if (heldOn < today.AddYears(-years))
+            throw new AppException("held_on_too_old", $"Дата проведення старша за строк зберігання ({years} р.).");
     }
 
     // ---- Читання ----
@@ -358,12 +379,14 @@ public sealed class AssessmentService(
         var card = await Editable(id, me, request.Version, ct);
         var activity = request.ActivityType ?? card.ActivityType;
         if (!ActivityTypes.IsValid(activity)) throw PsychErrors.Invalid("Вид активності: diagnostics або interview.");
+        if (request.Conclusion is not null && request.ClearConclusion)
+            throw PsychErrors.Invalid("Вкажіть або conclusion, або clearConclusion.");
         if (request.Conclusion is not null && !AssessmentConclusions.IsValid(request.Conclusion))
             throw PsychErrors.Invalid("Висновок: recommended, conditional або not_recommended.");
         var heldOn = request.HeldOn ?? card.HeldOn;
-        if (heldOn != card.HeldOn) EnsureHeldOn(heldOn);
+        if (heldOn != card.HeldOn) await EnsureHeldOn(heldOn, ct);
         if (activity != card.ActivityType && card.ApplicationHash is { } hash) await EnsureNoDuplicate(hash, activity, ct);
-        card.UpdateMeta(activity, heldOn, request.Conclusion);
+        card.UpdateMeta(activity, heldOn, request.ClearConclusion ? null : request.Conclusion ?? card.Conclusion);
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [id]);
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.AssessmentApplicationIndex))
@@ -406,6 +429,12 @@ public sealed class AssessmentService(
         if (request.AdaptationNotes is { Length: > MaxTextLength }) throw PsychErrors.Invalid($"Рекомендації — до {MaxTextLength} символів.");
         var reason = RequireReason(request.Reason, "Вкажіть причину зміни висновку");
         db.Entry(card).Property<uint>("xmin").OriginalValue = request.Version;
+        // Редакція без змін (той самий висновок, рекомендації не передано чи вони ті самі) — 422 nothing_changed без нової редакції:
+        // інакше «порожня» редакція скасувала б прийняту керівником відповідальність.
+        var notesChanged = request.AdaptationNotes is not null
+                           && NullIfEmpty(request.AdaptationNotes) != crypto.UnprotectOrNull(Table, card.Id, "adaptation_notes", card.AdaptationNotesProtected);
+        if (card.IsFinal && request.Conclusion == card.Conclusion && !notesChanged)
+            throw new AppException("nothing_changed", "Висновок і рекомендації не змінено: нова редакція не потрібна.");
         card.Amend(request.Conclusion!,
             request.AdaptationNotes is null ? null : crypto.ProtectOrNull(Table, card.Id, "adaptation_notes", request.AdaptationNotes) ?? "",
             time.GetUtcNow());
@@ -414,12 +443,10 @@ public sealed class AssessmentService(
         return await ToDto(card, me, ct);
     }
 
-    public async Task Delete(Guid id, CancellationToken ct)
+    public async Task Delete(Guid id, uint version, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
-        var card = await db.Assessments.FirstOrDefaultAsync(a => a.Id == id, ct) ?? throw PsychErrors.NotFound();
-        EnsureAuthorOrLead(card, me);
-        card.EnsureDraft();
+        var card = await Editable(id, me, version, ct);
         db.Assessments.Remove(card);
         log.Add(me.Kind, AccessActions.Delete, AccessEntityTypes.Assessment, [id]);
         await db.SaveChangesAsync(ct);
@@ -450,6 +477,8 @@ public sealed class AssessmentService(
         if (trimmed.Length > 1000) throw PsychErrors.Invalid("Причина — до 1000 символів.");
         return trimmed;
     }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     private Task<bool> NamesOnDemand(CancellationToken ct) => toggles.IsEnabled(PsychologyModule.NamesOnDemand.Key, ct);
 
