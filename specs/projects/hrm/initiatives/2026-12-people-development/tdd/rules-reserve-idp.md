@@ -639,7 +639,8 @@ detected_at`. Прийоми за час вимкнення виявляться
 - **Q-176** правила, «переведення», «керівник»; **Q-177** програми; **Q-178** резерв — хто веде, чи знають
   резервіст і наставник (від цього залежать тригери `reserve`/`mentor`); **Q-179** наставники адаптації; **Q-180**
   ІПР; **Q-181** оціночні сесії; **Q-182** запити HR; **Q-183** строки зберігання; **Q-184** Org: «примарні»
-  відносини й id осіб при зміні джерела. Пов'язані: Q-33, Q-80, Q-100, Q-104.
+  відносини й id осіб при зміні джерела. Після PR 1: **Q-185** події невдалого проходу; **Q-186**
+  повідомлення програм у ретенції; **Q-187** дата старту програми. Пов'язані: Q-33, Q-80, Q-100, Q-104.
 
 **Технічні ризики.**
 
@@ -663,3 +664,39 @@ detected_at`. Прийоми за час вимкнення виявляться
 - **ІПР:** повторне ознайомлення, `reopen`. Прибрано `transferDevelopmentPlan` і запасних власників, `outcome` і
   перегляд `final`, `completeMyDevelopmentAction`.
 - **Прибрано `searchReserveCandidates`** (є `listLearningTeam?q=`). «Керівник» у v1 — лише керівник підрозділу.
+
+## Відхилення в реалізації PR 1
+
+Реалізовано 2026-12-11. Що зроблено інакше, ніж у розділах вище:
+
+| # | Дизайн | Реалізація й причина |
+|---|---|---|
+| 1 | Склад програми береться з `program_course` | `program_enrolment` додатково зберігає знімок `course_ids uuid[]` і `mandatory_course_ids uuid[]` на момент запису. Інакше зміна складу програми (Q-177: діє лише на нові записи) змінила б прогрес і завершення чинних записів |
+| 2 | «Кожна особа — у власному DI-scope» (детектор) | Детектор обробляє сторінку з 500 осіб в одній явній транзакції: знімок, `insert … on conflict (source_ref) do nothing` і видалення під keyset разом. Збій сторінки не лишає знімка без подій. Застосування подій — як у дизайні: подія — власний scope і транзакція |
+| 3 | `trigger_event` — звичайна сутність | `trigger_event` не пишеться в `audit.change_log` (технічний журнал, сотні рядків за прохід). `placement_seen`, `program_course`, `rule_application` — прості таблиці без `xmin` і аудиту |
+| 4 | Ретенція подій тригерів — 365 днів | Строк винесено в налаштування `development.rules.trigger-retention-days` (365, міграція Settings); чистить `development-retention` |
+| 5 | Коди помилок з таблиці | Додатково: 422 `rule_title_invalid` (назва 1…200), 422 `started_on_invalid` (`startedOn` від сьогодні − 30 до сьогодні + 365 днів, Q-187), 409 `enrolment_status_invalid` (скасування завершеного чи скасованого запису). Запис не знайдено — 404 `program_not_found` |
+| 6 | 409 `program_already_enrolled` з `enrolmentId` | З `enrolmentId` — лише коли в запиті одна особа і вона вже в програмі. У пакеті такі особи йдуть в `alreadyEnrolled`. Паралельний запис (конфлікт унікального індексу) — 409 без `enrolmentId`, повтор запиту дає `alreadyEnrolled` |
+| 7 | `getMyLearning` отримує `programs[]` | `programs` заповнюється лише з увімкненим `development.rules`; вимкнено — порожній масив |
+| 8 | `person_not_found` у записі | Якщо хоч однієї особи немає чи вона поза областю — 404 на весь запит, нічого не створюється. Неактивні особи — в `inactive`, без помилки |
+| 9 | Невдалий прохід (`failed`) | Прийоми з невдалого проходу застосовуються (як із будь-якого завершеного), `transfer`/`manager` — ні: лишаються необробленими до ретенції (Q-185) |
+| 10 | `GET /trigger-runs…` з областю не «все» | 403, а не порожній список (як рішення щодо проходу) |
+| 11 | LocalSeeder: «одне вигадане переведення між двома імпортами» | Сід запускає детектор, змінює штатну одиницю одного вигаданого відношення напряму в Org (`Employment.Update`) і запускає детектор ще раз, потім `development-sync`. Двох файлів імпорту в сіді немає; результат той самий — подія `transfer` і призначення за правилом |
+| 12 | Ретенція записів на програми | Записи видаляються разом з призначеннями особи (3 роки після звільнення). Події на кшталт `plans-purged` для повідомлень `development.program-assigned` немає: повідомлення лишаються за ретенцією Notifications (Q-186) |
+| 13 | Прогрес програми | Курс зараховано, якщо є проходження чи пройдене призначення з `completed_on >= started_on` запису; рахуються лише обов'язкові курси знімка (#1) |
+
+Контракти: `IEmploymentFacts.ListMainPlacements` і `MainPlacement` (Org.Contracts); `ILearningNoticeDirectory.Program`,
+`LearningProgramNotice`, подія `LearningProgramAssigned`, `IDevelopmentJobs.RunTriggers` (Development.Contracts).
+
+## Зміни API для фронтенду (PR 1)
+
+| Що | Зміна |
+|---|---|
+| `/programs`, `/program-enrolments`, `/rules`, `/trigger-runs` | Нові 21 ендпоінт за таблицею «PR 1 — програми й правила». Без тогла `development.rules` — 404 |
+| `GET /me` (`getMyLearning`) | Нове поле `programs[]` (`MyLearningProgramDto`: `enrolmentId`, `title`, `startedOn`, `status`, `mandatoryDone`, `mandatoryTotal`, `courses[]` з `courseId`, `title`, `kind`, `done`, `assignmentId?`, `status?`, `dueOn?`). Порожнє з вимкненим `development.rules` |
+| `POST /programs/{id}/enrolments` | Відповідь `LearningProgramEnrolResultDto { created, enrolmentIds[], alreadyEnrolled, inactive, skippedCourses, existingAssignments }` (лічильники). Коди — див. відхилення 5, 6, 8 |
+| `LearningRuleDto` | `firstActivatedAt`, `activatedAt`, `version`; після першої активації `trigger` і ціль незмінні (422 `rule_locked`) |
+| `LearningTriggerRunDto` | `activeRules` (кількість активних правил `transfer`/`manager` зараз), `decidedAt`, `version` |
+| Вхідні | Нова дія `development.rules-run-held` з посиланням `/development/trigger-runs/{id}` |
+| Повідомлення | Новий шаблон `development.program-assigned` (email, in-app): одне на запис замість листа на кожен курс |
+| `assignment.source` | Нові значення `rule`, `program`; `cancelReason` — `program_cancelled` |
