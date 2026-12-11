@@ -52,3 +52,32 @@ internal sealed class ApplicationDirectory(RecruitingDbContext db) : IApplicatio
                 row.StageCode, row.Status.ToString().ToLowerInvariant(), row.CreatedBy, row.StaffingUnitId);
     }
 }
+
+/// <summary>
+/// Черга психологів (етап <c>psych_check</c>) без перевірки прав: її перевіряє Psychology. Лише ПІБ кандидата, вакансія, підрозділ,
+/// рекрутер і SLA етапу — без контактів і резюме.
+/// </summary>
+internal sealed class PsychCheckDirectory(RecruitingDbContext db) : IPsychCheckDirectory
+{
+    public async Task<IReadOnlyList<PsychCheckCandidate>> ListAtStage(string stageCode, int take, CancellationToken ct = default)
+    {
+        var page = db.Applications.AsNoTracking().Where(a => a.StageCode == stageCode && a.Status == Domain.ApplicationStatus.Active)
+            .OrderBy(a => a.StageEnteredAt).ThenBy(a => a.Id).Take(Math.Max(0, take));
+        var rows = await Project(page).ToListAsync(ct);
+        // Порядок після join не гарантований: від найстаріших за входом на етап.
+        return rows.OrderBy(r => r.StageEnteredAt).ThenBy(r => r.ApplicationId).ToList();
+    }
+
+    public async Task<PsychCheckCandidate?> Get(Guid applicationId, CancellationToken ct = default) =>
+        await Project(db.Applications.AsNoTracking().Where(a => a.Id == applicationId)).FirstOrDefaultAsync(ct);
+
+    private IQueryable<PsychCheckCandidate> Project(IQueryable<Domain.JobApplication> applications) =>
+        from a in applications
+        join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
+        join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+        select new PsychCheckCandidate(a.Id, a.CandidateId, c.FullName, a.VacancyId, v.Title, a.DepartmentId, v.DepartmentName, a.RecruiterId,
+            a.StageEnteredAt, a.SlaDueAt,
+            a.Status == Domain.ApplicationStatus.Active ? ApplicationStatuses.Active
+            : a.Status == Domain.ApplicationStatus.Hired ? ApplicationStatuses.Hired
+            : a.Status == Domain.ApplicationStatus.Rejected ? ApplicationStatuses.Rejected : ApplicationStatuses.Withdrawn);
+}

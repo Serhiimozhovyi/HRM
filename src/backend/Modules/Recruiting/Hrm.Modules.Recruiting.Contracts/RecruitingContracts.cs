@@ -57,6 +57,9 @@ public interface IRecruitingJobs
 public static class RecruitingStages
 {
     public const string SecurityCheck = "security_check";
+
+    /// <summary>«Перевірка психолога»: заявки на цьому етапі — черга психологів служби (<see cref="IPsychCheckDirectory"/>).</summary>
+    public const string PsychCheck = "psych_check";
     public const string Hired = "hired";
     public const string Rejected = "rejected";
 
@@ -106,6 +109,27 @@ public sealed record QuestionnaireStatusInfo(
 public interface IQuestionnaireStatusSource
 {
     Task<QuestionnaireStatusInfo?> Get(Guid applicationId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Заявка в черзі психологів служби (етап <see cref="RecruitingStages.PsychCheck"/>): ПІБ кандидата, вакансія, підрозділ, рекрутер і SLA етапу.
+/// <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>. Без контактів, резюме й інших даних кандидата.
+/// </summary>
+public sealed record PsychCheckCandidate(
+    Guid ApplicationId, Guid CandidateId, string CandidateFullName, Guid VacancyId, string VacancyTitle, Guid DepartmentId,
+    string DepartmentName, Guid? RecruiterId, DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, string Status);
+
+/// <summary>
+/// Черга психологів служби (ADR-0024, TDD «Психологія, зріз 2»), реалізує Recruiting. Прав не перевіряє: доступ дає викликач
+/// (Psychology — дозвіл <c>psych.workspace</c> і рядок складу служби). Психологія нічого з цього не копіює в Recruiting і не пише назад.
+/// </summary>
+public interface IPsychCheckDirectory
+{
+    /// <summary>Активні заявки на етапі <paramref name="stageCode"/>, від найстаріших за входом на етап, не більше <paramref name="take"/>.</summary>
+    Task<IReadOnlyList<PsychCheckCandidate>> ListAtStage(string stageCode, int take, CancellationToken ct = default);
+
+    /// <summary>Одна заявка будь-якого етапу й статусу; null, якщо її немає.</summary>
+    Task<PsychCheckCandidate?> Get(Guid applicationId, CancellationToken ct = default);
 }
 
 /// <summary>Ключі тоглів Recruiting, потрібні споживачам Contracts (кабінет керівника не показує розділ вимкненого модуля).</summary>
