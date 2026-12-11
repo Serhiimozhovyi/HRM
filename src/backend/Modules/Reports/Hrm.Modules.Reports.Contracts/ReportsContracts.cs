@@ -15,6 +15,9 @@ public static class ReportsFeatureKeys
 
     /// <summary>Військові лічильники за підприємствами (лише разом з <c>hr-military</c>).</summary>
     public const string Military = "reports.military";
+
+    /// <summary>Алерти HR-метрик (PR 2): нічна оцінка правил, вхідні й повідомлення в застосунку.</summary>
+    public const string Alerts = "reports.alerts";
 }
 
 public static class ReportsPermissionCodes
@@ -33,6 +36,72 @@ public static class ReportsPermissionCodes
 
     /// <summary>Журнал знімків і ручна перебудова місяця (лише область «все»).</summary>
     public const string SnapshotManage = "reports.snapshot.manage";
+
+    /// <summary>Алерти метрик (крім окладів): підрозділу — в області підрозділу, підприємства — лише з областю «все» чи «підприємство».</summary>
+    public const string AlertRead = "reports.alert.read";
+
+    /// <summary>«Узято до відома» для алертів, які користувач бачить за <see cref="AlertRead"/>.</summary>
+    public const string AlertHandle = "reports.alert.handle";
+
+    /// <summary>Алерт <c>below-salary-range</c>: перегляд і «узято до відома» в області підрозділу (лише кількість, без сум і осіб).</summary>
+    public const string AlertPay = "reports.alert.pay";
+}
+
+/// <summary>Коди правил алертів HR-метрик.</summary>
+public static class HrMetricAlertCodes
+{
+    /// <summary>Укомплектованість критичної функції на підприємстві нижче порогу.</summary>
+    public const string StaffingCritical = "staffing-critical";
+
+    /// <summary>Рання плинність підприємства за 12 місяців вище порогу.</summary>
+    public const string EarlyTurnover = "early-turnover";
+
+    /// <summary>Плинність підрозділу за 12 місяців вища за середню підприємства.</summary>
+    public const string TurnoverAboveAverage = "turnover-above-avg";
+
+    /// <summary>У підрозділі є оклади нижче мінімуму діапазону (кількість, без сум).</summary>
+    public const string BelowSalaryRange = "below-salary-range";
+
+    public static readonly IReadOnlyList<string> All = [StaffingCritical, EarlyTurnover, TurnoverAboveAverage, BelowSalaryRange];
+
+    /// <summary>Алерт рівня підприємства (адресати — область «все» чи «підприємство»), інакше — рівня підрозділу.</summary>
+    public static bool IsEnterpriseLevel(string code) => code is StaffingCritical or EarlyTurnover;
+
+    /// <summary>Дозвіл перегляду алерту.</summary>
+    public static string ReadPermission(string code) => code == BelowSalaryRange ? ReportsPermissionCodes.AlertPay : ReportsPermissionCodes.AlertRead;
+
+    /// <summary>Дозвіл «узято до відома».</summary>
+    public static string HandlePermission(string code) => code == BelowSalaryRange ? ReportsPermissionCodes.AlertPay : ReportsPermissionCodes.AlertHandle;
+}
+
+/// <summary>Алерт відкрито вперше (умова з'явилась). Лише id і коди: тексти й адресатів дає <see cref="IMetricAlertDirectory"/>.</summary>
+[IntegrationEvent("reports.alert-opened")]
+public sealed record HrMetricAlertOpened(Guid AlertId, string Code, Guid EnterpriseId, Guid? DepartmentId) : IIntegrationEvent;
+
+/// <summary>Алерт закрито (умова зникла чи правило вимкнено): Notifications прибирає непрочитані повідомлення.</summary>
+[IntegrationEvent("reports.alert-closed")]
+public sealed record HrMetricAlertClosed(Guid AlertId) : IIntegrationEvent;
+
+/// <summary>
+/// Дані алерту для повідомлення: назви підприємства й підрозділу, код функції, числа (відсотки чи кількість), місяць, посилання. Без ПІБ і сум.
+/// <see cref="Permission"/> — дозвіл адресатів: для алерту підприємства — область «все» чи «підприємство» (<c>FindUsersByPermissionForEnterprise</c>),
+/// для алерту підрозділу — область, що охоплює <see cref="DepartmentId"/>.
+/// </summary>
+public sealed record HrMetricAlertNotice(
+    Guid Id, string Code, string Status, string Permission, Guid EnterpriseId, string EnterpriseName, Guid? DepartmentId, string? DepartmentName,
+    string? Function, decimal Value, decimal Threshold, DateOnly Month, string Link)
+{
+    /// <summary>
+    /// Додаткові дозволи адресата з тією самою областю, що й <see cref="Permission"/> (усі обов'язкові): алерт окладів отримує лише той, хто бачить і
+    /// поіменні оклади підрозділу (<c>comp.salary.read</c>).
+    /// </summary>
+    public IReadOnlyList<string> AlsoRequired { get; init; } = [];
+}
+
+/// <summary>Довідник алертів для Notifications. Прав не перевіряє (викликач — обробник події).</summary>
+public interface IMetricAlertDirectory
+{
+    Task<HrMetricAlertNotice?> Get(Guid alertId, CancellationToken ct = default);
 }
 
 /// <summary>Знімки місяців перебудовано (перші числа місяців, записаних цим проходом). Слухає Reports (алерти, PR 2).</summary>
@@ -54,4 +123,10 @@ public interface IReportsJobs
 
     /// <summary>Ретенція: місяці старші за <c>reports.snapshot-retention-months</c>, журнал побудов старший за 365 днів (крім останнього рядка місяця).</summary>
     Task<int> RunRetention(CancellationToken ct = default);
+
+    /// <summary>
+    /// Оцінка правил алертів над поточним місяцем (після нічного знімка; також на <c>reports.snapshot-built</c>). Тогли <c>reports</c>,
+    /// <c>reports.hr-metrics</c>, <c>reports.alerts</c>. Повертає кількість змін (відкрито, оновлено, закрито).
+    /// </summary>
+    Task<int> RunAlerts(CancellationToken ct = default);
 }

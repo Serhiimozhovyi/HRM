@@ -3,6 +3,7 @@ using Hrm.Modules.AiTasks;
 using Hrm.Modules.AiTasks.Contracts;
 using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
+using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Development;
 using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.HrAdmin;
@@ -520,6 +521,10 @@ public sealed class ReportsSnapshotJob(IReportsJobs jobs, ILogger<ReportsSnapsho
         var written = await RunWithRetry(jobs, Attempts, RetryDelay, ct);
         if (written < 0) log.LogWarning("HR-метрики: замок побудови знімків зайнятий після {Attempts} спроб, прохід пропущено", Attempts);
         else if (written > 0) log.LogInformation("HR-метрики: записано місяців {Count}", written);
+        // Алерти — щоночі після знімка (тогл reports.alerts перевіряє модуль): подія reports.snapshot-built буває лише за змін знімка, а оклади нижче
+        // діапазону (Compensation, 04:10) й строки змінюються й без неї.
+        var changed = await jobs.RunAlerts(ct);
+        if (changed > 0) log.LogInformation("Алерти HR-метрик: змін {Count}", changed);
     }
 
     /// <summary>Нічний прохід з повторами, поки замок зайнятий (−1); повертає результат останньої спроби.</summary>
@@ -533,6 +538,31 @@ public sealed class ReportsSnapshotJob(IReportsJobs jobs, ILogger<ReportsSnapsho
             if (written >= 0) break;
         }
         return written;
+    }
+}
+
+/// <summary>
+/// Щодня о 04:10 за Києвом: знімок окладів Compensation (тогли comp і comp.salary перевіряє модуль) — відкриті місяці з поточного Org, закриття в день
+/// platform.analytics-month-close-day, перерахунок range_min і below_range за останніми діапазонами.
+/// </summary>
+public sealed class CompSalarySnapshotJob(ICompensationJobs jobs, ILogger<CompSalarySnapshotJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 3600)]
+    public async Task Run(CancellationToken ct)
+    {
+        var written = await jobs.RunSalarySnapshot(ct);
+        if (written > 0) log.LogInformation("Компенсації: записано місяців знімка окладів {Count}", written);
+    }
+}
+
+/// <summary>Щодня о 05:30 за Києвом: ретенція знімків окладів, замінених діапазонів і журналу імпортів. Працює й з вимкненим модулем.</summary>
+public sealed class CompRetentionJob(ICompensationJobs jobs, ILogger<CompRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunRetention(ct);
+        if (count > 0) log.LogInformation("Компенсації: ретенція {Count}", count);
     }
 }
 

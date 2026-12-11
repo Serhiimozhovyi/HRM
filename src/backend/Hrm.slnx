@@ -56,6 +56,10 @@
     <Project Path="Modules/Veterans/Hrm.Modules.Veterans/Hrm.Modules.Veterans.csproj" />
     <Project Path="Modules/Veterans/Hrm.Modules.Veterans.Contracts/Hrm.Modules.Veterans.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/Compensation/">
+    <Project Path="Modules/Compensation/Hrm.Modules.Compensation/Hrm.Modules.Compensation.csproj" />
+    <Project Path="Modules/Compensation/Hrm.Modules.Compensation.Contracts/Hrm.Modules.Compensation.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Modules/Reports/">
     <Project Path="Modules/Reports/Hrm.Modules.Reports/Hrm.Modules.Reports.csproj" />
     <Project Path="Modules/Reports/Hrm.Modules.Reports.Contracts/Hrm.Modules.Reports.Contracts.csproj" />

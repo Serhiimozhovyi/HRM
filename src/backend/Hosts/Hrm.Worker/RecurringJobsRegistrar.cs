@@ -61,6 +61,8 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         // HR-метрики (за Києвом): знімки о 04:40 (після військової синхронізації й перевірки даних), ретенція о 05:30.
         jobs.AddOrUpdate<ReportsSnapshotJob>("reports-snapshot", j => j.Run(CancellationToken.None), "40 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<ReportsRetentionJob>("reports-retention", j => j.Run(CancellationToken.None), "30 5 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<CompSalarySnapshotJob>("comp-salary-snapshot", j => j.Run(CancellationToken.None), "10 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<CompRetentionJob>("comp-retention", j => j.Run(CancellationToken.None), "30 5 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<ProcessSyncJob>("processes-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         return Task.CompletedTask;
     }

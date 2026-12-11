@@ -26,6 +26,7 @@
     <ProjectReference Include="../../Modules/Processes/Hrm.Modules.Processes/Hrm.Modules.Processes.csproj" />
     <ProjectReference Include="../../Modules/Development/Hrm.Modules.Development/Hrm.Modules.Development.csproj" />
     <ProjectReference Include="../../Modules/Veterans/Hrm.Modules.Veterans/Hrm.Modules.Veterans.csproj" />
+    <ProjectReference Include="../../Modules/Compensation/Hrm.Modules.Compensation/Hrm.Modules.Compensation.csproj" />
     <ProjectReference Include="../../Modules/Reports/Hrm.Modules.Reports/Hrm.Modules.Reports.csproj" />
     <ProjectReference Include="../../Modules/Notifications/Hrm.Modules.Notifications.Contracts/Hrm.Modules.Notifications.Contracts.csproj" />
   </ItemGroup>

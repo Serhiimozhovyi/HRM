@@ -178,7 +178,9 @@ HR-метрики з BRD кадрової служби (укомплектова
    Development не посилається на Notifications, Psychology, Files і AI-модулі.
    HR-метрики (ADR-0022): Reports → Org (`IMetricFacts`, `IAbsenceFacts`), Access, Audit, Onboarding (`IExitFacts`),
    Recruiting (`IVacancyFacts`, без сум), HR Admin (`IMilitaryAggregates`, лише лічильники рівня підприємства,
-   ADR-0017). Reports підписується на `org.imported`; на Reports не посилається жоден модуль.
+   ADR-0017), Compensation (`ICompensationSignals`, лише лічильники без сум). Reports підписується на `org.imported`;
+   на Reports посилається лише Notifications (події `reports.alert-*`, `IMetricAlertDirectory`). Компенсації
+   (ADR-0021): Compensation → Org (`ISalaryFacts` — лише Compensation), Audit; на Compensation посилається лише Reports.
 2. Модуль не читає й не пише чужу схему. Винятків два: область видимості (`subtree`) рахується через контракт Org
    `IOrgDirectory.GetSubtree`, а схема `reports` читає подання модулів окремою роллю БД (без `psych`).
 3. Реакції на події іншого модуля — через інтеграційні події: модуль записує подію в `platform.outbox_message` у тій

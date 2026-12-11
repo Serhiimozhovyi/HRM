@@ -31,11 +31,17 @@ public sealed class ReportsModule : ModuleBase
         "Вмикає лічильники військового обліку рівня підприємства (ADR-0017: лише агрегати): у знімку — через HR Admin (потрібен і тогл hr-military), в API — " +
         "metric=military і секція military огляду. Вимкнено — metric=military 404, секція null, у знімок лічильники не пишуться.");
 
+    public static readonly FeatureDefinition AlertsFeature = new(
+        ReportsFeatureKeys.Alerts, "—", "Алерти HR-метрик",
+        "Вмикає нічну оцінку правил алертів (staffing-critical, early-turnover, turnover-above-avg, below-salary-range), API /reports/hr-metrics/alerts, " +
+        "вхідні reports.alert і повідомлення в застосунку. Потребує reports і reports.hr-metrics. Вимкнено — ендпоінти алертів 404, оцінки й вхідних немає " +
+        "(наявні алерти не закриваються).");
+
     public override string Name => "Reports";
     public override string Schema => "reports";
     public override Type DbContextType => typeof(ReportsDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrMetricsFeature, MilitaryFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrMetricsFeature, MilitaryFeature, AlertsFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -43,7 +49,10 @@ public sealed class ReportsModule : ModuleBase
         new(ReportsPermissionCodes.MetricsExits, "HR-метрики: види плинності, причини звільнення й рання плинність (чутливі, з обмеженням розрізів)"),
         new(ReportsPermissionCodes.MetricsAbsence, "HR-метрики: рівень відсутностей і довгі відсутності (чутливі, з обмеженням розрізів)"),
         new(ReportsPermissionCodes.MetricsMilitary, "HR-метрики: військові лічильники рівня підприємства (лише область «все» або «підприємство»; кожен перегляд — у журнал доступу)"),
-        new(ReportsPermissionCodes.SnapshotManage, "HR-метрики: журнал знімків і ручна перебудова місяця (закритого — з причиною, у журнал змін)")
+        new(ReportsPermissionCodes.SnapshotManage, "HR-метрики: журнал знімків і ручна перебудова місяця (закритого — з причиною, у журнал змін)"),
+        new(ReportsPermissionCodes.AlertRead, "HR-метрики: алерти (крім окладів) — підрозділу в області, підприємства лише з областю «все» чи «підприємство»"),
+        new(ReportsPermissionCodes.AlertHandle, "HR-метрики: «узято до відома» для видимих алертів (крім окладів)"),
+        new(ReportsPermissionCodes.AlertPay, "HR-метрики: алерт «оклади нижче мінімуму діапазону» (кількість без сум і осіб) — перегляд і «узято до відома» в області")
     ];
 
     public override IReadOnlyList<SettingDefinition> Settings =>
@@ -59,7 +68,17 @@ public sealed class ReportsModule : ModuleBase
             Domain.ExitKindMaps.DefaultBasisMap, MaxLength: 1000, Permission: SettingDefinition.HrPolicyPermission),
         new(ReportsSettingKeys.SensitiveDepths, "HR-метрики: глибини підрозділів для чутливих метрик (від кореня підприємства)", SettingValueType.IntList, "1,2", 1, 20,
             Permission: SettingDefinition.HrPolicyPermission),
-        new(ReportsSettingKeys.MaxCells, "HR-метрики: найбільша кількість клітинок розрізу", SettingValueType.Int, "300", 1, 5000)
+        new(ReportsSettingKeys.MaxCells, "HR-метрики: найбільша кількість клітинок розрізу", SettingValueType.Int, "300", 1, 5000),
+        new(ReportsSettingKeys.CriticalFunctions, "Алерти: критичні функції (коди функцій посад через кому; порожньо — правило staffing-critical вимкнено)",
+            SettingValueType.Text, "", MaxLength: 1000, Permission: SettingDefinition.HrPolicyPermission),
+        new(ReportsSettingKeys.AlertStaffingMinPct, "Алерти: мінімальна укомплектованість критичної функції, %", SettingValueType.Int, "85", 1, 100),
+        new(ReportsSettingKeys.AlertStaffingMinRate, "Алерти: найменша Σ ставок функції на підприємстві для staffing-critical", SettingValueType.Int, "5", 0, 100000),
+        new(ReportsSettingKeys.AlertEarlyTurnoverPct, "Алерти: поріг ранньої плинності підприємства за 12 місяців, %", SettingValueType.Int, "5", 0, 100),
+        new(ReportsSettingKeys.AlertTurnoverDeltaPp, "Алерти: на скільки п. п. плинність підрозділу вища за середню підприємства", SettingValueType.Int, "5", 0, 1000),
+        new(ReportsSettingKeys.AlertTurnoverMinHeadcount, "Алерти: найменша середня чисельність підрозділу для turnover-above-avg", SettingValueType.Int, "10", 1, 100000),
+        new(ReportsSettingKeys.AlertDepartmentDepth, "Алерти: глибина підрозділів для turnover-above-avg (від кореня підприємства)", SettingValueType.Int, "2", 1, 20),
+        new(ReportsSettingKeys.AlertDisabled, "Алерти: вимкнені правила (коди через кому)", SettingValueType.Text, "", MaxLength: 200),
+        new(ReportsSettingKeys.AlertFixDays, "Алерти: строк реакції у вхідних, днів від першої появи", SettingValueType.Int, "14", 1, 365)
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -72,6 +91,12 @@ public sealed class ReportsModule : ModuleBase
         services.AddScoped<MetricSql>();
         services.AddScoped<MetricService>();
         services.AddScoped<IReportsJobs, ReportsJobs>();
+        services.AddScoped<AlertEvaluator>();
+        services.AddScoped<AlertAccess>();
+        services.AddScoped<AlertLabels>();
+        services.AddScoped<AlertService>();
+        services.AddScoped<IMetricAlertDirectory, MetricAlertDirectory>();
+        services.AddScoped<Hrm.Platform.Work.IPendingActionSource, ReportsAlertActionSource>();
         services.AddHandlersFrom(typeof(ReportsModule).Assembly);
     }
 

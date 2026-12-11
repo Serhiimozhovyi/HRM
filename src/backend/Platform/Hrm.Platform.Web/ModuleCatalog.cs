@@ -12,6 +12,7 @@ using Hrm.Modules.Org;
 using Hrm.Modules.Processes;
 using Hrm.Modules.Psychology;
 using Hrm.Modules.Recruiting;
+using Hrm.Modules.Compensation;
 using Hrm.Modules.Reports;
 using Hrm.Modules.Settings;
 using Hrm.Modules.Veterans;
@@ -47,6 +48,8 @@ public static class ModuleCatalog
         // Veterans після Development: лише читає Org/Access/Audit; сповіщення йдуть подіями (Notifications → Veterans.Contracts).
         new VeteransModule(),
         new ManagerCabinetModule(),
+        // Compensation після Org: оклади читає через ISalaryFacts; Reports бачить його лише через Contracts (сигнали для алертів).
+        new CompensationModule(),
         // Reports після джерел фактів (Org, Onboarding, Recruiting, HR Admin): лише читає їх через Contracts і слухає org.imported.
         new ReportsModule()
     ];

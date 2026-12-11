@@ -739,6 +739,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         public int Calls { get; private set; }
         public Task<int> RunSnapshot(CancellationToken ct = default) => Task.FromResult(results[Math.Min(Calls++, results.Length - 1)]);
         public Task<int> RunRetention(CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> RunAlerts(CancellationToken ct = default) => Task.FromResult(0);
     }
 
     /// <summary>M4: нічний прохід не пропускає ніч, коли замок зайнятий, а повторює обмежену кількість разів.</summary>

@@ -6,7 +6,7 @@ status: in-dev
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: [https://github.com/Serhiimozhovyi/HRM/pull/31]
+pr: [https://github.com/Serhiimozhovyi/HRM/pull/31, https://github.com/Serhiimozhovyi/HRM/pull/32]
 created: 2026-12-11
 updated: 2026-12-11
 ---
@@ -348,8 +348,9 @@ public static IReadOnlySet<string> SmallCellSuppression.HiddenCells(
 (для поточного — на сьогодні), `salary_full_rate = employment.salary ?? staffing_unit.salary` (Q-155) з
 `ISalaryFacts.List(asOf, afterEmploymentId, take)`. Цей контракт Org дозволено лише Compensation (архітектурний
 тест). Оклад без історії в Org, тому після `platform.analytics-month-close-day` рядки місяця заморожуються. `range_min`
-і `below_range` щоночі перераховуються для всіх збережених місяців: діапазон за посадою, спершу підприємства, потім
-загальний, з найпізнішою `valid_from` ≤ кінця місяця. Так пізній файл діапазонів діє і на минулі місяці.
+і `below_range` місяця пишуться в тій самій транзакції, що й його рядки, а щоночі перераховуються набором для всіх
+збережених місяців: діапазон за посадою, спершу підприємства, потім загальний, з найпізнішою `valid_from` ≤ кінця
+місяця. Так пізній файл діапазонів діє і на минулі місяці.
 
 **Статистика** `getSalaryStats(asOf, cut, enterpriseId | positionId)`:
 
@@ -360,7 +361,13 @@ public static IReadOnlySet<string> SmallCellSuppression.HiddenCells(
 - область — `All` або `Enterprise` цього підприємства;
 - у клітинці `n` (різні особи), `mean`, `median` (`percentile_cont(0.5)`), `min`, `max` за `salary_full_rate`,
   округлені SQL-ом до 100 грн (`round(x / 100) * 100`), і `belowRange`. Клітинка з `n < min-group` ховається повністю.
-  Окремого порога для `min` і `max` немає: роль, яка бачить ці числа, бачить і поіменний список.
+  Окремого порога для `min` і `max` немає: роль, яка бачить ці числа, бачить і поіменний список;
+- відкритий місяць (поточний і попередній до дня закриття) перебудовується щоночі з поточного Org. Тому дві
+  відповіді того самого місяця за сусідні дні можна відняти одну від одної: якщо за ніч у клітинці додалась чи
+  зникла одна особа або змінився один оклад, різниця `mean` × `n` показує цей оклад з точністю до округлення.
+  Приховування малих груп від такого віднімання не захищає. Ризик прийнято: статистику бачить лише `cnb`, яка й так
+  читає поіменні оклади, а кожен запит пише журнал доступу (`comp_aggregate` з місяцем і фільтром). Якщо статистику
+  колись відкриють іншим ролям, для них треба віддавати лише закриті місяці.
 
 **Нижче діапазону** `listBelowSalaryRange` — ПІБ, посада, підрозділ, оклад за повну ставку, мінімум діапазону,
 різниця. Кожен запит пише `audit.access_log` (`comp_below_range`, фільтр і кількість) до відповіді, fail-closed.
@@ -925,3 +932,175 @@ subject_key) where status <> 'closed'`.
   будують місяці 2018–2019 років, шукають свої рядки журналу за часом запуску й прибирають ці місяці.
 - **Відхилення від рев'ю.** `hr_metric_filter_not_allowed` лишається 400, як в усьому API метрик і в розділі
   «Приховування», а не 422.
+
+## Відхилення в реалізації PR 2
+
+Реалізація PR 2 «Оклади й алерти» (2026-12-11). Що зроблено інакше, ніж описано вище, і чому.
+
+**Compensation.**
+
+- **`importSalaryRanges` без `Idempotency-Key`.** Ендпоінт приймає multipart, а ADR-0019 (архітектурний тест
+  `IdempotencyRules`) забороняє ключ на файлових ендпоінтах. Повтор безпечний: імпорт — повна заміна чинних діапазонів
+  джерела, є `dryRun`. Тест `CompensationRules` перевіряє, що ключа немає саме тут.
+- **Замінені діапазони не видаляються.** `salary_range` має `replaced_at` і `replaced_by_import_id`; унікальність
+  діє лише для чинних — частковий індекс `ux_salary_range_active` на `(source, coalesce(position_id::text, grade),
+  coalesce(enterprise_id::text, ''), valid_from) where replaced_at is null` (сирий SQL у міграції `Initial`). Замінені
+  стираються ретенцією через `comp.salary-retention-months` (60) від заміни, `import_run` — через 365 днів.
+- **`salary_month.closed`.** Нова колонка: ознака, що місяць заморожено в день `platform.analytics-month-close-day`.
+  Закритий місяць не перебудовується, `range_min` і `below_range` перераховуються для всіх місяців (після рев'ю —
+  див. «Зміни після рев'ю PR 2»: у транзакції побудови й набором, імпорт — лише змінені ключі).
+- **Діапазони за грейдом зберігаються, але не порівнюються.** В Org немає грейду посади чи працівника, тому
+  `below_range` рахується лише за діапазонами посади: спершу діапазон підприємства, потім загальний (Q-173).
+- **Параметр `source`** — код джерела Org, у якому шукаються `position_ext_ref` і `enterprise_ext_ref` (за
+  замовчуванням `Compensation:Source`, `file:org`). Формат `^[a-z0-9][a-z0-9:_-]{0,63}$`, інакше 400
+  `comp_import_bad_source`. Помилки рядка — коди `missing_key`, `position_and_grade`, `bad_date`, `bad_amount`,
+  `range_order`, `position_not_found`, `enterprise_not_found`, `enterprise_out_of_scope`, `duplicate`, `too_long` (без
+  сум).
+- **Пробний запуск пише рядок `import_run`** з `dry_run = true` (і `enterprise_ids` імпортера з областю
+  «підприємство», див. «Зміни після рев'ю PR 2»). Відповідь 409 `confirmation_required` (заміна прибирає
+  більше `comp.delete-max-percent` чинних ключів) нічого не пише; розширення відповіді — `lost`, `existing`,
+  `maxPercent`.
+- **`comp.import` з областю «підприємство»** замінює лише діапазони своїх підприємств. Рядки без підприємства чи з
+  чужим — помилка `enterprise_out_of_scope`. Область підрозділу — 403.
+- **Статистика.** `asOf` у майбутньому чи не `YYYY-MM`, неправильний `cut` чи пара фільтрів — 400
+  `comp_salary_stats_invalid`; підприємство поза областю — 404 `comp_enterprise_not_found`. Рядок журналу доступу —
+  сутність `comp_aggregate` з id підприємства (для `cut=enterprise` — по рядку на кожне показане підприємство), дія
+  `view`; у `details` — розріз, місяць, фільтр і кількість клітинок. Округлення робить SQL, `SalaryStatsRules`
+  повторює його для юніт-тестів.
+- **Нижче діапазону** читає останній збережений місяць знімка (поле `month` у відповіді). Підрозділ поза областю — 404
+  `comp_department_not_found`. Журнал доступу — `comp_below_range`, дія `list`, по рядку на кожні показані відносини
+  (для порожньої сторінки — один рядок з `Guid.Empty`), до читання ПІБ.
+- **Нові контракти Org:** `ISalaryFacts.List(asOf, afterEmploymentId, take)` (keyset, до 5000), а також
+  `IEmployeeDirectory.FindByExtRef` і `ListExtRefs` (посади й підприємства джерела) для імпорту й заглушки.
+- **`IAccessDirectory.FindUsersByPermissionForEnterprise`** має реалізацію за замовчуванням в інтерфейсі (область «все»)
+  для інших реалізацій; `AccessDirectory` реалізує повне правило TDD.
+- **Суми в DTO** (`SalaryRangeDto`, `SalaryStatsCellDto`, `BelowSalaryRangeRowDto`, `SalaryRangeRow`, внутрішній
+  рядок статистики) і в контрактах Org (`SalaryFact.SalaryFullRate`, `StaffingUnitInfo.Salary`) позначено
+  `[Sensitive]`, `ToString()` записів їх не друкує.
+
+**Алерти.**
+
+- **Адресатів рахує Notifications.** `IMetricAlertDirectory.Get` віддає дозвіл адресатів (`reports.alert.read` чи
+  `reports.alert.pay`), підприємство й підрозділ. Notifications викликає `FindUsersByPermissionForEnterprise` (алерт
+  підприємства) чи `FindUsersByPermission` (алерт підрозділу). Reports для алертів Access не викликає.
+- **Коли оцінюються правила.** Нічна джоба `reports-snapshot` після знімка викликає `IReportsJobs.RunAlerts`: подія
+  `reports.snapshot-built` буває лише за змін знімка, а оклади нижче діапазону (04:10) змінюються й без неї. Обробник
+  `reports.snapshot-built` теж оцінює правила, якщо перебудовано поточний місяць. Оцінка йде в одній транзакції під
+  `pg_advisory_xact_lock`.
+- **Тогли.** `reports.alerts` вимкнено — правила не оцінюються, наявні алерти не закриваються. `comp` чи `comp.salary`
+  вимкнено — правило `below-salary-range` вважається вимкненим: відкриті алерти закриваються з `rule_disabled`.
+- **Знімка окладів місяця ще немає** (новий місяць до нічної побудови `comp-salary-snapshot`, а Reports уже
+  перебудував його через `org.imported` чи вночі): `BelowRangeCounts` повертає `null`, правило `below-salary-range`
+  вважається збоєм — його алерти без змін, а не «умова зникла».
+- **Адресати й глядачі `below-salary-range`** — власники `reports.alert.pay`, у яких ще й `comp.salary.read` з
+  областю, що охоплює підрозділ (`HrMetricAlertNotice.AlsoRequired`; у Reports — перетин областей).
+- **Числа.** `value` і `threshold` — відсотки з одним знаком або кількість окладів (поріг 0). Для `turnover-above-avg`
+  `threshold` = плинність підприємства + `reports.alert.turnover-delta-pp`. Плинність r12 рахується за наявними
+  місяцями знімка з (поточний − 11) по поточний; знаменник середньої чисельності — дні лише цих місяців (поточний —
+  до сьогодні), пропуск у вікні його не роздуває; підрозділи — глибини `reports.alert.department-depth` з піддеревом, як розріз
+  `department`. `early-turnover` — те саме вікно когорти, що й метрика `early_turnover` поточного місяця.
+- **`details`** — JSON з білого списку ключів (`function`, `cohort`, `avgHeadcount`, `enterpriseRate`, `plannedRate`).
+- **Назва функції.** В Org функція — лише код, тому повідомлення й API показують код функції (Q-174).
+- **Вхідні** показують лише алерти зі статусом `open`; «узято до відома» прибирає дію.
+- **Повідомлення** — лише в застосунку, шаблони `reports.alert-<код правила>` (міграція Notifications
+  `ReportsAlertTemplates`); email немає (Q-175). Закриття видаляє лише непрочитані повідомлення й надсилає їхнім
+  адресатам `inboxChanged` у реальному часі.
+- **`metric_alert` аудитується** (`ShouldAudit`): «узято до відома» й закриття видно в журналі змін. Закриті алерти
+  стираються `reports-retention` через 1095 днів від закриття.
+- **Подія `reports.alert-opened`** несе рядок `Code` (код правила). Архітектурний тест подій Reports дозволяє лише його.
+
+**Local.** Сід вмикає тогли `reports.alerts`, `comp`, `comp.salary`, завантажує діапазони заглушки
+(`Compensation:Adapter=stub`, джерело `file:org`), будує знімок окладів і оцінює алерти. Додано вигадану користувачку
+«C&B Тестова» (`cnb`, область «все», realm `hrm-local`). `reports.critical-functions` у Local порожній: у зразку
+оргструктури немає функцій посад, тож `staffing-critical` вимкнено.
+
+**Не зроблено в PR 2.** Тест продуктивності знімка окладів і статистики; email і нагадування про прострочені алерти.
+
+## Зміни API для фронтенду (PR 2)
+
+- **Compensation** — група `/api/v1/compensation`, тогли `comp` і `comp.salary` (вимкнено → 404), `Cache-Control:
+  no-store`:
+  - `importSalaryRanges` (multipart, поле `file`, `.xlsx` з аркушем `ranges` чи `.json`-масив; `source`, `dryRun`,
+    `confirmDeletes`) → `SalaryRangeImportReportDto {importId, source, adapter, dryRun, inserted, replaced, rejected,
+    lost, errors[] {row, extRef, code}}`. Коди: `comp_import_bad_file`, `comp_import_bad_source` (400), 403,
+    `confirmation_required` (409, розширення `lost`, `existing`, `maxPercent`).
+  - `listSalaryRangeImports` → `SalaryRangeImportRunPage {items, nextCursor}`, `SalaryRangeImportRunDto {id, adapter,
+    source, startedAt, finishedAt, byUserId, dryRun, inserted, replaced, rejected, errors}`. Область «все» бачить
+    усі імпорти, «підприємство» — лише імпорти, що замінювали діапазони її підприємств (без імпортів області «все» й
+    заглушки).
+  - У звіті й журналі імпорту `errors[].extRef` — лише схожий на код (літери, цифри, `-_./`, до 64 символів і не
+    число), інакше порожній рядок. Суми в `.json` приймають і експоненційний запис (`1.25e4`).
+  - `getSalaryRangeImportTemplate` → файл `.xlsx`.
+  - `listSalaryRanges` (`positionId`, `cursor`, `limit`) → `SalaryRangePage`, `SalaryRangeDto {id, source, positionId,
+    positionName, grade, enterpriseId, enterpriseName, validFrom, min, mid, max}`.
+  - `getSalaryStats` → `SalaryStatsResult {month, cut, enterpriseId, positionId, minGroup, cells[]}`,
+    `SalaryStatsCellDto {key, label, suppressed, n, mean, median, min, max, belowRange}` (прихована клітинка — усі
+    числа `null`). `n` — різні особи, суми — по одному окладу на особу (відносини з найбільшою ставкою). Коди:
+    `comp_salary_stats_invalid` (400), `comp_enterprise_not_found` (404: підприємство поза областю чи відсутнє — для
+    будь-якої області), `access_log_unavailable` (503).
+  - `listBelowSalaryRange` (`departmentId`, `positionId`, `cursor`, `limit`) → `BelowSalaryRangePage {month, items,
+    nextCursor}`, `BelowSalaryRangeRowDto {employmentId, personId, fullName, positionId, positionName, departmentId,
+    departmentName, salary, rangeMin, difference}`. Коди: `comp_department_not_found` (404), `access_log_unavailable`
+    (503).
+- **Алерти** — `/api/v1/reports/hr-metrics/alerts`, ще й тогл `reports.alerts`:
+  - `listHrMetricAlerts` (`status`: `active` за замовчуванням, `open`, `acknowledged`, `closed`, `all`; `code`,
+    `enterpriseId`, `departmentId`, `cursor`, `limit`) → `HrMetricAlertPage {items, nextCursor}`. Коди:
+    `hr_alert_filter_invalid` (400), `hr_metric_department_not_found` (404).
+  - `getHrMetricAlert` → `HrMetricAlertDto {id, code, title, subject {kind, id, label, enterpriseId, enterpriseLabel},
+    function, month, value, threshold, status, closedReason, firstSeenOn, lastSeenOn, acknowledgedAt, closedAt,
+    canAcknowledge, link, version}`; невидимий — 404 `hr_alert_not_found`.
+  - `acknowledgeHrMetricAlert` (тіло `HrMetricAlertAcknowledgeRequest {version?}`) → `HrMetricAlertDto`. Повтор — та
+    сама відповідь. Коди: `hr_alert_not_found` (404), 403, `hr_alert_closed` (409), `hr_alert_version_conflict` (409,
+    розширення `version`, `alertStatus`).
+- Вхідні (`getManagerInbox`): нове джерело `Reports`, вид `reports.alert`, ключ `reports.alert:{id}`, посилання
+  `/reports/hr-metrics/alerts/{id}`, строк — `firstSeenOn + reports.alert.fix-days`.
+- Алерт `below-salary-range` (список, картка, «узято до відома», вхідні, повідомлення) — лише користувачам з
+  `reports.alert.pay` і `comp.salary.read`, обидва з областю, що охоплює підрозділ; інакше 404 `hr_alert_not_found`.
+- Закриття алерту прибирає непрочитане повідомлення й надсилає `inboxChanged` (SignalR): лічильник оновлюється без
+  перезавантаження.
+
+## Зміни після рев'ю PR 2
+
+Незалежне рев'ю реалізації PR 2 (2026-12-11); усі зауваження прийнято.
+
+- **Місяць без окладів закривав алерти (major).** Новий місяць, який Reports уже перебудував (`org.imported` чи
+  нічний прохід), а `comp-salary-snapshot` ще ні, давав порожні `BelowRangeCounts` — і всі алерти
+  `below-salary-range` закривались. Те саме між `COPY` місяця й окремим перерахунком діапазонів (`range_min` null,
+  `below_range` false). Тепер `ReplaceMonth` пише `range_min` і `below_range` місяця в тій самій транзакції, що й
+  рядки. `BelowRangeCounts` повертає `null`, якщо рядків місяця немає (наявні рядки — завершена побудова) чи тогли
+  вимкнено, а оцінювач вважає це збоєм правила: алерти без змін. Тест покриває обидва вікна.
+- **Перерахунок діапазонів (major).** Імпорт синхронно в HTTP перераховував усі збережені місяці корельованим
+  підзапитом на рядок. Тепер перерахунок — набором: спершу чинний діапазон на трійку (місяць, посада, підприємство)
+  через `distinct on`, далі з'єднання з рядками знімка. Імпорт перераховує лише змінені ключі (посада, підприємство)
+  замінених і нових діапазонів; загальний діапазон — усі підприємства посади. Нічний прохід — набором для всіх
+  місяців. Перерахунок іде під тим самим замком, що й побудова місяця. Тест порівнює результат з попередньою
+  формулою.
+- **Тести без глобального стану (major).** `CompensationTests` працюють на фіксованому годиннику (2017-06-15) і на
+  власних місяцях 2017 року: закриття травня 2017 нікого не зачіпає, поведінка не залежить від календаря. Після
+  тесту прибираються місяці 2017 року знімка окладів і Reports, алерти, створені за час тесту (за id), і їхні
+  повідомлення. Події доставляє хост з тим самим годинником: обробник `reports.snapshot-built` з реальним годинником
+  оцінив би правила за реальним місяцем і закрив би алерти тесту.
+- **`[Sensitive]` в Org.** `SalaryFact.SalaryFullRate` і `StaffingUnitInfo.Salary` позначено, `ToString()` їх не
+  друкує; так само внутрішній рядок статистики. Архітектурний тест перевіряє оклади в типах контрактів Org.
+- **Журнал імпортів за областю.** `import_run.enterprise_ids` (міграція Compensation `ImportRunEnterprises`):
+  підприємства імпортера з областю «підприємство», `null` — область «все». Область «підприємство» бачить лише рядки,
+  усі підприємства яких у її області; наявні рядки бачить лише область «все».
+- **`extRef` у помилках рядка** — лише схожий на код (`^[літери, цифри, -_./]{1,64}$` і не число), інакше порожній:
+  у зсунутому рядку на місці коду може бути сума.
+- **Статистика: одна особа — один оклад.** Спершу `distinct on (клітинка, person_id)` з відносинами найбільшої
+  ставки (далі за id відносин), потім `avg`, `median`, `min`, `max`. «Нижче діапазону» — особа, в якої нижче хоч одні
+  відносини клітинки.
+- **Різниця відкритого місяця між днями** задокументована в розділі «Оклади → Статистика»: ризик прийнято, бо
+  статистику бачить лише `cnb`.
+- **Алерт окладів лише з `comp.salary.read`.** Адресати й глядачі `below-salary-range` мають і `reports.alert.pay`, і
+  `comp.salary.read` з областю, що охоплює підрозділ.
+- **Паралельне «узято до відома».** Оцінка правил іде всередині транзакції під замком, кожне правило — у власній
+  точці збереження (збій SQL одного правила не обриває інших). `DbUpdateConcurrencyException` — одна повторна
+  оцінка з чистим трекером.
+- **`inboxChanged` при закритті.** `HrMetricAlertClosedHandler` зберігає через `InboxSaver`, який тепер публікує
+  `inboxChanged` і адресатам прибраних повідомлень.
+- **Заглушка в Migrator.** `LoadStubRanges` сам викликає `CompAdapters.Validate`: Migrator не запускає
+  `CompensationAdapterStartupCheck`.
+- **Дрібні.** Плинність r12 для `turnover-above-avg` ділить на дні лише наявних місяців знімка. Статистика для
+  відсутнього підприємства — 404 `comp_enterprise_not_found` для будь-якої області. Суми JSON приймають
+  експоненційний запис (`NumberStyles.Float`; від'ємні відкидає перевірка `0 < min`).

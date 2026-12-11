@@ -80,7 +80,7 @@ internal sealed class DataScope(ICurrentUser user, IOrgDirectory org) : IDataSco
             (id, c) => org.GetEnterpriseDepartments(id, c), ct);
 }
 
-internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : IAccessDirectory
+internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org, IEmployeeDirectory employees) : IAccessDirectory
 {
     public async Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) =>
         userIds.Count == 0
@@ -166,6 +166,18 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org) : I
             .Join(db.Users.Where(u => u.IsActive), a => a.UserId, u => u.Id, (_, u) => new UserRef(u.Id, u.Name, u.Email))
             .ToListAsync(ct))
         .DistinctBy(u => u.UserId).ToList();
+
+    public async Task<IReadOnlyList<UserRef>> FindUsersByPermissionForEnterprise(string permission, Guid enterpriseId, CancellationToken ct = default)
+    {
+        var rows = await PermissionHolders(permission, ct);
+        if (rows.Count == 0) return [];
+        var departments = (await employees.ListEnterprises(ct)).FirstOrDefault(e => e.Id == enterpriseId)?.DepartmentIds.ToHashSet() ?? [];
+        return rows
+            .Where(r => r.Scope == ScopeKind.All || (r.Scope == ScopeKind.Enterprise && r.RootDepartmentId is { } root && departments.Contains(root)))
+            .Select(r => new UserRef(r.Id, r.Name, r.Email))
+            .DistinctBy(u => u.UserId)
+            .ToList();
+    }
 
     public async Task<IReadOnlyList<UserRef>> FindUsersWithPermission(string permission, CancellationToken ct = default) =>
         (await db.RoleAssignments.AsNoTracking()

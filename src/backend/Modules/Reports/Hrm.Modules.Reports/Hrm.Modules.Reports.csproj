@@ -9,6 +9,8 @@
     <ProjectReference Include="../../Onboarding/Hrm.Modules.Onboarding.Contracts/Hrm.Modules.Onboarding.Contracts.csproj" />
     <ProjectReference Include="../../Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
     <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
+    <!-- PR 2: лічильники окладів нижче діапазону для алерту below-salary-range (ICompensationSignals, ADR-0021: лише агрегати). -->
+    <ProjectReference Include="../../Compensation/Hrm.Modules.Compensation.Contracts/Hrm.Modules.Compensation.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

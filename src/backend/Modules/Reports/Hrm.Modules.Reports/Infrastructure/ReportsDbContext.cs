@@ -24,8 +24,12 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
     public DbSet<EmploymentMonth> EmploymentMonths => Set<EmploymentMonth>();
     public DbSet<VacancyMonth> VacancyMonths => Set<VacancyMonth>();
     public DbSet<MilitaryMonth> MilitaryMonths => Set<MilitaryMonth>();
+    public DbSet<MetricAlert> Alerts => Set<MetricAlert>();
 
-    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is SnapshotRun;
+    /// <summary>Частковий унікальний індекс: щонайбільше один незакритий алерт на (code, subject_key).</summary>
+    public const string ActiveAlertIndex = "ux_metric_alert_active";
+
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is SnapshotRun or MetricAlert;
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -44,6 +48,20 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
             b.HasIndex(x => x.StartedAt);
             // Не більше однієї ручної перебудови в черзі: паралельні POST /rebuild між перевіркою й записом отримують порушення унікальності → 409.
             b.HasIndex(x => x.Status).IsUnique().HasFilter("status = 'building'").HasDatabaseName(BuildingRunIndex);
+        });
+        modelBuilder.Entity<MetricAlert>(b =>
+        {
+            b.ToTable("metric_alert");
+            b.Property(x => x.Code).HasMaxLength(32);
+            b.Property(x => x.SubjectKey).HasMaxLength(200);
+            b.Property(x => x.Value).HasPrecision(12, 2);
+            b.Property(x => x.Threshold).HasPrecision(12, 2);
+            b.Property(x => x.Details).HasColumnType("jsonb");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.ClosedReason).HasMaxLength(32);
+            b.HasIndex(x => new { x.Code, x.SubjectKey }).IsUnique().HasFilter("status <> 'closed'").HasDatabaseName(ActiveAlertIndex);
+            b.HasIndex(x => new { x.Status, x.LastSeenOn });
+            b.HasIndex(x => x.ClosedAt);
         });
         modelBuilder.Entity<EnterpriseMonth>(b =>
         {

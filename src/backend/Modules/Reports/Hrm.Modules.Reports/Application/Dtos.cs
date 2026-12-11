@@ -60,3 +60,20 @@ public sealed record HrSnapshotRunPage(IReadOnlyList<HrSnapshotRunDto> Items, st
 public sealed record HrSnapshotRebuildRequest(string? Reason);
 
 public sealed record HrSnapshotRebuildAccepted(Guid RunId, string Month);
+
+/// <summary>Суб'єкт алерту: підрозділ чи підприємство (назви — з довідника знімка місяця алерту).</summary>
+public sealed record HrMetricAlertSubjectDto(string Kind, Guid Id, string Label, Guid EnterpriseId, string EnterpriseLabel);
+
+/// <summary>
+/// Алерт HR-метрики. <c>value</c> і <c>threshold</c> — відсотки (один знак) або кількість окладів нижче мінімуму (<c>below-salary-range</c>, поріг 0);
+/// <c>function</c> — код критичної функції (<c>staffing-critical</c>). <c>canAcknowledge</c> — відкритий і є дозвіл «узято до відома». Без ПІБ і сум.
+/// </summary>
+public sealed record HrMetricAlertDto(
+    Guid Id, string Code, string Title, HrMetricAlertSubjectDto Subject, string? Function, string Month, decimal Value, decimal Threshold, string Status,
+    string? ClosedReason, DateOnly FirstSeenOn, DateOnly LastSeenOn, DateTimeOffset? AcknowledgedAt, DateTimeOffset? ClosedAt, bool CanAcknowledge, string Link,
+    uint Version);
+
+public sealed record HrMetricAlertPage(IReadOnlyList<HrMetricAlertDto> Items, string? NextCursor);
+
+/// <summary>«Узято до відома»: <c>version</c> — з картки (необов'язково; інша — 409 <c>hr_alert_version_conflict</c>).</summary>
+public sealed record HrMetricAlertAcknowledgeRequest(uint? Version);
