@@ -9409,6 +9409,870 @@
         }
       }
     },
+    "/api/v1/development/programs": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Програми: status — active (за замовчуванням), archived або all; пошук за назвою.",
+        "operationId": "listLearningPrograms",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "До 30 курсів каталогу з видом і строком (днів від старту). Коди: program_title_invalid, program_courses_invalid, due_days_invalid (422).",
+        "operationId": "createLearningProgram",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningProgramBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/programs/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: program_not_found (404).",
+        "operationId": "getLearningProgram",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Зміна назви й складу діє лише на нові записи. Коди: program_not_found (404), program_title_invalid, program_courses_invalid, due_days_invalid (422), concurrency (409).",
+        "operationId": "updateLearningProgram",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningProgramBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/programs/{id}/archive": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "operationId": "archiveLearningProgram",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/programs/{id}/restore": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "operationId": "restoreLearningProgram",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/programs/{id}/enrolments": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "До 100 осіб; область — підрозділ кожної особи (чужа — 404 person_not_found на весь запит). Курс, уже активно призначений, не дублюється. Коди: program_not_found, person_not_found (404); people_required, people_too_many, program_courses_invalid, started_on_invalid (422); program_archived, program_already_enrolled (409, з enrolmentId — коли запит на одну особу, уже записану).",
+        "operationId": "enrolLearningProgram",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningProgramEnrolBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramEnrolResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/program-enrolments": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Записи області. Коди: department_not_found (404).",
+        "operationId": "listLearningProgramEnrolments",
+        "parameters": [
+          {
+            "name": "programId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramEnrolmentPageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/program-enrolments/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Скасовує незавершені призначення запису (program_cancelled). Коди: program_not_found (404), enrolment_status_invalid, concurrency (409).",
+        "operationId": "cancelLearningProgramEnrolment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProgramEnrolmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/rules": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Правила, чий фільтр підрозділів у області (порожній фільтр — лише область «все»); status за замовчуванням — усі, крім archived.",
+        "operationId": "listLearningRules",
+        "parameters": [
+          {
+            "name": "trigger",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRulePageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).",
+        "operationId": "createLearningRule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRuleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/rules/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: rule_not_found (404). Чужа область і відсутній об'єкт — однаковий 404.",
+        "operationId": "getLearningRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: rule_not_found, department_not_found (404); rule_locked (тригер чи ціль після першої активації), rule_status_invalid (архів), rule_trigger_invalid, rule_target_invalid, rule_filter_invalid (422); concurrency (409).",
+        "operationId": "updateLearningRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRuleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/rules/{id}/activate": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Правило діє на події, виявлені після активації. Коди: rule_not_found (404), rule_status_invalid, rule_target_invalid (422).",
+        "operationId": "activateLearningRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/rules/{id}/pause": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Події, оброблені під час паузи, для правила втрачені. Коди: rule_not_found (404), rule_status_invalid (422).",
+        "operationId": "pauseLearningRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/rules/{id}/archive": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Створених призначень не скасовує. Коди: rule_not_found (404), rule_status_invalid (422).",
+        "operationId": "archiveLearningRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/rules/{id}/applications": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: rule_not_found (404).",
+        "operationId": "listLearningRuleApplications",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRuleApplicationPageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/trigger-runs": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Лише область «все» (інакше 403). awaitingDecision — прохід чекає confirm/discard.",
+        "operationId": "listLearningTriggerRuns",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningTriggerRunPageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/trigger-runs/{id}/events": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Лише область «все» (інакше 403). Коди: trigger_run_not_found (404).",
+        "operationId": "listLearningTriggerRunEvents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "trigger",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningTriggerEventPageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/trigger-runs/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівників застосує development-sync з повторною перевіркою. Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).",
+        "operationId": "confirmLearningTriggerRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningTriggerRunDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/trigger-runs/{id}/discard": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Прохід, що чекає рішення (awaitingDecision: held або failed з необробленими переведеннями чи керівниками): переведення й керівники проходу оброблені без застосувань (прийоми — ні). Коди: trigger_run_not_found (404), trigger_run_decided, concurrency (409).",
+        "operationId": "discardLearningTriggerRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningTriggerRunDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/lms/import": {
       "post": {
         "tags": [
@@ -23361,7 +24225,8 @@
           "mandatory",
           "recommended",
           "completed",
-          "overdueCount"
+          "overdueCount",
+          "programs"
         ],
         "type": "object",
         "properties": {
@@ -23405,6 +24270,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "programs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyLearningProgramDto"
+            }
           }
         }
       },
@@ -23559,6 +24430,409 @@
           }
         }
       },
+      "LearningProgramBody": {
+        "required": [
+          "title",
+          "description",
+          "courses",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courses": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LearningProgramCourseBody"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningProgramCourseBody": {
+        "required": [
+          "courseId",
+          "kind",
+          "dueDays"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningProgramCourseDto": {
+        "required": [
+          "courseId",
+          "title",
+          "kind",
+          "dueDays",
+          "courseStatus",
+          "position"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "courseStatus": {
+            "type": "string"
+          },
+          "position": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningProgramDto": {
+        "required": [
+          "id",
+          "title",
+          "description",
+          "status",
+          "courses",
+          "activeEnrolments",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningProgramCourseDto"
+            }
+          },
+          "activeEnrolments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningProgramEnrolBody": {
+        "required": [
+          "personIds",
+          "startedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "personIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "startedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "LearningProgramEnrolmentDto": {
+        "required": [
+          "id",
+          "programId",
+          "programTitle",
+          "personId",
+          "personName",
+          "departmentId",
+          "departmentName",
+          "source",
+          "ruleId",
+          "startedOn",
+          "status",
+          "completedOn",
+          "cancelReason",
+          "mandatoryDone",
+          "mandatoryTotal",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programTitle": {
+            "type": "string"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "ruleId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "startedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "completedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "cancelReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mandatoryDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mandatoryTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningProgramEnrolmentPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningProgramEnrolmentDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningProgramEnrolResultDto": {
+        "required": [
+          "created",
+          "enrolmentIds",
+          "alreadyEnrolled",
+          "inactive",
+          "skippedCourses",
+          "existingAssignments"
+        ],
+        "type": "object",
+        "properties": {
+          "created": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enrolmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "alreadyEnrolled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inactive": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedCourses": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "existingAssignments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningProgramPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningProgramDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "LearningRecommendBody": {
         "required": [
           "courseId",
@@ -23620,6 +24894,25 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "LearningRefDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -23786,6 +25079,310 @@
           },
           "code": {
             "type": "string"
+          }
+        }
+      },
+      "LearningRuleApplicationDto": {
+        "required": [
+          "triggerEventId",
+          "trigger",
+          "person",
+          "occurredOn",
+          "outcome",
+          "assignmentId",
+          "programEnrolmentId",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "triggerEventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/LearningRefDto"
+          },
+          "occurredOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "assignmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "programEnrolmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LearningRuleApplicationPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningRuleApplicationDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningRuleBody": {
+        "required": [
+          "title",
+          "trigger",
+          "target",
+          "courseId",
+          "programId",
+          "kind",
+          "dueDays",
+          "departmentIds",
+          "positionIds",
+          "skipIfCompleted",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "trigger": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "target": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "programId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "departmentIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "positionIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "skipIfCompleted": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningRuleDto": {
+        "required": [
+          "id",
+          "title",
+          "trigger",
+          "target",
+          "courseId",
+          "programId",
+          "targetTitle",
+          "kind",
+          "dueDays",
+          "departmentIds",
+          "positionIds",
+          "skipIfCompleted",
+          "status",
+          "firstActivatedAt",
+          "activatedAt",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "programId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetTitle": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "departmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "positionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "skipIfCompleted": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "firstActivatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "activatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningRulePageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningRuleDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -23997,6 +25594,212 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "LearningTriggerEventDto": {
+        "required": [
+          "id",
+          "trigger",
+          "person",
+          "department",
+          "position",
+          "previousPosition",
+          "occurredOn",
+          "detectedAt",
+          "processedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/LearningRefDto"
+          },
+          "department": {
+            "$ref": "#/components/schemas/LearningRefDto"
+          },
+          "position": {
+            "$ref": "#/components/schemas/LearningRefDto"
+          },
+          "previousPosition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningRefDto"
+              }
+            ]
+          },
+          "occurredOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "detectedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "processedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "LearningTriggerEventPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningTriggerEventDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningTriggerRunDto": {
+        "required": [
+          "id",
+          "reason",
+          "startedAt",
+          "finishedAt",
+          "status",
+          "hires",
+          "transfers",
+          "managers",
+          "activeRules",
+          "decidedAt",
+          "version",
+          "awaitingDecision"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "hires": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "transfers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "managers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeRules": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "awaitingDecision": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningTriggerRunPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningTriggerRunDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningVersionBody": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },
@@ -25402,6 +27205,103 @@
           },
           "submitted": {
             "type": "boolean"
+          }
+        }
+      },
+      "MyLearningProgramCourseDto": {
+        "required": [
+          "courseId",
+          "title",
+          "kind",
+          "done",
+          "assignmentId",
+          "status",
+          "dueOn"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "assignmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "MyLearningProgramDto": {
+        "required": [
+          "enrolmentId",
+          "title",
+          "startedOn",
+          "status",
+          "mandatoryDone",
+          "mandatoryTotal",
+          "courses"
+        ],
+        "type": "object",
+        "properties": {
+          "enrolmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "startedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "mandatoryDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mandatoryTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyLearningProgramCourseDto"
+            }
           }
         }
       },

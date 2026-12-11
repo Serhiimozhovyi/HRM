@@ -65,6 +65,15 @@ public static class AssignmentSources
     public const string Bulk = "bulk";
     public const string Team = "team";
     public const string HrRequest = "hr_request";
+
+    /// <summary>Правило автопризначення (зріз 2): <c>source_ref</c> — id правила.</summary>
+    public const string Rule = "rule";
+
+    /// <summary>Курс запису на програму (зріз 2): <c>program_enrolment_id</c> заповнено.</summary>
+    public const string Program = "program";
+
+    /// <summary>Дія ІПР (зріз 2, PR 3).</summary>
+    public const string Idp = "idp";
 }
 
 public static class CompletionSources
@@ -80,6 +89,12 @@ public static class CancelReasons
     public const string EmploymentEnded = "employment_ended";
     public const string CourseArchived = "course_archived";
     public const string Replaced = "replaced";
+
+    /// <summary>Запис на програму скасовано: незавершені курси запису скасовуються.</summary>
+    public const string ProgramCancelled = "program_cancelled";
+
+    /// <summary>Дію курсу вилучено з ІПР (PR 3).</summary>
+    public const string IdpRemoved = "idp_removed";
 }
 
 public static class EnrolStatuses
@@ -108,6 +123,9 @@ public static class ReminderStatuses
 
     /// <summary>Крок «за 7 днів» пропущено, бо дедлайн уже минув (наздоганяння після простою).</summary>
     public const string SkippedLate = "skipped_late";
+
+    /// <summary>Курс запису на програму: замість <c>development.assigned</c> на кожен курс — одна <c>development.program-assigned</c> на запис.</summary>
+    public const string Program = "program";
 }
 
 public static class LearningRequestStatuses
@@ -302,6 +320,10 @@ public sealed class Assignment : Entity
     public DateTimeOffset AssignedAt { get; private set; }
     public DateOnly? DueOn { get; private set; }
     public string Status { get; private set; } = AssignmentStatuses.Assigned;
+
+    /// <summary>Запис на програму, яким створено призначення (зріз 2); null — поза програмою.</summary>
+    public Guid? ProgramEnrolmentId { get; private set; }
+
     public DateTimeOffset? StartedAt { get; private set; }
     public DateOnly? CompletedOn { get; private set; }
     public string? CompletionSource { get; private set; }
@@ -319,11 +341,12 @@ public sealed class Assignment : Entity
     private Assignment() { }
 
     public static Assignment Create(Guid id, Guid courseId, Guid personId, Guid? employmentId, Guid departmentId, Guid? userId, string kind, string source,
-        string? sourceRef, Guid? by, DateTimeOffset now, DateOnly? dueOn, string enrolStatus, string cipherNote = "") =>
+        string? sourceRef, Guid? by, DateTimeOffset now, DateOnly? dueOn, string enrolStatus, string cipherNote = "", Guid? programEnrolmentId = null) =>
         new()
         {
             Id = id, CourseId = courseId, PersonId = personId, EmploymentId = employmentId, DepartmentId = departmentId, UserId = userId, Kind = kind, Source = source,
-            SourceRef = sourceRef, AssignedByUserId = by, AssignedAt = now, DueOn = dueOn, LmsEnrolStatus = enrolStatus, Note = cipherNote
+            SourceRef = sourceRef, AssignedByUserId = by, AssignedAt = now, DueOn = dueOn, LmsEnrolStatus = enrolStatus, Note = cipherNote,
+            ProgramEnrolmentId = programEnrolmentId
         };
 
     public bool IsActive => AssignmentStatuses.Active.Contains(Status);

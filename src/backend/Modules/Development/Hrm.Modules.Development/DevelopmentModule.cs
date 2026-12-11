@@ -14,7 +14,8 @@ namespace Hrm.Modules.Development;
 
 /// <summary>
 /// Розвиток персоналу (схема <c>develop</c>), зріз 1: каталог курсів, призначення й обов'язкове навчання з дедлайнами й нагадуваннями, факти проходження, порт
-/// openLMS (ADR-0018) з імпортом файлу й заглушкою, навчання команди для керівника, погоджені запити HR на навчання.
+/// openLMS (ADR-0018) з імпортом файлу й заглушкою, навчання команди для керівника, погоджені запити HR на навчання. Зріз 2, PR 1: програми, правила
+/// автопризначення й тригери з звірки знімка місця роботи з Org (ADR-0023).
 /// </summary>
 public sealed class DevelopmentModule : ModuleBase
 {
@@ -34,11 +35,15 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.LmsSync, "—", "Синхронізація з LMS",
         "Вмикає джоби обміну через адаптер LMS з конфігурації (stub у Local і Testing): знімок каталогу, проходження й запис на курс. Не вмикається з адаптером manual чи moodle. Вимкнено — лишається імпорт файлу.");
 
+    public static readonly FeatureDefinition RulesFeature = new(
+        DevelopmentFeatureKeys.Rules, "—", "Програми й правила автопризначення",
+        "Зріз 2: програми навчання, запис на програму, правила «прийом / переведення / керівник → курс або програма», події тригерів (звірка знімка місця роботи з Org, ADR-0023), застосування в development-sync і вхідна дія утриманого проходу. Потребує development. Вимкнено — ендпоінти 404, development-triggers лише оновлює знімок без подій, правила нічого не призначають.");
+
     public override string Name => "Development";
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -50,7 +55,9 @@ public sealed class DevelopmentModule : ModuleBase
         new(DevelopmentPermissionCodes.AssignmentManage, "Призначення курсів (одиничні й масові), скасування, строки, ручне проходження, вивантаження списку"),
         new(DevelopmentPermissionCodes.CompletionRecord, "Ручне внесення проходження без призначення (зовнішнє навчання, очний тренінг)"),
         new(DevelopmentPermissionCodes.RequestHandle, "Погоджені запити HR на навчання: призначити курс або повернути кадровику"),
-        new(DevelopmentPermissionCodes.LmsImport, "LMS: імпорт файлу каталогу й проходжень, вивантаження «очікує запису», журнал обмінів (лише область «все»)")
+        new(DevelopmentPermissionCodes.LmsImport, "LMS: імпорт файлу каталогу й проходжень, вивантаження «очікує запису», журнал обмінів (лише область «все»)"),
+        new(DevelopmentPermissionCodes.ProgramManage, "Програми навчання: створення, склад курсів, архів (запис на програму — з development.assignment.manage)"),
+        new(DevelopmentPermissionCodes.RuleManage, "Правила автопризначення за кадровими подіями (фільтр — у межах області); проходи виявлення й рішення щодо утриманого проходу — лише область «все»")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -71,6 +78,12 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<LmsPuller>();
         services.AddScoped<LmsAdmin>();
         services.AddScoped<DevelopmentWorker>();
+        services.AddScoped<ProgramEnroller>();
+        services.AddScoped<ProgramProgress>();
+        services.AddScoped<LearningPrograms>();
+        services.AddScoped<LearningRules>();
+        services.AddScoped<TriggerDetector>();
+        services.AddScoped<RuleApplier>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();

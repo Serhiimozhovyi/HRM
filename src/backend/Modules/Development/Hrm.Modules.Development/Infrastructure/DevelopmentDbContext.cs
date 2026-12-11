@@ -15,6 +15,18 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<LearnerLink> LearnerLinks => Set<LearnerLink>();
     public DbSet<LearningRequest> Requests => Set<LearningRequest>();
     public DbSet<LmsExchange> Exchanges => Set<LmsExchange>();
+    public DbSet<LearningProgram> Programs => Set<LearningProgram>();
+    public DbSet<ProgramCourse> ProgramCourses => Set<ProgramCourse>();
+    public DbSet<ProgramEnrolment> Enrolments => Set<ProgramEnrolment>();
+    public DbSet<AssignmentRule> Rules => Set<AssignmentRule>();
+    public DbSet<PlacementSeenRow> PlacementSeen => Set<PlacementSeenRow>();
+    public DbSet<TriggerRun> TriggerRuns => Set<TriggerRun>();
+    public DbSet<TriggerEvent> TriggerEvents => Set<TriggerEvent>();
+    public DbSet<RuleApplication> RuleApplications => Set<RuleApplication>();
+    public DbSet<TriggerRerunRequest> TriggerRerunRequests => Set<TriggerRerunRequest>();
+
+    /// <summary>Події тригерів — службові рядки з id (до десятків тисяч за прохід): у журнал змін не пишуться. Знімок і застосування — не <c>Entity</c>.</summary>
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not TriggerEvent;
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -55,6 +67,8 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.HasIndex(x => new { x.PersonId, x.Status });
             b.HasIndex(x => new { x.Status, x.DueOn });
             b.HasIndex(x => new { x.LmsEnrolStatus, x.LmsNextAttemptAt });
+            b.HasOne<ProgramEnrolment>().WithMany().HasForeignKey(x => x.ProgramEnrolmentId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.ProgramEnrolmentId);
         });
         modelBuilder.Entity<AssignmentBatch>(b =>
         {
@@ -111,6 +125,90 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.Property(x => x.Status).HasMaxLength(16).HasDefaultValue(ExchangeStatuses.Done);
             b.Property(x => x.AssignmentIds).HasColumnType("uuid[]");
             b.HasIndex(x => x.StartedAt);
+        });
+        modelBuilder.Entity<LearningProgram>(b =>
+        {
+            b.ToTable("program");
+            b.Property(x => x.Title).HasMaxLength(300);
+            b.Property(x => x.Description).HasMaxLength(2000);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasIndex(x => new { x.Status, x.Title });
+        });
+        modelBuilder.Entity<ProgramCourse>(b =>
+        {
+            b.ToTable("program_course", t => t.HasCheckConstraint("ck_program_course_due_days", "due_days is null or due_days between 1 and 730"));
+            b.HasKey(x => new { x.ProgramId, x.CourseId });
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.HasOne<LearningProgram>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ProgramEnrolment>(b =>
+        {
+            b.ToTable("program_enrolment");
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.SourceRef).HasMaxLength(64);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.CancelReason).HasMaxLength(32);
+            b.Property(x => x.CourseIds).HasColumnType("uuid[]");
+            b.Property(x => x.MandatoryCourseIds).HasColumnType("uuid[]");
+            b.HasOne<LearningProgram>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.ProgramId, x.PersonId }).IsUnique().HasFilter("status = 'active'");
+            b.HasIndex(x => new { x.PersonId, x.Status });
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+        });
+        modelBuilder.Entity<AssignmentRule>(b =>
+        {
+            b.ToTable("assignment_rule", t => t.HasCheckConstraint("ck_assignment_rule_target", "(course_id is null) <> (program_id is null)"));
+            b.Property(x => x.Title).HasMaxLength(200);
+            b.Property(x => x.Trigger).HasMaxLength(16);
+            b.Property(x => x.Target).HasMaxLength(16);
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.DepartmentIds).HasColumnType("uuid[]");
+            b.Property(x => x.PositionIds).HasColumnType("uuid[]");
+            b.Property(x => x.SkipIfCompleted).HasDefaultValue(true);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<LearningProgram>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.Trigger, x.Status });
+        });
+        modelBuilder.Entity<PlacementSeenRow>(b =>
+        {
+            b.ToTable("placement_seen");
+            b.HasKey(x => x.PersonId);
+            b.HasIndex(x => new { x.PositionId, x.DepartmentId });
+        });
+        modelBuilder.Entity<TriggerRun>(b =>
+        {
+            b.ToTable("trigger_run");
+            b.Property(x => x.Reason).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasIndex(x => x.Status);
+        });
+        modelBuilder.Entity<TriggerEvent>(b =>
+        {
+            b.ToTable("trigger_event");
+            b.Property(x => x.Trigger).HasMaxLength(16);
+            b.Property(x => x.SourceRef).HasMaxLength(120);
+            b.HasOne<TriggerRun>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.SourceRef).IsUnique();
+            b.HasIndex(x => new { x.RunId, x.ProcessedAt });
+            b.HasIndex(x => x.PersonId);
+        });
+        modelBuilder.Entity<RuleApplication>(b =>
+        {
+            b.ToTable("rule_application");
+            b.HasKey(x => new { x.RuleId, x.TriggerEventId });
+            b.Property(x => x.Outcome).HasMaxLength(32);
+            b.HasOne<AssignmentRule>().WithMany().HasForeignKey(x => x.RuleId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<TriggerEvent>().WithMany().HasForeignKey(x => x.TriggerEventId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.RuleId, x.At });
+            b.HasIndex(x => x.TriggerEventId);
+        });
+        modelBuilder.Entity<TriggerRerunRequest>(b =>
+        {
+            b.ToTable("trigger_rerun_request");
+            b.HasKey(x => x.Key);
+            b.Property(x => x.Key).HasMaxLength(32);
         });
     }
 }

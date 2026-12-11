@@ -11,6 +11,9 @@ public static class DevelopmentFeatureKeys
     public const string HrRequests = "development.hr-requests";
     public const string Reminders = "development.reminders";
     public const string LmsSync = "development.lms-sync";
+
+    /// <summary>Зріз 2, PR 1: програми, правила автопризначення, події тригерів і їх застосування. Потребує <c>development</c>.</summary>
+    public const string Rules = "development.rules";
 }
 
 public static class DevelopmentPermissionCodes
@@ -24,6 +27,12 @@ public static class DevelopmentPermissionCodes
     public const string CompletionRecord = "development.completion.record";
     public const string RequestHandle = "development.request.handle";
     public const string LmsImport = "development.lms.import";
+
+    /// <summary>Програми навчання: створення, зміна складу, архів (зріз 2).</summary>
+    public const string ProgramManage = "development.program.manage";
+
+    /// <summary>Правила автопризначення й проходи виявлення тригерів (рішення щодо проходу — лише область «все»).</summary>
+    public const string RuleManage = "development.rule.manage";
 }
 
 public static class AssignmentKinds
@@ -49,6 +58,10 @@ public sealed record LearningTeamDigest(Guid UserId, string Week) : IIntegration
 [IntegrationEvent("development.request-received")]
 public sealed record LearningRequestReceived(Guid LearningRequestId, Guid DepartmentId) : IIntegrationEvent;
 
+/// <summary>Працівника записано на програму: один лист і одне повідомлення на запис замість <c>development.assigned</c> на кожен курс.</summary>
+[IntegrationEvent("development.program-assigned")]
+public sealed record LearningProgramAssigned(Guid ProgramEnrolmentId) : IIntegrationEvent;
+
 [IntegrationEvent("development.purged")]
 public sealed record LearningPurged(IReadOnlyList<Guid> AssignmentIds) : IIntegrationEvent;
 
@@ -67,8 +80,20 @@ public sealed record LearningTeamDigestInfo(int Overdue, int WithoutAccount, str
 /// <summary>Запит на навчання для повідомлення адміністратору: номер запиту HR і підрозділ (без ПІБ).</summary>
 public sealed record LearningRequestNotice(Guid LearningRequestId, string Number, string DepartmentName);
 
+/// <summary>
+/// Дані листа про запис на програму: назва програми, дата старту, кількість курсів, найпізніший строк обов'язкових, підрозділ і користувач-адресат.
+/// Без ПІБ і зв'язку з резервом.
+/// </summary>
+public sealed record LearningProgramNotice(Guid EnrolmentId, Guid? UserId, string ProgramTitle, DateOnly StartedOn, int Courses, DateOnly? DueOn, string Status, string DepartmentName)
+{
+    public bool IsActive => Status == "active";
+}
+
 public interface ILearningNoticeDirectory
 {
+    /// <summary>Запис на програму для листа <c>development.program-assigned</c>; null — запису немає.</summary>
+    Task<LearningProgramNotice?> Program(Guid enrolmentId, CancellationToken ct = default);
+
     Task<LearningNotice?> Get(Guid assignmentId, CancellationToken ct = default);
 
     /// <summary>Кількості прострочених обов'язкових в області користувача (<c>development.team.read</c>); null, якщо прострочених немає.</summary>
@@ -91,7 +116,10 @@ public interface IDevelopmentJobs
     /// <summary><c>development-daily</c>: звірка призначень з Org, кроки нагадувань.</summary>
     Task<int> RunDaily(CancellationToken ct = default);
 
-    /// <summary><c>development-sync</c>: запис на курси в LMS, довершення передачі запитів HR.</summary>
+    /// <summary><c>development-triggers</c> (07:00): прохід виявлення тригерів (ADR-0023). Повертає кількість записаних подій; замок зайнятий — 0.</summary>
+    Task<int> RunTriggers(CancellationToken ct = default);
+
+    /// <summary><c>development-sync</c>: запис на курси в LMS, довершення передачі запитів HR, застосування подій тригерів правилами.</summary>
     Task<int> RunSync(CancellationToken ct = default);
 
     /// <summary><c>development-lms-pull</c>: знімок каталогу й проходження через адаптер (заглушка, пізніше openLMS).</summary>

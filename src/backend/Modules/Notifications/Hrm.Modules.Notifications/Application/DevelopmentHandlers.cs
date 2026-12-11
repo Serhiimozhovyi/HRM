@@ -28,6 +28,8 @@ internal sealed class DevelopmentNotifier(OnboardingNotifier notifier, ILearning
 
     public Task<LearningRequestNotice?> Request(Guid id, CancellationToken ct) => directory.Request(id, ct);
 
+    public Task<LearningProgramNotice?> Program(Guid enrolmentId, CancellationToken ct) => directory.Program(enrolmentId, ct);
+
     public async Task<List<UserRef>> Users(IEnumerable<Guid?> ids, CancellationToken ct) => await notifier.Users(ids, ct);
 
     public Task<IReadOnlyList<UserRef>> Handlers(Guid departmentId, CancellationToken ct) => access.FindUsersByPermission(DevelopmentPermissionCodes.RequestHandle, departmentId, ct);
@@ -104,6 +106,22 @@ internal sealed class LearningRequestReceivedHandler(NotificationsDbContext db, 
             await notifier.Send(await notifier.Handlers(evt.DepartmentId, ct), DevelopmentTemplateCodes.Request,
                 new Dictionary<string, string> { ["course"] = n.Number, ["department"] = n.DepartmentName, ["link"] = $"/development/requests/{n.LearningRequestId}" },
                 $"development:request:{n.LearningRequestId}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Запис на програму: один лист і одне повідомлення на запис (курси запису власних <c>development.assigned</c> не мають). Лише з нагадуваннями й обліковим записом.</summary>
+internal sealed class LearningProgramAssignedHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<LearningProgramAssigned>
+{
+    public async Task Handle(LearningProgramAssigned evt, CancellationToken ct)
+    {
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Program(evt.ProgramEnrolmentId, ct) is { UserId: { } user, IsActive: true } n)
+            await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.ProgramAssigned,
+                new Dictionary<string, string>
+                {
+                    ["program"] = n.ProgramTitle, ["count"] = n.Courses.ToString(), ["date"] = DevelopmentNotifier.Date(n.DueOn), ["link"] = "/me/learning"
+                }, $"development:program:{n.EnrolmentId}", ct);
         await InboxSaver.Save(db, realtime, ct);
     }
 }

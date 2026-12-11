@@ -12,12 +12,16 @@ namespace Hrm.Modules.Development.Application;
 /// <summary>Довідкові дані Org й Access для призначень: місце роботи, обліковий запис, ключ учня LMS, імена. Прав не перевіряє.</summary>
 internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory access, IEmployeeDirectory directory, IConfiguration configuration, TimeProvider time)
 {
+    /// <summary>
+    /// Місце роботи осіб: основне — за правилом <see cref="MainPlacement"/> (спершу <c>EmploymentType = main</c>), тим самим, що бачить детектор тригерів.
+    /// Так призначення, запис на програму й нічна звірка не перескакують на пізніше сумісництво.
+    /// </summary>
     public async Task<Dictionary<Guid, PersonPlacement>> Placements(IEnumerable<Guid> personIds, CancellationToken ct)
     {
         var result = new Dictionary<Guid, PersonPlacement>();
         var today = Kyiv.Today(time);
         foreach (var chunk in personIds.Distinct().Chunk(500))
-            foreach (var p in await facts.GetPlacements(chunk, today, ct)) result[p.PersonId] = p;
+            foreach (var p in await facts.GetMainPlacements(chunk, today, ct)) result[p.PersonId] = p;
         return result;
     }
 
@@ -63,17 +67,21 @@ internal sealed class AssignmentFactory(DevelopmentDbContext db, LearningCrypto 
         new(await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct), await settings.Get(DevelopmentSettings.DefaultDueDays, DevelopmentSettings.DefaultDefaultDueDays, ct),
             Kyiv.Today(time), time.GetUtcNow());
 
-    /// <summary>Додає призначення й крок «призначено» (без збереження). Подія <c>development.assigned</c> — лише з увімкненими нагадуваннями й обліковим записом.</summary>
+    /// <summary>
+    /// Додає призначення й крок «призначено» (без збереження). Подія <c>development.assigned</c> — лише з увімкненими нагадуваннями й обліковим записом.
+    /// Курс запису на програму (<paramref name="programEnrolmentId"/>): крок «призначено» зі статусом <c>program</c> без події — лист один на запис.
+    /// </summary>
     public Assignment Add(Context cx, Course course, Guid personId, PersonPlacement placement, Guid? userId, bool hasLearnerKey, string kind, string source, string? sourceRef,
-        Guid? by, DateOnly? dueOn, int? dueDays, string? note)
+        Guid? by, DateOnly? dueOn, int? dueDays, string? note, Guid? programEnrolmentId = null)
     {
         var id = Guid.CreateVersion7();
         var due = AssignmentDeadlines.ResolveDue(kind, dueOn, dueDays, course.DefaultDueDays, cx.DefaultDueDays, cx.Today);
         var enrol = course.IsLms && kind == AssignmentKinds.Mandatory ? (hasLearnerKey ? EnrolStatuses.Pending : EnrolStatuses.NoLearner) : EnrolStatuses.NotNeeded;
         var a = Assignment.Create(id, course.Id, personId, placement.EmploymentId, placement.DepartmentId!.Value, userId, kind, source, sourceRef, by, cx.Now, due, enrol,
-            crypto.ProtectAssignmentNote(id, note));
+            crypto.ProtectAssignmentNote(id, note), programEnrolmentId);
         db.Assignments.Add(a);
-        var status = userId is null ? ReminderStatuses.SkippedNoUser : !cx.RemindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
+        var status = programEnrolmentId is not null ? ReminderStatuses.Program
+            : userId is null ? ReminderStatuses.SkippedNoUser : !cx.RemindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
         db.ReminderSteps.Add(new ReminderStep(id, ReminderSteps.Assigned, status, cx.Now));
         if (status == ReminderStatuses.Sent) a.RaiseAssigned();
         return a;

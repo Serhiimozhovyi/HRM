@@ -152,6 +152,22 @@ public sealed class Person : ExternalEntity
     public string FullName => string.Join(' ', new[] { LastName, FirstName, MiddleName }.Where(s => !string.IsNullOrWhiteSpace(s)));
 }
 
+/// <summary>Кандидат в основне місце роботи: id трудових відносин, тип зайнятості з 1С і дата початку.</summary>
+public sealed record PlacementCandidate(Guid EmploymentId, string? EmploymentType, DateOnly StartDate);
+
+/// <summary>
+/// Вибір основного місця роботи серед активних відносин особи (ADR-0023): спершу <c>EmploymentType = main</c>, далі найпізніший початок, далі менший id
+/// (порядок <c>uuid</c> PostgreSQL — побайтовий). Без типу — правило <c>GetPlacements</c> (найпізніший початок, менший id).
+/// </summary>
+public static class MainPlacementRules
+{
+    public static PlacementCandidate? Pick(IEnumerable<PlacementCandidate> active) =>
+        active.OrderByDescending(c => c.EmploymentType == Contracts.EmploymentTypes.Main)
+            .ThenByDescending(c => c.StartDate)
+            .ThenBy(c => c.EmploymentId.ToString("N"), StringComparer.Ordinal)
+            .FirstOrDefault();
+}
+
 public sealed class Employment : ExternalEntity
 {
     public Guid PersonId { get; private set; }

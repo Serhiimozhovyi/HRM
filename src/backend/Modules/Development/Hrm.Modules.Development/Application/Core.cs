@@ -5,7 +5,9 @@ using Hrm.Modules.Development.Infrastructure;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.DataProtection;
+using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.Development.Application;
 
@@ -38,6 +40,26 @@ public static class DevelopmentSettings
     public const int DefaultRequestRetentionDays = 1095;
     public const string ArchivedCourseRetentionDays = "development.archived-course-retention-days";
     public const int DefaultArchivedCourseRetentionDays = 1095;
+
+    // ---- Зріз 2, PR 1: правила й тригери ----
+    public const string HireLookbackDays = "development.rules.hire-lookback-days";
+    public const int DefaultHireLookbackDays = 60;
+    public const string ConfirmAbove = "development.rules.confirm-above";
+    public const int DefaultConfirmAbove = 50;
+    public const string ManagerCategories = "development.rules.manager-categories";
+    public const string TriggerRetentionDays = "development.rules.trigger-retention-days";
+    public const int DefaultTriggerRetentionDays = 365;
+    public const int MinTriggerRetentionDays = 30;
+    public const int MaxTriggerRetentionDays = 3650;
+
+    /// <summary>Ціле налаштування в межах: некоректне значення (поза межами) — значення за замовчуванням і попередження в журнал (ADR-0006).</summary>
+    public static async Task<int> Bounded(ISettings settings, string key, int defaultValue, int min, int max, ILogger logger, CancellationToken ct)
+    {
+        var value = await settings.Get(key, defaultValue, ct);
+        if (value >= min && value <= max) return value;
+        logger.LogWarning("Налаштування {Key} поза межами {Min}…{Max}: взято значення за замовчуванням {Default}", key, min, max, defaultValue);
+        return defaultValue;
+    }
 }
 
 /// <summary>Календарні дні за Києвом.</summary>
@@ -79,6 +101,11 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public static NotFoundException PersonNotFound() => new("person_not_found", "Працівника не знайдено.");
     public static NotFoundException CourseNotFound() => new("course_not_found", "Курс не знайдено.");
     public static NotFoundException RequestNotFound() => new("request_not_found", "Запит не знайдено.");
+    public static NotFoundException ProgramNotFound() => new("program_not_found", "Програму не знайдено.");
+    public static NotFoundException EnrolmentNotFound() => new("program_not_found", "Запис на програму не знайдено.");
+    public static NotFoundException RuleNotFound() => new("rule_not_found", "Правило не знайдено.");
+    public static NotFoundException RunNotFound() => new("trigger_run_not_found", "Прохід не знайдено.");
+    public static NotFoundException DepartmentNotFound() => new("department_not_found", "Підрозділ не знайдено.");
 
     public Guid Me => user.UserId ?? throw new ForbiddenException();
     public Guid? Employee => user.EmployeeId;
@@ -89,6 +116,13 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> AssignTeam(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.AssignTeam, ct);
     public Task<DepartmentScope> Requests(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RequestHandle, ct);
     public Task<DepartmentScope> Completions(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.CompletionRecord, ct);
+    public Task<DepartmentScope> Rules(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RuleManage, ct);
+
+    /// <summary>Проходи виявлення й рішення щодо них — лише область «все» (як імпорт LMS): інакше 403.</summary>
+    public async Task EnsureRulesAll(CancellationToken ct)
+    {
+        if (!(await Rules(ct)).Unrestricted) throw new ForbiddenException();
+    }
 
     /// <summary>Імпорт LMS і вивантаження — лише область «все» (повний знімок каталогу): інакше 403.</summary>
     public Task<DepartmentScope> LmsScope(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.LmsImport, ct);
@@ -144,7 +178,7 @@ public sealed record LearningCompletionDto(
 
 public sealed record LearningMineDto(
     bool Linked, string? Name, string? Position, IReadOnlyList<LearningAssignmentDto> Mandatory, IReadOnlyList<LearningAssignmentDto> Recommended,
-    IReadOnlyList<LearningCompletionDto> Completed, int OverdueCount);
+    IReadOnlyList<LearningCompletionDto> Completed, int OverdueCount, IReadOnlyList<MyLearningProgramDto> Programs);
 
 public sealed record LearningAdminRowDto(
     Guid Id, Guid PersonId, string PersonName, string? DepartmentName, Guid CourseId, string CourseTitle, string Kind, string Status, string DisplayStatus, DateOnly? DueOn,

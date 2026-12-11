@@ -24,7 +24,7 @@ public class IdempotencyRules
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
         var marked = Endpoints(factory).Where(e => e.Metadata.GetMetadata<IdempotencyMetadata>() is not null).ToList();
 
-        marked.Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList().ShouldBe(["acceptVeteranSuggestion", "addVeteranCaseNote", "applyCandidate", "applyCandidateByContact", "applySettingsBatch", "createCandidate", "createVeteranCase", "createVeteranPost", "createVeteranRequest", "rebuildHrMetricSnapshot", "remindExitAssignees", "runCandidateBulkAction", "startVeteranMonitoringRun"]);
+        marked.Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList().ShouldBe(["acceptVeteranSuggestion", "addVeteranCaseNote", "applyCandidate", "applyCandidateByContact", "applySettingsBatch", "createCandidate", "createLearningProgram", "createLearningRule", "createVeteranCase", "createVeteranPost", "createVeteranRequest", "enrolLearningProgram", "rebuildHrMetricSnapshot", "remindExitAssignees", "runCandidateBulkAction", "startVeteranMonitoringRun"]);
         foreach (var endpoint in marked)
         {
             var path = endpoint.RoutePattern.RawText!;
