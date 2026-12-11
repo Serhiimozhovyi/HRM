@@ -113,6 +113,7 @@ internal static class LocalSeeder
         if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
         if (sales is { } rulesRoot) await SeedLearningRules(sp, rulesRoot, ct);
         if (sales is { } reserveRoot) await SeedReserve(sp, reserveRoot, ct);
+        await SeedPlans(sp, ct);
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
@@ -454,6 +455,98 @@ internal static class LocalSeeder
             db.Nominations.Add(n);
             db.NominationReviews.Add(new NominationReview(Guid.CreateVersion7(), id, today.AddDays(-30), readiness, "", admin.Value));
         }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// ІПР (Local, зріз 2 розвитку): активний вигаданий план резервіста з першої номінації сіду резерву — три цілі й дії всіх видів (курс — призначення
+    /// <c>source = idp</c>, програма — запис <c>source = idp</c> або наявний запис, завдання, наставництво, проєкт; одне завдання виконано). Тексти вигадані
+    /// й зашифровані. Ідемпотентно: сід лише без ІПР.
+    /// </summary>
+    private static async Task SeedPlans(IServiceProvider sp, CancellationToken ct)
+    {
+        var toggles = sp.GetRequiredService<IFeatureToggles>();
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Idp, ct)) return;
+        var db = sp.GetRequiredService<DevelopmentDbContext>();
+        if (await db.Idps.AnyAsync(ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        var admin = await access.Users.AsNoTracking().Where(u => u.KeycloakId == LearningAdminSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        var nomination = await db.Nominations.AsNoTracking().Where(n => n.Status == NominationStatuses.Active).OrderBy(n => n.Id).FirstOrDefaultAsync(ct);
+        var course = await db.Courses.AsNoTracking().Where(c => c.Status == CourseStatuses.Active).OrderBy(c => c.Title).FirstOrDefaultAsync(ct);
+        var program = await db.Programs.AsNoTracking().Where(p => p.Status == ProgramStatuses.Active).OrderBy(p => p.Title).FirstOrDefaultAsync(ct);
+        if (admin is null || nomination is null || course is null || program is null) return;
+        var time = sp.GetRequiredService<TimeProvider>();
+        var now = time.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+        var person = nomination.PersonId;
+        var placement = (await sp.GetRequiredService<IEmploymentFacts>().GetMainPlacements([person], today, ct)).FirstOrDefault();
+        if (placement is not { Active: true, DepartmentId: { } dept }) return;
+        var user = await sp.GetRequiredService<IAccessDirectory>().FindUserByEmployee(person, ct);
+        var protector = sp.GetRequiredService<IFieldProtector>();
+        var idpId = Guid.CreateVersion7();
+        var plan = new Idp(idpId, person, dept, nomination.Id, "План розвитку на рік (вигаданий)", today.AddDays(-30), today.AddMonths(11), admin.Value);
+        db.Idps.Add(plan);
+        string Protect(string table, Guid id, string text) => protector.Protect(text, $"develop.{table}:{id}:title");
+        (string Goal, (string Kind, string? Title)[] Actions)[] goals =
+        [
+            ("Вигадана ціль: впевнено вести облік техніки", [(IdpActionKinds.Course, null), (IdpActionKinds.Task, "Вигадане завдання: скласти графік ТО на сезон")]),
+            ("Вигадана ціль: передавати досвід новачкам", [(IdpActionKinds.Mentoring, "Вигадане наставництво: двоє новачків протягом сезону"), (IdpActionKinds.Program, null)]),
+            ("Вигадана ціль: керувати невеликим проєктом", [(IdpActionKinds.Project, "Вигаданий проєкт: облік пального на дільниці")])
+        ];
+        IdpAction? firstTask = null;
+        for (var gi = 0; gi < goals.Length; gi++)
+        {
+            var goalId = Guid.CreateVersion7();
+            db.IdpGoals.Add(new IdpGoal(goalId, idpId, gi, Protect("idp_goal", goalId, goals[gi].Goal), today.AddMonths(6 + gi)));
+            for (var ai = 0; ai < goals[gi].Actions.Length; ai++)
+            {
+                var (kind, title) = goals[gi].Actions[ai];
+                var actionId = Guid.CreateVersion7();
+                var action = new IdpAction(actionId, idpId, goalId, ai, kind, title is null ? "" : Protect("idp_action", actionId, title),
+                    kind == IdpActionKinds.Course ? course.Id : null, kind == IdpActionKinds.Program ? program.Id : null, today.AddMonths(3));
+                db.IdpActions.Add(action);
+                if (kind == IdpActionKinds.Task) firstTask = action;
+                if (kind == IdpActionKinds.Course)
+                {
+                    var existing = await db.Assignments.AsNoTracking().Where(a => a.PersonId == person && a.CourseId == course.Id
+                        && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress)).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
+                    if (existing is { } aid) action.LinkAssignment(aid);
+                    else
+                    {
+                        var a = Assignment.Create(Guid.CreateVersion7(), course.Id, person, placement.EmploymentId, dept, user, AssignmentKinds.Mandatory, AssignmentSources.Idp,
+                            idpId.ToString(), admin, now, today.AddMonths(3), EnrolStatuses.NotNeeded);
+                        db.Assignments.Add(a);
+                        db.ReminderSteps.Add(new Hrm.Modules.Development.Domain.ReminderStep(a.Id, Hrm.Modules.Development.Domain.ReminderSteps.Assigned, ReminderStatuses.SkippedToggle, now));
+                        action.LinkAssignment(a.Id);
+                    }
+                }
+                if (kind == IdpActionKinds.Program)
+                {
+                    var existing = await db.Enrolments.AsNoTracking().Where(e => e.PersonId == person && e.ProgramId == program.Id && e.Status == EnrolmentStatuses.Active)
+                        .Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
+                    if (existing is { } eid) action.LinkEnrolment(eid);
+                    else
+                    {
+                        var links = await db.ProgramCourses.AsNoTracking().Where(l => l.ProgramId == program.Id).OrderBy(l => l.Position).ToListAsync(ct);
+                        var enrolment = new ProgramEnrolment(program.Id, person, dept, EnrolmentSources.Idp, idpId.ToString(), today, admin, links.Select(l => l.CourseId).ToArray(),
+                            links.Where(l => l.Kind == AssignmentKinds.Mandatory).Select(l => l.CourseId).ToArray());
+                        db.Enrolments.Add(enrolment);
+                        var assigned = await db.Assignments.AsNoTracking().Where(a => a.PersonId == person && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress))
+                            .Select(a => a.CourseId).ToListAsync(ct);
+                        foreach (var l in links.Where(l => !assigned.Contains(l.CourseId) && l.CourseId != course.Id))
+                        {
+                            var a = Assignment.Create(Guid.CreateVersion7(), l.CourseId, person, placement.EmploymentId, dept, user, l.Kind, AssignmentSources.Program, program.Id.ToString(),
+                                admin, now, today.AddDays(l.DueDays ?? 30), EnrolStatuses.NotNeeded, "", enrolment.Id);
+                            db.Assignments.Add(a);
+                            db.ReminderSteps.Add(new Hrm.Modules.Development.Domain.ReminderStep(a.Id, Hrm.Modules.Development.Domain.ReminderSteps.Assigned, ReminderStatuses.Program, now));
+                        }
+                        action.LinkEnrolment(enrolment.Id);
+                    }
+                }
+            }
+        }
+        plan.Activate(now, today.AddMonths(3));
+        firstTask?.CompleteByUser(admin.Value, today);
         await db.SaveChangesAsync(ct);
     }
 

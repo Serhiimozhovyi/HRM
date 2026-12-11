@@ -23,12 +23,15 @@ public static class DevelopmentActionKinds
 
     /// <summary>Перегляд готовності наступників ключової посади наближається (одна дія на ключову посаду; заголовок — посада й підрозділ, без ПІБ).</summary>
     public const string ReserveReview = "development.reserve-review";
+
+    /// <summary>Перегляд ІПР наближається (власнику плану, а плану без власника з доступом — тримачам області; заголовок — лише підрозділ, без ПІБ і назви плану).</summary>
+    public const string IdpReview = "development.idp-review";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
 internal sealed class DevelopmentActionSource(
     DevelopmentDbContext db, LearningAccess access, ReserveViewers viewers, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IEmploymentFacts facts,
-    TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
+    IAccessDirectory directory, TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
     : IPendingActionSource
 {
     public string Module => "Development";
@@ -112,7 +115,58 @@ internal sealed class DevelopmentActionSource(
             var part = await ReserveReviews(today, max, ct);
             if (part.Total > 0) parts.Add(part);
         }
+        if (user.Has(DevelopmentPermissionCodes.IdpManage) && await toggles.IsEnabled(DevelopmentFeatureKeys.Idp, ct))
+        {
+            var part = await IdpReviews(today, max, ct);
+            if (part.Total > 0) parts.Add(part);
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>
+    /// Перегляд ІПР: активні плани в області <c>development.idp.manage</c>, не власний план; лише зі зв'язком з особою (fail-closed). Дія — власнику; план «без
+    /// власника» (власник утратив <c>development.idp.manage</c> в області плану чи сам є працівником плану) — усім тримачам області, як і нагадування власнику
+    /// тоді не надсилається. Дія з'являється за <c>development.idp.review-notice-days</c> (7) днів до <c>next_review_on</c>.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> IdpReviews(DateOnly today, int max, CancellationToken ct)
+    {
+        if (access.Employee is not { } me) return ([], 0, 0);
+        var scope = await access.Idp(ct);
+        var notice = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.IdpReviewNoticeDays, DevelopmentSettings.DefaultIdpReviewNoticeDays, 0, 90, logger, ct);
+        var edge = today.AddDays(notice);
+        var userId = user.UserId!.Value;
+        var q = db.Idps.AsNoTracking().Where(p => p.Status == IdpStatuses.Active && p.PersonId != me && p.NextReviewOn != null && p.NextReviewOn <= edge);
+        if (!scope.Unrestricted)
+        {
+            var ids = scope.DepartmentIds.ToList();
+            q = q.Where(p => ids.Contains(p.DepartmentId));
+        }
+        var due = await q.Select(p => new { p.Id, p.PersonId, p.DepartmentId, p.NextReviewOn, p.OwnerUserId }).ToListAsync(ct);
+        if (due.Count == 0) return ([], 0, 0);
+        var foreign = due.Where(p => p.OwnerUserId != userId).ToList();
+        var orphaned = new HashSet<Guid>();
+        if (foreign.Count > 0)
+        {
+            var holders = await directory.FindUsersByPermission(DevelopmentPermissionCodes.IdpManage, foreign.Select(p => p.DepartmentId).Distinct().ToList(), ct);
+            var personUsers = await directory.FindUsersByEmployees(foreign.Select(p => p.PersonId).Distinct().ToList(), ct);
+            foreach (var p in foreign)
+            {
+                var ownerIsEmployee = personUsers.TryGetValue(p.PersonId, out var u) && u == p.OwnerUserId;
+                var ownerHasAccess = holders.TryGetValue(p.DepartmentId, out var list) && list.Any(x => x.UserId == p.OwnerUserId);
+                if (ownerIsEmployee || !ownerHasAccess) orphaned.Add(p.Id);
+            }
+        }
+        var mine = due.Where(p => p.OwnerUserId == userId || orphaned.Contains(p.Id)).ToList();
+        if (mine.Count == 0) return ([], 0, 0);
+        var rows = mine.OrderBy(p => p.NextReviewOn).ThenBy(p => p.Id).Take(max).ToList();
+        var depts = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
+        var items = rows.Select(r =>
+        {
+            var dept = depts.GetValueOrDefault(r.DepartmentId);
+            return new PendingAction($"{DevelopmentActionKinds.IdpReview}:{r.Id}", Module, DevelopmentActionKinds.IdpReview, $"Перегляд ІПР · {dept}", "План розвитку", dept,
+                r.NextReviewOn, r.NextReviewOn < today, $"/development/idps/{r.Id}");
+        }).ToList();
+        return (items, mine.Count, mine.Count(p => p.NextReviewOn < today));
     }
 
     /// <summary>
@@ -154,6 +208,15 @@ internal sealed class DevelopmentActionSource(
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
 internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
 {
+    public async Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct = default)
+    {
+        var p = await db.Idps.AsNoTracking().FirstOrDefaultAsync(x => x.Id == idpId, ct);
+        if (p is null) return null;
+        var dept = (await facts.GetDepartmentNames([p.DepartmentId], ct)).GetValueOrDefault(p.DepartmentId) ?? "";
+        var user = await access.FindUserByEmployee(p.PersonId, ct);
+        return new LearningPlanNotice(p.Id, user, p.OwnerUserId, p.PeriodFrom, p.PeriodTo, p.NextReviewOn, p.Status, p.DepartmentId, dept);
+    }
+
     public async Task<LearningProgramNotice?> Program(Guid enrolmentId, CancellationToken ct = default)
     {
         var row = await db.Enrolments.AsNoTracking().Where(e => e.Id == enrolmentId).Join(db.Programs, e => e.ProgramId, p => p.Id, (e, p) => new { e, p.Title })

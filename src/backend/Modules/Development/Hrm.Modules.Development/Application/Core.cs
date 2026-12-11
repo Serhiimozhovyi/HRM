@@ -60,6 +60,16 @@ public static class DevelopmentSettings
     public const string ReserveReviewNoticeDays = "development.reserve.review-notice-days";
     public const int DefaultReserveReviewNoticeDays = 14;
 
+    // ---- Зріз 2, PR 3: ІПР ----
+    public const string IdpReviewMonths = "development.idp.review-months";
+    public const int DefaultIdpReviewMonths = 3;
+    public const string IdpReviewNoticeDays = "development.idp.review-notice-days";
+    public const int DefaultIdpReviewNoticeDays = 7;
+    public const string IdpMaxGoals = "development.idp.max-goals";
+    public const int DefaultIdpMaxGoals = 10;
+    public const string IdpMaxActionsPerGoal = "development.idp.max-actions-per-goal";
+    public const int DefaultIdpMaxActionsPerGoal = 10;
+
     /// <summary>Закриті номінації з переглядами зберігаються 3 роки після закриття (припущення, Q-183).</summary>
     public const int ClosedNominationRetentionYears = 3;
 
@@ -109,6 +119,13 @@ internal sealed class LearningCrypto(IFieldProtector protector)
     public string ProtectReviewComment(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), NominationReviewContext(id));
     public string ReviewComment(Guid id, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, NominationReviewContext(id));
 
+    public static string IdpContext(string table, Guid id, string field) => $"develop.{table}:{id}:{field}";
+
+    public string ProtectIdp(string table, Guid id, string field, string? text) =>
+        string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), IdpContext(table, id, field));
+
+    public string Idp(string table, Guid id, string field, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, IdpContext(table, id, field));
+
     public string AssignmentNote(Assignment a) => string.IsNullOrEmpty(a.Note) ? "" : protector.Unprotect(a.Note, AssignmentContext(a.Id));
     public string CompletionNote(Completion c) => string.IsNullOrEmpty(c.Note) ? "" : protector.Unprotect(c.Note, CompletionContext(c.Id));
 }
@@ -127,6 +144,7 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public static NotFoundException DepartmentNotFound() => new("department_not_found", "Підрозділ не знайдено.");
     public static NotFoundException KeyPositionNotFound() => new("key_position_not_found", "Ключову посаду не знайдено.");
     public static NotFoundException NominationNotFound() => new("nomination_not_found", "Номінацію не знайдено.");
+    public static NotFoundException IdpNotFound() => new("idp_not_found", "План розвитку не знайдено.");
 
     public Guid Me => user.UserId ?? throw new ForbiddenException();
     public Guid? Employee => user.EmployeeId;
@@ -140,6 +158,7 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Rules(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RuleManage, ct);
     public Task<DepartmentScope> ReserveManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveManage, ct);
     public Task<DepartmentScope> ReserveRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveRead, ct);
+    public Task<DepartmentScope> Idp(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.IdpManage, ct);
 
     /// <summary>Проходи виявлення й рішення щодо них — лише область «все» (як імпорт LMS): інакше 403.</summary>
     public async Task EnsureRulesAll(CancellationToken ct)

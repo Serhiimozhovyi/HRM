@@ -310,9 +310,10 @@ internal sealed class LearningPrograms(
         return page.Select(e =>
         {
             var (d, t) = ProgramProgress.Mandatory(e, done[e.Id]);
+            // RuleId — лише для запису за правилом: у записі ІПР source_ref — id плану, а не правила.
+            Guid? ruleId = e.Source == EnrolmentSources.Rule && Guid.TryParse(e.SourceRef, out var rule) ? rule : null;
             return new LearningProgramEnrolmentDto(e.Id, e.ProgramId, titles.GetValueOrDefault(e.ProgramId) ?? "", e.PersonId, cards.TryGetValue(e.PersonId, out var c) ? c.FullName : "—",
-                e.DepartmentId, depts.GetValueOrDefault(e.DepartmentId), e.Source, Guid.TryParse(e.SourceRef, out var rule) ? rule : null, e.StartedOn, e.Status, e.CompletedOn,
-                e.CancelReason, d, t, versions.GetValueOrDefault(e.Id));
+                e.DepartmentId, depts.GetValueOrDefault(e.DepartmentId), e.Source, ruleId, e.StartedOn, e.Status, e.CompletedOn, e.CancelReason, d, t, versions.GetValueOrDefault(e.Id));
         }).ToList();
     }
 

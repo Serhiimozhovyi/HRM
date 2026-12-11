@@ -42,6 +42,9 @@ public static class AccessActions
 
     /// <summary>Кадровий резерв (Development): картка номінації (з обґрунтуванням і переглядами для ролей ведення резерву).</summary>
     public const string ReserveView = "reserve_view";
+
+    /// <summary>ІПР (Development): картка плану з цілями, діями й переглядами для <c>development.idp.manage</c> (не <c>/me</c>).</summary>
+    public const string IdpView = "idp_view";
 }
 
 /// <summary>

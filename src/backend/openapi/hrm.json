@@ -10703,6 +10703,517 @@
         }
       }
     },
+    "/api/v1/development/idps": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — порожньо. Коди: department_not_found (404), validation (422).",
+        "operationId": "listDevelopmentPlans",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewDue",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Чернетка плану для працівника області (не для себе). Коди: person_not_found, nomination_not_found (404); person_link_required, idp_self_forbidden, idp_title_invalid, idp_period_invalid (422); idp_already_open (409, з idpId). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).",
+        "operationId": "createDevelopmentPlan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevelopmentPlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Картка з цілями, діями й переглядами (рядок журналу доступу idp_view до відповіді). nominationId — лише якщо користувач сам бачить номінацію в резерві. warnings: idp_text_mentions_reserve. Коди: idp_not_found (404), access_log_unavailable (503). Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "getDevelopmentPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Уся структура одним PUT, version обов'язкова. Елемент без id створюється; відсутній — у чернетці видаляється, в активному плані стає dropped. Зміна змісту активного плану скидає ознайомлення працівника. Коди: idp_not_found (404); version_required, idp_title_invalid, idp_period_invalid, idp_too_many_goals, idp_too_many_actions, idp_goal_invalid, idp_action_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "updateDevelopmentPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevelopmentPlanUpdateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}/activate": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Чернетка → активний: дії курсу й програми стають призначеннями й записами, працівнику — повідомлення. Коди: idp_not_found, person_not_found (404); idp_empty, idp_action_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "activateDevelopmentPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Скасування чернетки або активного плану з коментарем; незавершене навчання, створене планом, скасовується. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "cancelDevelopmentPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DevelopmentPlanCommentBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}/actions/{actionId}/complete": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Завдання, наставництво чи проєкт виконано (done_by = user). Коди: idp_not_found (404); idp_action_not_completable (курс, програма, уже виконана чи вилучена), idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "completeDevelopmentAction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}/actions/{actionId}/reopen": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Повернути помилково позначену вручну дію в активному плані. Коди: idp_not_found (404); idp_action_not_reopenable, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "reopenDevelopmentAction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}/reviews": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Перегляд активного плану: коментар (шифр), наступний перегляд (за замовчуванням +review-months), знімок прогресу; хто провів, стає власником. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid, next_review_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).",
+        "operationId": "reviewDevelopmentPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevelopmentPlanReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/idps/{id}/close": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Закриття активного плану з обов'язковим коментарем; підсумкової оцінки немає; навчання не скасовується. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.",
+        "operationId": "closeDevelopmentPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DevelopmentPlanCommentBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPlanDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/idp": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Свій активний ІПР і закриті (без чернеток, скасованих, вилучених елементів і зв'язку з резервом). changedSinceAcknowledged — «План змінено». Без зв'язку з особою — linked = false.",
+        "operationId": "getMyDevelopmentPlan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyDevelopmentPlansDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/idp/acknowledge": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Ознайомлення з активним планом; version обов'язкова — версія, яку бачив працівник. Коди: idp_not_found (404), version_required (422), concurrency (409).",
+        "operationId": "acknowledgeMyDevelopmentPlan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyDevelopmentPlansDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/lms/import": {
       "post": {
         "tags": [
@@ -19226,6 +19737,809 @@
           }
         }
       },
+      "DevelopmentPlanActionBody": {
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "courseId",
+          "programId",
+          "dueOn"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "programId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "DevelopmentPlanActionDto": {
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "title",
+          "courseId",
+          "courseTitle",
+          "programId",
+          "programTitle",
+          "assignmentId",
+          "assignmentStatus",
+          "programEnrolmentId",
+          "enrolmentStatus",
+          "dueOn",
+          "status",
+          "doneOn",
+          "doneBy",
+          "doneByUserName",
+          "blocked"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "programId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "programTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "assignmentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "programEnrolmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "enrolmentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "doneOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "doneBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "doneByUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "blocked": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DevelopmentPlanBody": {
+        "required": [
+          "personId",
+          "title",
+          "periodFrom",
+          "periodTo",
+          "nominationId"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "periodTo": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "nominationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "DevelopmentPlanCommentBody": {
+        "required": [
+          "comment",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "DevelopmentPlanDto": {
+        "required": [
+          "id",
+          "person",
+          "departmentId",
+          "departmentName",
+          "nominationId",
+          "title",
+          "periodFrom",
+          "periodTo",
+          "status",
+          "ownerUserId",
+          "ownerName",
+          "isOwner",
+          "activatedAt",
+          "contentChangedAt",
+          "acknowledgedAt",
+          "changedSinceAcknowledged",
+          "nextReviewOn",
+          "reviewDue",
+          "closedAt",
+          "cancelReason",
+          "progress",
+          "goals",
+          "reviews",
+          "warnings",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "$ref": "#/components/schemas/DevelopmentPlanPersonDto"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nominationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "activatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "contentChangedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "acknowledgedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "changedSinceAcknowledged": {
+            "type": "boolean"
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "reviewDue": {
+            "type": "boolean"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cancelReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "progress": {
+            "$ref": "#/components/schemas/DevelopmentPlanProgressDto"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanGoalDto"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanReviewDto"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "DevelopmentPlanGoalBody": {
+        "required": [
+          "id",
+          "title",
+          "dueOn",
+          "actions"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "actions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanActionBody"
+            }
+          }
+        }
+      },
+      "DevelopmentPlanGoalDto": {
+        "required": [
+          "id",
+          "position",
+          "title",
+          "dueOn",
+          "status",
+          "actions"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanActionDto"
+            }
+          }
+        }
+      },
+      "DevelopmentPlanPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DevelopmentPlanPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "positionName",
+          "departmentName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DevelopmentPlanProgressDto": {
+        "required": [
+          "done",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DevelopmentPlanReviewBody": {
+        "required": [
+          "comment",
+          "nextReviewOn",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "DevelopmentPlanReviewDto": {
+        "required": [
+          "id",
+          "reviewedOn",
+          "closing",
+          "comment",
+          "doneActions",
+          "totalActions",
+          "byUserName",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "closing": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "doneActions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalActions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DevelopmentPlanSummaryDto": {
+        "required": [
+          "id",
+          "person",
+          "departmentId",
+          "departmentName",
+          "title",
+          "periodFrom",
+          "periodTo",
+          "status",
+          "ownerName",
+          "isOwner",
+          "nextReviewOn",
+          "reviewDue",
+          "changedSinceAcknowledged",
+          "progress",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "$ref": "#/components/schemas/DevelopmentPlanPersonDto"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "reviewDue": {
+            "type": "boolean"
+          },
+          "changedSinceAcknowledged": {
+            "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/DevelopmentPlanProgressDto"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "DevelopmentPlanUpdateBody": {
+        "required": [
+          "title",
+          "periodFrom",
+          "periodTo",
+          "goals",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "periodTo": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "goals": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanGoalBody"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "DocumentKind": {
         "required": [
           "code",
@@ -27543,6 +28857,143 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "MyDevelopmentPlanDto": {
+        "required": [
+          "id",
+          "title",
+          "periodFrom",
+          "periodTo",
+          "status",
+          "ownerName",
+          "activatedAt",
+          "contentChangedAt",
+          "acknowledgedAt",
+          "changedSinceAcknowledged",
+          "nextReviewOn",
+          "closedAt",
+          "progress",
+          "goals",
+          "reviews",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "contentChangedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "acknowledgedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "changedSinceAcknowledged": {
+            "type": "boolean"
+          },
+          "nextReviewOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/DevelopmentPlanProgressDto"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanGoalDto"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlanReviewDto"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "MyDevelopmentPlansDto": {
+        "required": [
+          "linked",
+          "current",
+          "closed"
+        ],
+        "type": "object",
+        "properties": {
+          "linked": {
+            "type": "boolean"
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MyDevelopmentPlanDto"
+              }
+            ]
+          },
+          "closed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyDevelopmentPlanDto"
+            }
           }
         }
       },
