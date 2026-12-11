@@ -54,10 +54,18 @@ public sealed class PsychologyModule : ModuleBase
         "psych.names-on-demand", "—", "Імена клієнтів лише за окремою дією",
         "Ім'я клієнта (і посада з підрозділом знімка Org) зникає зі списку консультацій, розкладу, картки й історії: інтерфейс показує код клієнта, а ім'я віддає окремий запит після запису в журнал доступу. Також список консультацій і розклад показують лише власні (головний бачить чужий розклад і картки). Вмикати разом із фронтендом v4. Вимкнено — поведінка як раніше.");
 
+    public static readonly FeatureDefinition Assessments = new(
+        "psych.assessments", "—", "Психодіагностика й співбесіди кандидатів",
+        "Черга кандидатів на етапі «Перевірка психолога» і картки психодіагностики та співбесід з висновком (потребує psych). Вимкнено — ендпоінти /api/v1/psych/assessments відповідають 404, нових карток немає. Вмикати після відповідей на Q-195, Q-196 і Q-197.");
+
+    public static readonly FeatureDefinition AdaptationNotes = new(
+        "psych.assessments.adaptation-notes", "—", "Рекомендації для адаптації в карті найму",
+        "Рекомендації психолога для адаптації кандидата виходять у карту найму рекрутеру й керівнику разом із висновком (Q-40). Вимкнено — карта найму показує лише висновок, картка психолога — adaptationNotesShared: false. Вмикати лише після відповіді на Q-40.");
+
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -89,6 +97,9 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<ConsultationService>();
         services.AddScoped<StaffService>();
         services.AddScoped<StatsService>();
+        services.AddScoped<AssessmentService>();
+        // Порт висновку для карти найму (ADR-0024): єдиний вихід даних карток кандидатів зі схеми psych.
+        services.AddScoped<Hrm.Modules.Recruiting.Contracts.IPsychAssessmentStatusSource, PsychConclusionSource>();
         services.AddScoped<PsychNotifier>();
         services.AddScoped<PsychReadService>();
         services.AddScoped<IPsychJobs, PsychJobs>();

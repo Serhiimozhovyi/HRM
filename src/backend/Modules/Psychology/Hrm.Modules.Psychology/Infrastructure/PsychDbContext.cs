@@ -29,10 +29,18 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     /// </summary>
     public Guid? StaffActor { get; set; }
 
+    /// <summary>
+    /// Запит зовнішнього актора — рекрутера чи керівника через порт Recruiting (прийняття відповідальності, ADR-0024): у <c>change_log.user_id</c> пишеться
+    /// <c>recruiting</c>, а не <c>client</c>; <c>created_by</c>/<c>updated_by</c> — <c>null</c>. Id користувача — лише в <c>access_log</c>.
+    /// </summary>
+    public bool ExternalActor { get; set; }
+
+    public const string ExternalAuditUser = "recruiting";
+
     public override Guid? StampUser(Guid? userId) => StaffActor;
 
     public override string AuditUser(Guid? userId) =>
-        StaffActor is { } staff ? $"staff:{staff}" : userId is null ? "system" : "client";
+        StaffActor is { } staff ? $"staff:{staff}" : ExternalActor ? ExternalAuditUser : userId is null ? "system" : "client";
 
     public DbSet<Staff> Staff => Set<Staff>();
     public DbSet<Client> Clients => Set<Client>();
@@ -40,13 +48,17 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<Consultation> Consultations => Set<Consultation>();
     public DbSet<Topic> Topics => Set<Topic>();
+    public DbSet<Assessment> Assessments => Set<Assessment>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
 
     public const string ClientCodeSequence = "client_code";
+    public const string AssessmentCodeSequence = "assessment_code";
+    public const string AssessmentApplicationIndex = "ux_assessment_application_activity";
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
         modelBuilder.HasSequence<long>(ClientCodeSequence);
+        modelBuilder.HasSequence<long>(AssessmentCodeSequence);
         modelBuilder.Entity<Staff>(b =>
         {
             b.ToTable("staff");
@@ -120,12 +132,38 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.Property(x => x.Title).HasMaxLength(200);
             b.HasIndex(x => x.Code).IsUnique();
         });
+        modelBuilder.Entity<Assessment>(b =>
+        {
+            b.ToTable("assessment");
+            b.Property(x => x.Code).HasDefaultValueSql($"nextval('psych.{AssessmentCodeSequence}')").ValueGeneratedOnAdd();
+            b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_assessment_code");
+            b.Property(x => x.ApplicationHash).HasMaxLength(64);
+            b.Property(x => x.CandidateHash).HasMaxLength(64);
+            b.Property(x => x.IdentityProtected).HasColumnType("text");
+            b.Property(x => x.CandidateNameProtected).HasColumnType("text");
+            b.Property(x => x.SnapshotProtected).HasColumnType("text");
+            b.Property(x => x.CommentProtected).HasColumnType("text");
+            b.Property(x => x.AdaptationNotesProtected).HasColumnType("text");
+            b.Property(x => x.ActivityType).HasMaxLength(16);
+            b.Property(x => x.ConsentSource).HasMaxLength(32);
+            b.Property(x => x.Conclusion).HasMaxLength(32);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            // Щонайбільше одна картка кожного виду на заявку (діагностика й співбесіда): гонку двох створень вирішує БД.
+            b.HasIndex(x => new { x.ApplicationHash, x.ActivityType }).IsUnique().HasFilter("application_hash is not null")
+                .HasDatabaseName(AssessmentApplicationIndex);
+            b.HasIndex(x => x.CandidateHash);
+            b.HasIndex(x => x.HeldOn);
+            b.HasIndex(x => new { x.StaffId, x.Status });
+            b.HasIndex(x => new { x.EnterpriseId, x.HeldOn });
+        });
         modelBuilder.Entity<PsychAccessLogEntry>(b =>
         {
             b.ToTable("access_log");
             b.HasKey(x => x.Id);
             b.Property(x => x.StaffKind).HasMaxLength(16);
-            b.Property(x => x.Action).HasMaxLength(16);
+            // 32: найдовша дія — accept_responsibility (21 символ).
+            b.Property(x => x.Action).HasMaxLength(32);
             b.Property(x => x.EntityType).HasMaxLength(50);
             b.Property(x => x.Reason).HasMaxLength(1000);
             b.Property(x => x.Ip).HasMaxLength(64);

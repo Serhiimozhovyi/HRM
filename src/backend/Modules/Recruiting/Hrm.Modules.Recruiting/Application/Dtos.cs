@@ -100,7 +100,43 @@ public sealed record HiringCardDto(
     ApplicationDto Application, HiringCardCandidateDto Candidate, VacancySummaryDto Vacancy, JsonElement Requirements,
     string? RecruiterName, IReadOnlyList<TransitionDto> Stages, IReadOnlyList<ScorecardDto> Scorecards,
     IReadOnlyList<CommentDto> Comments, IReadOnlyList<DecisionDto> Decisions, DecisionDto? Decision,
-    SecurityConclusionDto? SecurityConclusion, QuestionnaireStatusInfo? Questionnaire);
+    SecurityConclusionDto? SecurityConclusion, QuestionnaireStatusInfo? Questionnaire, PsychConclusionDto? PsychConclusion = null);
+
+/// <summary>
+/// Передана картка психолога в карті найму (ADR-0024): код висновку, вид, дати, редакція, прийняття відповідальності (хто — з Access) і, за тоглом
+/// <c>psych.assessments.adaptation-notes</c>, рекомендації для адаптації. Коментаря психолога немає.
+/// </summary>
+public sealed record PsychConclusionItemDto(
+    Guid AssessmentId, string Conclusion, string ActivityType, DateOnly HeldOn, DateTimeOffset FinalizedAt, int Revision, DateTimeOffset? AmendedAt,
+    Guid? ResponsibilityBy, string? ResponsibilityByName, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent,
+    [property: Hrm.Platform.Domain.Sensitive] string? AdaptationNotes)
+{
+    // ToString не друкує висновок і рекомендації (логи, винятки).
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(nameof(AssessmentId)).Append(" = ").Append(AssessmentId).Append(", ").Append(nameof(Revision)).Append(" = ").Append(Revision);
+        return true;
+    }
+}
+
+/// <summary>
+/// Висновок психолога в карті найму: <c>state</c> — <c>none</c> (переданих карток немає), <c>final</c> (<c>items</c> — усі передані картки заявки, від
+/// пізнішої) чи <c>unavailable</c> (Psychology недоступна або не записався журнал доступу; <c>items</c> порожній).
+/// </summary>
+public sealed record PsychConclusionDto(string State, IReadOnlyList<PsychConclusionItemDto> Items)
+{
+    public static PsychConclusionDto None { get; } = new(PsychConclusionStates.None, []);
+
+    public static async Task<PsychConclusionDto> From(PsychHiringConclusion conclusion, Hrm.Modules.Access.Contracts.IAccessDirectory access, CancellationToken ct)
+    {
+        var ids = conclusion.Items.Where(i => i.ResponsibilityBy is not null).Select(i => i.ResponsibilityBy!.Value).Distinct().ToList();
+        var names = ids.Count == 0 ? [] : (await access.GetUsers(ids, ct)).ToDictionary(u => u.UserId, u => u.Name);
+        return new PsychConclusionDto(conclusion.State, conclusion.Items.Select(i => new PsychConclusionItemDto(
+            i.AssessmentId, i.Conclusion, i.ActivityType, i.HeldOn, i.FinalizedAt, i.Revision, i.AmendedAt, i.ResponsibilityBy,
+            i.ResponsibilityBy is { } by ? names.GetValueOrDefault(by) : null, i.ResponsibilityAt, i.ResponsibilityRevision, i.ResponsibilityCurrent,
+            i.AdaptationNotes)).ToList());
+    }
+}
 
 public sealed record LetterPreviewDto(string Stage, string StageName, bool HasTemplate, bool CandidateHasEmail, string? Subject, string? Body);
 

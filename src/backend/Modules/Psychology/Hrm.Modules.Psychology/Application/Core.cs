@@ -11,7 +11,7 @@ using Npgsql;
 namespace Hrm.Modules.Psychology.Application;
 
 /// <summary>Налаштування Settings (ADR-0006) з типовими значеннями TDD; кожне читається на момент використання.</summary>
-public sealed class PsychSettings(ISettings settings)
+public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log)
 {
     public const string HorizonDays = "psych.booking.horizon-days";
     public const string MinLeadHours = "psych.booking.min-lead-hours";
@@ -24,6 +24,11 @@ public sealed class PsychSettings(ISettings settings)
     public const string RetentionNoticeDays = "psych.retention.notice-days";
     public const string CancelledRetentionDays = "psych.cancelled-booking-retention-days";
     public const string ConsentVersionKey = "psych.consent-version";
+    public const string CandidateConsentVersionKey = "psych.candidate-consent-version";
+    public const string QueueMaxKey = "psych.assessments.queue-max";
+    public const string DraftRetentionDaysKey = "psych.assessments.draft-retention-days";
+    public const int DefaultQueueMax = 200;
+    public const int DraftRetentionDaysFloor = 30;
 
     public async Task<BookingLimits> Booking(CancellationToken ct) => new(
         Math.Max(1, await settings.Get(HorizonDays, 30, ct)),
@@ -33,6 +38,21 @@ public sealed class PsychSettings(ISettings settings)
 
     public async Task<int> DefaultSlotMinutes(CancellationToken ct) => Math.Clamp(await settings.Get(SlotDefaultMinutes, 50, ct), 10, 240);
     public async Task<int> ConsentVersion(CancellationToken ct) => Math.Max(1, await settings.Get(ConsentVersionKey, 1, ct));
+
+    /// <summary>Версія тексту згоди кандидата на психодіагностику (Q-197).</summary>
+    public async Task<int> CandidateConsentVersion(CancellationToken ct) => Math.Max(1, await settings.Get(CandidateConsentVersionKey, 1, ct));
+
+    /// <summary>Межа черги кандидатів: 10…1000; некоректне значення — 200 з попередженням у журналі.</summary>
+    public async Task<int> QueueMax(CancellationToken ct)
+    {
+        var value = await settings.Get(QueueMaxKey, DefaultQueueMax, ct);
+        if (value is >= 10 and <= 1000) return value;
+        log.LogWarning("Settings {Key}: некоректне значення {Value}, використано {Default}", QueueMaxKey, value, DefaultQueueMax);
+        return DefaultQueueMax;
+    }
+
+    /// <summary>Скільки днів зберігається покинута чернетка картки кандидата (нижня межа 30).</summary>
+    public async Task<int> DraftRetentionDays(CancellationToken ct) => Math.Max(DraftRetentionDaysFloor, await settings.Get(DraftRetentionDaysKey, 90, ct));
     // Жорсткі нижні межі (TDD «Зміни після рев'ю»): Settings пише роль hrm_app, тож змінити їх може будь-хто з доступом до
     // settings.setting. Послабити захист (поріг агрегатів, строки) значенням у БД не можна — лише посилити.
     public const int MinGroupFloor = 5;
@@ -169,6 +189,12 @@ public sealed class PsychAccessLogger(PsychDbContext db, PsychCrypto crypto, ICu
 {
     public const string ClientKind = "client";
     public const string SystemKind = "system";
+
+    /// <summary>
+    /// Зовнішній читач висновку кандидата — рекрутер чи керівник (порт Recruiting, PR 2): як і для психолога, пишуться <c>user_id</c> і IP.
+    /// Це не клієнт служби, тож id не хешується (ADR-0024).
+    /// </summary>
+    public const string RecruitingKind = "recruiting";
 
     public void Add(string staffKind, string action, string entityType, IEnumerable<Guid> ids, string? reason = null)
     {
