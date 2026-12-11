@@ -10,8 +10,14 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { applySettingsBatch } from '../fn/settings/apply-settings-batch';
+import { ApplySettingsBatch$Params } from '../fn/settings/apply-settings-batch';
+import { listSettings } from '../fn/settings/list-settings';
+import { ListSettings$Params } from '../fn/settings/list-settings';
 import { listToggles } from '../fn/settings/list-toggles';
 import { ListToggles$Params } from '../fn/settings/list-toggles';
+import { SettingsBatchResult } from '../models/settings-batch-result';
+import { SettingsOverviewDto } from '../models/settings-overview-dto';
 import { setToggle } from '../fn/settings/set-toggle';
 import { SetToggle$Params } from '../fn/settings/set-toggle';
 import { ToggleDto } from '../models/toggle-dto';
@@ -73,6 +79,76 @@ export class SettingsService extends BaseService {
     const resp = this.setToggle$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ToggleDto>): ToggleDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listSettings()` */
+  static readonly ListSettingsPath = '/api/v1/settings/values';
+
+  /**
+   * Тогли й налаштування, що редагуються через API, з поточними значеннями, межами й версіями.
+   *
+   *
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listSettings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listSettings$Response(params?: ListSettings$Params, context?: HttpContext): Observable<StrictHttpResponse<SettingsOverviewDto>> {
+    const obs = listSettings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Тогли й налаштування, що редагуються через API, з поточними значеннями, межами й версіями.
+   *
+   *
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listSettings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listSettings(params?: ListSettings$Params, context?: HttpContext): Observable<SettingsOverviewDto> {
+    const resp = this.listSettings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<SettingsOverviewDto>): SettingsOverviewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `applySettingsBatch()` */
+  static readonly ApplySettingsBatchPath = '/api/v1/settings/batch';
+
+  /**
+   * Атомарно зберегти кілька тоглів і налаштувань: усе або нічого.
+   *
+   * Кожен елемент несе version з GET /settings/values (оптимістичне блокування). Дозволи: тогли й технічні налаштування — settings.toggle.write, налаштування кадрової політики — settings.setting.write (кожен елемент перевіряється окремо: інакше 422 з кодом toggle_not_editable чи setting_not_editable по ключу). Спершу перевіряються всі елементи (ключ, тип, межі, перевірки вмикання тоглів): помилка хоча б одного — 422 settings_batch_invalid з errors[{kind, key, code, message}], нічого не змінено. Потім версії: розбіжність — 409 settings_version_conflict з conflicts[{kind, key, expectedVersion, currentVersion}], нічого не змінено. Інакше всі зміни в одній транзакції, у журналі змін по запису на кожен змінений елемент; незмінені елементи не пишуться. До 100 елементів. Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. Метод POST, а не PUT, бо ADR-0019 дозволяє ключ ідемпотентності лише на POST.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `applySettingsBatch()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applySettingsBatch$Response(params: ApplySettingsBatch$Params, context?: HttpContext): Observable<StrictHttpResponse<SettingsBatchResult>> {
+    const obs = applySettingsBatch(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Атомарно зберегти кілька тоглів і налаштувань: усе або нічого.
+   *
+   * Кожен елемент несе version з GET /settings/values (оптимістичне блокування). Дозволи: тогли й технічні налаштування — settings.toggle.write, налаштування кадрової політики — settings.setting.write (кожен елемент перевіряється окремо: інакше 422 з кодом toggle_not_editable чи setting_not_editable по ключу). Спершу перевіряються всі елементи (ключ, тип, межі, перевірки вмикання тоглів): помилка хоча б одного — 422 settings_batch_invalid з errors[{kind, key, code, message}], нічого не змінено. Потім версії: розбіжність — 409 settings_version_conflict з conflicts[{kind, key, expectedVersion, currentVersion}], нічого не змінено. Інакше всі зміни в одній транзакції, у журналі змін по запису на кожен змінений елемент; незмінені елементи не пишуться. До 100 елементів. Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. Метод POST, а не PUT, бо ADR-0019 дозволяє ключ ідемпотентності лише на POST.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `applySettingsBatch$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  applySettingsBatch(params: ApplySettingsBatch$Params, context?: HttpContext): Observable<SettingsBatchResult> {
+    const resp = this.applySettingsBatch$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<SettingsBatchResult>): SettingsBatchResult => r.body)
     );
   }
 

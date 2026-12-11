@@ -12,6 +12,7 @@ import { ApplyByContactRequest } from '../../models/apply-by-contact-request';
 
 export interface ApplyCandidateByContact$Params {
   id: string;
+  'Idempotency-Key'?: string;
       body: ApplyByContactRequest
 }
 
@@ -19,6 +20,7 @@ export function applyCandidateByContact(http: HttpClient, rootUrl: string, param
   const rb = new RequestBuilder(rootUrl, applyCandidateByContact.PATH, 'post');
   if (params) {
     rb.path('id', params.id, {});
+    rb.header('Idempotency-Key', params['Idempotency-Key'], {});
     rb.body(params.body, 'application/json');
   }
 

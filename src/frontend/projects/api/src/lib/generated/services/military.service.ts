@@ -107,6 +107,8 @@ export class MilitaryService extends BaseService {
   static readonly GetMilitaryRecordPath = '/api/v1/military/records/{id}';
 
   /**
+   * Картка військового обліку. Рядок журналу доступу зберігається до читання й розшифрування реквізитів; якщо журнал недоступний — 503 access_log_unavailable без жодного поля даних (закрита секція з повтором). Відповідь: Cache-Control: no-store.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `getMilitaryRecord()` instead.
    *
@@ -118,6 +120,8 @@ export class MilitaryService extends BaseService {
   }
 
   /**
+   * Картка військового обліку. Рядок журналу доступу зберігається до читання й розшифрування реквізитів; якщо журнал недоступний — 503 access_log_unavailable без жодного поля даних (закрита секція з повтором). Відповідь: Cache-Control: no-store.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `getMilitaryRecord$Response()` instead.
    *

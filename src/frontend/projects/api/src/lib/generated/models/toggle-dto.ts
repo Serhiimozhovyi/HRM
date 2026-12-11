@@ -7,4 +7,5 @@ export interface ToggleDto {
   purpose: string;
   ticket: string;
   title: string;
+  version?: (number | string);
 }

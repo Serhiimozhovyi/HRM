@@ -6,4 +6,5 @@ export interface MoveRequest {
   rejectReason: (string | null);
   sendLetter: (boolean | null);
   stage: string;
+  version?: (number | string | null);
 }
