@@ -758,3 +758,26 @@ DTO: `PsychAssessmentQueueItemDto`, `PsychAssessmentDto`, `PsychAssessmentListIt
     самому кроці.
 
 Помилки PR 1 доповнено: 422 `application_not_in_psych_check`, `held_on_too_old`, `nothing_changed`.
+
+## Відхилення в реалізації PR 2
+
+Реалізовано 2026-12-11 (гілка `feat/hrm-psych-2-hiring-card`, від PR 1). Що зроблено інакше чи докладніше, ніж у розділах вище:
+
+| # | Дизайн | Реалізація й причина |
+|---|---|---|
+| 1 | Порт і DTO в `Recruiting.Contracts` | Додатково константи `PsychConclusionStates` (`none`/`final`/`unavailable`), `PsychConclusionCodes`, `PsychConclusionErrors` (коди 403/409/422/503, спільні для Recruiting і Psychology), `RecruitingStages.Offer` і `StageCodes.Offer`. `PsychConclusionInfo` має перевизначений `PrintMembers` (`ToString` без висновку й рекомендацій), `AdaptationNotes` — `[Sensitive]` |
+| 2 | `Move` отримує режим: окремий чи масовий | Окремого параметра немає: режим — це наявність `bulkOperationId` (масова дія його завжди передає, окремий перехід — ні). Перевірка `CheckPsych` стоїть першим рядком `Move`. У масовому режимі заявка з переданою карткою дає `AppException` з кодом `psych_single_move_required` (HTTP-статус усередині 409, назовні лише `items[].code`) |
+| 3 | «Заявка проходила `psych_check`» | Поточний етап `psych_check` або перехід `ToStage = psych_check` у `recruit.stage_transition`. Порт не викликається й тоді, коли реалізацій немає (`Hrm.Public`). Карта найму для заявки без `psych_check` показує `none` без звернення до порту, навіть якщо модуль недоступний |
+| 4 | `null` — Psychology не розгорнуто | `PsychConclusionSource` перевіряє `ConnectionStrings:HrmPsych`; порожній рядок — `null` (`AcceptResponsibility` — 404). Задано, але `PsychAvailability` бачить проблему (ключі, ізоляція, БД), — `unavailable`. Будь-який збій інфраструктури під час читання (БД, ключі, журнал) теж дає `unavailable`; у лог — лише тип винятку й SqlState |
+| 5 | `AcceptResponsibility`: рядок `accept_responsibility` | Відповідь містить усі передані картки заявки, тому тією самою транзакцією пишеться ще рядок `view_status` з id усіх показаних карток. Повтор з тією самою парою (картка, редакція) пише лише `view_status`, без нового `accept_responsibility` і без зміни полів. Конфлікт `xmin` повторюється один раз: прийняття тієї самої редакції кимось іншим стає повтором (200), нова редакція — 409 `psych_conclusion_changed` з `currentRevision` |
+| 6 | Прийняття: поза областю будь-якого дозволу — 404 | Ендпоінт має два `RequirePermission` (`recruiting.decision.write`, `recruiting.psych-conclusion.read`): без дозволу взагалі — 403, як для всіх ендпоінтів. Заявка поза областю будь-якого з них — 404 `application_not_found` (той самий, що й для чужої заявки); картка відсутня, чернетка, ручна чи іншої заявки — 404 `not_found`. Тіло перевіряє валідатор (`assessmentId` не порожній, `revision > 0`) |
+| 7 | Ознака зовнішнього актора (відхилення PR 1 № 10) | `PsychDbContext.ExternalActor`: порт ставить її на кожен запит, `psych.change_log.user_id = recruiting`, `assessment.updated_by` лишається `null` (тест) |
+| 8 | `getPsychAssessment` показує `adaptationNotesShared` | `PsychAssessmentDto.adaptationNotesShared` = тогл `psych.assessments.adaptation-notes` увімкнено й картка із заявки (ручна картка назовні не виходить) |
+| 9 | `Items` від пізнішої | Порядок `held_on desc, finalized_at desc, id desc` |
+| 10 | Settings: `psych.assessments.adaptation-notes` у міграції `CandidateAssessments` | Міграція PR 1 уже застосована, тому тогл додає окрема міграція Settings `PsychAdaptationNotesToggle` (вимкнено). Гранти — міграція Access `PsychConclusionGrants` |
+| 11 | Юніт-тест матриці перевірки переходу з моками | Замінено інтеграційними тестами (`PsychConclusionTests`, `PsychSlice2EndToEnd`) на реальних БД і журналі: окремий і масовий режими, з дозволом і без, `none`/`unavailable`/`null`, три висновки, прийнято/ні, заявка з `psych_check` і без, інші етапи. Юніт-тести — доменні правила відповідальності за редакцією (`PsychAssessmentResponsibilityTests`). IP у рядках журналу тест не перевіряє: у `TestServer` немає віддаленої адреси |
+| 12 | Архітектурні тести PR 2 | `PsychConclusionPortRules`: реалізація лише в Psychology; споживачі (конструктор чи поле, зокрема `IEnumerable<>`; машини станів і замикання зараховуються типу, де оголошені) — рівно три типи Recruiting; у `PsychConclusionInfo` рядкові поля — лише коди й `[Sensitive] AdaptationNotes`; ендпоінт прийняття — обидва дозволи, тогл і без `WithIdempotency`. `DependencyRules`: IL-граф від `Application.Ai` не досягає членів порту й конструктора `GetHiringCardQuery` (аналіз перевірено на `GetHiringCardHandler` і ендпоінтах); `AiTasks` і його Contracts ↛ Recruiting. `PsychologyRules`: дозволені типи `Recruiting.Contracts` для Psychology доповнено портом; поза Psychology ізольований рівно `recruiting.psych-conclusion.read` |
+
+Помилки PR 2: 403 `psych_conclusion_permission_required`; 404 `application_not_found`, `not_found`; 409 `psych_conclusion_changed`; 422
+`psych_responsibility_required`, `psych_conclusion_not_conditional`, `validation`; 503 `psych_status_unavailable`; у масовій дії —
+`items[].code` `psych_single_move_required`, `psych_status_unavailable`.
