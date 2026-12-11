@@ -27,12 +27,20 @@ import { ApplyResumeParse$Params } from '../fn/recruiting/apply-resume-parse';
 import { approveRequisition } from '../fn/recruiting/approve-requisition';
 import { ApproveRequisition$Params } from '../fn/recruiting/approve-requisition';
 import { BoardDto } from '../models/board-dto';
+import { BulkResultDto } from '../models/bulk-result-dto';
+import { CandidateBulkOperationDto } from '../models/candidate-bulk-operation-dto';
 import { CandidateDto } from '../models/candidate-dto';
 import { CandidateFileDto } from '../models/candidate-file-dto';
 import { CandidateMatchDto } from '../models/candidate-match-dto';
+import { CandidateSearchResult } from '../models/candidate-search-result';
+import { CandidateViewDto } from '../models/candidate-view-dto';
 import { CommentDto } from '../models/comment-dto';
+import { copyCandidateView } from '../fn/recruiting/copy-candidate-view';
+import { CopyCandidateView$Params } from '../fn/recruiting/copy-candidate-view';
 import { createCandidate } from '../fn/recruiting/create-candidate';
 import { CreateCandidate$Params } from '../fn/recruiting/create-candidate';
+import { createCandidateView } from '../fn/recruiting/create-candidate-view';
+import { CreateCandidateView$Params } from '../fn/recruiting/create-candidate-view';
 import { createRequisition } from '../fn/recruiting/create-requisition';
 import { CreateRequisition$Params } from '../fn/recruiting/create-requisition';
 import { decideApplication } from '../fn/recruiting/decide-application';
@@ -40,10 +48,14 @@ import { DecideApplication$Params } from '../fn/recruiting/decide-application';
 import { decideShortlist } from '../fn/recruiting/decide-shortlist';
 import { DecideShortlist$Params } from '../fn/recruiting/decide-shortlist';
 import { DecisionDto } from '../models/decision-dto';
+import { deleteCandidateView } from '../fn/recruiting/delete-candidate-view';
+import { DeleteCandidateView$Params } from '../fn/recruiting/delete-candidate-view';
 import { getApplication } from '../fn/recruiting/get-application';
 import { GetApplication$Params } from '../fn/recruiting/get-application';
 import { getCandidate } from '../fn/recruiting/get-candidate';
 import { GetCandidate$Params } from '../fn/recruiting/get-candidate';
+import { getCandidateBulkOperation } from '../fn/recruiting/get-candidate-bulk-operation';
+import { GetCandidateBulkOperation$Params } from '../fn/recruiting/get-candidate-bulk-operation';
 import { getCandidateProfile } from '../fn/recruiting/get-candidate-profile';
 import { GetCandidateProfile$Params } from '../fn/recruiting/get-candidate-profile';
 import { getInterviewQuestions } from '../fn/recruiting/get-interview-questions';
@@ -65,6 +77,8 @@ import { InterviewQuestionsDto } from '../models/interview-questions-dto';
 import { LetterPreviewDto } from '../models/letter-preview-dto';
 import { listCandidates } from '../fn/recruiting/list-candidates';
 import { ListCandidates$Params } from '../fn/recruiting/list-candidates';
+import { listCandidateViews } from '../fn/recruiting/list-candidate-views';
+import { ListCandidateViews$Params } from '../fn/recruiting/list-candidate-views';
 import { listRequisitions } from '../fn/recruiting/list-requisitions';
 import { ListRequisitions$Params } from '../fn/recruiting/list-requisitions';
 import { listSecurityChecks } from '../fn/recruiting/list-security-checks';
@@ -99,7 +113,11 @@ import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
 import { ResumeParseDto } from '../models/resume-parse-dto';
+import { runCandidateBulkAction } from '../fn/recruiting/run-candidate-bulk-action';
+import { RunCandidateBulkAction$Params } from '../fn/recruiting/run-candidate-bulk-action';
 import { ScorecardDto } from '../models/scorecard-dto';
+import { searchCandidates } from '../fn/recruiting/search-candidates';
+import { SearchCandidates$Params } from '../fn/recruiting/search-candidates';
 import { SecurityCheckDto } from '../models/security-check-dto';
 import { setApplicationShortlist } from '../fn/recruiting/set-application-shortlist';
 import { SetApplicationShortlist$Params } from '../fn/recruiting/set-application-shortlist';
@@ -115,6 +133,8 @@ import { startShortlist } from '../fn/recruiting/start-shortlist';
 import { StartShortlist$Params } from '../fn/recruiting/start-shortlist';
 import { submitRequisition } from '../fn/recruiting/submit-requisition';
 import { SubmitRequisition$Params } from '../fn/recruiting/submit-requisition';
+import { updateCandidateView } from '../fn/recruiting/update-candidate-view';
+import { UpdateCandidateView$Params } from '../fn/recruiting/update-candidate-view';
 import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
 import { UploadCandidateFile$Params } from '../fn/recruiting/upload-candidate-file';
 import { VacancyDetailDto } from '../models/vacancy-detail-dto';
@@ -377,6 +397,8 @@ export class RecruitingService extends BaseService {
    * To access only the response body, use `listCandidates()` instead.
    *
    * This method doesn't expect any request body.
+   *
+   * @deprecated
    */
   listCandidates$Response(params?: ListCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<PageOfCandidateListItemDto>> {
     const obs = listCandidates(this.http, this.rootUrl, params, context);
@@ -388,6 +410,8 @@ export class RecruitingService extends BaseService {
    * To access the full response (for headers, for example), `listCandidates$Response()` instead.
    *
    * This method doesn't expect any request body.
+   *
+   * @deprecated
    */
   listCandidates(params?: ListCandidates$Params, context?: HttpContext): Observable<PageOfCandidateListItemDto> {
     const resp = this.listCandidates$Response(params, context);
@@ -400,6 +424,8 @@ export class RecruitingService extends BaseService {
   static readonly CreateCandidatePath = '/api/v1/recruiting/candidates';
 
   /**
+   * Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. 409 candidate_exists (з existingCandidateId, existingCandidateNumber і reasons) — видимий кандидат уже є; 409 candidate_possible_duplicate — збіг лише з недоступною карткою, без даних. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `createCandidate()` instead.
    *
@@ -411,6 +437,8 @@ export class RecruitingService extends BaseService {
   }
 
   /**
+   * Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і нічого не створює. 409 candidate_exists (з existingCandidateId, existingCandidateNumber і reasons) — видимий кандидат уже є; 409 candidate_possible_duplicate — збіг лише з недоступною карткою, без даних. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `createCandidate$Response()` instead.
    *
@@ -420,6 +448,258 @@ export class RecruitingService extends BaseService {
     const resp = this.createCandidate$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `searchCandidates()` */
+  static readonly SearchCandidatesPath = '/api/v1/recruiting/candidates/search';
+
+  /**
+   * Пошук кандидатів: фільтри, рядок пошуку, сортування, keyset-сторінки, кількість і лічильники фасетів.
+   *
+   * Рядок пошуку q (ПІБ, email, частина телефону від 5 цифр, номер кандидата чи найму, UUID) ходить лише в тілі. include: total, facets. Лічильник варіанта фасета рахується з усіма фільтрами, крім фільтра цього самого поля; одиниця — кандидат, тож сума лічильників по етапах може бути більшою за total. total і facets мають бюджет часу (1 с і 2 с): якщо не вклались, поле null, а totalTimedOut чи facetsTimedOut — true; рядки сторінки повертаються завжди. sort.dir необов'язковий: createdAt і number — desc, fullName і nextDueAt — asc. Коди помилок: search_too_short, cursor_invalid, validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `searchCandidates()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  searchCandidates$Response(params: SearchCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateSearchResult>> {
+    const obs = searchCandidates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пошук кандидатів: фільтри, рядок пошуку, сортування, keyset-сторінки, кількість і лічильники фасетів.
+   *
+   * Рядок пошуку q (ПІБ, email, частина телефону від 5 цифр, номер кандидата чи найму, UUID) ходить лише в тілі. include: total, facets. Лічильник варіанта фасета рахується з усіма фільтрами, крім фільтра цього самого поля; одиниця — кандидат, тож сума лічильників по етапах може бути більшою за total. total і facets мають бюджет часу (1 с і 2 с): якщо не вклались, поле null, а totalTimedOut чи facetsTimedOut — true; рядки сторінки повертаються завжди. sort.dir необов'язковий: createdAt і number — desc, fullName і nextDueAt — asc. Коди помилок: search_too_short, cursor_invalid, validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `searchCandidates$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  searchCandidates(params: SearchCandidates$Params, context?: HttpContext): Observable<CandidateSearchResult> {
+    const resp = this.searchCandidates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateSearchResult>): CandidateSearchResult => r.body)
+    );
+  }
+
+  /** Path part for operation `listCandidateViews()` */
+  static readonly ListCandidateViewsPath = '/api/v1/recruiting/candidate-views';
+
+  /**
+   * Системні й особисті види списку кандидатів. counts=true додає кількість записів кожного виду на зараз (бюджет 300 мс на вид і 2 с на всі; якщо не вклався, count: null і countTimedOut: true, а після вичерпання загального бюджету решта видів отримує countTimedOut без підрахунку).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listCandidateViews()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCandidateViews$Response(params?: ListCandidateViews$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<CandidateViewDto>>> {
+    const obs = listCandidateViews(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Системні й особисті види списку кандидатів. counts=true додає кількість записів кожного виду на зараз (бюджет 300 мс на вид і 2 с на всі; якщо не вклався, count: null і countTimedOut: true, а після вичерпання загального бюджету решта видів отримує countTimedOut без підрахунку).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listCandidateViews$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCandidateViews(params?: ListCandidateViews$Params, context?: HttpContext): Observable<Array<CandidateViewDto>> {
+    const resp = this.listCandidateViews$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<CandidateViewDto>>): Array<CandidateViewDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `createCandidateView()` */
+  static readonly CreateCandidateViewPath = '/api/v1/recruiting/candidate-views';
+
+  /**
+   * Особистий вид (фільтр, сортування, колонки; рядок пошуку у вид не зберігається). Назва унікальна без урахування регістру. Коди помилок: views_limit, view_name_exists, validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createCandidateView()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createCandidateView$Response(params: CreateCandidateView$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateViewDto>> {
+    const obs = createCandidateView(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Особистий вид (фільтр, сортування, колонки; рядок пошуку у вид не зберігається). Назва унікальна без урахування регістру. Коди помилок: views_limit, view_name_exists, validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createCandidateView$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createCandidateView(params: CreateCandidateView$Params, context?: HttpContext): Observable<CandidateViewDto> {
+    const resp = this.createCandidateView$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateViewDto>): CandidateViewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateCandidateView()` */
+  static readonly UpdateCandidateViewPath = '/api/v1/recruiting/candidate-views/{id}';
+
+  /**
+   * Зміна особистого виду. Застаріла version — 409 concurrency; системний вид — 409 view_read_only; чужий — 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateCandidateView()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateCandidateView$Response(params: UpdateCandidateView$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateViewDto>> {
+    const obs = updateCandidateView(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Зміна особистого виду. Застаріла version — 409 concurrency; системний вид — 409 view_read_only; чужий — 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateCandidateView$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateCandidateView(params: UpdateCandidateView$Params, context?: HttpContext): Observable<CandidateViewDto> {
+    const resp = this.updateCandidateView$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateViewDto>): CandidateViewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `deleteCandidateView()` */
+  static readonly DeleteCandidateViewPath = '/api/v1/recruiting/candidate-views/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `deleteCandidateView()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deleteCandidateView$Response(params: DeleteCandidateView$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = deleteCandidateView(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `deleteCandidateView$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deleteCandidateView(params: DeleteCandidateView$Params, context?: HttpContext): Observable<void> {
+    const resp = this.deleteCandidateView$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `copyCandidateView()` */
+  static readonly CopyCandidateViewPath = '/api/v1/recruiting/candidate-views/{id}/copy';
+
+  /**
+   * Особиста копія виду (зокрема системного).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `copyCandidateView()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  copyCandidateView$Response(params: CopyCandidateView$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateViewDto>> {
+    const obs = copyCandidateView(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Особиста копія виду (зокрема системного).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `copyCandidateView$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  copyCandidateView(params: CopyCandidateView$Params, context?: HttpContext): Observable<CandidateViewDto> {
+    const resp = this.copyCandidateView$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateViewDto>): CandidateViewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `runCandidateBulkAction()` */
+  static readonly RunCandidateBulkActionPath = '/api/v1/recruiting/candidates/bulk';
+
+  /**
+   * Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.
+   *
+   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `runCandidateBulkAction()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  runCandidateBulkAction$Response(params: RunCandidateBulkAction$Params, context?: HttpContext): Observable<StrictHttpResponse<BulkResultDto>> {
+    const obs = runCandidateBulkAction(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.
+   *
+   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `runCandidateBulkAction$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  runCandidateBulkAction(params: RunCandidateBulkAction$Params, context?: HttpContext): Observable<BulkResultDto> {
+    const resp = this.runCandidateBulkAction$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<BulkResultDto>): BulkResultDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getCandidateBulkOperation()` */
+  static readonly GetCandidateBulkOperationPath = '/api/v1/recruiting/bulk-operations/{id}';
+
+  /**
+   * Підсумок масової операції (без рядків результату). Бачить автор і той, хто має audit.read.all; чужа й неіснуюча — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getCandidateBulkOperation()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCandidateBulkOperation$Response(params: GetCandidateBulkOperation$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateBulkOperationDto>> {
+    const obs = getCandidateBulkOperation(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Підсумок масової операції (без рядків результату). Бачить автор і той, хто має audit.read.all; чужа й неіснуюча — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getCandidateBulkOperation$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCandidateBulkOperation(params: GetCandidateBulkOperation$Params, context?: HttpContext): Observable<CandidateBulkOperationDto> {
+    const resp = this.getCandidateBulkOperation$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateBulkOperationDto>): CandidateBulkOperationDto => r.body)
     );
   }
 
@@ -589,6 +869,8 @@ export class RecruitingService extends BaseService {
   static readonly ApplyCandidatePath = '/api/v1/recruiting/vacancies/{id}/applications';
 
   /**
+   * Додає кандидата на вакансію. Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і не створює другого найму. 409 application_exists — кандидат уже на цій вакансії; 409 vacancy_closed — вакансію закрито. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `applyCandidate()` instead.
    *
@@ -600,6 +882,8 @@ export class RecruitingService extends BaseService {
   }
 
   /**
+   * Додає кандидата на вакансію. Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком Idempotency-Replayed: true і не створює другого найму. 409 application_exists — кандидат уже на цій вакансії; 409 vacancy_closed — вакансію закрито. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `applyCandidate$Response()` instead.
    *
@@ -616,6 +900,8 @@ export class RecruitingService extends BaseService {
   static readonly ApplyCandidateByContactPath = '/api/v1/recruiting/vacancies/{id}/applications/by-contact';
 
   /**
+   * «Продовжити за контактом»: додає наявного кандидата на вакансію (обов'язкова, у шляху) за точним email чи телефоном, навіть якщо його картка недоступна користувачу. Idempotency-Key — як у applyCandidate. 404 candidate_not_found — кандидата з такими контактами немає; 409 application_exists — уже на цій вакансії.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `applyCandidateByContact()` instead.
    *
@@ -627,6 +913,8 @@ export class RecruitingService extends BaseService {
   }
 
   /**
+   * «Продовжити за контактом»: додає наявного кандидата на вакансію (обов'язкова, у шляху) за точним email чи телефоном, навіть якщо його картка недоступна користувачу. Idempotency-Key — як у applyCandidate. 404 candidate_not_found — кандидата з такими контактами немає; 409 application_exists — уже на цій вакансії.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `applyCandidateByContact$Response()` instead.
    *
@@ -724,6 +1012,8 @@ export class RecruitingService extends BaseService {
   static readonly MoveApplicationPath = '/api/v1/recruiting/applications/{id}/move';
 
   /**
+   * Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `moveApplication()` instead.
    *
@@ -735,6 +1025,8 @@ export class RecruitingService extends BaseService {
   }
 
   /**
+   * Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `moveApplication$Response()` instead.
    *

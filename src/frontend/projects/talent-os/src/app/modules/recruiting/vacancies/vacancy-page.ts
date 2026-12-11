@@ -1,7 +1,12 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpContext } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { BoardCardDto, BoardDto, PublicationDto, PublicationTextDto, RecruitingService, StageDto, VacancyDetailDto } from 'api';
+import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
+
+import { BoardCardDto, BoardDto, PublicationDto, PublicationTextDto, RecruitingService, ShortlistDto, ShortlistRankDto, StageDto, VacancyDetailDto } from 'api';
 import { UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
@@ -12,7 +17,11 @@ import { ApplyDialog } from './apply-dialog';
 import { AI_TYPES, AiAvailability } from '../../../core/ai/ai-availability.service';
 import { InterviewQuestions } from '../ai/interview-questions';
 import { ShortlistPanel } from '../ai/shortlist-panel';
-import { Board, MoveRequest, ShortlistRequest } from './board';
+import { Board, MoveRequest, ShortlistRequest, visibleCards } from './board';
+import { ApplicationPeek } from '../applications/application-peek';
+import { SCORE_THRESHOLDS } from '../ai-score';
+
+const silent = () => new HttpContext().set(SILENT_ERRORS, true);
 
 type Tab = 'board' | 'shortlist' | 'questions' | 'publications';
 
@@ -22,7 +31,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
   selector: 'app-vacancy-page',
   imports: [
     ReactiveFormsModule, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiIcon, UiStatusBadge,
-    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions,
+    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions, ApplicationPeek,
   ],
   template: `
     @if (detail(); as d) {
@@ -40,15 +49,15 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
       </ui-page-header>
 
       <div class="tabs" role="tablist">
-        <button role="tab" type="button" [attr.aria-selected]="tab() === 'board'" (click)="tab.set('board')">
+        <button role="tab" type="button" [attr.aria-selected]="tab() === 'board'" (click)="setTab('board')">
           {{ 'vacancies.tabs.board' | transloco }}
         </button>
         @if (showShortlist()) {
-          <button role="tab" type="button" [attr.aria-selected]="tab() === 'shortlist'" (click)="tab.set('shortlist')" data-test="tab-shortlist">
+          <button role="tab" type="button" [attr.aria-selected]="tab() === 'shortlist'" (click)="setTab('shortlist')" data-test="tab-shortlist">
             {{ 'vacancies.tabs.shortlist' | transloco }}
           </button>
         }
-        <button role="tab" type="button" [attr.aria-selected]="tab() === 'questions'" (click)="tab.set('questions')" data-test="tab-questions">
+        <button role="tab" type="button" [attr.aria-selected]="tab() === 'questions'" (click)="setTab('questions')" data-test="tab-questions">
           {{ 'vacancies.tabs.questions' | transloco }}
         </button>
         <button role="tab" type="button" [attr.aria-selected]="tab() === 'publications'" (click)="openPublications()" data-test="tab-publications">
@@ -57,14 +66,36 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
       </div>
 
       @if (tab() === 'board') {
-        <label class="only"><input type="checkbox" [checked]="onlyShortlist()" (change)="onlyShortlist.set(!onlyShortlist())" data-test="only-shortlist" />
-          {{ 'board.onlyShortlist' | transloco }}</label>
+        <div class="toolbar" data-test="board-toolbar">
+          <label class="only"><input type="checkbox" [checked]="onlyShortlist()" (change)="onlyShortlist.set(!onlyShortlist())" data-test="only-shortlist" />
+            {{ 'board.onlyShortlist' | transloco }}</label>
+          <label class="only">{{ 'board.minScore' | transloco }}
+            <select [value]="minScore() ?? ''" (change)="setMinScore($any($event.target).value)" data-test="min-score">
+              <option value="">{{ 'board.anyScore' | transloco }}</option>
+              @for (t of thresholds; track t) { <option [value]="t">{{ 'board.scoreFrom' | transloco: { n: t } }}</option> }
+            </select>
+          </label>
+          <label class="only"><input type="checkbox" [checked]="sortByScore()" (change)="sortByScore.set(!sortByScore())" data-test="sort-score" />
+            {{ 'board.sortByScore' | transloco }}</label>
+          <span class="ai-note ui-mute" data-test="ai-note">
+            @if (rankMap().size) {
+              {{ 'board.aiRanked' | transloco: { n: rankMap().size } }}@if (shortlist()?.task?.finishedAt; as at) { · {{ at | kyivDate: true }} }
+            } @else if (showShortlist()) {
+              {{ 'board.noRanking' | transloco }}
+              <button uiButton size="sm" variant="ghost" type="button" (click)="setTab('shortlist')" data-test="go-shortlist">
+                <ui-icon name="sparkles" [size]="14" /> {{ 'board.runRanking' | transloco }}
+              </button>
+            }
+          </span>
+          <span class="ui-mute hint">{{ 'board.peekHint' | transloco }}</span>
+        </div>
         @if (board(); as b) {
           <app-board [columns]="b.columns" [stages]="stages()" [canMove]="canMove" [canShortlist]="canShortlist" [onlyShortlist]="onlyShortlist()"
-                     (move)="startMove($event)" (shortlist)="toggleShortlist($event)" />
+                     [ranks]="rankMap()" [minScore]="minScore()" [sortByScore]="sortByScore()" [activeId]="peekId()"
+                     (move)="startMove($event)" (shortlist)="toggleShortlist($event)" (open)="openPeek($event.applicationId)" />
         }
       } @else if (tab() === 'shortlist') {
-        <app-shortlist-panel [vacancyId]="id()" [stages]="stages()" (changed)="loadBoard()" />
+        <app-shortlist-panel [vacancyId]="id()" [stages]="stages()" (changed)="loadBoard(); loadRanking()" />
       } @else if (tab() === 'questions') {
         <app-interview-questions [vacancyId]="id()" />
       } @else {
@@ -109,6 +140,12 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
         </section>
       }
 
+      @if (peekId(); as pid) {
+        <app-application-peek [applicationId]="pid" [rank]="rankMap().get(pid) ?? null" [stages]="stages()"
+                              [fallbackName]="peekCard()?.candidateName ?? null" [position]="peekPosition()"
+                              [canPrev]="peekIndex() > 0" [canNext]="peekIndex() >= 0 && peekIndex() < order().length - 1"
+                              (closed)="closePeek()" (prev)="stepPeek(-1)" (next)="stepPeek(1)" (changed)="loadBoard(); loadDetail()" />
+      }
       @if (applying()) {
         <app-apply-dialog [vacancyId]="id()" (closed)="applying.set(false)" (applied)="onApplied()" />
       }
@@ -123,7 +160,11 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
     .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ui-line); margin-bottom: 14px; }
     .tabs button { border: 0; background: none; padding: 8px 12px; cursor: pointer; font: 500 13px var(--ui-sans); color: var(--ui-mute); border-bottom: 2px solid transparent; }
     .tabs button[aria-selected='true'] { color: var(--ui-ink); border-bottom-color: var(--ui-acc); }
-    .only { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; margin-bottom: 10px; }
+    .toolbar { display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    .only { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+    .only select { font: 13px var(--ui-sans); padding: 3px 6px; border: 1px solid var(--ui-line-2); border-radius: 6px; background: var(--ui-bg); }
+    .ai-note { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+    .hint { margin-left: auto; font-size: 12px; }
     .pubs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
     h2 { font-size: 14px; font-weight: 600; }
@@ -156,6 +197,33 @@ export class VacancyPage implements OnInit {
   protected readonly canMove = this.auth.hasPermission(PERMISSIONS.applicationMove);
   protected readonly canShortlist = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
   protected readonly onlyShortlist = signal(false);
+  protected readonly minScore = signal<number | null>(null);
+  protected readonly sortByScore = signal(false);
+  protected readonly thresholds = SCORE_THRESHOLDS;
+  protected readonly shortlist = signal<ShortlistDto | null>(null);
+  /** Рейтинг AI з останнього завершеного short list вакансії, за applicationId. */
+  protected readonly rankMap = computed(() => {
+    const s = this.shortlist();
+    const m = new Map<string, ShortlistRankDto>();
+    if (s?.task.status === 'completed') for (const r of s.ranking) m.set(r.applicationId, r);
+    return m as ReadonlyMap<string, ShortlistRankDto>;
+  });
+
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly query = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
+  /** Відкрита швидка картка: `?peek=<applicationId>` (посилання можна передати колезі, «Назад» закриває). */
+  protected readonly peekId = computed(() => this.query().get('peek'));
+  /** Порядок карток для J/K: колонки зліва направо, у колонці — як на дошці (з фільтрами й сортуванням). */
+  protected readonly order = computed(() => (this.board()?.columns ?? []).flatMap((col) =>
+    visibleCards(col.cards, this.rankMap(), { onlyShortlist: this.onlyShortlist(), minScore: this.minScore(), sortByScore: this.sortByScore() })));
+  protected readonly peekIndex = computed(() => this.order().findIndex((c) => c.applicationId === this.peekId()));
+  protected readonly peekCard = computed<BoardCardDto | null>(() => this.order()[this.peekIndex()] ?? null);
+  protected readonly peekPosition = computed(() => {
+    const i = this.peekIndex();
+    return i < 0 ? null : this.i18n.translate('peek.position', { i: i + 1, n: this.order().length });
+  });
   /** Вкладка «AI short list»: тип увімкнено (або лише замок не відкрито — тоді всередині підказка). */
   protected readonly showShortlist = computed(() => this.ai.status(AI_TYPES.shortlist, 'vacancy') !== 'disabled');
 
@@ -176,11 +244,47 @@ export class VacancyPage implements OnInit {
     this.api.listStages().subscribe((s) => this.stages.set([...s].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))));
     this.loadDetail();
     this.loadBoard();
+    this.loadRanking();
+    const t = this.route.snapshot.queryParamMap.get('tab');
+    if (t === 'shortlist' || t === 'questions') this.tab.set(t);
+    else if (t === 'publications') this.openPublications();
+  }
+
+  protected setTab(t: Tab): void {
+    this.tab.set(t);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: t === 'board' ? null : t, peek: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  /** Рейтинг потрібен лише для балів; без AI чи без рейтингу (404) дошка працює як раніше. */
+  protected loadRanking(): void {
+    this.api.getShortlist({ id: this.id() }, silent()).subscribe({ next: (s) => this.shortlist.set(s), error: () => this.shortlist.set(null) });
+  }
+
+  protected setMinScore(v: string): void { this.minScore.set(v === '' ? null : Number(v)); }
+
+  protected openPeek(applicationId: string): void {
+    // Перше відкриття додає запис в історію («Назад» закриває панель), гортання J/K — замінює його.
+    const replace = !!this.peekId();
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: applicationId }, queryParamsHandling: 'merge', replaceUrl: replace });
+  }
+
+  protected stepPeek(delta: number): void {
+    const next = this.order()[this.peekIndex() + delta];
+    if (next) this.openPeek(next.applicationId);
+  }
+
+  protected closePeek(): void {
+    const id = this.peekId();
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: null }, queryParamsHandling: 'merge', replaceUrl: true }).then(() => {
+      // фокус повертається на картку, з якої відкрили (або на ту, до якої догорнули)
+      // після того, як пастка фокуса панелі поверне фокус на картку, з якої відкривали
+      setTimeout(() => (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-app="${id}"]`)?.focus());
+    });
   }
 
   protected currentStageOf(card: BoardCardDto): string { return this.stageByCard().get(card.applicationId) ?? ''; }
 
-  private loadDetail(): void { this.api.getVacancy({ id: this.id() }).subscribe((d) => this.detail.set(d)); }
+  protected loadDetail(): void { this.api.getVacancy({ id: this.id() }).subscribe((d) => this.detail.set(d)); }
   protected loadBoard(): void { this.api.getVacancyBoard({ id: this.id() }).subscribe((b) => this.board.set(b)); }
 
   protected toggleShortlist(r: ShortlistRequest): void {
@@ -204,7 +308,7 @@ export class VacancyPage implements OnInit {
   }
 
   protected openPublications(): void {
-    this.tab.set('publications');
+    this.setTab('publications');
     if (!this.text()) this.api.getPublicationText({ id: this.id() }).subscribe((t) => this.text.set(t));
   }
 

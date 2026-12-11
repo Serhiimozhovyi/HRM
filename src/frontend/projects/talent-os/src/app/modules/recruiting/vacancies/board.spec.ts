@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { BoardColumnDto, StageDto } from 'api';
+import { BoardCardDto, BoardColumnDto, ShortlistRankDto, StageDto } from 'api';
 import { provideTestI18n } from '../../../../testing/test-providers';
-import { Board, nextStage } from './board';
+import { Board, cardScore, nextStage, visibleCards } from './board';
 
 const stage = (code: string, sortOrder: number, extra: Partial<StageDto> = {}): StageDto =>
   ({ code, name: `Етап ${code}`, sortOrder, slaDays: 2, hasLetter: true, isTerminal: false, notifyManager: false, ...extra });
@@ -88,11 +88,59 @@ describe('Board', () => {
     await f.whenStable();
     const el: HTMLElement = f.nativeElement;
     expect(el.querySelectorAll('[data-test="card"]').length).toBe(2);
-    expect(el.querySelector('[data-test="shortlisted"] ui-ai-badge')!.textContent).toContain('87');
+    expect(el.querySelector('[data-test="shortlisted"] ui-ai-badge')).not.toBeNull();
+    expect(el.querySelector('[data-test="card-score"]')!.textContent).toContain('87');
     (el.querySelectorAll('[data-test="shortlist-toggle"]')[1] as HTMLButtonElement).click();
     expect(requests).toEqual([{ card: cols[0].cards[1], shortlisted: true }]);
     f.componentRef.setInput('onlyShortlist', true);
     await f.whenStable();
     expect(el.querySelectorAll('[data-test="card"]').length).toBe(1);
+  });
+
+  it('бал AI з рейтингу: позначка з тоном, фільтр «від 70» і сортування', async () => {
+    const f = render();
+    const ranks = new Map<string, ShortlistRankDto>([['a2', rank('a2', 82)], ['a1', rank('a1', 40)]]);
+    f.componentRef.setInput('ranks', ranks);
+    f.componentRef.setInput('sortByScore', true);
+    await f.whenStable();
+    const el: HTMLElement = f.nativeElement;
+    const names = () => [...el.querySelectorAll('[data-test="card-open"]')].map((a) => a.textContent?.trim());
+    expect(names()).toEqual(['Марко Гуменюк', 'Олександр Щербина']);
+    expect(el.querySelector('[data-test="card-score"]')!.className).toContain('t-ok');
+    f.componentRef.setInput('minScore', 70);
+    await f.whenStable();
+    expect(names()).toEqual(['Марко Гуменюк']);
+  });
+
+  it('клік по імені відкриває швидку картку, Ctrl-клік лишає посилання', async () => {
+    const f = render();
+    await f.whenStable();
+    const opened: string[] = [];
+    f.componentInstance.open.subscribe((c) => opened.push(c.applicationId));
+    const link = (f.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('[data-test="card-open"]')!;
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(true);
+    const ctrl = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+    link.dispatchEvent(ctrl);
+    expect(opened).toEqual(['a1']);
+  });
+});
+
+const rank = (applicationId: string, score: number): ShortlistRankDto =>
+  ({ applicationId, candidateId: applicationId, candidateName: '', decision: null, explanation: '', fit: score >= 70 ? 'strong' : 'weak', gaps: [], score, shortlisted: false, stage: 'received', strengths: [] });
+
+describe('visibleCards / cardScore', () => {
+  const c = (id: string, aiScore: number | null = null, shortlisted = false): BoardCardDto =>
+    ({ applicationId: id, candidateId: id, candidateName: id, isOverdue: false, status: 'active', slaDueAt: null, stageEnteredAt: '2026-12-01T00:00:00Z', aiScore, shortlisted });
+
+  it('бал береться з рейтингу, інакше з найму; без балу — у кінці сортування', () => {
+    const ranks = new Map([['x', rank('x', 55)]]);
+    expect(cardScore(c('x', 90), ranks)).toBe(55);
+    expect(cardScore(c('y', 90), ranks)).toBe(90);
+    expect(cardScore(c('z'), ranks)).toBeNull();
+    const out = visibleCards([c('z'), c('y', 90), c('x')], ranks, { sortByScore: true }).map((v) => v.applicationId);
+    expect(out).toEqual(['y', 'x', 'z']);
+    expect(visibleCards([c('z'), c('y', 90, true)], ranks, { onlyShortlist: true, minScore: 50 }).map((v) => v.applicationId)).toEqual(['y']);
   });
 });

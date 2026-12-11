@@ -14,7 +14,9 @@ export interface CandidateDto {
   fullName: string;
   id: string;
   mergedIntoId: (string | null);
+  number: (number | string);
   phones: Array<string>;
+  reserveSince?: (string | null);
   sourceCode: string;
   sourceName: string;
 }

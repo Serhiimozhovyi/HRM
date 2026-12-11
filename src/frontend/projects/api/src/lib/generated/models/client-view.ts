@@ -3,10 +3,11 @@
 
 export interface ClientView {
   category: string;
+  code?: (number | string);
   department: (string | null);
   enterprise: (string | null);
   enterpriseId: (string | null);
-  fullName: string;
+  fullName: (string | null);
   id: string;
   position: (string | null);
   source: string;

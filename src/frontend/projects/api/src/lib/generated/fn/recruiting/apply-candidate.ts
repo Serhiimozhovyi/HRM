@@ -12,6 +12,7 @@ import { ApplyRequest } from '../../models/apply-request';
 
 export interface ApplyCandidate$Params {
   id: string;
+  'Idempotency-Key'?: string;
       body: ApplyRequest
 }
 
@@ -19,6 +20,7 @@ export function applyCandidate(http: HttpClient, rootUrl: string, params: ApplyC
   const rb = new RequestBuilder(rootUrl, applyCandidate.PATH, 'post');
   if (params) {
     rb.path('id', params.id, {});
+    rb.header('Idempotency-Key', params['Idempotency-Key'], {});
     rb.body(params.body, 'application/json');
   }
 

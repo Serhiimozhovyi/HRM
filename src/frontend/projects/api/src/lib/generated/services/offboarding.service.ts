@@ -33,6 +33,7 @@ import { ExitInterviewsDto } from '../models/exit-interviews-dto';
 import { ExitInterviewStatusDto } from '../models/exit-interview-status-dto';
 import { ExitPersonHitDto } from '../models/exit-person-hit-dto';
 import { ExitReferenceDto } from '../models/exit-reference-dto';
+import { ExitReminderResultDto } from '../models/exit-reminder-result-dto';
 import { FormDto } from '../models/form-dto';
 import { getExitAnalytics } from '../fn/offboarding/get-exit-analytics';
 import { GetExitAnalytics$Params } from '../fn/offboarding/get-exit-analytics';
@@ -55,6 +56,8 @@ import { listExitEmployments } from '../fn/offboarding/list-exit-employments';
 import { ListExitEmployments$Params } from '../fn/offboarding/list-exit-employments';
 import { MyExitDto } from '../models/my-exit-dto';
 import { PageOfExitListItemDto } from '../models/page-of-exit-list-item-dto';
+import { remindExitAssignees } from '../fn/offboarding/remind-exit-assignees';
+import { RemindExitAssignees$Params } from '../fn/offboarding/remind-exit-assignees';
 import { searchExitPeople } from '../fn/offboarding/search-exit-people';
 import { SearchExitPeople$Params } from '../fn/offboarding/search-exit-people';
 import { setExitReason } from '../fn/offboarding/set-exit-reason';
@@ -367,6 +370,41 @@ export class OffboardingService extends BaseService {
     const resp = this.cancelExitCase$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ExitCardDto>): ExitCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `remindExitAssignees()` */
+  static readonly RemindExitAssigneesPath = '/api/v1/offboarding/cases/{id}/remind';
+
+  /**
+   * Нагадати виконавцям відкритих пунктів обхідного листа (усім або вибраним taskIds).
+   *
+   * Дозвіл offboarding.case.manage в області підрозділу справи; чужа чи неіснуюча справа — 404. Нагадування йде тим самим конвеєром сповіщень (застосунок і email), у тексті немає причин, рекомендацій і відповідей. Працівник, що звільняється, отримує лише нагадування за власними пунктами. Не частіше ніж раз на offboarding.remind-cooldown-hours (4 за замовчуванням) на справу: 429 remind_rate_limited із Retry-After і nextAllowedAt. 409 remind_nothing_to_send — немає відкритих пунктів із виконавцем (ліміт не витрачається); 409 case_closed; 422 remind_task_unknown — серед taskIds є пункт не цієї справи. Заголовок Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. У відповіді — кількості по виконавцях. Подія додається в історію справи (assignees_reminded).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `remindExitAssignees()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  remindExitAssignees$Response(params: RemindExitAssignees$Params, context?: HttpContext): Observable<StrictHttpResponse<ExitReminderResultDto>> {
+    const obs = remindExitAssignees(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Нагадати виконавцям відкритих пунктів обхідного листа (усім або вибраним taskIds).
+   *
+   * Дозвіл offboarding.case.manage в області підрозділу справи; чужа чи неіснуюча справа — 404. Нагадування йде тим самим конвеєром сповіщень (застосунок і email), у тексті немає причин, рекомендацій і відповідей. Працівник, що звільняється, отримує лише нагадування за власними пунктами. Не частіше ніж раз на offboarding.remind-cooldown-hours (4 за замовчуванням) на справу: 429 remind_rate_limited із Retry-After і nextAllowedAt. 409 remind_nothing_to_send — немає відкритих пунктів із виконавцем (ліміт не витрачається); 409 case_closed; 422 remind_task_unknown — серед taskIds є пункт не цієї справи. Заголовок Idempotency-Key необов'язковий: повтор повертає ту саму відповідь. У відповіді — кількості по виконавцях. Подія додається в історію справи (assignees_reminded).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `remindExitAssignees$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  remindExitAssignees(params: RemindExitAssignees$Params, context?: HttpContext): Observable<ExitReminderResultDto> {
+    const resp = this.remindExitAssignees$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ExitReminderResultDto>): ExitReminderResultDto => r.body)
     );
   }
 

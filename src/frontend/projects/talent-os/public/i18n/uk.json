@@ -79,6 +79,37 @@
     "managerText": "Укомплектованість, вакансії, новачки та ваші дії, що потребують рішення.",
     "managerOpen": "Відкрити кабінет"
   },
+  "recruiterHome": {
+    "title": "Робочий день рекрутера",
+    "scope": "Чиї кандидати",
+    "mine": "Мої",
+    "all": "Усі",
+    "toVacancies": "Вакансії",
+    "queue": {
+      "overdue": "Прострочено SLA",
+      "received": "Нові відгуки",
+      "shortlist": "Short list",
+      "active": "Усі активні"
+    },
+    "queueHint": {
+      "overdue": "почніть з них",
+      "received": "розібрати й відсіяти",
+      "shortlist": "провести далі",
+      "active": "у воронці зараз"
+    },
+    "emptyTitle": "Тут порожньо",
+    "emptyText": {
+      "overdue": "Прострочених кандидатів немає.",
+      "received": "Нових відгуків немає.",
+      "shortlist": "У short list поки нікого.",
+      "active": "Активних кандидатів немає."
+    },
+    "allInRegistry": "Усі в реєстрі кандидатів",
+    "funnel": "Воронка за етапами",
+    "vacancies": "Вакансії з кандидатами",
+    "aiFor": "AI short list вакансії",
+    "noData": "Даних поки немає."
+  },
   "notifications": {
     "title": "Сповіщення",
     "open": "Відкрити сповіщення",
@@ -239,7 +270,16 @@
     "shortlistRemove": "Прибрати зі short list",
     "shortlistSaved": "Позначку short list змінено.",
     "onlyShortlist": "Лише short list",
-    "aiScoreTitle": "Бал AI: {{ score }} з 100 (пропозиція, рішення за рекрутером)"
+    "aiScoreTitle": "Бал AI: {{ score }} з 100 (пропозиція, рішення за рекрутером)",
+    "byAi": "від AI",
+    "minScore": "Бал AI",
+    "anyScore": "будь-який",
+    "scoreFrom": "від {{ n }}",
+    "sortByScore": "Спершу вищий бал AI",
+    "aiRanked": "AI оцінив {{ n }} кандидатів",
+    "noRanking": "AI ще не оцінював кандидатів цієї вакансії.",
+    "runRanking": "Оцінити з AI",
+    "peekHint": "Клік по імені — швидка картка; J/K — гортати; Esc — закрити"
   },
   "move": {
     "title": "Перемістити: {{name}}",
@@ -352,6 +392,26 @@
     "search": "Знайти дублікат",
     "confirm": "Об'єднати",
     "done": "Кандидатів об'єднано"
+  },
+  "peek": {
+    "loading": "Завантаження…",
+    "openFull": "Повна картка",
+    "prev": "Попередній кандидат",
+    "next": "Наступний кандидат",
+    "position": "{{ i }} з {{ n }}",
+    "error": "Не вдалося завантажити картку найму.",
+    "retry": "Повторити",
+    "close": "Закрити",
+    "daysOnStage": "{{ days }} д на етапі",
+    "aiTitle": "Висновок AI",
+    "noAi": "AI ще не оцінював цього кандидата. Запустіть AI short list на вакансії, щоб отримати бал і висновок.",
+    "noAiClosed": "Оцінки AI немає.",
+    "runAi": "Перейти до AI short list",
+    "contacts": "Контакти",
+    "city": "Місто",
+    "allEvents": "Усі події ({{ n }}) у повній картці",
+    "scorecards": "Оцінок інтерв'ю: {{ n }}. Деталі — у повній картці.",
+    "nextTo": "Далі: {{ stage }}"
   },
   "hiring": {
     "title": "Карта найму",
@@ -1426,6 +1486,7 @@
     "card": {
       "client": "Працівник",
       "source1c": "1С",
+      "nameHidden": "Клієнт № {{code}}",
       "department": "Підрозділ",
       "psychologist": "Психолог",
       "details": "Консультація",

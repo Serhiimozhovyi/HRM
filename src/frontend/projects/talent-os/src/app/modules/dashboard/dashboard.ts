@@ -6,13 +6,15 @@ import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 import { ManagerInbox, ManagerScope } from '../manager/manager-common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
+import { RecruiterHome } from './recruiter-home';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe],
+  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="'dashboard.subtitle' | transloco" />
+    @if (showRecruiter()) { <app-recruiter-home /> }
     @if (showCabinet()) {
       <section class="my-plan" data-test="home-manager">
         <div>
@@ -36,7 +38,7 @@ import { OnboardingFeatures } from '../onboarding/onboarding-features';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet()) {
+    } @else if (!showCabinet() && !showRecruiter()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -56,5 +58,7 @@ export class Dashboard {
   /** Картка переходу в «Кабінет керівника»: за дозволом `manager.cabinet.read` і ввімкненим тоглом `manager-cabinet`. */
   protected readonly showCabinet = computed(() => this.auth.hasPermission(PERMISSIONS.managerCabinetRead) && !this.manager.off());
   /** «Мій план» на головній новачка й наставника: за дозволом і тоглом `onboarding.newcomer-cabinet`. */
+  /** Робочий день рекрутера: черги SLA / нові відгуки / short list, воронка й вакансії — за дозволом читати кандидатів. */
+  protected readonly showRecruiter = computed(() => this.auth.hasPermission(PERMISSIONS.candidateRead) && this.auth.hasPermission(PERMISSIONS.vacancyRead));
   protected readonly showMyPlan = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingMyPlan) && this.features.cabinetOn());
 }

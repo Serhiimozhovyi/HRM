@@ -25,7 +25,7 @@ const AUTOSAVE_MS = 3000;
     @if (unavailable()) {
       <app-psych-unavailable />
     } @else if (c(); as c) {
-      <ui-page-header [title]="c.client.fullName" [subtitle]="(c.heldOn | kyivDate) + ' · ' + ('psych.format.' + c.format | transloco)" [crumbs]="'psych.consultations.title' | transloco">
+      <ui-page-header [title]="c.client.fullName ?? ('psych.card.nameHidden' | transloco: { code: c.client.code })" [subtitle]="(c.heldOn | kyivDate) + ' · ' + ('psych.format.' + c.format | transloco)" [crumbs]="'psych.consultations.title' | transloco">
         <ui-status-badge [tone]="tone(c.status)" data-test="card-status">{{ 'psych.consultationStatus.' + c.status | transloco }}</ui-status-badge>
         <a uiButton [routerLink]="['/psych/clients', c.client.id]" data-test="to-client">{{ 'psych.card.history' | transloco }}</a>
         @if (c.isMine && c.status === 'draft') {
@@ -38,7 +38,7 @@ const AUTOSAVE_MS = 3000;
           <section class="card" data-test="client-data">
             <h2>{{ 'psych.card.client' | transloco }} @if (c.client.source === '1c') { <span class="chip" data-test="source-1c">{{ 'psych.card.source1c' | transloco }}</span> }</h2>
             <dl>
-              <dt>{{ 'psych.new.fullName' | transloco }}</dt><dd>{{ c.client.fullName }}</dd>
+              <dt>{{ 'psych.new.fullName' | transloco }}</dt><dd>{{ c.client.fullName ?? ('psych.card.nameHidden' | transloco: { code: c.client.code }) }}</dd>
               <dt>{{ 'psych.new.enterprise' | transloco }}</dt><dd>{{ c.client.enterprise || '—' }}</dd>
               <dt>{{ 'psych.card.department' | transloco }}</dt><dd>{{ c.client.department || '—' }}</dd>
               <dt>{{ 'psych.new.position' | transloco }}</dt><dd>{{ c.client.position || '—' }}</dd>
