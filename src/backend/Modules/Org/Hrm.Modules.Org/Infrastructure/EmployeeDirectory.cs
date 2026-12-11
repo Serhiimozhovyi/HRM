@@ -26,6 +26,44 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
         return hits;
     }
 
+    public async Task<IReadOnlyList<ScopedEmployeeHit>> SearchInDepartments(string query, IReadOnlyCollection<Guid>? departmentIds, DateOnly today, int limit,
+        CancellationToken ct = default)
+    {
+        query = query.Trim();
+        if (query.Length < 3) return [];
+        var departments = departmentIds?.Distinct().ToList();
+        if (departments is { Count: 0 }) return [];
+        var pattern = $"%{query.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+        // Основне чинне призначення — скалярними підзапитами (той самий порядок, що й GetPlacements): фільтр області й ліміт у тому самому SQL.
+        var rows = db.People.AsNoTracking()
+            .Where(p => EF.Functions.ILike(p.LastName + " " + p.FirstName + " " + (p.MiddleName ?? ""), pattern))
+            .Select(p => new
+            {
+                p.Id, p.LastName, p.FirstName, p.MiddleName,
+                DepartmentId = (from e in db.Employments
+                                join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+                                where e.PersonId == p.Id && e.StartDate <= today && (e.EndDate == null || e.EndDate >= today)
+                                orderby e.StartDate descending, e.Id
+                                select (Guid?)s.DepartmentId).FirstOrDefault(),
+                PositionId = (from e in db.Employments
+                              join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+                              where e.PersonId == p.Id && e.StartDate <= today && (e.EndDate == null || e.EndDate >= today)
+                              orderby e.StartDate descending, e.Id
+                              select (Guid?)s.PositionId).FirstOrDefault()
+            });
+        if (departments is not null) rows = rows.Where(x => x.DepartmentId != null && departments.Contains(x.DepartmentId.Value));
+        var page = await rows.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.Id).Take(Math.Clamp(limit, 1, 50)).ToListAsync(ct);
+        if (page.Count == 0) return [];
+        var deptIds = page.Where(x => x.DepartmentId != null).Select(x => x.DepartmentId!.Value).Distinct().ToList();
+        var posIds = page.Where(x => x.PositionId != null).Select(x => x.PositionId!.Value).Distinct().ToList();
+        var deptNames = deptIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        var posNames = posIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await db.Positions.AsNoTracking().Where(x => posIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        return page.Select(x => new ScopedEmployeeHit(x.Id, string.Join(' ', new[] { x.LastName, x.FirstName, x.MiddleName }.Where(n => !string.IsNullOrWhiteSpace(n))),
+            x.DepartmentId, x.DepartmentId is { } d ? deptNames.GetValueOrDefault(d) : null, x.PositionId is { } pos ? posNames.GetValueOrDefault(pos) : null)).ToList();
+    }
+
     public async Task<EmployeeCard?> GetCard(Guid personId, CancellationToken ct = default)
     {
         var p = await db.People.AsNoTracking().Where(x => x.Id == personId)

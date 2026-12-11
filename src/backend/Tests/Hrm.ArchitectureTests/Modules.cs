@@ -22,6 +22,7 @@ using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Settings;
 using Hrm.Modules.Settings.Contracts;
+using Hrm.Modules.Veterans;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Web;
 
@@ -47,6 +48,7 @@ internal static class Modules
         new("ManagerCabinet", typeof(ManagerCabinetModule).Assembly, typeof(Hrm.Modules.ManagerCabinet.Contracts.AssemblyMarker).Assembly),
         new("Processes", typeof(ProcessesModule).Assembly, typeof(Hrm.Modules.Processes.Contracts.AssemblyMarker).Assembly),
         new("Development", typeof(DevelopmentModule).Assembly, typeof(Hrm.Modules.Development.Contracts.AssemblyMarker).Assembly),
+        new("Veterans", typeof(VeteransModule).Assembly, typeof(Hrm.Modules.Veterans.Contracts.AssemblyMarker).Assembly),
         new("HrAdmin", typeof(HrAdminModule).Assembly, typeof(Hrm.Modules.HrAdmin.Contracts.AssemblyMarker).Assembly)
     ];
 

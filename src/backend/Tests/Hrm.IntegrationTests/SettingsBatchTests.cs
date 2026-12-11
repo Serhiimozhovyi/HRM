@@ -27,6 +27,8 @@ public class SettingsBatchTests(HrmFixture fx) : IAsyncLifetime
         _toggleWas = await fx.Sql<bool>($"select enabled as \"Value\" from settings.feature_toggle where key = '{Toggle}'");
         _minGroupWas = await fx.Sql<string?>($"select value as \"Value\" from settings.setting where key = '{MinGroup}'");
         _cooldownWas = await fx.Sql<string?>($"select value as \"Value\" from settings.setting where key = '{Cooldown}'");
+        // Міграція засіває рядок зі значенням за замовчуванням; тести починають без нього незалежно від порядку.
+        await fx.Exec($"delete from settings.setting where key = '{ViewsMax}'");
     }
 
     public async ValueTask DisposeAsync()

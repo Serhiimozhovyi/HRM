@@ -103,6 +103,28 @@ public static class DevelopmentTemplateCodes
 }
 
 /// <summary>
+/// Шаблони ветеранського напряму (<c>veterans.*</c>): лише код картки (<c>В-017</c>), номер запиту, дати й посилання. Назв запитів, тем, категорій і ПІБ у повідомленнях
+/// немає (SDR-0001, ADR-0020, п. 3): лист — канал витоку статусу.
+/// </summary>
+public static class VeteranTemplateCodes
+{
+    public const string Prefix = "veterans.";
+    public const string NextActionDue = "veterans.next-action-due";
+    public const string NextActionOverdue = "veterans.next-action-overdue";
+    public const string MeetingSoon = "veterans.meeting-soon";
+    public const string CaseHandedOver = "veterans.case-handed-over";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["caseCode", "requestNumber", "dueOn", "meetingOn", "count", "link"];
+
+    /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон ветеранського напряму отримав змінну поза білим списком.</summary>
+    public static void EnsureModel(string templateCode, IEnumerable<string> keys)
+    {
+        if (templateCode.StartsWith(Prefix, StringComparison.Ordinal) && keys.Any(k => !AllowedModelKeys.Contains(k)))
+            throw new ArgumentException($"Шаблон {templateCode} приймає лише змінні {string.Join(", ", AllowedModelKeys)}.", nameof(keys));
+    }
+}
+
+/// <summary>
 /// Сповіщення користувачів за кодом шаблону (в застосунку й email): «сигнал без змісту» для модулів, які не можуть передавати
 /// зміст (Psychology). Модель — прості рядки; для шаблонів <c>care.*</c> дозволені лише <see cref="CareTemplateCodes.AllowedModelKeys"/>
 /// (інакше <see cref="ArgumentException"/>). Дедуплікація за (користувач, <c>dedupeKey</c>): повторний виклик нічого не додає, тож

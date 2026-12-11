@@ -278,6 +278,38 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "10101010-1010-4010-8010-101010101010",
+      "username": "veterancoord",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Координатор ветеранів",
+      "lastName": "Тестовий",
+      "email": "veterancoord@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "veterancoord-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "20202020-2020-4020-8020-202020202020",
+      "username": "veteranlead",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Відповідальний за ветеранів",
+      "lastName": "Тестовий",
+      "email": "veteranlead@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "veteranlead-dev",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

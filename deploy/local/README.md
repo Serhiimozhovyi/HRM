@@ -55,6 +55,8 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `hrbp` | `hrbp-dev` | hrbp, піддерево «Полтавський кластер» (кабінет керівника: перемикач підрозділів, погодження заявок) |
 | `military` | `military-dev` | military_clerk, область `all` («Військовий облік Тестовий»: реєстр, імпорт, задачі військово-облікового столу; `hr_admin` цих даних не бачить) |
 | `militarylead` | `militarylead-dev` | military_lead, піддерево «Комерційний департамент» («Відповідальний ВО Тестовий»: перегляд, задачі й ескалація за 7 днів) |
+| `veterancoord` | `veterancoord-dev` | veteran_coordinator, область «піддерево зразка» («Координатор ветеранів Тестовий»: картки й запити ветеранського напряму у своїй області; вигадані картки В-001…В-005) |
+| `veteranlead` | `veteranlead-dev` | veteran_lead, область `all` («Відповідальний за ветеранів Тестовий»: усі картки, передача координатора) |
 | `learning` | `learning-dev` | learning_admin, область `all` («Навчання Тестовий»: каталог курсів, призначення, проходження, запити HR на навчання, імпорт і запис у LMS) |
 | `newcomer` | `newcomer-dev` | employee, область `own`; підтверджений email `newcomer@talent-os.local` прив'язує до сідової справи |
 
@@ -63,13 +65,13 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 ### Нові користувачі в realm-файлі
 
 Keycloak імпортує `keycloak/hrm-local-realm.json` лише при першому старті контейнера (`--import-realm` пропускає наявний realm).
-Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, `military`, `militarylead`, `learning`, вони в Keycloak відсутні. Варіанти:
+Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, `military`, `militarylead`, `learning`, `veterancoord`, `veteranlead`, вони в Keycloak відсутні. Варіанти:
 
 ```bash
 # 1) перестворити лише контейнер Keycloak (дані realm живуть у контейнері — імпорт відбудеться заново; сесії скинуться)
 docker compose -f deploy/local/docker-compose.yml up -d --force-recreate --wait keycloak
 # 2) або без перезапуску: partial import користувачів із файлу (OVERWRITE, id ті самі)
-python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp,military,militarylead,learning
+python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp,military,militarylead,learning,veterancoord,veteranlead
 # 3) або повністю з нуля (видаляє й БД стенду, далі ./build.sh up)
 docker compose -f deploy/local/docker-compose.yml down -v
 ```

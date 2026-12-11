@@ -18,6 +18,15 @@ public static class AccessActions
 
     /// <summary>Імпорт файлу з персональними даними (напр. знімок військового обліку): хто завантажив і що застосовано.</summary>
     public const string Import = "import";
+
+    /// <summary>Перегляд списку записів із персональними даними (по рядку на кожен показаний запис; фільтр і кількість — у <c>details</c>).</summary>
+    public const string List = "list";
+
+    /// <summary>Відкриття імені й контактів особи за кодом запису (ветеранський супровід: у списках лише коди).</summary>
+    public const string ViewPerson = "view_person";
+
+    /// <summary>Перегляд історії справи.</summary>
+    public const string ViewHistory = "view_history";
 }
 
 /// <summary>

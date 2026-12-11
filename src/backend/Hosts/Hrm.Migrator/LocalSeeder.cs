@@ -21,6 +21,10 @@ using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Psychology.Domain;
 using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Modules.Settings.Domain;
+using VetStages = Hrm.Modules.Veterans.Domain.VeteranStages;
+using VetCaseEvent = Hrm.Modules.Veterans.Domain.CaseEvent;
+using Hrm.Modules.Veterans.Domain;
+using Hrm.Modules.Veterans.Infrastructure;
 using Hrm.Modules.Settings.Infrastructure;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
@@ -59,7 +63,10 @@ internal static class LocalSeeder
         new(MilitaryClerkSubject, "Військовий облік Тестовий", [("military_clerk", ScopeKind.All)]),
         new(MilitaryLeadSubject, "Відповідальний ВО Тестовий", [("military_lead", ScopeKind.Subtree)]),
         // Розвиток персоналу (ADR-0018): вигаданий адміністратор навчання з областю «все».
-        new(LearningAdminSubject, "Навчання Тестовий", [("learning_admin", ScopeKind.All)])
+        new(LearningAdminSubject, "Навчання Тестовий", [("learning_admin", ScopeKind.All)]),
+        // Ветеранський напрям (SDR-0001): вигадані координатор (піддерево зразка) і відповідальний (область «все»); hr_admin, hrbp і керівники карток не бачать.
+        new(VeteranCoordinatorSubject, "Координатор ветеранів Тестовий", [("veteran_coordinator", ScopeKind.Subtree)]),
+        new(VeteranLeadSubject, "Відповідальний за ветеранів Тестовий", [("veteran_lead", ScopeKind.All)])
     ];
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
@@ -71,6 +78,8 @@ internal static class LocalSeeder
     private const string MilitaryClerkSubject = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     private const string MilitaryLeadSubject = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     private const string LearningAdminSubject = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    private const string VeteranCoordinatorSubject = "10101010-1010-4010-8010-101010101010";
+    private const string VeteranLeadSubject = "20202020-2020-4020-8020-202020202020";
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -95,6 +104,7 @@ internal static class LocalSeeder
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
         if (sales is { } requestRoot) await SeedHrRequests(sp, requestRoot, ct);
         if (sales is { } learningRoot) await SeedLearning(sp, learningRoot, ct);
+        if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
         await SeedControl(sp, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
     }
@@ -202,6 +212,54 @@ internal static class LocalSeeder
     /// (вигадане)» призначається людям зразка з дедлайнами +3, +10 і −2 дні (видно всі кроки нагадувань), і створюється один погоджений запит
     /// «навчання» (передано адміністратору навчання). Ідемпотентно: сід лише на порожньому каталозі й без запитів «навчання».
     /// </summary>
+    /// <summary>
+    /// Ветеранський напрям: п'ять вигаданих карток В-001…В-005 для осіб зразка оргструктури, запити й наступні дії (шифр як у застосунку). Один раз:
+    /// якщо картки вже є, нічого не додається. Жодних реальних даних; тексти вигадані й нейтральні.
+    /// </summary>
+    private static async Task SeedVeterans(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<VeteransDbContext>();
+        if (await db.Cases.AnyAsync(ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+        if (await Id(VeteranCoordinatorSubject) is not { } coordinator || await Id(VeteranLeadSubject) is not { } lead) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        var employments = (await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(subtree, null, null, 50, ct))
+            .GroupBy(e => e.PersonId).Select(g => g.First()).Take(5).ToList();
+        var protector = sp.GetRequiredService<IFieldProtector>();
+        var time = sp.GetRequiredService<TimeProvider>();
+        var now = time.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+        string Seal(string? text, string context) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text, context);
+        (string Category, string Stage, string Topic, string Title, string? Action, int? DueDays, string Contact, int? MeetingDays, bool Lead)[] plan =
+        [
+            (VeteranCategories.Veteran, VetStages.Active, "workplace", "Вигадане: облаштування робочого місця", "Вигадане: погодити з АГС зміну місця", 1, VeteranContactChannels.InPerson, 5, false),
+            (VeteranCategories.Demobilized, VetStages.Intake, "schedule", "Вигадане: гнучкий графік на перший місяць", "Вигадане: обговорити графік з керівником", 0, VeteranContactChannels.Phone, null, false),
+            (VeteranCategories.Serving, VetStages.Active, "documents", "Вигадане: підготовка довідок", "Вигадане: зібрати перелік документів", -2, VeteranContactChannels.Email, 2, true),
+            (VeteranCategories.Veteran, VetStages.Adaptation, "education", "Вигадане: курс підвищення кваліфікації", null, null, VeteranContactChannels.Telegram, null, false),
+            (VeteranCategories.Veteran, VetStages.Intake, "other", "Вигадане: первинна розмова", "Вигадане: призначити першу зустріч", 3, VeteranContactChannels.InApp, 7, false)
+        ];
+        for (var i = 0; i < employments.Count && i < plan.Length; i++)
+        {
+            var p = plan[i];
+            var owner = p.Lead ? lead : coordinator;
+            var caseId = Guid.CreateVersion7();
+            var card = VeteranCase.Create(caseId, employments[i].PersonId, employments[i].DepartmentId, p.Category, p.Stage, owner, today.AddDays(-14), today.AddDays(-14),
+                p.Contact, p.MeetingDays is { } m ? today.AddDays(m) : null, false, "", VeteranCaseSources.Manual);
+            db.Cases.Add(card);
+            await db.SaveChangesAsync(ct);
+            var requestId = Guid.CreateVersion7();
+            var request = SupportRequest.Create(requestId, caseId, p.Topic, Seal(p.Title, $"veterans.support_request:{requestId}:title"), today.AddDays(-10), null);
+            if (p.Action is not null && p.DueDays is { } d)
+                request.SetNextAction(Seal(p.Action, $"veterans.support_request:{requestId}:next_action_text"), owner, "", today.AddDays(d));
+            db.Requests.Add(request);
+            var eventId = Guid.CreateVersion7();
+            db.Events.Add(VetCaseEvent.Create(eventId, caseId, null, now.AddDays(-14), owner, Hrm.Modules.Veterans.Domain.CaseEventKinds.Opened,
+                protector.Protect("{\"changes\":null,\"note\":null}", $"veterans.case_event:{eventId}:data")));
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
     private static async Task SeedLearning(IServiceProvider sp, Guid department, CancellationToken ct)
     {
         var db = sp.GetRequiredService<DevelopmentDbContext>();
