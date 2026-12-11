@@ -11,6 +11,8 @@ public sealed class VeteransDbContext(DbContextOptions<VeteransDbContext> option
     public DbSet<SupportRequest> Requests => Set<SupportRequest>();
     public DbSet<CaseEvent> Events => Set<CaseEvent>();
     public DbSet<ReminderStep> ReminderSteps => Set<ReminderStep>();
+    public DbSet<MilitarySuggestion> Suggestions => Set<MilitarySuggestion>();
+    public DbSet<FeedState> FeedStates => Set<FeedState>();
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -68,6 +70,28 @@ public sealed class VeteransDbContext(DbContextOptions<VeteransDbContext> option
             b.Property(x => x.SubjectKey).HasMaxLength(64);
             b.Property(x => x.Kind).HasMaxLength(16);
             b.HasIndex(x => new { x.SubjectKey, x.Kind, x.DueOn }).IsUnique();
+        });
+        // PR 2 (ADR-0020): підказки з військового обліку й курсор стрічки HR Admin.
+        modelBuilder.Entity<MilitarySuggestion>(b =>
+        {
+            b.ToTable("military_suggestion");
+            b.Property(x => x.Kind).HasMaxLength(24);
+            b.Property(x => x.Change).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.DismissReason).HasMaxLength(16);
+            // Повторний запуск джоби (чи паралельний) не дублює підказку однієї зміни.
+            b.HasIndex(x => x.FeedChangeId).IsUnique();
+            b.HasIndex(x => new { x.Status, x.DepartmentId });
+            b.HasIndex(x => new { x.PersonId, x.Status });
+            b.HasIndex(x => x.HandledAt).HasFilter("status <> 'open'");
+            b.HasOne<VeteranCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<FeedState>(b =>
+        {
+            b.ToTable("feed_state");
+            b.Property(x => x.Key).HasMaxLength(32);
+            b.Property(x => x.Cursor).HasMaxLength(500);
+            b.HasIndex(x => x.Key).IsUnique();
         });
     }
 }

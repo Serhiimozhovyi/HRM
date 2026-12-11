@@ -10771,6 +10771,296 @@
         }
       }
     },
+    "/api/v1/veterans/suggestions": {
+      "get": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Підказки з військового обліку в області (veterans.suggestion.handle): вид (offer_support, serving, update_category), зміна (mobilized, demobilized), дата й підрозділ — без ПІБ, ТЦК, бронювання й реквізитів. status: open (за замовчуванням), accepted, dismissed; від нових до старих, сторінки по 25. Рядок журналу доступу (veteran_suggestion, list) зберігається до відповіді: збій журналу — 503 access_log_unavailable без даних. 422 validation — невідомий статус.",
+        "operationId": "listVeteranSuggestions",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranSuggestionListResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/suggestions/{id}/person/read": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Ім'я, підрозділ, посада й робочий email особи підказки окремою дією (veterans.case.reveal і veterans.suggestion.handle; область — їх перетин). Чужа й неіснуюча — однаковий 404 veteran_suggestion_not_found. Рядок журналу доступу (view_person) зберігається до читання імені: збій журналу — 503 access_log_unavailable без імені.",
+        "operationId": "readVeteranSuggestionPerson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranSuggestionPersonDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/suggestions/{id}/accept": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Повторний POST із тим самим Idempotency-Key повертає ту саму відповідь 200 із заголовком Idempotency-Replayed: true і нічого не змінює. offer_support і serving: тіло як у createVeteranCase, картка створюється лише з датою згоди (без неї 400 validation), source = military_suggestion, категорія за замовчуванням — demobilized чи serving. update_category: version картки обов'язкова (400), змінюється лише категорія. Коди: veteran_suggestion_not_found (404), veteran_suggestion_handled (409), veteran_person_not_found (404), veteran_case_not_found (404), veteran_case_exists (409), veteran_case_closed (409), veteran_case_version_conflict (409), veteran_coordinator_invalid (422), validation (400, 422), access_log_unavailable (503).",
+        "operationId": "acceptVeteranSuggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranSuggestionAcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranSuggestionAcceptResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veterans/suggestions/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "Veterans"
+        ],
+        "description": "Відхилення підказки з причиною (not_needed, declined, duplicate, other). Коди: veteran_suggestion_not_found (404), veteran_suggestion_handled (409), validation (422), access_log_unavailable (503).",
+        "operationId": "dismissVeteranSuggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VeteranSuggestionDismissRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeteranSuggestionDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/manager/scope": {
       "get": {
         "tags": [
@@ -29096,6 +29386,247 @@
             ]
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VeteranSuggestionAcceptRequest": {
+        "required": [
+          "consentGivenOn",
+          "category",
+          "preferredContact",
+          "coordinatorUserId",
+          "nextMeetingOn",
+          "subscribePosts",
+          "deliveryEmail",
+          "stage",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "consentGivenOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preferredContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "coordinatorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "nextMeetingOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "subscribePosts": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "deliveryEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VeteranSuggestionAcceptResult": {
+        "required": [
+          "suggestion",
+          "case"
+        ],
+        "type": "object",
+        "properties": {
+          "suggestion": {
+            "$ref": "#/components/schemas/VeteranSuggestionDto"
+          },
+          "case": {
+            "$ref": "#/components/schemas/VeteranCaseDto"
+          }
+        }
+      },
+      "VeteranSuggestionDismissRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VeteranSuggestionDto": {
+        "required": [
+          "id",
+          "kind",
+          "change",
+          "changedOn",
+          "departmentName",
+          "caseId",
+          "caseCode",
+          "status",
+          "createdAt",
+          "dismissReason",
+          "handledAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string"
+          },
+          "changedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "caseCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dismissReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "handledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "VeteranSuggestionListResult": {
+        "required": [
+          "items",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VeteranSuggestionDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "VeteranSuggestionPersonDto": {
+        "required": [
+          "fullName",
+          "departmentName",
+          "positionName",
+          "workEmail"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workEmail": {
             "type": [
               "null",
               "string"

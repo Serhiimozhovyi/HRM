@@ -102,6 +102,160 @@ namespace Hrm.Modules.Veterans.Migrations
                     b.ToTable("case_event", "veterans");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Veterans.Domain.FeedState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Cursor")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cursor");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_feed_state");
+
+                    b.HasIndex("Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_feed_state_key");
+
+                    b.ToTable("feed_state", "veterans");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Veterans.Domain.MilitarySuggestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Change")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("change");
+
+                    b.Property<DateOnly>("ChangedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("changed_on");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("DismissReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("dismiss_reason");
+
+                    b.Property<Guid>("FeedChangeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("feed_change_id");
+
+                    b.Property<DateTimeOffset?>("HandledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("handled_at");
+
+                    b.Property<Guid?>("HandledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handled_by");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_military_suggestion");
+
+                    b.HasIndex("CaseId")
+                        .HasDatabaseName("ix_military_suggestion_case_id");
+
+                    b.HasIndex("FeedChangeId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_military_suggestion_feed_change_id");
+
+                    b.HasIndex("HandledAt")
+                        .HasDatabaseName("ix_military_suggestion_handled_at")
+                        .HasFilter("status <> 'open'");
+
+                    b.HasIndex("PersonId", "Status")
+                        .HasDatabaseName("ix_military_suggestion_person_id_status");
+
+                    b.HasIndex("Status", "DepartmentId")
+                        .HasDatabaseName("ix_military_suggestion_status_department_id");
+
+                    b.ToTable("military_suggestion", "veterans");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Veterans.Domain.ReminderStep", b =>
                 {
                     b.Property<Guid>("Id")
@@ -581,6 +735,15 @@ namespace Hrm.Modules.Veterans.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_case_event_veteran_case_case_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Veterans.Domain.MilitarySuggestion", b =>
+                {
+                    b.HasOne("Hrm.Modules.Veterans.Domain.VeteranCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_military_suggestion_veteran_case_case_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Veterans.Domain.SupportRequest", b =>

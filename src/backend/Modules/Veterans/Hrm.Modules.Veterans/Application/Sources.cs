@@ -22,6 +22,9 @@ public static class VeteranActionKinds
 
     /// <summary>Керівнику супроводу (<c>veterans.case.assign</c> в підрозділі картки): координатор картки не має прав у її підрозділі — передайте картку.</summary>
     public const string CoordinatorOutOfScope = "veterans.coordinator-out-of-scope";
+
+    /// <summary>Відкрита підказка з військового обліку: тим, хто має <c>veterans.suggestion.handle</c> в області підказки (PR 2).</summary>
+    public const string Suggestion = "veterans.suggestion";
 }
 
 /// <summary>
@@ -98,6 +101,18 @@ internal sealed class VeteransActionSource(
                 parts.Add((rows.Select(r => new PendingAction($"{VeteranActionKinds.CoordinatorOutOfScope}:{r.Id}", Module, VeteranActionKinds.CoordinatorOutOfScope,
                     $"Координатор поза областю картки: {VeteranCaseCode.Format(r.Code)}, передайте супровід", "Передача супроводу", null, null, false, $"/veterans/cases/{r.Id}")),
                     lostTotal, 0));
+            }
+        }
+        // Відкриті підказки з військового обліку (ADR-0020): заголовок без виду, ПІБ і підрозділу.
+        if (user.Has(VeteransPermissionCodes.SuggestionHandle) && await gate.IsMilitaryLinkOn(ct))
+        {
+            var suggestions = VeteranSuggestionService.InScope(db.Suggestions.AsNoTracking(), await access.Suggestions(ct)).Where(x => x.Status == SuggestionStatuses.Open);
+            var suggestionTotal = await suggestions.CountAsync(ct);
+            if (suggestionTotal > 0)
+            {
+                var rows = await suggestions.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Take(max).Select(x => x.Id).ToListAsync(ct);
+                parts.Add((rows.Select(id => new PendingAction($"{VeteranActionKinds.Suggestion}:{id}", Module, VeteranActionKinds.Suggestion,
+                    "Підказка з військового обліку: перегляньте й вирішіть", "Підказка", null, null, false, "/veterans/suggestions")), suggestionTotal, 0));
             }
         }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);

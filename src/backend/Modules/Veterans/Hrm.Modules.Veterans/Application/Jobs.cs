@@ -105,7 +105,29 @@ internal sealed class VeteransJobs(
             done += removed;
             if (ids.Count < Batch || removed == 0) break;
         }
+
+        // Оброблені підказки з військового обліку (прийняті й відхилені) — за veterans.suggestion-retention-days після рішення; відкриті лишаються.
+        var suggestionDays = Math.Clamp(await settings.Get(VeteransSettings.SuggestionRetentionDays, VeteransSettings.DefaultSuggestionRetentionDays, ct), 1, 3650);
+        var handledBefore = time.GetUtcNow().AddDays(-suggestionDays);
+        var open = SuggestionStatuses.Open;
+        while (true)
+        {
+            var batch = await db.Suggestions.Where(x => x.Status != open && x.HandledAt != null && x.HandledAt < handledBefore).OrderBy(x => x.Id).Take(Batch).ToListAsync(ct);
+            if (batch.Count == 0) break;
+            db.Suggestions.RemoveRange(batch);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            done += batch.Count;
+            if (batch.Count < Batch) break;
+        }
         return done;
+    }
+
+    public async Task<int> RunMilitaryLink(CancellationToken ct = default)
+    {
+        if (!await gate.IsMilitaryLinkOn(ct)) return 0;
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<VeteranMilitaryLink>().Run(ct);
     }
 
     private async Task<int> Each(string key, Func<VeteransWorker, CancellationToken, Task<bool>> action, CancellationToken ct)
@@ -229,6 +251,8 @@ internal sealed class VeteransWorker(VeteransDbContext db, VeteranHistory histor
         db.ReminderSteps.RemoveRange(await db.ReminderSteps.Where(s => subjects.Contains(s.SubjectKey)).ToListAsync(ct));
         db.Events.RemoveRange(await db.Events.Where(e => e.CaseId == caseId).ToListAsync(ct));
         db.Requests.RemoveRange(requests);
+        // Підказки, що посилаються на картку (update_category чи прийнята), стираються разом з нею (FK Restrict).
+        db.Suggestions.RemoveRange(await db.Suggestions.Where(x => x.CaseId == caseId).ToListAsync(ct));
         db.Cases.Remove(c);
         // Notifications стирає повідомлення картки й запитів у тій самій транзакції з видаленням (outbox).
         db.Publish(new VeteranCasePurged(caseId, requests.Select(r => r.Id).ToList()), time);

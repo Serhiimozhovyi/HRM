@@ -111,3 +111,35 @@ public sealed record VeteranChangeDto(string Field, string? Was, string? Became)
 public sealed record VeteranCaseEventDto(Guid Id, DateTimeOffset At, string Kind, VeteranUserRefDto? Actor, Guid? RequestId, IReadOnlyList<VeteranChangeDto> Changes, string? Note);
 
 public sealed record VeteranCaseHistoryPage(IReadOnlyList<VeteranCaseEventDto> Items, string? NextCursor);
+
+// ---- Підказки з військового обліку (PR 2, ADR-0020): лише вид, зміна (mobilized/demobilized), дата й підрозділ — без ТЦК, бронювання, реквізитів і ПІБ. ----
+
+/// <summary>
+/// Підказка. <c>CaseId</c>/<c>CaseCode</c> — активна картка (<c>update_category</c>) чи картка, створена прийняттям; лише якщо користувач бачить цю картку.
+/// <c>DismissReason</c> і <c>HandledAt</c> — для оброблених.
+/// </summary>
+public sealed record VeteranSuggestionDto(
+    Guid Id, string Kind, string Change, DateOnly ChangedOn, string? DepartmentName, Guid? CaseId, long? CaseCode, string Status, DateTimeOffset CreatedAt,
+    string? DismissReason, DateTimeOffset? HandledAt);
+
+public sealed record VeteranSuggestionListResult(IReadOnlyList<VeteranSuggestionDto> Items, string? NextCursor, int Total);
+
+/// <summary>
+/// Прийняття підказки. Для <c>offer_support</c> і <c>serving</c> — поля <c>createVeteranCase</c> (дата згоди обов'язкова, інакше 400; категорія за замовчуванням —
+/// <c>demobilized</c> чи <c>serving</c> за зміною). Для <c>update_category</c> — <c>Version</c> картки (обов'язкова) і за потреби <c>Category</c> (за замовчуванням за зміною).
+/// </summary>
+public sealed record VeteranSuggestionAcceptRequest(
+    DateOnly? ConsentGivenOn, string? Category, string? PreferredContact, Guid? CoordinatorUserId, DateOnly? NextMeetingOn, bool? SubscribePosts,
+    [property: Sensitive] string? DeliveryEmail, string? Stage, int? Version)
+{
+    private bool PrintMembers(StringBuilder builder) => false;
+}
+
+/// <summary>Результат прийняття: оброблена підказка й картка (нова чи з оновленою категорією).</summary>
+public sealed record VeteranSuggestionAcceptResult(VeteranSuggestionDto Suggestion, VeteranCaseDto Case);
+
+/// <summary>Причина відхилення: <c>not_needed</c>, <c>declined</c>, <c>duplicate</c>, <c>other</c>.</summary>
+public sealed record VeteranSuggestionDismissRequest(string? Reason);
+
+/// <summary>ПІБ, підрозділ, посада й робочий email особи підказки: лише після <c>readVeteranSuggestionPerson</c> і запису в журнал доступу.</summary>
+public sealed record VeteranSuggestionPersonDto(string FullName, string? DepartmentName, string? PositionName, string? WorkEmail);

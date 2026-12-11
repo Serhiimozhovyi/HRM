@@ -458,7 +458,21 @@ public sealed class VeteransSyncJob(IVeteransJobs jobs, ILogger<VeteransSyncJob>
     }
 }
 
-/// <summary>Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції.</summary>
+/// <summary>
+/// Щодня о 06:30 за Києвом (після імпорту військового обліку): підказки координаторам зі стрічки статусу служби HR Admin (ADR-0020). Тогли й юридичні замки перевіряє
+/// модуль; у журнал — лише кількість.
+/// </summary>
+public sealed class VeteransMilitaryLinkJob(IVeteransJobs jobs, ILogger<VeteransMilitaryLinkJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 900)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunMilitaryLink(ct);
+        if (count > 0) log.LogInformation("Ветеранський напрям: нових підказок з військового обліку {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 03:45 за Києвом: видалення закритих карток за строком ретенції і оброблених підказок.</summary>
 public sealed class VeteransRetentionJob(IVeteransJobs jobs, ILogger<VeteransRetentionJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 1800)]

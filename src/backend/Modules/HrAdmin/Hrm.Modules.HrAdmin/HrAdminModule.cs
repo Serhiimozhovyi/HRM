@@ -126,6 +126,8 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<IFeatureGuard, MilitaryFeatureGuard>();
         services.AddSingleton<MilitaryApproval>();
         services.AddScoped<MilitaryGate>();
+        // Стрічка статусу служби для Veterans (ADR-0020): єдиний споживач — Veterans (архітектурний тест).
+        services.AddScoped<Hrm.Modules.HrAdmin.Contracts.VeteransFeed.IMilitaryServiceFeed, MilitaryServiceFeed>();
         // Заглушка реєструється лише за конфігурацією stub, а MilitaryAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.
         if (MilitarySourceSettings.Adapter(configuration) == MilitaryAdapters.Stub) services.AddScoped<IMilitarySource, StubMilitarySource>();
         services.AddHostedService<MilitaryAdapterStartupCheck>();

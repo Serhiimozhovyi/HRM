@@ -5,6 +5,8 @@
     <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
     <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
     <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+    <!-- ADR-0020: лише IMilitaryServiceFeed (архітектурний тест). -->
+    <ProjectReference Include="../../HrAdmin/Hrm.Modules.HrAdmin.Contracts/Hrm.Modules.HrAdmin.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

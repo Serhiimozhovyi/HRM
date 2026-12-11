@@ -19,6 +19,10 @@ public static class VeteransSettings
     public const int DefaultMeetingReminderDays = 2;
     public const string CaseRetentionDays = "veterans.case-retention-days";
     public const int DefaultCaseRetentionDays = 1095;
+    public const string MilitaryLinkLookbackDays = "veterans.military-link.lookback-days";
+    public const int DefaultMilitaryLinkLookbackDays = 30;
+    public const string SuggestionRetentionDays = "veterans.suggestion-retention-days";
+    public const int DefaultSuggestionRetentionDays = 90;
 }
 
 /// <summary>Календарні дні за Києвом.</summary>
@@ -32,21 +36,27 @@ public static class Kyiv
 }
 
 /// <summary>
-/// Юридичний замок персонального супроводу (Q-127): поза Local, CI і Testing <c>veterans.support</c> працює лише з
-/// <c>Veterans:PersonalSupport:Approval</c> у перевіреній конфігурації (JSON-файли в <c>Hrm.Configuration</c>, не змінні середовища). Рахується раз на процес.
+/// Юридичні замки (Q-127): поза Local, CI і Testing <c>veterans.support</c> працює лише з <c>Veterans:PersonalSupport:Approval</c>, а
+/// <c>veterans.military-link</c> — лише з окремим <c>Veterans:MilitaryLink:Approval</c> (нова мета обробки військових даних, ADR-0020) у перевіреній конфігурації
+/// (JSON-файли в <c>Hrm.Configuration</c>, не змінні середовища). Рахується раз на процес.
 /// </summary>
 public sealed class VeteransApproval
 {
     public const string ApprovalKey = "Veterans:PersonalSupport:Approval";
+    public const string MilitaryLinkApprovalKey = "Veterans:MilitaryLink:Approval";
     public static readonly IReadOnlyList<string> StubEnvironments = ["Local", "CI", "Testing"];
 
     public VeteransApproval(IConfiguration configuration, IHostEnvironment environment)
     {
-        Approved = StubEnvironments.Contains(environment.EnvironmentName, StringComparer.OrdinalIgnoreCase)
-                   || !string.IsNullOrWhiteSpace(ReviewedConfiguration.Get(configuration, ApprovalKey));
+        var stub = StubEnvironments.Contains(environment.EnvironmentName, StringComparer.OrdinalIgnoreCase);
+        Approved = stub || !string.IsNullOrWhiteSpace(ReviewedConfiguration.Get(configuration, ApprovalKey));
+        MilitaryLinkApproved = stub || !string.IsNullOrWhiteSpace(ReviewedConfiguration.Get(configuration, MilitaryLinkApprovalKey));
     }
 
     public bool Approved { get; }
+
+    /// <summary>Висновок юриста щодо підказок з військового обліку (ADR-0020, п. 5).</summary>
+    public bool MilitaryLinkApproved { get; }
 }
 
 /// <summary>Замок під час увімкнення тоглу: Settings викликає <see cref="IFeatureGuard"/>, і без висновку <c>veterans.support</c> не вмикається (409).</summary>
@@ -57,6 +67,9 @@ internal sealed class VeteransFeatureGuard(VeteransApproval approval) : IFeature
         if (key == VeteransFeatureKeys.Support && !approval.Approved)
             throw new AppException("veterans_support_not_approved",
                 "Персональний супровід потребує висновку юриста: вкажіть Veterans:PersonalSupport:Approval у конфігурації середовища (Q-127).", 409);
+        if (key == VeteransFeatureKeys.MilitaryLink && !approval.MilitaryLinkApproved)
+            throw new AppException("veterans_military_link_not_approved",
+                "Підказки з військового обліку потребують окремого висновку юриста: вкажіть Veterans:MilitaryLink:Approval у конфігурації середовища (ADR-0020, Q-127).", 409);
         return Task.CompletedTask;
     }
 }
@@ -68,6 +81,7 @@ internal sealed class VeteransFeatureGuard(VeteransApproval approval) : IFeature
 internal sealed class VeteransGate(IFeatureToggles toggles, VeteransApproval approval, ILogger<VeteransGate> logger)
 {
     private static int _warned;
+    private static int _warnedLink;
 
     public async Task<bool> IsSupportOn(CancellationToken ct)
     {
@@ -79,6 +93,20 @@ internal sealed class VeteransGate(IFeatureToggles toggles, VeteransApproval app
     }
 
     public async Task<bool> IsRemindersOn(CancellationToken ct) => await IsSupportOn(ct) && await toggles.IsEnabled(VeteransFeatureKeys.Reminders, ct);
+
+    /// <summary>
+    /// Підказки з військового обліку: супровід, тогл <c>veterans.military-link</c> і висновок <c>Veterans:MilitaryLink:Approval</c>. Тогл <c>hr-military</c> перевіряє
+    /// сама стрічка HR Admin (без нього вона порожня).
+    /// </summary>
+    public async Task<bool> IsMilitaryLinkOn(CancellationToken ct)
+    {
+        if (!await IsSupportOn(ct) || !await toggles.IsEnabled(VeteransFeatureKeys.MilitaryLink, ct)) return false;
+        if (approval.MilitaryLinkApproved) return true;
+        if (Interlocked.Exchange(ref _warnedLink, 1) == 0)
+            logger.LogWarning("Тогл {Key} увімкнено без {Approval}: підказки з військового обліку працюють як вимкнені", VeteransFeatureKeys.MilitaryLink,
+                VeteransApproval.MilitaryLinkApprovalKey);
+        return false;
+    }
 }
 
 /// <summary>
@@ -128,6 +156,8 @@ internal sealed class VeteransAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Write(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseWrite, ct);
     public Task<DepartmentScope> Reveal(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseReveal, ct);
     public Task<DepartmentScope> Assign(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.CaseAssign, ct);
+    public Task<DepartmentScope> Suggestions(CancellationToken ct) => scope.DepartmentIds(VeteransPermissionCodes.SuggestionHandle, ct);
+    public static NotFoundException SuggestionNotFound() => new("veteran_suggestion_not_found", "Підказку не знайдено.");
 
     /// <summary>Перетин двох областей (напр. <c>case.write</c> ∩ <c>case.reveal</c> для пошуку за ПІБ).</summary>
     public static DepartmentScope Intersect(DepartmentScope a, DepartmentScope b) => (a.Unrestricted, b.Unrestricted) switch
