@@ -152,4 +152,33 @@ public class DevelopmentPlanTests
         IdpRules.GoalStatus(IdpItemStatuses.Open, [IdpItemStatuses.Dropped]).ShouldBe(IdpItemStatuses.Open);
         IdpRules.GoalStatus(IdpItemStatuses.Dropped, [IdpItemStatuses.Done]).ShouldBe(IdpItemStatuses.Dropped);
     }
+
+    [Fact]
+    public void Action_due_lies_within_the_period_and_a_new_one_is_not_in_the_past()
+    {
+        var from = Today.AddDays(-30);
+        var to = Today.AddMonths(3);
+        IdpRules.ActionDueValid(null, from, to, Today, isNew: true).ShouldBeTrue();
+        IdpRules.ActionDueValid(Today, from, to, Today, isNew: true).ShouldBeTrue();
+        IdpRules.ActionDueValid(to, from, to, Today, isNew: true).ShouldBeTrue();
+        IdpRules.ActionDueValid(to.AddDays(1), from, to, Today, isNew: true).ShouldBeFalse();
+        IdpRules.ActionDueValid(Today.AddDays(-1), from, to, Today, isNew: true).ShouldBeFalse("нова дія — не в минулому");
+        IdpRules.ActionDueValid(Today.AddDays(-1), from, to, Today, isNew: false).ShouldBeTrue("наявна дія — лише в межах періоду");
+        IdpRules.ActionDueValid(from.AddDays(-1), from, to, Today, isNew: false).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Learning_action_is_blocked_when_its_assignment_or_enrolment_is_cancelled_or_the_course_or_program_is_archived()
+    {
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Course, AssignmentStatuses.Cancelled, null, CourseStatuses.Active, null).ShouldBeTrue();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Course, AssignmentStatuses.Assigned, null, CourseStatuses.Active, null).ShouldBeFalse();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Course, AssignmentStatuses.Assigned, null, CourseStatuses.Archived, null).ShouldBeTrue();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Course, AssignmentStatuses.Completed, null, CourseStatuses.Archived, null).ShouldBeFalse();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Program, null, EnrolmentStatuses.Cancelled, null, ProgramStatuses.Active).ShouldBeTrue();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Program, null, EnrolmentStatuses.Active, null, ProgramStatuses.Archived).ShouldBeTrue();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Program, null, EnrolmentStatuses.Active, null, ProgramStatuses.Active).ShouldBeFalse();
+        IdpRules.Blocked(IdpItemStatuses.Done, IdpActionKinds.Course, AssignmentStatuses.Cancelled, null, CourseStatuses.Archived, null).ShouldBeFalse("виконана дія не блокується");
+        IdpRules.Blocked(IdpItemStatuses.Dropped, IdpActionKinds.Course, AssignmentStatuses.Cancelled, null, null, null).ShouldBeFalse();
+        IdpRules.Blocked(IdpItemStatuses.Open, IdpActionKinds.Task, null, null, null, null).ShouldBeFalse();
+    }
 }

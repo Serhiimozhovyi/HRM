@@ -96,6 +96,22 @@ public static class IdpRules
     public static DateOnly CourseDue(DateOnly? actionDue, DateOnly periodTo) => actionDue ?? periodTo;
 
     /// <summary>
+    /// Строк дії: у межах періоду плану; для нової дії (<paramref name="isNew"/>) — ще й не в минулому. Без строку — коректно (діє кінець періоду).
+    /// </summary>
+    public static bool ActionDueValid(DateOnly? due, DateOnly from, DateOnly to, DateOnly today, bool isNew) =>
+        due is not { } d || (d >= from && d <= to && (!isNew || d >= today));
+
+    /// <summary>
+    /// Дія з навчання заблокована: відкрита, а пов'язане призначення чи запис скасовано, або курс чи програму архівовано до проходження. Сама не закриється —
+    /// її треба вилучити й додати нову (показується як <c>blocked</c> у картці й у <c>/me/idp</c>, обчислюється під час читання).
+    /// </summary>
+    public static bool Blocked(string actionStatus, string kind, string? assignmentStatus, string? enrolmentStatus, string? courseStatus, string? programStatus) =>
+        actionStatus == IdpItemStatuses.Open && IdpActionKinds.IsLearning(kind)
+        && (assignmentStatus == AssignmentStatuses.Cancelled || enrolmentStatus == EnrolmentStatuses.Cancelled
+            || (kind == IdpActionKinds.Course && courseStatus == CourseStatuses.Archived && assignmentStatus != AssignmentStatuses.Completed)
+            || (kind == IdpActionKinds.Program && programStatus == ProgramStatuses.Archived && enrolmentStatus != EnrolmentStatuses.Completed));
+
+    /// <summary>
     /// Відбиток змісту, який бачить працівник (назва, період, цілі й дії з текстами, строками, видом і ціллю навчання, вилучені): зміна відбитка в активному плані
     /// скидає ознайомлення. Стан виконання (<c>done</c>, <c>reopen</c>) змістом не є.
     /// </summary>

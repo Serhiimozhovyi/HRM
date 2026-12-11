@@ -265,8 +265,8 @@ Notifications → Development уже є. Development підписується н
 - **Зміст** (`updateDevelopmentPlan`): уся структура одним PUT з `version`. До `development.idp.max-goals` (10) цілей і
   `development.idp.max-actions-per-goal` (10) дій. Елемент без `id` створюється, відсутній — у `draft` видаляється, в
   `active` стає `dropped`. Дія `course`/`program` — з каталогу.
-- **Не розкривати резерв.** Назва плану й тексти цілей та дій видні працівнику. Якщо назва, ціль чи дія містить слова
-  зі списку (`резерв`, `наступник`, `ключова посада`, `кадровий резерв`; без регістру), відповідь PUT/POST має
+- **Не розкривати резерв.** Назва плану, тексти цілей і дій, коментарі переглядів і підсумок закриття чи скасування видні
+  працівнику. Якщо назва, ціль, дія чи коментар містить слова зі списку (`резерв`, `наступник`, `ключова посада`, `кадровий резерв`; без регістру), відповідь PUT/POST має
   `warnings: ["idp_text_mentions_reserve"]` (не блокує). Інтерфейс показує підказку на формі. `nominationId` і
   ключова посада працівнику не віддаються ніде.
 - **Активація** (`activateDevelopmentPlan`): ≥ 1 ціль і ≥ 1 дія; `next_review_on` = сьогодні + 3 міс. Дії `course` —
@@ -302,7 +302,7 @@ Notifications → Development уже є. Development підписується н
 
 | Хто | Що бачить | Перевірка |
 |---|---|---|
-| Працівник (`development.learning.self`) | Свої програми; свій активний і закриті ІПР з цілями, діями й переглядами (Q-180). Резерву — ні | `person_id = EmployeeId`; без зв'язку — порожньо |
+| Працівник (свої програми — `development.learning.self`; свій ІПР — будь-яка роль, `access.me.read`) | Свої програми; свій активний і закриті ІПР з цілями, діями й переглядами (Q-180). Резерву — ні | `person_id = EmployeeId`; без зв'язку — порожньо |
 | Керівник (`hiring_manager`: `development.reserve.read`, `development.idp.manage`) | Номінації, де резервіст або ключова посада в його області, без `justification` і коментарів; ІПР своєї області | `IDataScope` за `nomination.department_id` / `key_position.department_id` / `idp.department_id` |
 | HRBP, адміністратор навчання (`development.reserve.manage`, `development.idp.manage`) | Ключові посади й номінації області з обґрунтуванням і переглядами; ІПР області | Область ролі за `key_position.department_id` |
 | Колеги, наставник, інші | Нічого | 404, не 403 |
@@ -328,7 +328,8 @@ Notifications → Development уже є. Development підписується н
 | `development.idp.manage` | `hiring_manager`, `hrbp`, `learning_admin` | підрозділ | 3 |
 
 Програми читаються з `development.catalog.read`, запис — `development.assignment.manage` (зріз 1). Свій ІПР —
-`development.learning.self`. `hr_admin` резерву й ІПР не бачить (Q-178).
+`access.me.read` (є в кожної ролі) і зв'язок з особою; до рев'ю PR 3 — `development.learning.self` (Q-194 закрито).
+`hr_admin` резерву й ІПР не бачить (Q-178).
 
 ### Події, вхідні й повідомлення
 
@@ -340,8 +341,9 @@ Notifications → Development уже є. Development підписується н
 | `development.idp-review-due(IdpId, UserId)` | `development.idp-review-due` | власник плану | email, in-app | 3 |
 | `development.plans-purged(IdpIds)` | — | Notifications видаляє повідомлення | — | 3 |
 
-- `ILearningNoticeDirectory` отримує `Program(enrolmentId)` і `Plan(idpId)` — назва, період, строки, підрозділ,
-  користувачі. Без цілей, дій, ПІБ і зв'язку з резервом. Білий список ключів доповнюється `program`, `plan`.
+- `ILearningNoticeDirectory` отримує `Program(enrolmentId)` і `Plan(idpId)` — назва програми; для плану — період, строки,
+  підрозділ, користувачі (без назви плану — після рев'ю PR 3). Без цілей, дій, ПІБ і зв'язку з резервом. Білий список
+  ключів доповнюється `program`.
 - **Резерв не надсилає нічого:** ні резервісту, ні наставнику, ні керівнику (SDR-0001). Подій резерву немає.
 - Дедуплікація: `development:program:{enrolmentId}`, `development:idp:{idpId}:activated`,
   `development:idp:{idpId}:updated:{дата}`, `development:idp:{idpId}:review:{next_review_on}`.
@@ -393,7 +395,8 @@ detected_at`. Прийоми за час вимкнення виявляться
   особа активна.
 - Записи на програми — як призначення зрізу 1 (`development.retention-years-after-exit`, 3 роки після звільнення).
 - Номінації й перегляди: закриті — 3 роки після `closed_at`; усе — 3 роки після звільнення.
-- ІПР з цілями, діями й переглядами: 3 роки після звільнення; подія `development.plans-purged`.
+- ІПР з цілями, діями й переглядами: 3 роки після звільнення; подія `development.plans-purged`. Закриті й скасовані
+  плани працівника, який ще працює, окремого строку не мають і лежать до цієї межі (Q-183).
 
 ### Відомі обмеження
 
@@ -465,7 +468,7 @@ detected_at`. Прийоми за час вимкнення виявляться
 | `POST /idps/{id}/actions/{actionId}/complete` · `/reopen` | `completeDevelopmentAction` · `reopenDevelopmentAction` | `development.idp.manage` | — |
 | `POST /idps/{id}/reviews` `{comment, nextReviewOn?, version}` | `reviewDevelopmentPlan` | `development.idp.manage` | так |
 | `POST /idps/{id}/close` `{comment, version}` | `closeDevelopmentPlan` | `development.idp.manage` | — |
-| `GET /me/idp` · `POST /me/idp/acknowledge` | `getMyDevelopmentPlan` · `acknowledgeMyDevelopmentPlan` | `development.learning.self` | — |
+| `GET /me/idp` · `POST /me/idp/acknowledge` | `getMyDevelopmentPlan` · `acknowledgeMyDevelopmentPlan` | `access.me.read` + зв'язок з особою (після рев'ю PR 3; було `development.learning.self`) | — |
 
 **Схеми:** `LearningProgram*` (`Dto`, `Page`, `Body`, `EnrolBody`,
 `EnrolResultDto`, `EnrolmentDto`, `EnrolmentPage`), `MyLearningProgramDto`; `LearningRule*` (`Dto` з `firstActivatedAt`,
@@ -645,7 +648,7 @@ detected_at`. Прийоми за час вимкнення виявляться
   повідомлення програм у ретенції; **Q-187** дата старту програми. Після PR 2: **Q-188** чи бачить керівник наставника;
   **Q-189** хто веде посади, які обіймає HRBP чи адміністратор навчання; **Q-190** сумісництво як «обіймає» для виключення. Після PR 3:
   **Q-191** що працівник бачить у своєму плані; **Q-192** навчання плану при скасуванні й закритті; **Q-193** повідомлення про
-  курси плану й список слів резерву; **Q-194** `/me/idp` для ролей без `development.learning.self`. Пов'язані: Q-33, Q-80, Q-100, Q-104.
+  курси плану й список слів резерву; ~~Q-194~~ `/me/idp` для ролей без `development.learning.self` — закрито рев'ю PR 3. Пов'язані: Q-33, Q-80, Q-100, Q-104.
 
 **Технічні ризики.**
 
@@ -809,7 +812,7 @@ detected_at`. Прийоми за час вимкнення виявляться
 | 1 | Зміни ІПР — у загальному `audit.change_log` (`[Sensitive]` лише назвою поля) | `idp`, `idp_goal`, `idp_action`, `idp_review` у `audit.change_log` **не пишуться** (`ShouldAudit`), як резерв (відхилення 17 PR 2): `idp.nomination_id` пов'язує план із номінацією, а журнал змін читають ролі `audit.read.all` без області й без строку зберігання. Слід змін — поля модуля, лише id і дати: `created_by`/`updated_by`, `owner_user_id`, `activated_at`, `closed_by_user_id`/`closed_at`, `cancel_reason`, `done_by_user_id`/`done_on` дій, рядки `idp_review` (хто, коли, знімок прогресу). Видаляються ретенцією |
 | 2 | Журнал доступу — картка | Рядок `idp_view` (`entityType = develop.idp`, нова дія в `AccessActions` і білому списку `AccessLog`) пише картка до читання й розшифрування, а **всі зміни** (створення, PUT, активація, скасування, закриття, перегляд, позначення й повернення дії) — до `SaveChanges`, бо відповідь — картка з текстами: збій журналу — 503 `access_log_unavailable`, нічого не збережено. Список і `/me/idp` журналу не пишуть (список — без текстів; свій план — дані самого працівника) |
 | 3 | Повтор за `Idempotency-Key` | `createDevelopmentPlan` і `reviewDevelopmentPlan` перед повтором збереженої відповіді знову перевіряють видимість плану (втрачена область, власний план — 404 `idp_not_found`) і пишуть `idp_view`. Для збереженої 409 `idp_already_open` перевіряється план з `idpId` |
-| 4 | `version` у PUT | `version` обов'язкова для `updateDevelopmentPlan`, `reviewDevelopmentPlan`, `closeDevelopmentPlan`, `cancelDevelopmentPlan` (422 `version_required`); для активації, позначення й повернення дії та ознайомлення — необов'язкова (з нею застаріла — 409 `concurrency`) |
+| 4 | `version` у PUT | `version` обов'язкова для `updateDevelopmentPlan`, `reviewDevelopmentPlan`, `closeDevelopmentPlan`, `cancelDevelopmentPlan` і (після рев'ю) `acknowledgeMyDevelopmentPlan` (422 `version_required`); для активації, позначення й повернення дії — необов'язкова (з нею застаріла — 409 `concurrency`) |
 | 5 | Коди помилок з таблиці | Додатково: 422 `idp_title_invalid` (назва 1…200), `idp_goal_invalid` (порожня ціль понад 500, чужа чи повторна ціль), `version_required`, `next_review_invalid` (від завтра до +12 міс.), `comment_invalid` (понад 4000), `validation` (невідомий `status` списку); 409 `concurrency` і при паралельному призначенні того самого курсу (унікальний індекс). Особа поза областю, невідома **чи неактивна** — 404 `person_not_found` (як відсутня); номінація чужої особи, неактивна, невидима автору чи з вимкненим тоглом резерву — 404 `nomination_not_found` |
 | 6 | `nominationId` у картці | `DevelopmentPlanDto.nominationId` — лише якщо глядач сам бачить номінацію в резерві (тогл, область, без своєї посади й номінації), інакше null. Працівнику — ніде (`MyDevelopmentPlanDto` без поля, перевірено архітектурним тестом) |
 | 7 | Колонки таблиць | Додано: `idp.review_notified_for` (на яку дату вже надіслано `idp-review-due`), `idp.update_notified_on` (раз на день для `idp-updated`), `idp.closed_by_user_id`, `idp.cancel_reason` (`by_user`, `employment_ended`), `idp_action.idp_id` (денормалізовано для запитів і каскаду) |
@@ -817,21 +820,24 @@ detected_at`. Прийоми за час вимкнення виявляться
 | 9 | Дії курсу й програми | Курс, уже активно призначений особі, не дублюється: дія посилається на наявне призначення. Програма — наявний активний запис або новий запис `source = idp` (нове значення `EnrolmentSources.Idp`, причина скасування `EnrolmentCancelReasons.IdpRemoved`). Вид, курс і програму наявної дії змінити не можна (422 `idp_action_invalid`): іншу ціль — нова дія. Курс — лише активний; програма — активна з хоч одним активним курсом. Працівник отримує звичайні повідомлення PR 1 (`development.assigned`, `development.program-assigned`) з назвою курсу чи програми. Q-193 |
 | 10 | Вилучені елементи | Вилучена (`dropped`) ціль чи дія незмінна: її повторна передача в PUT ігнорується, повернути не можна. Статус цілі — похідний: `done`, коли всі невилучені дії виконано, інакше `open` |
 | 11 | Повторне ознайомлення — «назва, період, цілі й дії, строки» | Зміст порівнюється відбитком (назва, період, тексти, строки, вид і курс/програма невилучених цілей і дій): редагування тексту теж скидає ознайомлення; PUT без змін — ні. Позначення дії, перегляд і закриття зміст не змінюють. `idp-updated` — раз на день (`update_notified_on` у сутності, дедуплікація з датою) |
-| 12 | `development.idp-review-due(IdpId, UserId)` | Подія несе й `NextReviewOn` (дата): обробник надсилає лише якщо отримувач досі власник і дата та сама. Лист і повідомлення — підрозділ і дата, без назви плану й ПІБ. Надсилається раз на дату (`review_notified_for`) за `development.idp.review-notice-days` до строку |
-| 13 | `/me/idp` | Відповідь `{linked, current, closed[]}`: активний план і закриті (до 20), без чернеток і скасованих; без `nominationId`, `warnings`, підрозділу й вилучених цілей та дій. Працівник бачить коментарі переглядів і підсумок закриття (припущення Q-180, Q-191). Без зв'язку з особою — `linked = false` |
+| 12 | `development.idp-review-due(IdpId, UserId)` | Подія несе й `NextReviewOn` (дата): обробник надсилає лише якщо отримувач досі власник, дата та сама, власник — не працівник плану й досі має `development.idp.manage` з областю, що охоплює підрозділ плану (`IAccessDirectory.FindUsersByPermission`; після рев'ю). Інакше план «без власника»: лист не йде, дію `development.idp-review` бачать усі тримачі `idp.manage` області. Лист і повідомлення — підрозділ і дата, без назви плану й ПІБ. Надсилається раз на дату (`review_notified_for`) за `development.idp.review-notice-days` до строку |
+| 13 | `/me/idp` | Доступ — `access.me.read` (будь-яка роль) і зв'язок з особою, а не `development.learning.self` (після рев'ю, Q-194). Відповідь `{linked, current, closed[]}`: активний план і закриті (до 20), без чернеток і скасованих; без `nominationId`, `warnings`, підрозділу й вилучених цілей та дій. Працівник бачить коментарі переглядів і підсумок закриття (припущення Q-180, Q-191). Без зв'язку з особою — `linked = false` |
 | 14 | `listDevelopmentPlans` | `status` за замовчуванням `open` (чернетки й активні); також `draft`, `active`, `closed`, `cancelled`, `all`. `reviewDue=true` — активні з `next_review_on` ≤ сьогодні + notice (зокрема прострочені). `departmentId` поза областю — 404 `department_not_found`. Сторінка 50, курсор за id. Без зв'язку з особою — порожньо |
 | 15 | Межі налаштувань | `review-months` 1…12, `review-notice-days` 0…90, `max-goals` і `max-actions-per-goal` 1…50; поза межами — значення за замовчуванням і попередження в журнал |
-| 16 | Вхідні `development.idp-review` | Лише зі зв'язком з особою (fail-closed) і в області `idp.manage`; власний план не показується навіть власнику; посилання `/development/idps/{id}`, тема «План розвитку»; прострочені рахуються |
-| 17 | Поле `idp` у резерві | `ReserveSuccessorDto.idp` і `ReserveNominationDto.idp` тепер заповнені: виконано / усього дій активного ІПР особи (без вилучених); тогл `development.idp` вимкнено — null |
+| 16 | Вхідні `development.idp-review` | Лише зі зв'язком з особою (fail-closed) і в області `idp.manage`; власний план не показується навіть власнику; посилання `/development/idps/{id}`, тема «План розвитку»; прострочені рахуються. Після рев'ю: план, власник якого втратив доступ (див. 12), показується всім тримачам `idp.manage` області |
+| 17 | Поле `idp` у резерві | `ReserveSuccessorDto.idp` і `ReserveNominationDto.idp` тепер заповнені: виконано / усього дій активного ІПР особи (без вилучених); тогл `development.idp` вимкнено — null. **Перетин областей (відхилення):** прогрес ІПР бачить кожен, хто бачить номінацію в резерві (`development.reserve.read`/`manage`), навіть без `development.idp.manage` чи поза областю ІПР. Віддаються лише два числа — без назви, цілей, дій і коментарів; прийнято свідомо, бо прогрес розвитку — частина оцінки готовності наступника |
 | 18 | Звільнення | `development-daily` ставить `cancelled` з `cancel_reason = employment_ended` (і чернетці); незавершені призначення скасовує правило зрізу 1. Ретенція: ІПР особи — разом з нею (3 роки після звільнення, `development.retention-years-after-exit`), подія `development.plans-purged` прибирає повідомлення й листи з ключами `development:idp:{id}:…`. Курси, на які посилаються дії ІПР, ретенція курсів не видаляє |
-| 19 | Список слів резерву | Константа `IdpRules.ReserveWords`: «резерв», «наступник», «ключова посада», «ключову посаду», «ключової посади», «кадровий резерв» (без регістру, підрядок). Хто веде список — Q-193 |
+| 19 | Список слів резерву | Константа `IdpRules.ReserveWords`: «резерв», «наступник», «ключова посада», «ключову посаду», «ключової посади», «кадровий резерв» (без регістру, підрядок). Хто веде список — Q-193. Після рев'ю перевіряються й коментарі переглядів та закриття |
+| 20 | Повідомлення працівнику | Після рев'ю: `development.idp-activated` і `development.idp-updated` — без назви плану (вільний текст): загальне формулювання, кінець періоду, посилання `/me/idp`. Міграція Notifications `IdpTemplatesWithoutTitle` перезаписує шаблони; `plan` прибрано з білого списку, `LearningPlanNotice` назви не має |
+| 21 | Строки дій | Після рев'ю: строк дії — у межах періоду плану, нової дії — ще й не в минулому (422 `idp_action_invalid`). Зміна строку дії чи кінця періоду переносить строк активних призначень, створених планом (`source = idp`, `source_ref` — id плану); наявні до плану призначення й курси записів на програму не чіпаються (строки програм — за налаштуванням програми) |
+| 22 | Заблоковані дії | Після рев'ю: відкрита дія курсу чи програми, чиє призначення чи запис скасовано або курс чи програму архівовано до проходження, має `blocked = true` (картка й `/me/idp`). Обчислюється під час читання (`IdpRules.Blocked`), а не позначкою щоденної задачі: відповідь завжди актуальна, без затримки до доби й без нової колонки; щоденна задача такі дії не закриває. Дію треба вилучити й додати нову |
 
 ## Зміни API для фронтенду (PR 3)
 
 | Що | Зміна |
 |---|---|
-| `/idps/*`, `/me/idp/*` | 12 ендпоінтів за таблицею «PR 3 — ІПР». Без тогла `development.idp` — 404; без `development.idp.manage` (`/idps`) чи `development.learning.self` (`/me/idp`) — 403 |
-| `DevelopmentPlanDto` | `id`, `person` (`personId`, `fullName`, `positionName`, `departmentName`), `departmentId`, `departmentName`, `nominationId` (див. відхилення 6), `title`, `periodFrom`, `periodTo`, `status`, `ownerUserId`, `ownerName`, `isOwner`, `activatedAt`, `contentChangedAt`, `acknowledgedAt`, `changedSinceAcknowledged`, `nextReviewOn`, `reviewDue`, `closedAt`, `cancelReason`, `progress` (`done`, `total`), `goals[]` (`id`, `position`, `title`, `dueOn`, `status`, `actions[]`: `id`, `position`, `kind`, `title`, `courseId`, `courseTitle`, `programId`, `programTitle`, `assignmentId`, `assignmentStatus`, `programEnrolmentId`, `enrolmentStatus`, `dueOn`, `status`, `doneOn`, `doneBy`, `doneByUserName`), `reviews[]` (`id`, `reviewedOn`, `closing`, `comment`, `doneActions`, `totalActions`, `byUserName`, `createdAt`), `warnings[]`, `createdAt`, `version`. Відповідь усіх змін |
+| `/idps/*`, `/me/idp/*` | 12 ендпоінтів за таблицею «PR 3 — ІПР». Без тогла `development.idp` — 404; без `development.idp.manage` (`/idps`) — 403. `/me/idp` після рев'ю доступний будь-якій ролі (`access.me.read`), без зв'язку з особою — `linked = false` |
+| `DevelopmentPlanDto` | `id`, `person` (`personId`, `fullName`, `positionName`, `departmentName`), `departmentId`, `departmentName`, `nominationId` (див. відхилення 6), `title`, `periodFrom`, `periodTo`, `status`, `ownerUserId`, `ownerName`, `isOwner`, `activatedAt`, `contentChangedAt`, `acknowledgedAt`, `changedSinceAcknowledged`, `nextReviewOn`, `reviewDue`, `closedAt`, `cancelReason`, `progress` (`done`, `total`), `goals[]` (`id`, `position`, `title`, `dueOn`, `status`, `actions[]`: `id`, `position`, `kind`, `title`, `courseId`, `courseTitle`, `programId`, `programTitle`, `assignmentId`, `assignmentStatus`, `programEnrolmentId`, `enrolmentStatus`, `dueOn`, `status`, `doneOn`, `doneBy`, `doneByUserName`, `blocked` — після рев'ю), `reviews[]` (`id`, `reviewedOn`, `closing`, `comment`, `doneActions`, `totalActions`, `byUserName`, `createdAt`), `warnings[]`, `createdAt`, `version`. Відповідь усіх змін |
 | `DevelopmentPlanPageDto` | `items[]` (`DevelopmentPlanSummaryDto`: без цілей, дій і коментарів; `isOwner`, `reviewDue`, `changedSinceAcknowledged`, `progress`, `version`), `nextCursor` |
 | `MyDevelopmentPlansDto` | `linked`, `current` (`MyDevelopmentPlanDto` або null), `closed[]`. Відповідь і `acknowledgeMyDevelopmentPlan` |
 | Тіла | `DevelopmentPlanBody {personId, title, periodFrom, periodTo, nominationId?}`; `DevelopmentPlanUpdateBody {title, periodFrom, periodTo, goals[{id?, title, dueOn?, actions[{id?, kind, title?, courseId?, programId?, dueOn?}]}], version}`; `DevelopmentPlanReviewBody {comment, nextReviewOn?, version}`; `DevelopmentPlanCommentBody {comment?, version}` (закриття, скасування); активація, дії, ознайомлення — `LearningVersionBody {version?}` |
@@ -839,3 +845,27 @@ detected_at`. Прийоми за час вимкнення виявляться
 | Підказки | `warnings: ["idp_text_mentions_reserve"]` — показати підказку на формі, не блокувати. Для дій курсу й програми не показувати кнопку «Виконано» (409 `idp_action_not_completable`); «Повернути» — лише для `doneBy = user`. Після PUT дія курсу в активному плані вже має `assignmentId` |
 | Вхідні | Нова дія `development.idp-review` («Перегляд ІПР · <підрозділ>») за 7 днів до перегляду |
 | Резерв | `idp` у наступниках і номінаціях тепер заповнено (див. відхилення 17) |
+| Після рев'ю PR 3 | `acknowledgeMyDevelopmentPlan`: `version` обов'язкова (422 `version_required`, застаріла — 409 `concurrency`). `warnings` відповіді `reviewDevelopmentPlan`, `closeDevelopmentPlan`, `cancelDevelopmentPlan` і картки враховують коментарі. Дія з `blocked = true` — показати «Навчання скасовано або в архіві: замініть дію», кнопок немає. PUT: строк дії поза періодом чи (для нової) у минулому — 422 `idp_action_invalid`; після зміни строку дії чи періоду `assignmentStatus`/строк призначення оновлено. Повтор `createDevelopmentPlan`/`reviewDevelopmentPlan` за `Idempotency-Key` віддає поточну картку (заголовок `Idempotency-Replayed`), а не збережену. `LearningProgramEnrolmentDto.ruleId` — лише для `source = rule` (для запису ІПР — null). Лист і повідомлення працівнику — без назви плану |
+
+## Зміни після рев'ю PR 3
+
+Незалежне рев'ю коду PR 3, 2026-12-11. Виправлено (тести — unit `DevelopmentPlanTests`, архітектурні `DevelopmentPlanRules`, інтеграційні
+`DevelopmentPlanTests`):
+
+1. **Коментарі перегляду й закриття** (бачить працівник у `/me/idp`) перевіряються на слова резерву: `warnings` картки й відповідей перегляду,
+   закриття й скасування.
+2. **Назва плану не йде в повідомлення** (відхилення 20): шаблони `idp-activated` і `idp-updated` — загальне формулювання, кінець періоду й
+   посилання (міграція Notifications `IdpTemplatesWithoutTitle`); `LearningPlanNotice` без назви, `plan` прибрано з білого списку.
+3. **Перенесення курсу чи програми в іншу ціль**: нові дії зв'язуються до звільнення вилучених, тож нова дія лишається за наявним активним
+   призначенням чи записом (раніше — за щойно скасованим); курс запису, на який посилається дія «курс», не скасовується разом із записом.
+4. **Нагадування власнику, який утратив доступ** (відхилення 12, 16): лист не йде; дію перегляду бачать тримачі області.
+5. **`/me/idp`** — `access.me.read` і зв'язок з особою замість `development.learning.self`; тогл лишається. Q-194 закрито.
+6. **Строки** (відхилення 21): новий період застосовується до нових призначень у тому самому PUT; перевірка строку дії; зміна строку дії чи
+   періоду переносить строк призначень плану.
+7. **Заблоковані дії** (відхилення 22): `blocked` у картці й `/me/idp`.
+8. **`ruleId` запису на програму** — лише для `source = rule`.
+9. **Повтор за `Idempotency-Key`**: замість збереженої картки — поточна (з `nominationId` за поточною видимістю резерву).
+10. **Ознайомлення** вимагає `version` (відхилення 4).
+11. **Тести**: прибирання за власними id (призначення, записи, повідомлення й листи `development:idp:*`, події outbox), перевірки після
+    `RunDaily` — за власними id, `WithToggle` — upsert з відновленням і відсутнього рядка.
+12. **Документи**: ретенція закритих і скасованих планів — у Q-183 і розділі «Ретенція»; перетин областей поля `idp` у резерві — відхилення 17.

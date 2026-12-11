@@ -34,7 +34,8 @@ public class DevelopmentPlanRules
             features.ShouldContain("development", path);
             features.ShouldContain("development.idp", path);
             var permission = e.Metadata.GetMetadata<RequirePermissionMetadata>()!.Permission;
-            permission.ShouldBe(path.Contains("/me/idp", StringComparison.Ordinal) ? "development.learning.self" : "development.idp.manage", path);
+            // Свій план — лише автентифікація (access.me.read у кожної ролі) і зв'язок з особою (Q-194).
+            permission.ShouldBe(path.Contains("/me/idp", StringComparison.Ordinal) ? "access.me.read" : "development.idp.manage", path);
             e.Metadata.GetMetadata<IEndpointNameMetadata>().ShouldNotBeNull(path);
         }
     }
@@ -100,5 +101,13 @@ public class DevelopmentPlanRules
         names.ShouldNotContain(n => n.Contains("Nomination", StringComparison.OrdinalIgnoreCase) || n.Contains("Warning", StringComparison.OrdinalIgnoreCase)
                                     || n.Contains("Reserve", StringComparison.OrdinalIgnoreCase) || n.Contains("Department", StringComparison.OrdinalIgnoreCase));
         typeof(MyDevelopmentPlansDto).GetProperties().Select(p => p.Name).ShouldNotContain(n => n.Contains("Nomination", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Plan_notifications_never_carry_the_plan_title()
+    {
+        // Назва плану — вільний текст (може згадати резерв чи ПД): у листах і повідомленнях її немає (рев'ю PR 3).
+        typeof(Hrm.Modules.Development.Contracts.LearningPlanNotice).GetProperties().Select(p => p.Name).ShouldNotContain(n => n.Contains("Title", StringComparison.Ordinal));
+        Hrm.Modules.Notifications.Contracts.DevelopmentTemplateCodes.AllowedModelKeys.ShouldNotContain("plan");
     }
 }

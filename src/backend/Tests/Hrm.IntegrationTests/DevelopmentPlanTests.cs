@@ -115,9 +115,38 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
         await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunDaily();
     }
 
+    /// <summary>
+    /// Прибирання за власними id тесту: плани осіб тесту (з цілями, діями, переглядами), їхні повідомлення, листи й події (<c>development:idp:{id}:…</c>),
+    /// призначення й записи на програми цих осіб з повідомленнями про них, ключові посади й номінації.
+    /// </summary>
     private async Task Cleanup()
     {
-        foreach (var p in _persons) await fx.Exec($"delete from develop.idp where person_id = '{p}'");
+        foreach (var p in _persons)
+        {
+            var plans = await Ids($"select id from develop.idp where person_id = '{p}'");
+            foreach (var id in plans)
+            {
+                await fx.Exec($"delete from notify.inbox_item where dedupe_key like 'development:idp:{id}:%'");
+                await fx.Exec($"delete from notify.email_outbox where dedupe_key like 'development:idp:{id}:%'");
+                await fx.Exec($"delete from platform.outbox_message where type like 'development.%' and payload::text like '%{id}%'");
+            }
+            await fx.Exec($"delete from develop.idp where person_id = '{p}'");
+            foreach (var id in await Ids($"select id from develop.assignment where person_id = '{p}'"))
+            {
+                await fx.Exec($"delete from notify.inbox_item where dedupe_key like 'development:{id}:%'");
+                await fx.Exec($"delete from notify.email_outbox where dedupe_key like 'development:{id}:%'");
+                await fx.Exec($"delete from platform.outbox_message where type like 'development.%' and payload::text like '%{id}%'");
+            }
+            foreach (var id in await Ids($"select id from develop.program_enrolment where person_id = '{p}'"))
+            {
+                await fx.Exec($"delete from notify.inbox_item where dedupe_key = 'development:program:{id}'");
+                await fx.Exec($"delete from notify.email_outbox where dedupe_key = 'development:program:{id}'");
+                await fx.Exec($"delete from platform.outbox_message where type like 'development.%' and payload::text like '%{id}%'");
+            }
+            await fx.Exec($"delete from develop.reminder_step where assignment_id in (select id from develop.assignment where person_id = '{p}')");
+            await fx.Exec($"delete from develop.assignment where person_id = '{p}'");
+            await fx.Exec($"delete from develop.program_enrolment where person_id = '{p}'");
+        }
         foreach (var id in _keyPositions)
         {
             await fx.Exec($"delete from develop.nomination where key_position_id = '{id}'");
@@ -125,12 +154,21 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
         }
     }
 
+    private async Task<List<Guid>> Ids(string select) =>
+        (await fx.Sql<string>($"select coalesce(string_agg(id::text, ','), '') from ({select}) x")).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
+
+    /// <summary>Тогл на час дії (upsert) і відновлення попереднього стану, зокрема відсутнього рядка.</summary>
     private async Task WithToggle(string key, bool enabled, Func<Task> action)
     {
-        var was = await fx.Sql<bool>($"select enabled from settings.feature_toggle where key = '{key}'");
-        await fx.Exec($"update settings.feature_toggle set enabled = {enabled} where key = '{key}'");
+        var present = await Count($"settings.feature_toggle where key = '{key}'") > 0;
+        var was = present && await fx.Sql<bool>($"select enabled from settings.feature_toggle where key = '{key}'");
+        await fx.Exec($"insert into settings.feature_toggle (id, key, ticket, title, purpose, enabled, created_at) values (gen_random_uuid(), '{key}', '—', '{key}', 'test', {enabled}, now()) " +
+                      $"on conflict (key) do update set enabled = excluded.enabled");
         try { await action(); }
-        finally { await fx.Exec($"update settings.feature_toggle set enabled = {was} where key = '{key}'"); }
+        finally
+        {
+            await fx.Exec(present ? $"update settings.feature_toggle set enabled = {was} where key = '{key}'" : $"delete from settings.feature_toggle where key = '{key}'");
+        }
     }
 
     /// <summary>Налаштування на час дії й відновлення (і відсутнього рядка): міграційним значенням не довіряємо.</summary>
@@ -556,7 +594,7 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
                 (await Count($"notify.email_outbox where dedupe_key = '{reviewKey}'")).ShouldBe(1);
                 (await Count($"platform.outbox_message where type = 'development.idp-review-due' and payload::text like '%{id}%'")).ShouldBe(1);
                 // Події — без назв і текстів.
-                (await Count($"platform.outbox_message where type like 'development.idp%' and payload::text like '%Вигадан%'")).ShouldBe(0);
+                (await Count($"platform.outbox_message where type like 'development.idp%' and payload::text like '%{id}%' and payload::text like '%Вигадан%'")).ShouldBe(0);
 
                 // Перегляд провів HRBP: він власник, дія переходить до нього.
                 plan = await pw.Hrbp.GetJson($"{Idps}/{id}");
@@ -712,6 +750,258 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
             (await fx.Sql<string>($"select status from develop.idp where id = '{id}'")).ShouldBe("draft");
             (await Count($"develop.idp_goal where idp_id = '{id}'")).ShouldBe(1);
             (await pw.Manager.GetJson($"{Idps}/{id}"))["version"]!.GetValue<uint>().ShouldBe(V(plan));
+        }
+        finally { await Cleanup(); }
+    }
+
+    // ---- Після рев'ю PR 3 ----
+
+    private static Task<HttpResponseMessage> PutPeriod(ApiClient client, JsonNode plan, DateOnly to, IEnumerable<object> goals) =>
+        client.Put($"{Idps}/{plan["id"]}", new
+        {
+            title = plan["title"]!.GetValue<string>(), periodFrom = plan["periodFrom"]!.GetValue<string>(), periodTo = to, goals, version = plan["version"]!.GetValue<uint>()
+        });
+
+    private static List<string> Warnings(JsonNode plan) => plan["warnings"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+
+    [Fact]
+    public async Task Review_and_closing_comments_are_checked_for_reserve_words_and_plan_notifications_carry_no_title()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var e = await Staff(pw.W);
+            var (user, me) = await Account(e);
+            var marker = $"Маркер{Guid.NewGuid():N}"[..18];
+            var plan = await Active(pw.Manager, e.Person.Id, $"Вигаданий план {marker}");
+            var id = plan["id"]!.GetValue<Guid>();
+            Warnings(plan).ShouldBeEmpty();
+
+            // Коментар перегляду бачить працівник: слово резерву — попередження у відповіді перегляду й у картці.
+            plan = await Ok(pw.Manager, await pw.Manager.Post($"{Idps}/{id}/reviews", new { comment = "Вигаданий: готуємо до кадрового резерву", version = V(plan) }));
+            Warnings(plan).ShouldBe(["idp_text_mentions_reserve"]);
+            Warnings(await pw.Manager.GetJson($"{Idps}/{id}")).ShouldBe(["idp_text_mentions_reserve"]);
+            (await me.GetJson(Me))["current"]!["reviews"]![0]!["comment"]!.GetValue<string>().ShouldContain("резерву");
+
+            // Зміна змісту — повідомлення idp-updated; лист і повідомлення активації — без назви плану, з кінцем періоду.
+            var goal = plan["goals"]![0]!;
+            plan = await Ok(pw.Manager, await Put(pw.Manager, plan, [Goal("Вигадана ціль, уточнена", goal["id"]!.GetValue<Guid>(),
+                Actions(plan).Select(a => (object)new { id = a["id"]!.GetValue<Guid>(), title = a["title"]!.GetValue<string>() }).ToArray())]));
+            await Deliver();
+            var keys = $"dedupe_key like 'development:idp:{id}:%'";
+            (await Count($"notify.inbox_item where user_id = '{user.Id}' and {keys}")).ShouldBe(2);
+            (await Count($"notify.email_outbox where {keys}")).ShouldBe(1);
+            (await Count($"notify.inbox_item where {keys} and (title like '%{marker}%' or body like '%{marker}%' or title like '%Вигадан%' or body like '%Вигадан%')")).ShouldBe(0);
+            (await Count($"notify.email_outbox where {keys} and (subject like '%{marker}%' or body like '%{marker}%' or body like '%Вигадан%')")).ShouldBe(0);
+            var end = Today().AddMonths(6).ToString("dd.MM.yyyy");
+            (await Count($"notify.inbox_item where {keys} and body like '%{end}%' and body like '%/me/idp%'")).ShouldBe(2);
+            (await Count($"notify.email_outbox where {keys} and body like '%{end}%'")).ShouldBe(1);
+
+            // Підсумок закриття — те саме.
+            var closed = await Ok(pw.Manager, await pw.Manager.Post($"{Idps}/{id}/close", new { comment = "Вигаданий підсумок без згадок", version = V(plan) }));
+            Warnings(closed).ShouldBe(["idp_text_mentions_reserve"], "попередній коментар перегляду лишається видимим працівнику");
+            var other = await Staff(pw.W);
+            var plan2 = await Active(pw.Manager, other.Person.Id);
+            plan2 = await Ok(pw.Manager, await pw.Manager.Post($"{Idps}/{plan2["id"]}/close", new { comment = "Вигаданий: кандидат у наступники", version = V(plan2) }));
+            Warnings(plan2).ShouldBe(["idp_text_mentions_reserve"]);
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Moving_a_course_and_a_program_to_another_goal_keeps_the_active_learning_and_closes_on_completion()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var e = await Staff(pw.W);
+            var course = await NewCourse(pw.W.Admin, "Вигаданий курс переносу");
+            var inProgram = await NewCourse(pw.W.Admin, "Вигаданий курс програми переносу");
+            var program = (await Ok(pw.W.Admin, await pw.W.Admin.Post($"{Api}/programs", new
+            {
+                title = $"Вигадана програма {Guid.NewGuid():N}"[..26], description = "Вигадана", courses = new[] { new { courseId = inProgram, kind = "mandatory", dueDays = (int?)10 } }
+            })))["id"]!.GetValue<Guid>();
+            var plan = await Create(pw.Manager, e.Person.Id);
+            var id = plan["id"]!.GetValue<Guid>();
+            plan = await Ok(pw.Manager, await Put(pw.Manager, plan,
+                [Goal("Вигадана ціль А", null, Course(course), new { kind = "program", programId = program }), Goal("Вигадана ціль Б", null, Todo("Вигадане завдання"))]));
+            plan = await Ok(pw.Manager, await pw.Manager.Post($"{Idps}/{id}/activate", new { version = V(plan) }));
+            var assignment = await fx.Sql<Guid>($"select id from develop.assignment where person_id = '{e.Person.Id}' and course_id = '{course}'");
+            var enrolment = await fx.Sql<Guid>($"select id from develop.program_enrolment where person_id = '{e.Person.Id}' and program_id = '{program}'");
+            var goalA = plan["goals"]![0]!["id"]!.GetValue<Guid>();
+            var goalB = plan["goals"]![1]!;
+            var todo = goalB["actions"]![0]!["id"]!.GetValue<Guid>();
+
+            // Перенесення в ціль Б: стара дія вилучена, нова — за тим самим активним призначенням і записом (не за скасованим).
+            plan = await Ok(pw.Manager, await Put(pw.Manager, plan,
+            [
+                Goal("Вигадана ціль А", goalA),
+                Goal("Вигадана ціль Б", goalB["id"]!.GetValue<Guid>(), new { id = todo, title = "Вигадане завдання" }, Course(course), new { kind = "program", programId = program })
+            ]));
+            (await fx.Sql<string>($"select status from develop.assignment where id = '{assignment}'")).ShouldBe("assigned");
+            (await fx.Sql<string>($"select status from develop.program_enrolment where id = '{enrolment}'")).ShouldBe("active");
+            (await Count($"develop.assignment where person_id = '{e.Person.Id}' and course_id = '{inProgram}' and status = 'assigned'")).ShouldBe(1);
+            var moved = Actions(plan).Where(a => a["status"]!.GetValue<string>() == "open" && a["kind"]!.GetValue<string>() != "task").ToList();
+            moved.Count.ShouldBe(2);
+            moved.Single(a => a["kind"]!.GetValue<string>() == "course")["assignmentId"]!.GetValue<Guid>().ShouldBe(assignment);
+            moved.Single(a => a["kind"]!.GetValue<string>() == "course")["blocked"]!.GetValue<bool>().ShouldBeFalse();
+            moved.Single(a => a["kind"]!.GetValue<string>() == "program")["programEnrolmentId"]!.GetValue<Guid>().ShouldBe(enrolment);
+            Actions(plan).Count(a => a["status"]!.GetValue<string>() == "dropped").ShouldBe(2);
+
+            // Запис ІПР у списку записів — без ruleId (source_ref — id плану, а не правила).
+            var row = (await pw.W.Admin.GetJson($"{Api}/program-enrolments?programId={program}"))["items"]!.AsArray().Single(x => x!["id"]!.GetValue<Guid>() == enrolment)!;
+            row["source"]!.GetValue<string>().ShouldBe("idp");
+            row["ruleId"].ShouldBeNull();
+
+            // Пройдено курс → щоденна задача закриває нову дію.
+            (await pw.W.Admin.Post($"{Api}/assignments/{assignment}/complete", new { completedOn = Today() })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await RunDaily();
+            var done = Actions(await pw.Manager.GetJson($"{Idps}/{id}")).Single(a => a["kind"]!.GetValue<string>() == "course" && a["status"]!.GetValue<string>() != "dropped");
+            done["status"]!.GetValue<string>().ShouldBe("done");
+            done["doneBy"]!.GetValue<string>().ShouldBe("learning");
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Action_dates_are_validated_assignments_follow_the_plan_and_cancelled_learning_blocks_the_action()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var e = await Staff(pw.W);
+            var (_, me) = await Account(e);
+            var c1 = await NewCourse(pw.W.Admin, "Вигаданий курс строку 1");
+            var c2 = await NewCourse(pw.W.Admin, "Вигаданий курс строку 2");
+            var c3 = await NewCourse(pw.W.Admin, "Вигаданий курс строку 3");
+            var plan = await Create(pw.Manager, e.Person.Id);
+            var id = plan["id"]!.GetValue<Guid>();
+            await ShouldFail(await Put(pw.Manager, plan, [Goal("Вигадана ціль", null, new { kind = "course", courseId = c1, dueOn = Today().AddMonths(7) })]),
+                HttpStatusCode.UnprocessableEntity, "idp_action_invalid");
+            await ShouldFail(await Put(pw.Manager, plan, [Goal("Вигадана ціль", null, new { kind = "task", title = "Вигадане", dueOn = Today().AddDays(-1) })]),
+                HttpStatusCode.UnprocessableEntity, "idp_action_invalid");
+            plan = await Ok(pw.Manager, await Put(pw.Manager, plan, [Goal("Вигадана ціль", null, Course(c1), new { kind = "course", courseId = c2, dueOn = Today().AddDays(10) })]));
+            plan = await Ok(pw.Manager, await pw.Manager.Post($"{Idps}/{id}/activate", new { version = V(plan) }));
+            string Due(Guid course) => $"select due_on::text from develop.assignment where person_id = '{e.Person.Id}' and course_id = '{course}'";
+            (await fx.Sql<string>(Due(c1))).ShouldBe(Today().AddMonths(6).ToString("yyyy-MM-dd"));
+            (await fx.Sql<string>(Due(c2))).ShouldBe(Today().AddDays(10).ToString("yyyy-MM-dd"));
+
+            // Новий кінець періоду й строк дії — строки призначень плану; нове призначення — уже з новим кінцем періоду.
+            var goal = plan["goals"]![0]!["id"]!.GetValue<Guid>();
+            var actions = Actions(plan);
+            var a1 = actions.Single(a => a["courseId"]!.GetValue<Guid>() == c1);
+            var a2 = actions.Single(a => a["courseId"]!.GetValue<Guid>() == c2);
+            var newEnd = Today().AddMonths(4);
+            await ShouldFail(await PutPeriod(pw.Manager, plan, newEnd, [Goal("Вигадана ціль", goal, new { id = a1["id"]!.GetValue<Guid>() },
+                new { id = a2["id"]!.GetValue<Guid>(), dueOn = Today().AddMonths(5) })]), HttpStatusCode.UnprocessableEntity, "idp_action_invalid");
+            plan = await Ok(pw.Manager, await PutPeriod(pw.Manager, plan, newEnd, [Goal("Вигадана ціль", goal, new { id = a1["id"]!.GetValue<Guid>() },
+                new { id = a2["id"]!.GetValue<Guid>(), dueOn = Today().AddDays(20) }, Course(c3))]));
+            (await fx.Sql<string>(Due(c1))).ShouldBe(newEnd.ToString("yyyy-MM-dd"));
+            (await fx.Sql<string>(Due(c2))).ShouldBe(Today().AddDays(20).ToString("yyyy-MM-dd"));
+            (await fx.Sql<string>(Due(c3))).ShouldBe(newEnd.ToString("yyyy-MM-dd"));
+
+            // Призначення скасовано поза планом: дія «заблокована» в картці й у /me/idp.
+            var assignment1 = a1["assignmentId"]!.GetValue<Guid>();
+            (await pw.W.Admin.Post($"{Api}/assignments/{assignment1}/cancel", new { })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await RunDaily();
+            var card = Actions(await pw.Manager.GetJson($"{Idps}/{id}"));
+            card.Single(a => a["id"]!.GetValue<Guid>() == a1["id"]!.GetValue<Guid>())["blocked"]!.GetValue<bool>().ShouldBeTrue();
+            card.Single(a => a["id"]!.GetValue<Guid>() == a2["id"]!.GetValue<Guid>())["blocked"]!.GetValue<bool>().ShouldBeFalse();
+            var mine = (await me.GetJson(Me))["current"]!["goals"]![0]!["actions"]!.AsArray();
+            mine.Single(a => a!["id"]!.GetValue<Guid>() == a1["id"]!.GetValue<Guid>())!["blocked"]!.GetValue<bool>().ShouldBeTrue();
+            mine.Single(a => a!["id"]!.GetValue<Guid>() == a1["id"]!.GetValue<Guid>())!["status"]!.GetValue<string>().ShouldBe("open");
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Review_due_notice_skips_an_owner_who_lost_access_and_the_review_goes_to_scope_holders()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            await WithSettings(Defaults, async () =>
+            {
+                var e = await Staff(pw.W);
+                var plan = await Active(pw.Manager, e.Person.Id);
+                var id = plan["id"]!.GetValue<Guid>();
+                var due = Today().AddDays(3);
+                await fx.Exec($"update develop.idp set next_review_on = '{due:yyyy-MM-dd}' where id = '{id}'");
+                (await InboxKeys(pw.Hrbp)).ShouldNotContain($"development.idp-review:{id}", "власник з доступом — дія лише йому");
+
+                // Власник утратив роль (development.idp.manage): нагадування йому не йде, дію перегляду бачать тримачі області.
+                await fx.Exec($"delete from access.role_assignment where user_id = '{pw.ManagerUser.Id}'");
+                await RunDaily();
+                await Deliver();
+                var reviewKey = $"development:idp:{id}:review:{due:yyyy-MM-dd}";
+                (await Count($"platform.outbox_message where type = 'development.idp-review-due' and payload::text like '%{id}%'")).ShouldBe(1);
+                (await Count($"notify.inbox_item where dedupe_key = '{reviewKey}'")).ShouldBe(0);
+                (await Count($"notify.email_outbox where dedupe_key = '{reviewKey}'")).ShouldBe(0);
+                (await InboxKeys(pw.Hrbp)).ShouldContain($"development.idp-review:{id}");
+            });
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task A_manager_without_the_employee_role_sees_an_own_plan_and_acknowledge_requires_the_version()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var (_, hr) = await Linked("hrbp", ScopeKind.All, null, (await Staff(pw.W)).Person);
+            var managerPerson = await fx.Sql<Guid>($"select employee_id from access.\"user\" where id = '{pw.ManagerUser.Id}'");
+            var plan = await Active(hr, managerPerson);
+            var id = plan["id"]!.GetValue<Guid>();
+
+            var mine = await pw.Manager.GetJson(Me);
+            mine["linked"]!.GetValue<bool>().ShouldBeTrue();
+            mine["current"]!["id"]!.GetValue<Guid>().ShouldBe(id);
+            var version = mine["current"]!["version"]!.GetValue<uint>();
+            await ShouldFail(await pw.Manager.Post($"{Me}/acknowledge", new { }), HttpStatusCode.UnprocessableEntity, "version_required");
+            await ShouldFail(await pw.Manager.Post($"{Me}/acknowledge", new { version = version - 1 }), HttpStatusCode.Conflict, "concurrency");
+            mine = await Ok(pw.Manager, await pw.Manager.Post($"{Me}/acknowledge", new { version }));
+            mine["current"]!["changedSinceAcknowledged"]!.GetValue<bool>().ShouldBeFalse();
+            // Власного плану керівник як і раніше не бачить у списку й картці.
+            await ShouldFail(await pw.Manager.Get($"{Idps}/{id}"), HttpStatusCode.NotFound, "idp_not_found");
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Creation_replay_renders_the_current_card_without_a_nomination_the_viewer_no_longer_sees()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var e = await Staff(pw.W);
+            var pos2 = await pw.W.Org.Position("Інженер повтору ІПР");
+            await pw.W.Org.Unit(pw.W.Dept, pos2, 5m);
+            var key = (await Ok(pw.W.Admin, await pw.W.Admin.Post($"{Api}/reserve/key-positions", new { positionId = pos2.Id, departmentId = pw.W.Dept.Id })))["id"]!.GetValue<Guid>();
+            _keyPositions.Add(key);
+            var nomination = (await Ok(pw.W.Admin, await pw.W.Admin.Post($"{Api}/reserve/nominations",
+                new { keyPositionId = key, personId = e.Person.Id, readiness = "one_year", justification = "Вигадане обґрунтування" })))["id"]!.GetValue<Guid>();
+            await pw.Hrbp.EnsureAntiforgery();
+            var idem = $"n{Guid.NewGuid():N}";
+            var body = NewPlanBody(e.Person.Id, nominationId: nomination);
+            async Task<HttpResponseMessage> Send()
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, Idps) { Content = JsonContent.Create(body, options: ApiClient.Json) };
+                request.Headers.Add("Idempotency-Key", idem);
+                return await pw.Hrbp.Http.SendAsync(request);
+            }
+            var first = await Ok(pw.Hrbp, await Send());
+            first["nominationId"]!.GetValue<Guid>().ShouldBe(nomination);
+            await WithToggle(DevelopmentFeatureKeys.Reserve, false, async () =>
+            {
+                var replay = await Send();
+                replay.Headers.Contains("Idempotency-Replayed").ShouldBeTrue();
+                var card = await Ok(pw.Hrbp, replay);
+                card["id"]!.GetValue<Guid>().ShouldBe(first["id"]!.GetValue<Guid>());
+                card["nominationId"].ShouldBeNull();
+                (await replay.Content.ReadAsStringAsync()).ShouldNotContain(nomination.ToString());
+            });
+            (await Count($"develop.idp where person_id = '{e.Person.Id}'")).ShouldBe(1);
         }
         finally { await Cleanup(); }
     }

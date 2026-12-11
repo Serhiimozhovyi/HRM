@@ -95,16 +95,16 @@ public static class DevelopmentTemplateCodes
     /// <summary>Запис на програму (зріз 2): один лист на програму замість листа на кожен курс. Назва програми — без ПІБ і зв'язку з резервом.</summary>
     public const string ProgramAssigned = "development.program-assigned";
 
-    /// <summary>ІПР активовано (працівнику: email і в застосунку). Назва плану й строк — без цілей, дій і зв'язку з резервом.</summary>
+    /// <summary>ІПР активовано (працівнику: email і в застосунку). Лише кінець періоду й посилання — без назви плану, цілей, дій і зв'язку з резервом.</summary>
     public const string IdpActivated = "development.idp-activated";
 
-    /// <summary>Зміст ІПР змінився, потрібне повторне ознайомлення: лише повідомлення в застосунку (шаблону email немає).</summary>
+    /// <summary>Зміст ІПР змінився, потрібне повторне ознайомлення: лише повідомлення в застосунку (шаблону email немає); кінець періоду й посилання, без назви плану.</summary>
     public const string IdpUpdated = "development.idp-updated";
 
     /// <summary>Наближається перегляд ІПР (власнику плану: email і в застосунку). Лише підрозділ і дата — без назви плану й ПІБ.</summary>
     public const string IdpReviewDue = "development.idp-review-due";
 
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "days", "count", "department", "link", "no_account", "program", "plan"];
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "days", "count", "department", "link", "no_account", "program"];
 
     /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон розвитку отримав змінну поза білим списком.</summary>
     public static void EnsureModel(string templateCode, IEnumerable<string> keys)

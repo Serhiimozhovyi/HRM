@@ -386,7 +386,18 @@ internal static class DevelopmentEndpoints
                 && await http.RequestServices.GetRequiredService<IIdempotencyStore>().FindCompleted(actor, header.ToString(), operation, http.RequestAborted) is { } stored)
             {
                 Guid? id = Guid.TryParse(Convert.ToString(http.Request.RouteValues["id"], System.Globalization.CultureInfo.InvariantCulture), out var g) ? g : null;
-                await http.RequestServices.GetRequiredService<LearningPlans>().EnsureVisibleBeforeReplay(operation, id, stored, http.RequestAborted);
+                var plans = http.RequestServices.GetRequiredService<LearningPlans>();
+                var rerender = await plans.EnsureVisibleBeforeReplay(operation, id, stored, http.RequestAborted);
+                var result = await next(ctx);
+                // Повтор (фільтр ідемпотентності повернув збережену відповідь, ще не записану): замість збереженої картки — поточна, бо збережена могла
+                // містити nominationId, якого глядач уже не бачить. Нове виконання фільтр записує сам і повертає EmptyHttpResult.
+                if (rerender is { } pid && result is IResult and not Microsoft.AspNetCore.Http.HttpResults.EmptyHttpResult)
+                {
+                    var card = await plans.ReplayCard(pid, http.RequestAborted);
+                    http.Response.Headers[IdempotencyEndpointExtensions.ReplayedHeader] = "true";
+                    return Results.Json(card);
+                }
+                return result;
             }
             return await next(ctx);
         });
@@ -463,15 +474,19 @@ internal static class DevelopmentEndpoints
                              "Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409)." + Logged + " " + Hidden)
             .RequirePermission(Manage);
 
+        // Свій план — дані самого користувача: лише автентифікація (access.me.read є в кожної ролі) і зв'язок з особою (без нього — linked = false / 404),
+        // а не development.learning.self: керівник, HRBP чи адміністратор навчання без ролі employee теж бачать свій ІПР (Q-194).
+        const string OwnData = "access.me.read";
         var me = g.MapGroup("/me/idp").RequireFeature(DevelopmentFeatureKeys.Idp);
         me.MapGet("/", (LearningPlans s, CancellationToken ct) => s.Mine(ct))
             .WithName("getMyDevelopmentPlan")
             .WithDescription("Свій активний ІПР і закриті (без чернеток, скасованих, вилучених елементів і зв'язку з резервом). changedSinceAcknowledged — «План змінено». " +
                              "Без зв'язку з особою — linked = false.")
-            .RequirePermission(DevelopmentPermissionCodes.LearningSelf);
+            .RequirePermission(OwnData);
         me.MapPost("/acknowledge", (LearningVersionBody? body, LearningPlans s, CancellationToken ct) => s.Acknowledge(body, ct))
             .WithName("acknowledgeMyDevelopmentPlan")
-            .WithDescription("Ознайомлення з активним планом; version (необов'язкова) — версія, яку бачив працівник. Коди: idp_not_found (404), concurrency (409).")
-            .RequirePermission(DevelopmentPermissionCodes.LearningSelf);
+            .WithDescription("Ознайомлення з активним планом; version обов'язкова — версія, яку бачив працівник. Коди: idp_not_found (404), version_required (422), " +
+                             "concurrency (409).")
+            .RequirePermission(OwnData);
     }
 }

@@ -121,10 +121,11 @@ public sealed record LearningProgramNotice(Guid EnrolmentId, Guid? UserId, strin
 }
 
 /// <summary>
-/// Дані повідомлень ІПР: назва плану (без ПД), період, наступний перегляд, підрозділ, користувач-працівник і власник. Без цілей, дій, ПІБ і зв'язку з резервом.
+/// Дані повідомлень ІПР: період, наступний перегляд, підрозділ (id і назва), користувач-працівник і власник. Без назви плану (вільний текст — після рев'ю PR 3),
+/// цілей, дій, ПІБ і зв'язку з резервом.
 /// </summary>
 public sealed record LearningPlanNotice(
-    Guid IdpId, Guid? PersonUserId, Guid OwnerUserId, string Title, DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly? NextReviewOn, string Status, string DepartmentName)
+    Guid IdpId, Guid? PersonUserId, Guid OwnerUserId, DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly? NextReviewOn, string Status, Guid DepartmentId, string DepartmentName)
 {
     public bool IsActive => Status == "active";
 }

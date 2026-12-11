@@ -11182,7 +11182,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Ознайомлення з активним планом; version (необов'язкова) — версія, яку бачив працівник. Коди: idp_not_found (404), concurrency (409).",
+        "description": "Ознайомлення з активним планом; version обов'язкова — версія, яку бачив працівник. Коди: idp_not_found (404), version_required (422), concurrency (409).",
         "operationId": "acknowledgeMyDevelopmentPlan",
         "requestBody": {
           "content": {
@@ -19808,7 +19808,8 @@
           "status",
           "doneOn",
           "doneBy",
-          "doneByUserName"
+          "doneByUserName",
+          "blocked"
         ],
         "type": "object",
         "properties": {
@@ -19913,6 +19914,9 @@
               "null",
               "string"
             ]
+          },
+          "blocked": {
+            "type": "boolean"
           }
         }
       },

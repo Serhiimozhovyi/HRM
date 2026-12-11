@@ -20,10 +20,13 @@ public sealed record DevelopmentPlanPersonDto(Guid PersonId, string FullName, st
 /// <summary>Виконано / усього дій без вилучених.</summary>
 public sealed record DevelopmentPlanProgressDto(int Done, int Total);
 
-/// <summary>Дія плану. Для курсу й програми — статус призначення чи запису PR 1; <c>DoneBy</c> — <c>user</c> або <c>learning</c>.</summary>
+/// <summary>
+/// Дія плану. Для курсу й програми — статус призначення чи запису PR 1; <c>DoneBy</c> — <c>user</c> або <c>learning</c>. <c>Blocked</c> — відкрита дія з навчання,
+/// чиє призначення чи запис скасовано або курс чи програму архівовано: сама не закриється, її треба замінити (див. <see cref="IdpRules.Blocked"/>).
+/// </summary>
 public sealed record DevelopmentPlanActionDto(
     Guid Id, int Position, string Kind, string? Title, Guid? CourseId, string? CourseTitle, Guid? ProgramId, string? ProgramTitle, Guid? AssignmentId, string? AssignmentStatus,
-    Guid? ProgramEnrolmentId, string? EnrolmentStatus, DateOnly? DueOn, string Status, DateOnly? DoneOn, string? DoneBy, string? DoneByUserName);
+    Guid? ProgramEnrolmentId, string? EnrolmentStatus, DateOnly? DueOn, string Status, DateOnly? DoneOn, string? DoneBy, string? DoneByUserName, bool Blocked);
 
 public sealed record DevelopmentPlanGoalDto(Guid Id, int Position, string Title, DateOnly? DueOn, string Status, IReadOnlyList<DevelopmentPlanActionDto> Actions);
 
@@ -32,7 +35,8 @@ public sealed record DevelopmentPlanReviewDto(Guid Id, DateOnly ReviewedOn, bool
 
 /// <summary>
 /// Картка ІПР для <c>development.idp.manage</c>. <c>NominationId</c> — лише якщо користувач сам бачить цю номінацію в резерві (інакше null). Без підсумкової
-/// оцінки. <c>Warnings</c> — <c>idp_text_mentions_reserve</c>, коли назва, ціль чи дія згадує резерв (не блокує).
+/// оцінки. <c>Warnings</c> — <c>idp_text_mentions_reserve</c>, коли назва, ціль, дія чи коментар перегляду або закриття (усе це бачить працівник) згадує резерв
+/// (не блокує).
 /// </summary>
 public sealed record DevelopmentPlanDto(
     Guid Id, DevelopmentPlanPersonDto Person, Guid DepartmentId, string? DepartmentName, Guid? NominationId, string Title, DateOnly PeriodFrom, DateOnly PeriodTo,
@@ -205,6 +209,8 @@ internal sealed class LearningPlans(
             texts.Add(g.Title);
             texts.AddRange(g.Actions.Where(a => a.Status != IdpItemStatuses.Dropped).Select(a => a.Title));
         }
+        // Коментарі переглядів і підсумок закриття чи скасування працівник теж бачить (/me/idp): перевіряються так само.
+        texts.AddRange(content.Reviews.Select(r => r.Comment));
         return new DevelopmentPlanDto(p.Id, Person(cards, p.PersonId), p.DepartmentId, dept, await VisibleNomination(p, ct), p.Title, p.PeriodFrom, p.PeriodTo, p.Status,
             p.OwnerUserId, owner, p.OwnerUserId == access.Me, p.ActivatedAt, p.ContentChangedAt, p.AcknowledgedAt, p.ChangedSinceAcknowledged, p.NextReviewOn,
             p.IsActive && IdpRules.ReviewDue(p.NextReviewOn, today, notice), p.ClosedAt, p.CancelReason, content.Progress, content.Goals, content.Reviews,
@@ -234,17 +240,20 @@ internal sealed class LearningPlans(
         var programIds = actions.Where(a => a.ProgramId is not null).Select(a => a.ProgramId!.Value).Distinct().ToList();
         var assignmentIds = actions.Where(a => a.AssignmentId is not null).Select(a => a.AssignmentId!.Value).ToList();
         var enrolmentIds = actions.Where(a => a.ProgramEnrolmentId is not null).Select(a => a.ProgramEnrolmentId!.Value).ToList();
-        var courses = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title, ct);
-        var programs = await db.Programs.AsNoTracking().Where(x => programIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Title, ct);
+        var courses = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).Select(c => new { c.Id, c.Title, c.Status }).ToDictionaryAsync(c => c.Id, ct);
+        var programs = await db.Programs.AsNoTracking().Where(x => programIds.Contains(x.Id)).Select(x => new { x.Id, x.Title, x.Status }).ToDictionaryAsync(x => x.Id, ct);
         var assignments = await db.Assignments.AsNoTracking().Where(a => assignmentIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Status, ct);
         var enrolments = await db.Enrolments.AsNoTracking().Where(e => enrolmentIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Status, ct);
         var names = await UserNames(actions.Where(a => a.DoneByUserId is not null).Select(a => a.DoneByUserId!.Value).Concat(reviews.Select(r => r.ByUserId)), ct);
         var goalDtos = goals.Where(g => includeDropped || !g.IsDropped).Select(g => new DevelopmentPlanGoalDto(g.Id, g.Position, crypto.Idp(GoalTable, g.Id, "title", g.Title), g.DueOn,
             g.Status, actions.Where(a => a.GoalId == g.Id && (includeDropped || !a.IsDropped)).Select(a => new DevelopmentPlanActionDto(a.Id, a.Position, a.Kind,
-                NullIfEmpty(crypto.Idp(ActionTable, a.Id, "title", a.Title)), a.CourseId, a.CourseId is { } cid ? courses.GetValueOrDefault(cid) : null, a.ProgramId,
-                a.ProgramId is { } pid ? programs.GetValueOrDefault(pid) : null, a.AssignmentId, a.AssignmentId is { } aid ? assignments.GetValueOrDefault(aid) : null,
+                NullIfEmpty(crypto.Idp(ActionTable, a.Id, "title", a.Title)), a.CourseId, a.CourseId is { } cid ? courses.GetValueOrDefault(cid)?.Title : null, a.ProgramId,
+                a.ProgramId is { } pid ? programs.GetValueOrDefault(pid)?.Title : null, a.AssignmentId, a.AssignmentId is { } aid ? assignments.GetValueOrDefault(aid) : null,
                 a.ProgramEnrolmentId, a.ProgramEnrolmentId is { } eid ? enrolments.GetValueOrDefault(eid) : null, a.DueOn, a.Status, a.DoneOn, a.DoneBy,
-                a.DoneByUserId is { } u ? names.GetValueOrDefault(u) : null)).ToList())).ToList();
+                a.DoneByUserId is { } u ? names.GetValueOrDefault(u) : null,
+                IdpRules.Blocked(a.Status, a.Kind, a.AssignmentId is { } ba ? assignments.GetValueOrDefault(ba) : null,
+                    a.ProgramEnrolmentId is { } be ? enrolments.GetValueOrDefault(be) : null, a.CourseId is { } bc ? courses.GetValueOrDefault(bc)?.Status : null,
+                    a.ProgramId is { } bp ? programs.GetValueOrDefault(bp)?.Status : null))).ToList())).ToList();
         var reviewDtos = reviews.Select(r => new DevelopmentPlanReviewDto(r.Id, r.ReviewedOn, r.Closing, NullIfEmpty(crypto.Idp(ReviewTable, r.Id, "comment", r.Comment)),
             r.DoneActions, r.TotalActions, names.GetValueOrDefault(r.ByUserId), r.CreatedAt)).ToList();
         var (done, total) = IdpRules.Progress(actions.Select(a => a.Status));
@@ -285,12 +294,15 @@ internal sealed class LearningPlans(
         return new MyDevelopmentPlansDto(true, result.FirstOrDefault(x => x.Status == IdpStatuses.Active), result.Where(x => x.Status == IdpStatuses.Closed).ToList());
     }
 
-    /// <summary>Ознайомлення з активним планом; <c>version</c> (якщо передано) — версія, яку бачив працівник: план змінили — 409 <c>concurrency</c>.</summary>
+    /// <summary>
+    /// Ознайомлення з активним планом; <c>version</c> обов'язкова (422 <c>version_required</c>) — версія, яку бачив працівник: план змінили — 409 <c>concurrency</c>
+    /// (інакше працівник «підтвердив» би зміст, якого не бачив).
+    /// </summary>
     public async Task<MyDevelopmentPlansDto> Acknowledge(LearningVersionBody? body, CancellationToken ct)
     {
         if (access.Employee is not { } me) throw LearningAccess.IdpNotFound();
         var p = await db.Idps.FirstOrDefaultAsync(x => x.PersonId == me && x.Status == IdpStatuses.Active, ct) ?? throw LearningAccess.IdpNotFound();
-        if (body?.Version is { } v) db.Entry(p).Property<uint>("xmin").OriginalValue = v;
+        db.Entry(p).Property<uint>("xmin").OriginalValue = RequireVersion(body?.Version);
         p.Acknowledge(time.GetUtcNow());
         db.Touch(p);
         await db.SaveChangesAsync(ct);
@@ -384,6 +396,7 @@ internal sealed class LearningPlans(
         p.EnsureOpen();
         var title = CheckTitle(b.Title);
         var (from, to) = CheckPeriod(b.PeriodFrom, b.PeriodTo);
+        var today = Kyiv.Today(time);
         var maxGoals = await Setting(DevelopmentSettings.IdpMaxGoals, DevelopmentSettings.DefaultIdpMaxGoals, 1, 50, ct);
         var maxActions = await Setting(DevelopmentSettings.IdpMaxActionsPerGoal, DevelopmentSettings.DefaultIdpMaxActionsPerGoal, 1, 50, ct);
         var goals = await db.IdpGoals.Where(g => g.IdpId == id).ToListAsync(ct);
@@ -437,6 +450,7 @@ internal sealed class LearningPlans(
                     if ((ab.Kind is not null && ab.Kind != action.Kind) || (ab.CourseId is not null && ab.CourseId != action.CourseId)
                         || (ab.ProgramId is not null && ab.ProgramId != action.ProgramId))
                         throw new AppException("idp_action_invalid", "Вид, курс і програму наявної дії змінити не можна: вилучіть її й додайте нову.");
+                    if (ab.DueOn != action.DueOn) CheckActionDue(ab.DueOn, from, to, today, isNew: false);
                     action.Edit(ai, crypto.ProtectIdp(ActionTable, aid, "title", CheckActionTitle(action.Kind, ab.Title)), ab.DueOn);
                 }
                 else
@@ -449,6 +463,7 @@ internal sealed class LearningPlans(
                         throw new AppException("idp_action_invalid", "Курс не знайдено або він в архіві.");
                     if (kind == IdpActionKinds.Program && (programId is not { } pr || !refs.Programs.Contains(pr)))
                         throw new AppException("idp_action_invalid", "Програму не знайдено, вона в архіві або без активних курсів.");
+                    CheckActionDue(ab.DueOn, from, to, today, isNew: true);
                     var newId = Guid.CreateVersion7();
                     var action = new IdpAction(newId, id, goal.Id, ai, kind, crypto.ProtectIdp(ActionTable, newId, "title", CheckActionTitle(kind, ab.Title)), courseId, programId,
                         ab.DueOn);
@@ -480,14 +495,18 @@ internal sealed class LearningPlans(
             if (!active) db.IdpGoals.Remove(g);
             else g.Drop();
         }
+        // Новий період — до призначень: строк нових призначень курсу — строк дії або новий кінець періоду.
+        p.Update(title, from, to);
         if (active)
         {
-            await Release(p, released, actions, now, ct);
+            // Спершу зв'язати нові дії, потім звільнити вилучені: курс чи програма, перенесені в іншу ціль, лишаються за наявним призначенням чи записом
+            // (Release не скасовує те, на що посилається невилучена дія), а не зв'язуються з призначенням, яке щойно скасовано.
             await LinkLearning(p, added.Where(a => IdpActionKinds.IsLearning(a.Kind)).ToList(), ct);
+            await Release(p, released, actions, now, ct);
+            await SyncDues(p, actions, ct);
             foreach (var g in goals.Where(g => keptGoals.Contains(g.Id)))
                 g.SetStatus(IdpRules.GoalStatus(g.Status, actions.Where(a => a.GoalId == g.Id).Select(a => a.Status).ToList()));
         }
-        p.Update(title, from, to);
         var allGoals = goals.Concat(db.ChangeTracker.Entries<IdpGoal>().Where(e => e.State == EntityState.Added).Select(e => e.Entity)).Distinct()
             .Where(g => db.Entry(g).State != EntityState.Deleted).ToList();
         var after = IdpRules.Fingerprint(p.Title, p.PeriodFrom, p.PeriodTo, allGoals.Select(g => ContentOf(g, actions)).ToList());
@@ -499,6 +518,32 @@ internal sealed class LearningPlans(
     }
 
     private sealed record Refs(HashSet<Guid> Courses, HashSet<Guid> Programs);
+
+    private static void CheckActionDue(DateOnly? due, DateOnly from, DateOnly to, DateOnly today, bool isNew)
+    {
+        if (!IdpRules.ActionDueValid(due, from, to, today, isNew))
+            throw new AppException("idp_action_invalid", "Строк дії — у межах періоду плану, а для нової дії — не в минулому.");
+    }
+
+    /// <summary>
+    /// Строк активних призначень, створених цим планом (<c>source = idp</c>, <c>source_ref</c> — id плану), іде за планом: строк дії або кінець періоду (кілька
+    /// дій з одним призначенням — найраніший). Наявні до плану призначення й курси записів на програму не чіпаємо. Без збереження.
+    /// </summary>
+    private async Task SyncDues(Idp p, IReadOnlyCollection<IdpAction> all, CancellationToken ct)
+    {
+        var wanted = all.Where(a => a.IsOpen && a.Kind == IdpActionKinds.Course && a.AssignmentId is not null)
+            .GroupBy(a => a.AssignmentId!.Value).ToDictionary(g => g.Key, g => g.Min(a => IdpRules.CourseDue(a.DueOn, p.PeriodTo)));
+        if (wanted.Count == 0) return;
+        var ids = wanted.Keys.ToList();
+        var planRef = p.Id.ToString();
+        // Відстежувані екземпляри: щойно скасоване в цьому запиті має в пам'яті статус cancelled — його пропускає IsActive.
+        foreach (var a in await db.Assignments.Where(x => ids.Contains(x.Id) && x.Source == AssignmentSources.Idp && x.SourceRef == planRef).ToListAsync(ct))
+        {
+            if (!a.IsActive || a.DueOn == wanted[a.Id]) continue;
+            a.SetDue(wanted[a.Id]);
+            db.Touch(a);
+        }
+    }
 
     /// <summary>Курси й програми нових дій: лише активні (програма — з хоч одним активним курсом).</summary>
     private async Task<Refs> References(IReadOnlyList<DevelopmentPlanGoalBody> goals, IReadOnlyDictionary<Guid, IdpAction> existing, CancellationToken ct)
@@ -608,6 +653,8 @@ internal sealed class LearningPlans(
             foreach (var a in await db.Assignments.Where(x => x.ProgramEnrolmentId == e.Id && (x.Status == AssignmentStatuses.Assigned || x.Status == AssignmentStatuses.InProgress))
                          .ToListAsync(ct))
             {
+                // Курс запису, на який посилається невилучена дія «курс» плану, лишається.
+                if (stillUsedAssignments.Contains(a.Id)) continue;
                 a.Cancel(now, CancelReasons.ProgramCancelled);
                 db.Touch(a);
             }
@@ -759,9 +806,10 @@ internal sealed class LearningPlans(
 
     /// <summary>
     /// Перед повтором збереженої відповіді: план знову має бути видимим (втрачена область, власний план — 404, як у першого запиту), а відповідь з карткою
-    /// пише журнал доступу (fail-closed). Без цього повтор віддав би збережені цілі й коментарі тому, хто їх уже не бачить, і без рядка журналу.
+    /// пише журнал доступу (fail-closed). Без цього повтор віддав би збережені цілі й коментарі тому, хто їх уже не бачить, і без рядка журналу. Повертає id
+    /// плану, чию картку треба віддати замість збереженої (успішна відповідь): збережена могла містити <c>nominationId</c>, якого глядач уже не бачить.
     /// </summary>
-    public async Task EnsureVisibleBeforeReplay(string operation, Guid? routeId, StoredResponse stored, CancellationToken ct)
+    public async Task<Guid?> EnsureVisibleBeforeReplay(string operation, Guid? routeId, StoredResponse stored, CancellationToken ct)
     {
         var ok = stored.Status is >= 200 and < 300;
         var planId = operation switch
@@ -770,12 +818,17 @@ internal sealed class LearningPlans(
             "reviewDevelopmentPlan" => routeId ?? throw LearningAccess.IdpNotFound(),
             _ => null
         };
-        if (planId is not { } pid) return;
+        if (planId is not { } pid) return null;
         var v = await CurrentViewer(ct) ?? throw LearningAccess.IdpNotFound();
         var p = await db.Idps.AsNoTracking().Where(x => x.Id == pid).Select(x => new { x.PersonId, x.DepartmentId }).FirstOrDefaultAsync(ct);
         if (p is null || !v.Sees(p.PersonId, p.DepartmentId)) throw LearningAccess.IdpNotFound();
-        if (ok) await LogView(pid, ct);
+        if (!ok) return null;
+        await LogView(pid, ct);
+        return pid;
     }
+
+    /// <summary>Картка для повтору за <c>Idempotency-Key</c> (поточний стан, <c>nominationId</c> — за поточною видимістю); <c>idp_view</c> уже записано.</summary>
+    public Task<DevelopmentPlanDto> ReplayCard(Guid id, CancellationToken ct) => Card(id, log: false, ct);
 
     private static Guid? StoredGuid(StoredResponse stored, string field)
     {

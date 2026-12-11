@@ -36,6 +36,14 @@ internal sealed class DevelopmentNotifier(OnboardingNotifier notifier, ILearning
 
     public Task<IReadOnlyList<UserRef>> Handlers(Guid departmentId, CancellationToken ct) => access.FindUsersByPermission(DevelopmentPermissionCodes.RequestHandle, departmentId, ct);
 
+    /// <summary>
+    /// Власник ІПР досі може його вести: не сам працівник плану і має <c>development.idp.manage</c> з областю, що охоплює підрозділ плану. Інакше нагадування
+    /// не надсилається (власник утратив доступ — план «без власника», його перегляд бачать у вхідних тримачі області).
+    /// </summary>
+    public async Task<bool> OwnerCanManage(LearningPlanNotice n, CancellationToken ct) =>
+        n.OwnerUserId != n.PersonUserId
+        && (await access.FindUsersByPermission(DevelopmentPermissionCodes.IdpManage, n.DepartmentId, ct)).Any(u => u.UserId == n.OwnerUserId);
+
     public Task Send(IEnumerable<UserRef> users, string code, IReadOnlyDictionary<string, string> model, string dedupe, CancellationToken ct, bool email = true)
     {
         DevelopmentTemplateCodes.EnsureModel(code, model.Keys);
@@ -128,7 +136,10 @@ internal sealed class LearningProgramAssignedHandler(NotificationsDbContext db, 
     }
 }
 
-/// <summary>ІПР активовано: працівнику — лист і повідомлення (назва плану й кінець періоду). Лише з тоглами development і development.idp та обліковим записом.</summary>
+/// <summary>
+/// ІПР активовано: працівнику — лист і повідомлення (лише кінець періоду й посилання; назва плану — вільний текст, у листи не йде). Лише з тоглами development і
+/// development.idp та обліковим записом.
+/// </summary>
 internal sealed class DevelopmentPlanActivatedHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime)
     : IIntegrationEventHandler<DevelopmentPlanActivated>
 {
@@ -136,13 +147,13 @@ internal sealed class DevelopmentPlanActivatedHandler(NotificationsDbContext db,
     {
         if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Idp) && await notifier.Plan(evt.IdpId, ct) is { PersonUserId: { } user, IsActive: true } n)
             await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.IdpActivated,
-                new Dictionary<string, string> { ["plan"] = n.Title, ["date"] = DevelopmentNotifier.Date(n.PeriodTo), ["link"] = "/me/idp" },
+                new Dictionary<string, string> { ["date"] = DevelopmentNotifier.Date(n.PeriodTo), ["link"] = "/me/idp" },
                 $"development:idp:{n.IdpId}:activated", ct);
         await InboxSaver.Save(db, realtime, ct);
     }
 }
 
-/// <summary>Зміст активного ІПР змінився: лише повідомлення в застосунку (без листа), не частіше разу на день (ключ з датою).</summary>
+/// <summary>Зміст активного ІПР змінився: лише повідомлення в застосунку (без листа і без назви плану), не частіше разу на день (ключ з датою).</summary>
 internal sealed class DevelopmentPlanUpdatedHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime)
     : IIntegrationEventHandler<DevelopmentPlanUpdated>
 {
@@ -150,19 +161,23 @@ internal sealed class DevelopmentPlanUpdatedHandler(NotificationsDbContext db, D
     {
         if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Idp) && await notifier.Plan(evt.IdpId, ct) is { PersonUserId: { } user, IsActive: true } n)
             await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.IdpUpdated,
-                new Dictionary<string, string> { ["plan"] = n.Title, ["link"] = "/me/idp" }, $"development:idp:{n.IdpId}:updated:{evt.Day:yyyy-MM-dd}", ct, email: false);
+                new Dictionary<string, string> { ["date"] = DevelopmentNotifier.Date(n.PeriodTo), ["link"] = "/me/idp" }, $"development:idp:{n.IdpId}:updated:{evt.Day:yyyy-MM-dd}", ct,
+                email: false);
         await InboxSaver.Save(db, realtime, ct);
     }
 }
 
-/// <summary>Перегляд ІПР наближається: власнику плану (якщо він досі власник і дата та сама) — лист і повідомлення з підрозділом і датою, без назви плану й ПІБ.</summary>
+/// <summary>
+/// Перегляд ІПР наближається: власнику плану (якщо він досі власник, дата та сама, він не працівник плану й досі має <c>development.idp.manage</c> в області
+/// плану) — лист і повідомлення з підрозділом і датою, без назви плану й ПІБ.
+/// </summary>
 internal sealed class DevelopmentPlanReviewDueHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime)
     : IIntegrationEventHandler<DevelopmentPlanReviewDue>
 {
     public async Task Handle(DevelopmentPlanReviewDue evt, CancellationToken ct)
     {
         if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Idp) && await notifier.Plan(evt.IdpId, ct) is { IsActive: true } n
-            && n.OwnerUserId == evt.UserId && n.NextReviewOn == evt.NextReviewOn)
+            && n.OwnerUserId == evt.UserId && n.NextReviewOn == evt.NextReviewOn && await notifier.OwnerCanManage(n, ct))
             await notifier.Send(await notifier.Users([evt.UserId], ct), DevelopmentTemplateCodes.IdpReviewDue,
                 new Dictionary<string, string> { ["department"] = n.DepartmentName, ["date"] = DevelopmentNotifier.Date(n.NextReviewOn), ["link"] = $"/development/idps/{n.IdpId}" },
                 $"development:idp:{n.IdpId}:review:{evt.NextReviewOn:yyyy-MM-dd}", ct);
