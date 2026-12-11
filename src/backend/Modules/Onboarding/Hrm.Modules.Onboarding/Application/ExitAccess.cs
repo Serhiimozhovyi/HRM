@@ -23,6 +23,14 @@ public static class OffboardingSettings
     public const int DefaultCancelledRetentionDays = 180;
     public const string RehireCommentRequiredOnNo = "offboarding.rehire-comment-required-on-no";
     public const bool DefaultRehireCommentRequiredOnNo = true;
+    /// <summary>Мінімальний інтервал між ручними нагадуваннями виконавцям однієї справи, годин (межі 1–72).</summary>
+    public const string RemindCooldownHours = "offboarding.remind-cooldown-hours";
+    public const int DefaultRemindCooldownHours = 4;
+    public const int RemindCooldownMinHours = 1;
+    public const int RemindCooldownMaxHours = 72;
+
+    public static async Task<int> ReadRemindCooldownHours(ISettings settings, CancellationToken ct) =>
+        Math.Clamp(await settings.Get(RemindCooldownHours, DefaultRemindCooldownHours, ct), RemindCooldownMinHours, RemindCooldownMaxHours);
 
     /// <summary>Час доби (Київ), з якого наступного дня після останнього справа переходить у <c>separated</c>.</summary>
     public static async Task<TimeOnly> ReadDeactivateAt(ISettings settings, CancellationToken ct)

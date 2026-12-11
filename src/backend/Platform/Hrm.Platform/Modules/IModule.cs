@@ -8,6 +8,29 @@ public sealed record Permission(string Code, string Description, bool Isolated =
 
 public sealed record FeatureDefinition(string Key, string Ticket, string Title, string Purpose);
 
+/// <summary>Тип значення налаштування (<c>settings.setting.value</c> зберігається рядком).</summary>
+public enum SettingValueType
+{
+    Int,
+    Decimal,
+    Bool,
+
+    /// <summary>Час доби <c>HH:mm</c>.</summary>
+    Time,
+    Text,
+
+    /// <summary>Список цілих через кому: <c>30,14,7</c>; <see cref="SettingDefinition.Min"/> і <see cref="SettingDefinition.Max"/> — для кожного елемента.</summary>
+    IntList
+}
+
+/// <summary>
+/// Налаштування, яке можна змінювати через API Settings (<c>POST /settings/batch</c>). Модуль оголошує лише ті ключі, які має редагувати
+/// адміністратор; решта лишається в <c>settings.setting</c> міграцією. <see cref="Min"/> і <see cref="Max"/> — жорсткі межі (нижня межа
+/// захисту, напр. поріг малих груп не нижче 5), а не підказка.
+/// </summary>
+public sealed record SettingDefinition(
+    string Key, string Title, SettingValueType Type, string Default, decimal? Min = null, decimal? Max = null, int MaxLength = 500);
+
 public interface IModule
 {
     string Name { get; }
@@ -18,6 +41,9 @@ public interface IModule
 
     IReadOnlyList<Permission> Permissions { get; }
     IReadOnlyList<FeatureDefinition> Features { get; }
+
+    /// <summary>Налаштування, доступні для зміни через API Settings (за замовчуванням немає).</summary>
+    IReadOnlyList<SettingDefinition> Settings { get; }
 
     void AddServices(IServiceCollection services, IConfiguration configuration);
     /// <summary>Сервіси лише веб-хоста (схеми автентифікації, ліміти запитів, MCP); Worker і Migrator їх не отримують.</summary>
@@ -36,6 +62,7 @@ public abstract class ModuleBase : IModule
     public virtual Type? DbContextType => null;
     public virtual IReadOnlyList<Permission> Permissions => [];
     public virtual IReadOnlyList<FeatureDefinition> Features => [];
+    public virtual IReadOnlyList<SettingDefinition> Settings => [];
     public abstract void AddServices(IServiceCollection services, IConfiguration configuration);
     public virtual void AddWebServices(IServiceCollection services, IConfiguration configuration) { }
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints) { }
@@ -45,6 +72,7 @@ public abstract class ModuleBase : IModule
 /// <summary>Усі дозволи й тогли, оголошені модулями; заповнюється хостом із ModuleCatalog.</summary>
 public sealed record PermissionCatalog(IReadOnlyList<Permission> All);
 public sealed record FeatureCatalog(IReadOnlyList<FeatureDefinition> All);
+public sealed record SettingCatalog(IReadOnlyList<SettingDefinition> All, IReadOnlyDictionary<string, string> ModuleByKey);
 
 /// <summary>
 /// Межа розміру тіла запиту для ендпоінта (метадані): платформний middleware Hrm.Web відповідає 413 на більший

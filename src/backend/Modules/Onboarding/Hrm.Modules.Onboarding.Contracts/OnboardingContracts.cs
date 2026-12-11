@@ -313,6 +313,17 @@ public sealed record OffboardingInterviewInvited(Guid CaseId, Guid DepartmentId)
 [IntegrationEvent("offboarding.last-day-tomorrow")]
 public sealed record OffboardingLastDayTomorrow(Guid CaseId, Guid DepartmentId) : IIntegrationEvent;
 
+/// <summary>Один пункт ручного нагадування виконавцям: лише id й тип виконавця (без назв, ПІБ і причин).</summary>
+public sealed record OffboardingReminderTarget(Guid TaskId, string AssigneeKind, string? AssigneeRole, Guid? AssigneeUserId);
+
+/// <summary>
+/// Кадровик натиснув «Нагадати виконавцям»: Notifications надсилає кожному виконавцю одне повідомлення зі своїми відкритими пунктами.
+/// <paramref name="ReminderId"/> — ключ дедуплікації (повтор доставки події не дублює повідомлення).
+/// </summary>
+[IntegrationEvent("offboarding.assignees-reminded")]
+public sealed record OffboardingAssigneesReminded(Guid CaseId, Guid DepartmentId, Guid ReminderId, IReadOnlyList<OffboardingReminderTarget> Targets)
+    : IIntegrationEvent;
+
 [IntegrationEvent("offboarding.separated")]
 public sealed record OffboardingSeparated(Guid CaseId, Guid? PersonId, Guid DepartmentId, DateOnly LastDay, int OpenTasks) : IIntegrationEvent;
 
@@ -344,6 +355,9 @@ public interface ILeaverContactDirectory
     Task<LeaverContact?> Get(Guid caseId, CancellationToken ct = default);
 
     Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default);
+
+    /// <summary>Серед <paramref name="taskIds"/> лише відкриті пункти справи (закриті чи скасовані після запиту нагадування пропускаються).</summary>
+    Task<IReadOnlyList<LeaverTaskInfo>> OpenTasks(Guid caseId, IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default);
 
     /// <summary>Хто має відкриті пункти справи (роль чи користувач): «завтра останній день» отримують лише вони.</summary>
     Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct = default);

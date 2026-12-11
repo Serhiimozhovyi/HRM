@@ -13,11 +13,22 @@ public static class SettingsPermissions
     public const string ToggleWrite = "settings.toggle.write";
 }
 
+public static class SettingsFeatureKeys
+{
+    public const string Batch = "settings.batch";
+}
+
 public sealed class SettingsModule : ModuleBase
 {
+    public static readonly FeatureDefinition BatchFeature = new(
+        SettingsFeatureKeys.Batch, "—", "Атомарне збереження налаштувань",
+        "Вмикає POST /settings/batch: кілька тоглів і налаштувань одним запитом, усе або нічого, з версіями. Увімкнено за замовчуванням. Вимкнено — ендпоінт повертає 404, а окремі тогли, як і раніше, змінює PUT /settings/toggles/{key}.");
+
     public override string Name => "Settings";
     public override string Schema => "settings";
     public override Type DbContextType => typeof(SettingsDbContext);
+
+    public override IReadOnlyList<FeatureDefinition> Features => [BatchFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [

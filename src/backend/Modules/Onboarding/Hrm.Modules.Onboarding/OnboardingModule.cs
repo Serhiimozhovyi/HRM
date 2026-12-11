@@ -104,6 +104,23 @@ public sealed class OnboardingModule : ModuleBase
         [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, RetentionFeature,
          OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature];
 
+    /// <summary>Налаштування звільнення й нагадувань, які адміністратор змінює через <c>POST /settings/batch</c>; межі — жорсткі.</summary>
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new(OffboardingSettings.DeactivateAt, "Звільнення: час переходу «звільнено» й вимкнення доступу (Київ)", SettingValueType.Time, OffboardingSettings.DefaultDeactivateAt),
+        new(OffboardingSettings.AnalyticsMinGroup, "Звільнення: мінімальна група в аналітиці причин", SettingValueType.Int,
+            OffboardingSettings.DefaultAnalyticsMinGroup.ToString(), OffboardingSettings.MinGroupFloor, 1000),
+        new(OffboardingSettings.InterviewRetentionDays, "Звільнення: скільки днів зберігати відповіді анкет", SettingValueType.Int,
+            OffboardingSettings.DefaultInterviewRetentionDays.ToString(), 30, 3650),
+        new(OffboardingSettings.CancelledRetentionDays, "Звільнення: скільки днів зберігати скасовані справи", SettingValueType.Int,
+            OffboardingSettings.DefaultCancelledRetentionDays.ToString(), 30, 3650),
+        new(OffboardingSettings.RehireCommentRequiredOnNo, "Звільнення: коментар обов'язковий, коли повторний найм «ні»", SettingValueType.Bool, "true"),
+        new(OffboardingSettings.RemindCooldownHours, "Звільнення: мінімальний інтервал між нагадуваннями виконавцям однієї справи, годин", SettingValueType.Int,
+            OffboardingSettings.DefaultRemindCooldownHours.ToString(), OffboardingSettings.RemindCooldownMinHours, OffboardingSettings.RemindCooldownMaxHours),
+        new("onboarding.remind-before-days", "Адаптація й звільнення: за скільки днів нагадувати про строк пункту", SettingValueType.Int, "2", 0, 30),
+        new("onboarding.escalate-after-days", "Адаптація й звільнення: через скільки днів прострочення ескалювати до HRBP", SettingValueType.Int, "3", 1, 30)
+    ];
+
     public override IReadOnlyList<Permission> Permissions =>
     [
         new(OnboardingPermissions.CaseRead, "Перегляд справ новачків (прийом і адаптація)"),

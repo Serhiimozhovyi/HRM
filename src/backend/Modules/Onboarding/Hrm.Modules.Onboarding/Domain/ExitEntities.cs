@@ -139,6 +139,9 @@ public sealed class ExitCase : Entity, ITaskCase
     /// <summary>За яким останнім днем уже надіслано «завтра останній день» (змінили день — нагадування знову).</summary>
     public DateOnly? LastDayRemindedFor { get; private set; }
 
+    /// <summary>Коли востаннє надіслано ручне нагадування виконавцям (ліміт частоти на справу).</summary>
+    public DateTimeOffset? LastRemindedAt { get; private set; }
+
     public DateTimeOffset? ClosedAt { get; private set; }
     [Sensitive] public string? CancelReason { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
@@ -306,6 +309,14 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         LastDayRemindedFor = LastDay;
         Raise(new OffboardingLastDayTomorrow(Id, DepartmentId));
+    }
+
+    /// <summary>Ручне нагадування виконавцям відкритих пунктів: фіксує час (ліміт частоти) і піднімає подію для Notifications.</summary>
+    public void RemindAssignees(DateTimeOffset now, Guid reminderId, IReadOnlyList<OffboardingReminderTarget> targets)
+    {
+        EnsureActive();
+        LastRemindedAt = now;
+        Raise(new OffboardingAssigneesReminded(Id, DepartmentId, reminderId, targets));
     }
 
     public void RaiseInterviewInvited() => Raise(new OffboardingInterviewInvited(Id, DepartmentId));

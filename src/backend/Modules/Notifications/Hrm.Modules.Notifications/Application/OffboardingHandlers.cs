@@ -16,6 +16,7 @@ public static class OffboardingNoticeCodes
     public const string TaskDueSoon = "offboarding.task-due-soon";
     public const string TaskOverdue = "offboarding.task-overdue";
     public const string TaskEscalated = "offboarding.task-escalated";
+    public const string AssigneesReminded = "offboarding.assignees-reminded";
     public const string InterviewInvited = "offboarding.interview-invited";
     public const string LastDayTomorrow = "offboarding.last-day-tomorrow";
     public const string Separated = "offboarding.separated";
@@ -34,6 +35,7 @@ internal sealed class OffboardingNotifier(OnboardingNotifier notifier, ILeaverCo
 
     public Task<LeaverContact?> Contact(Guid caseId, CancellationToken ct) => contacts.Get(caseId, ct);
     public Task<LeaverTaskInfo?> GetTask(Guid taskId, CancellationToken ct) => contacts.GetTask(taskId, ct);
+    public Task<IReadOnlyList<LeaverTaskInfo>> OpenTasks(Guid caseId, IEnumerable<Guid> taskIds, CancellationToken ct) => contacts.OpenTasks(caseId, taskIds.ToList(), ct);
     public Task<IReadOnlyList<LeaverTaskAssignee>> OpenAssignees(Guid caseId, CancellationToken ct) => contacts.OpenAssignees(caseId, ct);
     public OnboardingNotifier Inner => notifier;
 
@@ -148,6 +150,42 @@ internal sealed class OffboardingTaskOverdueHandler(NotificationsDbContext db, O
                 await notifier.SendToAssignee(c, evt.AssigneeKind, evt.AssigneeRole, evt.AssigneeUserId, OffboardingNoticeCodes.TaskOverdue,
                     OffboardingNotifier.Model(c, OffboardingNotifier.AssigneeLink(evt.CaseId, evt.AssigneeKind), ("task", task.Title), ("due_date", due)),
                     $"{OffboardingNoticeCodes.TaskOverdue}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>
+/// Ручне нагадування виконавцям («Нагадати виконавцям»): кожен виконавець отримує одне повідомлення зі списком своїх відкритих пунктів
+/// (назви пунктів з обхідного листа, ПІБ і посада працівника, посилання; без причин, рекомендацій і відповідей). Працівник, що звільняється,
+/// отримує лише пункти, призначені особисто йому, а не пункти ролей, до яких він належить. Пункт, закритий після запиту, пропускається.
+/// </summary>
+internal sealed class OffboardingAssigneesRemindedHandler(NotificationsDbContext db, OffboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OffboardingAssigneesReminded>
+{
+    public async Task Handle(OffboardingAssigneesReminded evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+        {
+            var open = (await notifier.OpenTasks(evt.CaseId, evt.Targets.Select(t => t.TaskId), ct)).ToDictionary(t => t.TaskId);
+            var byUser = new Dictionary<Guid, (UserRef User, List<string> Titles, string Link)>();
+            foreach (var target in evt.Targets)
+            {
+                if (!open.TryGetValue(target.TaskId, out var task)) continue;
+                var users = target.AssigneeKind == AssigneeKinds.Role && target.AssigneeRole is { } role
+                    ? await notifier.Role(role, c, ct)
+                    : await notifier.Inner.Users([target.AssigneeUserId], ct);
+                foreach (var user in users)
+                {
+                    if (!byUser.TryGetValue(user.UserId, out var entry))
+                        byUser[user.UserId] = entry = (user, [], OffboardingNotifier.AssigneeLink(evt.CaseId, target.AssigneeKind));
+                    if (!entry.Titles.Contains(task.Title)) entry.Titles.Add(task.Title);
+                }
+            }
+            foreach (var (_, (user, titles, link)) in byUser)
+                await notifier.Inner.Send([user], OffboardingNoticeCodes.AssigneesReminded,
+                    OffboardingNotifier.Model(c, link, ("tasks", string.Join("; ", titles)), ("count", titles.Count.ToString())),
+                    $"{OffboardingNoticeCodes.AssigneesReminded}:{evt.CaseId}:{evt.ReminderId}", ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }
