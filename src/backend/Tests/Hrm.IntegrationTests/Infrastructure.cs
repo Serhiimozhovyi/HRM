@@ -360,20 +360,34 @@ public sealed class ApiClient(HttpClient http)
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
-    private bool _tokenSet;
+    private volatile bool _tokenSet;
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
 
     public HttpClient Http => http;
 
+    /// <summary>
+    /// Токен ставиться раз і під замком: паралельні перші запити того самого клієнта інакше кожен брали б свою пару cookie/заголовок з /bff/user
+    /// і перезаписували одна одну — частина запитів ішла б з розбіжною парою й отримувала 400 antiforgery.
+    /// </summary>
     public async Task EnsureAntiforgery()
     {
         if (_tokenSet) return;
-        var response = await http.GetAsync("/bff/user");
-        response.EnsureSuccessStatusCode();
-        var cookie = response.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("XSRF-TOKEN="));
-        var token = Uri.UnescapeDataString(cookie["XSRF-TOKEN=".Length..].Split(';')[0]);
-        http.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
-        http.DefaultRequestHeaders.Add("X-XSRF-TOKEN", token);
-        _tokenSet = true;
+        await _tokenLock.WaitAsync();
+        try
+        {
+            if (_tokenSet) return;
+            var response = await http.GetAsync("/bff/user");
+            response.EnsureSuccessStatusCode();
+            var cookie = response.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("XSRF-TOKEN="));
+            var token = Uri.UnescapeDataString(cookie["XSRF-TOKEN=".Length..].Split(';')[0]);
+            http.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
+            http.DefaultRequestHeaders.Add("X-XSRF-TOKEN", token);
+            _tokenSet = true;
+        }
+        finally
+        {
+            _tokenLock.Release();
+        }
     }
 
     public Task<HttpResponseMessage> Get(string url) => http.GetAsync(url);

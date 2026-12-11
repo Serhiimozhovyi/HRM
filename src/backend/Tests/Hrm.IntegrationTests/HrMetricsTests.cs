@@ -695,6 +695,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
             await fx.Dispatch();
             await Task.Delay(500);
         }
+        await hr.EnsureAntiforgery(); // токен ставиться раз: паралельні запити не повинні його перезаписувати
         var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => hr.Post($"{Api}/snapshots/{month}/rebuild", new { reason = "паралельно" })));
         responses.Count(r => r.StatusCode == HttpStatusCode.Accepted).ShouldBe(1);
         responses.Where(r => r.StatusCode != HttpStatusCode.Accepted).ShouldAllBe(r => r.StatusCode == HttpStatusCode.Conflict);
