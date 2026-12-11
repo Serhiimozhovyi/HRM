@@ -47,7 +47,7 @@ public static class OrgWorkbook
         ws.Columns().AdjustToContents();
     }
 
-    private static string At(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days).ToString("yyyy-MM-dd");
+    private static string At(int days) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime).AddDays(days).ToString("yyyy-MM-dd");
 
     /// <summary>
     /// Еталонний набір: два підприємства-гілки, керівник підрозділу й підпорядкування. <paramref name="forDeploy"/> — файл для
@@ -204,7 +204,7 @@ public static class MilitaryWorkbook
             reservedFrom = x.ReservedFrom, reservedUntil = x.ReservedUntil, mobilizedOn = x.MobilizedOn, demobilizedOn = x.DemobilizedOn, tcc = x.Tcc, reservationRef = x.ReservationRef
         }), new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    private static string At(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days).ToString("yyyy-MM-dd");
+    private static string At(int days) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime).AddDays(days).ToString("yyyy-MM-dd");
 
     /// <summary>Зразок для <c>deploy/local/samples/military.xlsx|json</c>: особи зразка оргструктури (E-001…E-007, джерело file:org), бронювання зі строками 60, 30, 14 і 7 днів.</summary>
     public static IReadOnlyList<Row> SampleRows() =>

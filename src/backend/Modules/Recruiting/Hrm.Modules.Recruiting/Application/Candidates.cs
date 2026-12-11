@@ -50,7 +50,7 @@ internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, I
             r.Application.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(r.Application.SlaDueAt, now))).ToList();
 
         return new CandidateDto(c.Id, c.FullName, c.Email, c.Phones, c.City, source.Code, source.Name, c.ConsentGivenOn,
-            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos);
+            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos, c.Number);
     }
 }
 
@@ -79,9 +79,12 @@ internal sealed class CreateCandidateValidator : AbstractValidator<CreateCandida
     }
 }
 
-internal sealed class CreateCandidateHandler(RecruitingDbContext db, CandidateViews views, TimeProvider time)
+internal sealed class CreateCandidateHandler(RecruitingDbContext db, Visibility visibility, CandidateViews views, TimeProvider time)
     : ICommandHandler<CreateCandidateCommand, CandidateDto>
 {
+    /// <summary>Обмеження, яке ловить гонку двох створень з тим самим email чи телефоном.</summary>
+    private const string ContactIndex = "ux_candidate_identity_email_phone";
+
     public async Task<CandidateDto> Handle(CreateCandidateCommand command, CancellationToken ct)
     {
         if (command.ConsentGivenOn > DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).AddDays(1))
@@ -91,20 +94,68 @@ internal sealed class CreateCandidateHandler(RecruitingDbContext db, CandidateVi
 
         var email = CandidateNormalizer.Email(command.Email);
         var phones = (command.Phones ?? []).Select(CandidateNormalizer.Phone).Where(p => p is not null).Select(p => p!).Distinct().ToList();
-        var candidate = Candidate.Create(command.FullName, email, phones, command.City, source.Id, command.ConsentGivenOn);
-        var identities = CandidateIdentity.For(candidate.Id, candidate.FullName, email, phones).ToList();
 
-        // Email і телефон унікальні серед усіх кандидатів. Збіг не розкриває ні даних, ні області видимості знайденого
-        // кандидата: відповідь однакова для свого й чужого запису. Додати його на вакансію можна за контактом (by-contact).
-        var exact = identities.Where(i => i.Kind != IdentityKind.Name).Select(i => i.Value).ToList();
-        if (exact.Count > 0 && await db.CandidateIdentities.AnyAsync(i => i.Kind != IdentityKind.Name && exact.Contains(i.Value), ct))
-            throw new AppException("candidate_possible_duplicate",
-                "Кандидат з такими контактами може вже бути в базі. Додайте його на вакансію за email або телефоном.", 409);
+        // Дві спроби: після гонки (унікальний індекс) кроки 3-4 повторюються, і другий запит отримує ту саму відповідь,
+        // що й послідовний: candidate_exists з id першого (автор бачить кандидата, якого щойно створив).
+        for (var attempt = 1; ; attempt++)
+        {
+            await EnsureNoDuplicate(email, phones, ct);
+            var candidate = Candidate.Create(command.FullName, email, phones, command.City, source.Id, command.ConsentGivenOn);
+            db.Candidates.Add(candidate);
+            db.CandidateIdentities.AddRange(CandidateIdentity.For(candidate.Id, candidate.FullName, email, phones));
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (attempt == 1 && IsContactConflict(ex))
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+            // Після коміту відповідь будується без токена запиту: кандидата вже створено, і скасування тут дало б помилку замість 201
+            // (ідемпотентний повтор тоді не отримав би збереженої відповіді).
+            return await views.Build(candidate, CancellationToken.None);
+        }
+    }
 
-        db.Candidates.Add(candidate);
-        db.CandidateIdentities.AddRange(identities);
-        await db.SaveChangesAsync(ct);
-        return await views.Build(candidate, ct);
+    private static bool IsContactConflict(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: ContactIndex };
+
+    /// <summary>
+    /// Точні збіги email і телефону (<c>candidate_identity</c>). Видимий збіг — 409 <c>candidate_exists</c> з id наявної картки
+    /// (спершу збіг за email, потім за телефоном); лише невидимий — 409 <c>candidate_possible_duplicate</c> без жодних даних;
+    /// змішаний випадок — лише про видимого. Схожість ПІБ створення не блокує (її показує matchCandidates до збереження).
+    /// </summary>
+    private async Task EnsureNoDuplicate(string? email, IReadOnlyList<string> phones, CancellationToken ct)
+    {
+        var hits = new List<(Guid CandidateId, string Kind)>();
+        if (email is not null)
+            hits.AddRange((await db.CandidateIdentities.AsNoTracking().Where(i => i.Kind == IdentityKind.Email && i.Value == email)
+                .Select(i => i.CandidateId).ToListAsync(ct)).Select(id => (id, IdentityKind.Email)));
+        if (phones.Count > 0)
+            hits.AddRange((await db.CandidateIdentities.AsNoTracking().Where(i => i.Kind == IdentityKind.Phone && phones.Contains(i.Value))
+                .Select(i => i.CandidateId).ToListAsync(ct)).Select(id => (id, IdentityKind.Phone)));
+        if (hits.Count == 0) return;
+
+        var ids = hits.Select(h => h.CandidateId).Distinct().ToList();
+        var visible = await (await visibility.Candidates(RecruitingPermissions.CandidateRead, ct)).AsNoTracking()
+            .Where(c => ids.Contains(c.Id)).Select(c => new { c.Id, c.Number }).ToListAsync(ct);
+        if (visible.Count > 0)
+        {
+            var visibleIds = visible.Select(v => v.Id).ToHashSet();
+            var first = hits.First(h => visibleIds.Contains(h.CandidateId));
+            var reasons = hits.Where(h => h.CandidateId == first.CandidateId).Select(h => h.Kind).Distinct().Order().ToList();
+            throw new AppException("candidate_exists", "Такий кандидат уже є. Відкрийте наявну картку замість створення нової.", 409,
+                new Dictionary<string, object?>
+                {
+                    ["existingCandidateId"] = first.CandidateId,
+                    ["existingCandidateNumber"] = visible.First(v => v.Id == first.CandidateId).Number,
+                    ["reasons"] = reasons
+                });
+        }
+        // Збіг лише з невидимим: не розкриваємо ні даних, ні області. Додати його на вакансію можна за контактом (by-contact).
+        throw new AppException("candidate_possible_duplicate",
+            "Кандидат з такими контактами може вже бути в базі. Додайте його на вакансію за email або телефоном.", 409);
     }
 }
 

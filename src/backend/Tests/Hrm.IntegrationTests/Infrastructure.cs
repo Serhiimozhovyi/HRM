@@ -324,6 +324,16 @@ public sealed class HrmFixture : IAsyncLifetime
     }
 
     public ApiClient Anonymous() => new(Factory.CreateClient());
+
+    /// <summary>Клієнт того самого тестового користувача на похідній фабриці (<c>Factory.WithWebHostBuilder</c>).</summary>
+    public static ApiClient ClientOn(WebApplicationFactory<Program> factory, TestUser user)
+    {
+        var http = factory.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Test-Sub", user.Subject);
+        http.DefaultRequestHeaders.Add("X-Test-Name", user.Name);
+        http.DefaultRequestHeaders.Add("X-Test-Email", user.Email);
+        return new ApiClient(http);
+    }
 }
 
 /// <summary>Після кожного тесту прибирає призначення ролей його користувачів (див. <see cref="HrmFixture.RetireCreatedUsers"/>).</summary>

@@ -24,6 +24,7 @@ builder.Services.AddHangfire(c => c
 builder.Services.AddHangfireServer();
 builder.Services.AddScoped<OutboxDispatchJob>();
 builder.Services.AddScoped<EmailSendJob>();
+builder.Services.AddScoped<IdempotencyPurgeJob>();
 builder.Services.AddScoped<HrRequestSyncJob>();
 builder.Services.AddScoped<HrRequestDailyJob>();
 builder.Services.AddScoped<DevelopmentDailyJob>();

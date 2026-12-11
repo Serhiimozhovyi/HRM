@@ -26,6 +26,37 @@ internal sealed class Visibility(RecruitingDbContext db, IDataScope scope, ICurr
             || (me != null && c.CreatedBy == me && (own || !db.Applications.Any(a => a.CandidateId == c.Id))));
     }
 
+    /// <summary>
+    /// Видимі заявки (найми): область підрозділів дозволу плюс власні заявки для області «своє» — як у <see cref="Application"/>.
+    /// Підрозділ береться з самої заявки, тож чужі найми кандидата не потрапляють у лічильники, фасети й сортування.
+    /// </summary>
+    public async Task<IQueryable<JobApplication>> Applications(string permission, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(permission, ct);
+        IQueryable<JobApplication> query = db.Applications.AsNoTracking();
+        if (allowed.Unrestricted) return query;
+
+        var ids = allowed.DepartmentIds.ToList();
+        var me = allowed.Own ? user.UserId : null;
+        return query.Where(a => ids.Contains(a.DepartmentId) || (me != null && a.CreatedBy == me));
+    }
+
+    /// <summary>
+    /// Вакансії, які пошук може назвати й прийняти у фільтрі <c>vacancyIds</c>: вакансії підрозділів дозволу плюс вакансії видимих
+    /// наймів (<see cref="Applications"/>). Для області «своє» це вакансії власних наймів, навіть у чужому підрозділі: фільтр і
+    /// фасет мусять бачити ті самі вакансії, що й список.
+    /// </summary>
+    public async Task<IQueryable<Vacancy>> Vacancies(string permission, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(permission, ct);
+        IQueryable<Vacancy> query = db.Vacancies.AsNoTracking();
+        if (allowed.Unrestricted) return query;
+        var ids = allowed.DepartmentIds.ToList();
+        var me = allowed.Own ? user.UserId : null;
+        return query.Where(v => ids.Contains(v.DepartmentId)
+                                || (me != null && db.Applications.Any(a => a.VacancyId == v.Id && a.CreatedBy == me)));
+    }
+
     public async Task<Candidate> Candidate(Guid id, string permission, CancellationToken ct) =>
         await (await Candidates(permission, ct)).FirstOrDefaultAsync(c => c.Id == id, ct)
         ?? throw new NotFoundException("candidate_not_found", "Кандидата не знайдено.");

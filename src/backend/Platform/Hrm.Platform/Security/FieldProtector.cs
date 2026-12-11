@@ -49,6 +49,9 @@ public static class BlindIndexPurposes
     /// <summary>Хеш одноразового коду підтвердження (portal.otp).</summary>
     public const string Otp = "otp";
 
+    /// <summary>Відбиток запиту платформної ідемпотентності (<c>platform.idempotency_key.request_hash</c>): тіло містить ПД.</summary>
+    public const string Idempotency = "idempotency";
+
     /// <summary>Психологія: зв'язок клієнта з користувачем HRM (HMAC від UserId); ключ домену <c>psych</c>.</summary>
     public const string PsychUser = "psych-user";
 

@@ -23,6 +23,9 @@ public sealed class JobApplication : Entity
     [Sensitive] public string? RejectReason { get; private set; }
     public Guid? RecruiterId { get; private set; }
 
+    /// <summary>Людський номер найму (<c>Н-…</c>): послідовність <c>recruit.application_number</c>, ставить БД.</summary>
+    public long Number { get; private set; }
+
     /// <summary>Коли рекрутера повідомили про прострочення поточного етапу; скидається при переході.</summary>
     public DateTimeOffset? SlaNotifiedAt { get; private set; }
 

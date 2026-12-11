@@ -4,6 +4,7 @@ using Hrm.Modules.Recruiting.Application;
 using Hrm.Modules.Recruiting.Application.Ai;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Idempotency;
 using Microsoft.AspNetCore.Mvc;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
@@ -42,6 +43,12 @@ internal static class RecruitingEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var g = api.MapGroup("/recruiting").WithTags("Recruiting");
+        // У кеші браузера чи проксі даних кандидатів бути не повинно (як у HR Admin і Psychology).
+        g.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(ctx);
+        });
         var feature = RecruitingModule.RequisitionsFeature.Key;
 
         g.MapGet("/requisitions", (string? cursor, int? limit, string? status, IDispatcher d, CancellationToken ct) =>
@@ -104,16 +111,83 @@ internal static class RecruitingEndpoints
         g.MapGet("/sources", (IDispatcher d, CancellationToken ct) => d.Query(new ListSourcesQuery(), ct))
             .WithName("listSources").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
+        // Застарілий: рядок пошуку в URL потрапляє в журнали проксі й історію браузера. Видалимо, коли фронтенд перейде на searchCandidates.
         g.MapGet("/candidates", (string? search, string? cursor, int? limit, IDispatcher d, CancellationToken ct) =>
                 d.Query(new ListCandidatesQuery(search, cursor, limit ?? 25), ct))
-            .WithName("listCandidates").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+            .WithName("listCandidates").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead)
+            .WithMetadata(new ObsoleteAttribute("Використовуйте POST /recruiting/candidates/search."));
 
-        g.MapPost("/candidates", async (CreateCandidateRequest body, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/candidates/search", (CandidateSearchRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Query(new SearchCandidatesQuery(body), ct))
+            .WithName("searchCandidates")
+            .WithSummary("Пошук кандидатів: фільтри, рядок пошуку, сортування, keyset-сторінки, кількість і лічильники фасетів.")
+            .WithDescription(
+                "Рядок пошуку q (ПІБ, email, частина телефону від 5 цифр, номер кандидата чи найму, UUID) ходить лише в тілі. " +
+                "include: total, facets. Лічильник варіанта фасета рахується з усіма фільтрами, крім фільтра цього самого поля; одиниця — кандидат, " +
+                "тож сума лічильників по етапах може бути більшою за total. total і facets мають бюджет часу (1 с і 2 с): якщо не вклались, " +
+                "поле null, а totalTimedOut чи facetsTimedOut — true; рядки сторінки повертаються завжди. sort.dir необов'язковий: " +
+                "createdAt і number — desc, fullName і nextDueAt — asc. Коди помилок: search_too_short, cursor_invalid, validation.")
+            .Produces<CandidateSearchResult>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/candidate-views", (bool? counts, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListCandidateViewsQuery(counts ?? false), ct))
+            .WithName("listCandidateViews")
+            .WithDescription("Системні й особисті види списку кандидатів. counts=true додає кількість записів кожного виду на зараз " +
+                             "(бюджет 300 мс на вид і 2 с на всі; якщо не вклався, count: null і countTimedOut: true, а після вичерпання загального бюджету " +
+                             "решта видів отримує countTimedOut без підрахунку).")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/candidate-views", async (CandidateViewRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new CreateCandidateViewCommand(body), ct);
+                return TypedResults.Created($"/api/v1/recruiting/candidate-views/{result.Id}", result);
+            })
+            .WithName("createCandidateView")
+            .WithDescription("Особистий вид (фільтр, сортування, колонки; рядок пошуку у вид не зберігається). Назва унікальна без урахування регістру. " +
+                             "Коди помилок: views_limit, view_name_exists, validation.")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPut("/candidate-views/{id:guid}", (Guid id, CandidateViewRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new UpdateCandidateViewCommand(id, body), ct))
+            .WithName("updateCandidateView")
+            .WithDescription("Зміна особистого виду. Застаріла version — 409 concurrency; системний вид — 409 view_read_only; чужий — 404.")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapDelete("/candidate-views/{id:guid}", async (Guid id, IDispatcher d, CancellationToken ct) =>
+            {
+                await d.Send(new DeleteCandidateViewCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("deleteCandidateView")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/candidate-views/{id:guid}/copy", async (Guid id, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new CopyCandidateViewCommand(id), ct);
+                return TypedResults.Created($"/api/v1/recruiting/candidate-views/{result.Id}", result);
+            })
+            .WithName("copyCandidateView")
+            .WithDescription("Особиста копія виду (зокрема системного).")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPost("/candidates", async (CreateCandidateRequest body, [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey,
+                IDispatcher d, CancellationToken ct) =>
             {
                 var result = await d.Send(new CreateCandidateCommand(body.FullName, body.Email, body.Phones, body.City, body.SourceCode, body.ConsentGivenOn), ct);
                 return TypedResults.Created($"/api/v1/recruiting/candidates/{result.Id}", result);
             })
-            .WithName("createCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+            .WithName("createCandidate")
+            .WithDescription(
+                "Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму відповідь 201 із заголовком " +
+                "Idempotency-Replayed: true і нічого не створює. 409 candidate_exists (з existingCandidateId, existingCandidateNumber і reasons) — " +
+                "видимий кандидат уже є; 409 candidate_possible_duplicate — збіг лише з недоступною карткою, без даних. " +
+                "Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), idempotency_in_progress (409).")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite)
+            .WithIdempotency(required: false);
 
         g.MapGet("/candidates/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetCandidateQuery(id), ct))
             .WithName("getCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
@@ -146,19 +220,40 @@ internal static class RecruitingEndpoints
         g.MapGet("/vacancies/{id:guid}/board", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetBoardQuery(id), ct))
             .WithName("getVacancyBoard").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
-        g.MapPost("/vacancies/{id:guid}/applications", async (Guid id, ApplyRequest body, IDispatcher d, CancellationToken ct) =>
+        // Прив'язка до вакансії — окремий запит після createCandidate, і інтерфейс повторює саме його (прототип v4). Природний захист
+        // від повтору — унікальний індекс (кандидат, вакансія): 409 application_exists, другого найму й листа немає (ADR-0019, п. 7).
+        g.MapPost("/vacancies/{id:guid}/applications", async (Guid id, ApplyRequest body,
+                [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, IDispatcher d, CancellationToken ct) =>
             {
                 var result = await d.Send(new ApplyCandidateCommand(id, body.CandidateId, body.SendLetter ?? true), ct);
                 return TypedResults.Created($"/api/v1/recruiting/applications/{result.Id}", result);
             })
-            .WithName("applyCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+            .WithName("applyCandidate")
+            .WithDescription(
+                "Додає кандидата на вакансію. Заголовок Idempotency-Key (необов'язковий) робить повтор безпечним: повтор повертає ту саму " +
+                "відповідь 201 із заголовком Idempotency-Replayed: true і не створює другого найму. 409 application_exists — кандидат уже на " +
+                "цій вакансії; 409 vacancy_closed — вакансію закрито. Коди ключа: idempotency_key_invalid (400), idempotency_key_reused (422), " +
+                "idempotency_in_progress (409).")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite)
+            .WithIdempotency(required: false);
 
-        g.MapPost("/vacancies/{id:guid}/applications/by-contact", async (Guid id, ApplyByContactRequest body, IDispatcher d, CancellationToken ct) =>
+        g.MapPost("/vacancies/{id:guid}/applications/by-contact", async (Guid id, ApplyByContactRequest body,
+                [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, IDispatcher d, CancellationToken ct) =>
             {
                 var result = await d.Send(new ApplyByContactCommand(id, body.Email, body.Phone, body.SendLetter ?? true), ct);
                 return TypedResults.Created($"/api/v1/recruiting/applications/{result.Id}", result);
             })
-            .WithName("applyCandidateByContact").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+            .WithName("applyCandidateByContact")
+            .WithDescription(
+                "«Продовжити за контактом»: додає наявного кандидата на вакансію (обов'язкова, у шляху) за точним email чи телефоном, " +
+                "навіть якщо його картка недоступна користувачу. Idempotency-Key — як у applyCandidate. 404 candidate_not_found — " +
+                "кандидата з такими контактами немає; 409 application_exists — уже на цій вакансії.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite)
+            .WithIdempotency(required: false);
 
         g.MapPost("/vacancies/{id:guid}/publications", async (Guid id, PublicationRequest body, IDispatcher d, CancellationToken ct) =>
                 TypedResults.Created($"/api/v1/recruiting/vacancies/{id}", await d.Send(new AddPublicationCommand(id, body.Site, body.Url, body.PublishedOn), ct)))

@@ -29,5 +29,7 @@ public sealed class PlatformModule : ModuleBase
         services.AddHrmDbContext<PlatformDbContext>(configuration, Schema);
         services.AddSingleton<IOutboxEventRegistry<PlatformDbContext>, GlobalEventRegistry<PlatformDbContext>>();
         services.AddScoped<OutboxDispatcher>();
+        services.AddSingleton<Idempotency.IIdempotencyStore, Idempotency.IdempotencyStore>();
+        services.AddScoped<Idempotency.IIdempotencyJobs, Idempotency.IdempotencyJobs>();
     }
 }

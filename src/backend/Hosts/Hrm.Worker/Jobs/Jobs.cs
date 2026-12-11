@@ -20,6 +20,7 @@ using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
+using Hrm.Platform.Idempotency;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,20 @@ public sealed class EmailSendJob(IFeatureToggles toggles, IEmailQueueProcessor p
         if (!await toggles.IsEnabled(NotificationsModule.EmailFeature.Key, ct)) return;
         var sent = await processor.SendPending(ct);
         if (sent > 0) log.LogInformation("Надіслано листів: {Count}", sent);
+    }
+}
+
+/// <summary>
+/// Щогодини: видаляє прострочені ключі ідемпотентності POST (ADR-0019, строк — Settings platform.idempotency-ttl-hours). Тогла немає:
+/// це строк зберігання зашифрованих відповідей з ПД, і вимкнути його не можна.
+/// </summary>
+public sealed class IdempotencyPurgeJob(IIdempotencyJobs jobs, ILogger<IdempotencyPurgeJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.Purge(ct);
+        if (count > 0) log.LogInformation("Видалено прострочених ключів ідемпотентності: {Count}", count);
     }
 }
 

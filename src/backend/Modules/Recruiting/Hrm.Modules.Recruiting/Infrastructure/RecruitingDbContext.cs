@@ -24,11 +24,17 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<CandidateProfile> CandidateProfiles => Set<CandidateProfile>();
     public DbSet<InterviewQuestionSet> QuestionSets => Set<InterviewQuestionSet>();
     public DbSet<AiSuggestionDecision> AiDecisions => Set<AiSuggestionDecision>();
+    public DbSet<SavedView> SavedViews => Set<SavedView>();
+
+    public const string CandidateNumberSequence = "candidate_number";
+    public const string ApplicationNumberSequence = "application_number";
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
         // Триграмний пошук дублікатів за ПІБ (БВ-9): розширення створює міграція.
         modelBuilder.HasPostgresExtension("pg_trgm");
+        modelBuilder.HasSequence<long>(CandidateNumberSequence);
+        modelBuilder.HasSequence<long>(ApplicationNumberSequence);
 
         modelBuilder.Entity<Requisition>(b =>
         {
@@ -78,6 +84,12 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.HasOne<CandidateSource>().WithMany().HasForeignKey(x => x.SourceId);
             b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.MergedIntoId);
             b.HasIndex(x => x.MergedIntoId);
+            b.Property(x => x.Number).HasDefaultValueSql($"nextval('recruit.{CandidateNumberSequence}')").ValueGeneratedOnAdd();
+            b.HasIndex(x => x.Number, "ux_candidate_number").IsUnique().HasDatabaseName("ux_candidate_number");
+            // Сортування за замовчуванням і за номером у списку (без об'єднаних). Індекс за ПІБ з ICU-колацією
+            // (ix_candidate_live_name) створює міграція SQL-ом: колація залежить від кластера.
+            b.HasIndex(x => x.Id, "ix_candidate_live_id").IsDescending().HasFilter("merged_into_id is null").HasDatabaseName("ix_candidate_live_id");
+            b.HasIndex(x => x.Number, "ix_candidate_live_number").HasFilter("merged_into_id is null").HasDatabaseName("ix_candidate_live_number");
         });
         modelBuilder.Entity<CandidateIdentity>(b =>
         {
@@ -89,8 +101,9 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             // Email і телефон унікальні серед усіх кандидатів; ПІБ — ні (однофамільці).
             b.HasIndex(x => new { x.Kind, x.Value }).IsUnique().HasFilter("kind in ('email', 'phone')")
                 .HasDatabaseName("ux_candidate_identity_email_phone");
-            b.HasIndex(x => x.Value).HasMethod("gin").HasOperators("gin_trgm_ops").HasFilter("kind = 'name'")
-                .HasDatabaseName("ix_candidate_identity_name_trgm");
+            b.HasIndex(x => x.Value, "ix_candidate_identity_name_trgm").HasMethod("gin").HasOperators("gin_trgm_ops").HasFilter("kind = 'name'").HasDatabaseName("ix_candidate_identity_name_trgm");
+            // Пошук за частиною телефону й email (LIKE '%…%').
+            b.HasIndex(x => x.Value, "ix_candidate_identity_contact_trgm").HasMethod("gin").HasOperators("gin_trgm_ops").HasFilter("kind in ('email', 'phone')").HasDatabaseName("ix_candidate_identity_contact_trgm");
         });
         modelBuilder.Entity<CandidateFile>(b =>
         {
@@ -112,6 +125,12 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.HasIndex(x => new { x.CandidateId, x.VacancyId }).IsUnique();
             b.HasIndex(x => new { x.VacancyId, x.StageCode });
             b.HasIndex(x => x.DepartmentId);
+            b.Property(x => x.Number).HasDefaultValueSql($"nextval('recruit.{ApplicationNumberSequence}')").ValueGeneratedOnAdd();
+            b.HasIndex(x => x.Number).IsUnique().HasDatabaseName("ux_application_number");
+            // Область видимості, nextDueAt й фільтри рівня найму (TDD «API для інтерфейсу найму»).
+            b.HasIndex(x => new { x.CandidateId, x.SlaDueAt }).HasFilter("status = 'Active'").HasDatabaseName("ix_application_candidate_active");
+            b.HasIndex(x => new { x.DepartmentId, x.CandidateId }).HasDatabaseName("ix_application_department_candidate");
+            b.HasIndex(x => x.RecruiterId).HasFilter("status = 'Active'").HasDatabaseName("ix_application_recruiter");
             b.Property(x => x.ShortlistSource).HasMaxLength(16);
             b.HasIndex(x => x.VacancyId).HasFilter("shortlisted_at is not null").HasDatabaseName("ix_application_shortlist");
             b.HasIndex(x => x.SlaDueAt).HasFilter("status = 'Active' and sla_notified_at is null")
@@ -190,6 +209,18 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.ItemKey).HasMaxLength(100);
             b.Property(x => x.Decision).HasMaxLength(16);
             b.HasIndex(x => new { x.AiTaskId, x.ItemKind, x.ItemKey }).IsUnique();
+        });
+        modelBuilder.Entity<SavedView>(b =>
+        {
+            b.ToTable("saved_view");
+            b.Property(x => x.ListKey).HasMaxLength(32);
+            b.Property(x => x.Name).HasMaxLength(100);
+            b.Property(x => x.FilterJson).HasColumnName("filter").HasColumnType("jsonb");
+            b.Property(x => x.SortJson).HasColumnName("sort").HasColumnType("jsonb");
+            b.Property(x => x.ColumnsJson).HasColumnName("columns").HasColumnType("jsonb");
+            // Унікальність назви без урахування регістру — індекс за виразом lower(name) (ux_saved_view_owner_list_lower_name), який
+            // EF не моделює: його створює міграція SavedViewNameIgnoreCase сирим SQL.
+            b.HasIndex(x => new { x.OwnerUserId, x.ListKey }).IsUnique().HasFilter("is_default").HasDatabaseName("ux_saved_view_default");
         });
         modelBuilder.Entity<VacancyPublication>(b =>
         {

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Endpoints;
@@ -88,6 +89,9 @@ public sealed class RecruitingModule : ModuleBase
         services.AddIntegrationEvents(typeof(Contracts.RequisitionSubmitted).Assembly);
         services.AddScoped<Application.Visibility>();
         services.AddScoped<Application.CandidateViews>();
+        services.AddScoped<Application.CandidateSearchEngine>();
+        services.TryAddSingleton(new Application.SearchBudgets());
+        services.AddScoped<Application.SavedViewStore>();
         services.AddScoped<Application.ApplicationStarter>();
         services.AddScoped<IFileAccessPolicy, CandidateFileAccessPolicy>();
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();

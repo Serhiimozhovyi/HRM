@@ -11,6 +11,8 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
     {
         jobs.AddOrUpdate<OutboxDispatchJob>("outbox-dispatch", j => j.Run(CancellationToken.None), Cron.Minutely());
         jobs.AddOrUpdate<EmailSendJob>("email-send", j => j.Run(CancellationToken.None), Cron.Minutely());
+        // Щогодини (о :20): прострочені ключі ідемпотентності POST (ADR-0019).
+        jobs.AddOrUpdate<IdempotencyPurgeJob>("platform-idempotency-purge", j => j.Run(CancellationToken.None), "20 * * * *");
         // Щодня о 08:00 за Києвом.
         var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
         jobs.AddOrUpdate<RecruitingSlaJob>("recruiting-sla", j => j.Run(CancellationToken.None), "0 8 * * *", new RecurringJobOptions { TimeZone = kyiv });
