@@ -98,6 +98,13 @@ public static class AccessActions
 
     /// <summary>Прийняття відповідальності керівника за «умовно рекомендовано» (порт Recruiting, PR 2). 21 символ: <c>action varchar(32)</c>.</summary>
     public const string AcceptResponsibility = "accept_responsibility";
+
+    // Групові заняття (зріз 3).
+    public const string Publish = "publish";
+    public const string Register = "register";
+    public const string Attendance = "attendance";
+    public const string ViewFeedback = "view_feedback";
+    public const string Promote = "promote";
 }
 
 /// <summary>Типи сутностей журналу доступу <c>psych.access_log.entity_type</c>.</summary>
@@ -115,6 +122,12 @@ public static class AccessEntityTypes
 
     /// <summary>Черга кандидатів на етапі <c>psych_check</c>: <c>entity_ids</c> — лише id карток, показаних у черзі (id заявок не пишуться).</summary>
     public const string AssessmentQueue = "assessment_queue";
+
+    /// <summary>Групове заняття (сеанс БСТ, тренінг, вебінар, групова зустріч, лекція), зріз 3.</summary>
+    public const string GroupSession = "group_session";
+
+    /// <summary>Реєстрація учасника на групове заняття: <c>entity_ids</c> — id реєстрацій (і клієнтів у списку учасників).</summary>
+    public const string GroupRegistration = "group_registration";
 }
 
 /// <summary>Стан картки кандидата: чернетка або передана (висновок видно назовні).</summary>
@@ -159,4 +172,65 @@ public static class CandidateConsentSources
     public static readonly IReadOnlyList<string> All = [Written, Oral];
 
     public static bool IsValid(string? value) => value is not null && All.Contains(value);
+}
+
+/// <summary>Вид групового заняття (зріз 3). Від виду залежать назва за замовчуванням і ввімкнена анкета; звітам зрізу 4 вид потрібен.</summary>
+public static class GroupKinds
+{
+    public const string Bst = "bst";
+    public const string Training = "training";
+    public const string Webinar = "webinar";
+    public const string GroupMeeting = "group_meeting";
+    public const string Lecture = "lecture";
+
+    public static readonly IReadOnlyList<string> All = [Bst, Training, Webinar, GroupMeeting, Lecture];
+
+    public static bool IsValid(string? value) => value is not null && All.Contains(value);
+}
+
+/// <summary>Формат групового заняття: підмножина <see cref="Formats"/> без телефону.</summary>
+public static class GroupFormats
+{
+    public static readonly IReadOnlyList<string> All = [Formats.InPerson, Formats.Online];
+
+    public static bool IsValid(string? value) => value is not null && All.Contains(value);
+}
+
+public static class GroupSessionStatuses
+{
+    public const string Draft = "draft";
+    public const string Published = "published";
+    public const string Cancelled = "cancelled";
+    public const string Held = "held";
+
+    public static readonly IReadOnlyList<string> All = [Draft, Published, Cancelled, Held];
+}
+
+public static class GroupRegistrationStatuses
+{
+    public const string Registered = "registered";
+    public const string Waitlisted = "waitlisted";
+    public const string CancelledByClient = "cancelled_by_client";
+    public const string CancelledByStaff = "cancelled_by_staff";
+    public const string SessionCancelled = "session_cancelled";
+    public const string Attended = "attended";
+    public const string NoShow = "no_show";
+    public const string Unmarked = "unmarked";
+}
+
+/// <summary>Хто створив реєстрацію: працівник сам (<c>self</c>) чи психолог (<c>staff</c>).</summary>
+public static class GroupRegistrationSources
+{
+    public const string Self = "self";
+    public const string Staff = "staff";
+}
+
+/// <summary>Доступність заняття в каталозі працівника (зріз 3, PR 3): без місткості й кількості записаних.</summary>
+public static class GroupAvailability
+{
+    public const string Available = "available";
+    public const string Few = "few";
+    public const string Waitlist = "waitlist";
+    public const string Full = "full";
+    public const string Closed = "closed";
 }

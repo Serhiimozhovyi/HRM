@@ -78,6 +78,12 @@ public sealed class Client : Entity
     /// </summary>
     public long Code { get; private set; }
 
+    /// <summary>
+    /// Клієнт з'явився лише для групового заняття (зріз 3): не потрапляє в майбутні клієнтські списки й статистику і видаляється разом з останньою
+    /// груповою реєстрацією. Знімається, щойно клієнт отримує запис на консультацію чи консультацію.
+    /// </summary>
+    public bool GroupOnly { get; private set; }
+
     private Client() { }
 
     public Client(string? userHash, string? personHash, Guid? enterpriseId, string category, int consentVersion, DateTimeOffset consentAt, string consentSource)
@@ -115,6 +121,14 @@ public sealed class Client : Entity
     }
 
     public void Touch(DateTimeOffset now) => LastActivityAt = now;
+
+    public void MarkGroupOnly() => GroupOnly = true;
+
+    /// <summary>Клієнт отримав запис на консультацію чи консультацію: він більше не «лише групи».</summary>
+    public void ClearGroupOnly()
+    {
+        if (GroupOnly) GroupOnly = false;
+    }
 }
 
 public sealed class Slot : Entity

@@ -73,7 +73,8 @@ public class DependencyRules
 
     /// <summary>
     /// ArchUnitNET не бачить виклики generic-методів розширення EF, тому читаємо посилання на методи з метаданих збірки.
-    /// ExecuteUpdate/ExecuteDelete оминають аудит (інтерцептор), тому заборонені в коді модулів.
+    /// ExecuteUpdate/ExecuteDelete оминають аудит (інтерцептор), тому заборонені в коді модулів. Єдиний виняток — ExecuteUpdate лічильників місць
+    /// групових занять Psychology (TDD зрізу 3, ADR-0026): лише в типі GroupSeats (PsychologyRules.Only_group_seats_calls_ExecuteUpdate_in_psychology).
     /// </summary>
     [Fact]
     public void Modules_do_not_call_ExecuteUpdate_or_ExecuteDelete()
@@ -85,7 +86,8 @@ public class DependencyRules
             var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
             var calls = reader.MemberReferences
                 .Select(h => reader.GetString(reader.GetMemberReference(h).Name))
-                .Where(n => n.StartsWith("ExecuteUpdate", StringComparison.Ordinal) || n.StartsWith("ExecuteDelete", StringComparison.Ordinal))
+                .Where(n => (n.StartsWith("ExecuteUpdate", StringComparison.Ordinal) && module.Name != "Psychology")
+                            || n.StartsWith("ExecuteDelete", StringComparison.Ordinal))
                 .Distinct()
                 .ToList();
             calls.ShouldBeEmpty($"Модуль {module.Name} викликає {string.Join(", ", calls)}: це оминає аудит");

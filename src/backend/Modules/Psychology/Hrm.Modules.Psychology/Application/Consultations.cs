@@ -104,6 +104,7 @@ public sealed class ConsultationService(
         db.Consultations.Add(consultation);
         booking?.MarkHeld();
         client.Touch(now);
+        client.ClearGroupOnly();
         log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Consultation, [consultation.Id]);
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex))
@@ -249,15 +250,21 @@ public sealed class ConsultationService(
     {
         var me = await gate.RequireStaff(ct);
         var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
-        if (!await HasRelation(me, clientId, ct)) throw PsychErrors.NotFound();
+        if (!await HasRelation(me, clientId, ct, includeGroups: true)) throw PsychErrors.NotFound();
         await log.Write(me.Kind, AccessActions.ViewName, AccessEntityTypes.Client, [clientId], ct);
         return clients.Name(client);
     }
 
-    private async Task<bool> HasRelation(Staff me, Guid clientId, CancellationToken ct) =>
+    /// <param name="includeGroups">
+    /// Ім'я учасника групового заняття, яке психолог веде чи за яке відповідає (зріз 3). Історію консультацій такого клієнта цей зв'язок не відкриває.
+    /// </param>
+    private async Task<bool> HasRelation(Staff me, Guid clientId, CancellationToken ct, bool includeGroups = false) =>
         me.IsLead
         || await db.Consultations.AsNoTracking().AnyAsync(c => c.ClientId == clientId && c.StaffId == me.Id, ct)
-        || await db.Bookings.AsNoTracking().AnyAsync(b => b.ClientId == clientId && b.StaffId == me.Id, ct);
+        || await db.Bookings.AsNoTracking().AnyAsync(b => b.ClientId == clientId && b.StaffId == me.Id, ct)
+        // Учасник групового заняття, яке психолог веде чи за яке відповідає (зріз 3).
+        || includeGroups && await db.GroupRegistrations.AsNoTracking().AnyAsync(r => r.ClientId == clientId
+            && db.GroupSessions.Any(s => s.Id == r.SessionId && (s.StaffId == me.Id || s.HostStaffId == me.Id)), ct);
 
     /// <summary>
     /// Дата консультації не в майбутньому (за Києвом) і, якщо є запис, не далі ніж ±1 день від його дати: від <c>held_on</c>

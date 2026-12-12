@@ -50,15 +50,24 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
+    public DbSet<GroupSession> GroupSessions => Set<GroupSession>();
+    public DbSet<GroupRegistration> GroupRegistrations => Set<GroupRegistration>();
 
     public const string ClientCodeSequence = "client_code";
     public const string AssessmentCodeSequence = "assessment_code";
     public const string AssessmentApplicationIndex = "ux_assessment_application_activity";
+    public const string GroupSessionCodeSequence = "group_session_code";
+    public const string GroupWaitlistSequence = "group_waitlist_seq";
+
+    /// <summary>Одна активна (учасник чи в листі очікування) реєстрація клієнта на заняття: гонку двох одночасних додавань вирішує БД.</summary>
+    public const string GroupRegistrationActiveIndex = "ux_group_registration_active";
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
         modelBuilder.HasSequence<long>(ClientCodeSequence);
         modelBuilder.HasSequence<long>(AssessmentCodeSequence);
+        modelBuilder.HasSequence<long>(GroupSessionCodeSequence);
+        modelBuilder.HasSequence<long>(GroupWaitlistSequence);
         modelBuilder.Entity<Staff>(b =>
         {
             b.ToTable("staff");
@@ -83,6 +92,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasIndex(x => x.EnterpriseId);
             b.Property(x => x.Code).HasDefaultValueSql($"nextval('psych.{ClientCodeSequence}')").ValueGeneratedOnAdd();
             b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_client_code");
+            b.Property(x => x.GroupOnly).HasDefaultValue(false);
         });
         modelBuilder.Entity<Slot>(b =>
         {
@@ -156,6 +166,45 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasIndex(x => x.HeldOn);
             b.HasIndex(x => new { x.StaffId, x.Status });
             b.HasIndex(x => new { x.EnterpriseId, x.HeldOn });
+        });
+        modelBuilder.Entity<GroupSession>(b =>
+        {
+            b.ToTable("group_session", t =>
+            {
+                t.HasCheckConstraint("ck_group_session_seats_taken", "seats_taken >= 0");
+                t.HasCheckConstraint("ck_group_session_waitlisted", "waitlisted >= 0");
+            });
+            b.Property(x => x.Code).HasDefaultValueSql($"nextval('psych.{GroupSessionCodeSequence}')").ValueGeneratedOnAdd();
+            b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_group_session_code");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Title).HasMaxLength(GroupRules.TitleMax);
+            b.Property(x => x.Description).HasMaxLength(GroupRules.DescriptionMax);
+            b.Property(x => x.Goal).HasMaxLength(GroupRules.GoalMax);
+            b.Property(x => x.HostName).HasMaxLength(GroupRules.HostNameMax);
+            b.Property(x => x.Format).HasMaxLength(16);
+            b.Property(x => x.Location).HasMaxLength(GroupRules.LocationMax);
+            b.Property(x => x.MeetingLinkProtected).HasColumnType("text");
+            b.Property(x => x.SummaryProtected).HasColumnType("text");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.AudienceEnterpriseIds).HasColumnType("uuid[]");
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.HostStaffId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.StartsAt);
+            b.HasIndex(x => new { x.Status, x.StartsAt });
+            b.HasIndex(x => new { x.StaffId, x.StartsAt });
+        });
+        modelBuilder.Entity<GroupRegistration>(b =>
+        {
+            b.ToTable("group_registration");
+            b.Property(x => x.Status).HasMaxLength(24);
+            b.Property(x => x.Source).HasMaxLength(8);
+            // Cascade лише страхує: ретенція (PR 2) видаляє реєстрації явно через EF, щоб кожна потрапила в change_log.
+            b.HasOne<GroupSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Client>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.SessionId, x.ClientId }).IsUnique().HasFilter("status in ('registered', 'waitlisted')")
+                .HasDatabaseName(GroupRegistrationActiveIndex);
+            b.HasIndex(x => new { x.SessionId, x.Status, x.WaitlistSeq });
+            b.HasIndex(x => x.ClientId);
         });
         modelBuilder.Entity<PsychAccessLogEntry>(b =>
         {

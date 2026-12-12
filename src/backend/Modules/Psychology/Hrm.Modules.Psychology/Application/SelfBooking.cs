@@ -151,6 +151,7 @@ public sealed class SelfBookingService(
         var booking = Booking.Create(slot, client.Id, format, from, id);
         booking.SetRequest(crypto.ProtectOrNull("booking", id, "request", request?.Trim()));
         client.Touch(time.GetUtcNow());
+        client.ClearGroupOnly();
         db.Bookings.Add(booking);
         return booking;
     }

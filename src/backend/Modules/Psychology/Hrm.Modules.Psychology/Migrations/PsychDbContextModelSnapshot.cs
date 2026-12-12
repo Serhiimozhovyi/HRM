@@ -28,6 +28,10 @@ namespace Hrm.Modules.Psychology.Migrations
 
             modelBuilder.HasSequence("client_code");
 
+            modelBuilder.HasSequence("group_session_code");
+
+            modelBuilder.HasSequence("group_waitlist_seq");
+
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Assessment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -336,6 +340,12 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("enterprise_id");
 
+                    b.Property<bool>("GroupOnly")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("group_only");
+
                     b.Property<string>("IdentityProtected")
                         .IsRequired()
                         .HasColumnType("text")
@@ -518,6 +528,271 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasDatabaseName("ix_consultation_enterprise_id_held_on");
 
                     b.ToTable("consultation", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupRegistration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("PromotedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("promoted_at");
+
+                    b.Property<DateTimeOffset?>("Reminded2hAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded2h_at");
+
+                    b.Property<DateTimeOffset?>("RemindedDayAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded_day_at");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<long?>("WaitlistSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("waitlist_seq");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_registration");
+
+                    b.HasIndex("ClientId")
+                        .HasDatabaseName("ix_group_registration_client_id");
+
+                    b.HasIndex("SessionId", "ClientId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_group_registration_active")
+                        .HasFilter("status in ('registered', 'waitlisted')");
+
+                    b.HasIndex("SessionId", "Status", "WaitlistSeq")
+                        .HasDatabaseName("ix_group_registration_session_id_status_waitlist_seq");
+
+                    b.ToTable("group_registration", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.PrimitiveCollection<List<Guid>>("AudienceEnterpriseIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("audience_enterprise_ids");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("capacity");
+
+                    b.Property<long>("Code")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("code")
+                        .HasDefaultValueSql("nextval('psych.group_session_code')");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<Guid?>("EnterpriseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("enterprise_id");
+
+                    b.Property<int>("ExtraParticipants")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_participants");
+
+                    b.Property<bool>("FeedbackEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("feedback_enabled");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("format");
+
+                    b.Property<string>("Goal")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("goal");
+
+                    b.Property<DateTimeOffset?>("HeldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("held_at");
+
+                    b.Property<string>("HostName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("host_name");
+
+                    b.Property<Guid?>("HostStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("host_staff_id");
+
+                    b.Property<bool>("InviteOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("invite_only");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("location");
+
+                    b.Property<string>("MeetingLinkProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("meeting_link_protected");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<int>("SeatsTaken")
+                        .HasColumnType("integer")
+                        .HasColumnName("seats_taken");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("SummaryProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("summary_protected");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<bool>("WaitlistEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("waitlist_enabled");
+
+                    b.Property<int>("Waitlisted")
+                        .HasColumnType("integer")
+                        .HasColumnName("waitlisted");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_session");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_group_session_code");
+
+                    b.HasIndex("HostStaffId")
+                        .HasDatabaseName("ix_group_session_host_staff_id");
+
+                    b.HasIndex("StartsAt")
+                        .HasDatabaseName("ix_group_session_starts_at");
+
+                    b.HasIndex("StaffId", "StartsAt")
+                        .HasDatabaseName("ix_group_session_staff_id_starts_at");
+
+                    b.HasIndex("Status", "StartsAt")
+                        .HasDatabaseName("ix_group_session_status_starts_at");
+
+                    b.ToTable("group_session", "psych", t =>
+                        {
+                            t.HasCheckConstraint("ck_group_session_seats_taken", "seats_taken >= 0");
+
+                            t.HasCheckConstraint("ck_group_session_waitlisted", "waitlisted >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.PsychAccessLogEntry", b =>
@@ -986,6 +1261,39 @@ namespace Hrm.Modules.Psychology.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_consultation_staff_staff_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupRegistration", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_registration_client_client_id");
+
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_registration_group_session_session_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupSession", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("HostStaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_group_session_staff_host_staff_id");
+
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_session_staff_staff_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Slot", b =>

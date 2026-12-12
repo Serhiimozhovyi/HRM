@@ -85,14 +85,18 @@ public sealed class ClientService(
         string? person_hash(Guid? id) => id is { } p ? crypto.PersonHash(p) : null;
     }
 
-    /// <summary>Клієнт за особою Org (звернення без запису): згода усна, її фіксує психолог.</summary>
-    public async Task<Client> EnsureForPerson(Guid personId, int consentVersion, CancellationToken ct)
+    /// <summary>
+    /// Клієнт за особою Org (звернення без запису): згода усна, її фіксує психолог. <paramref name="groupOnly"/> — нового клієнта створено для
+    /// групового заняття (наявного клієнта прапорець не чіпає).
+    /// </summary>
+    public async Task<Client> EnsureForPerson(Guid personId, int consentVersion, CancellationToken ct, bool groupOnly = false)
     {
         var hash = crypto.PersonHash(personId);
         var existing = await db.Clients.FirstOrDefaultAsync(c => c.PersonHash == hash, ct);
         if (existing is not null) return existing;
         var card = await org.GetCard(personId, ct) ?? throw new NotFoundException("person_not_found", "Працівника в Org не знайдено.");
         var client = new Client(null, hash, card.EnterpriseId, ClientCategories.Employee, consentVersion, time.GetUtcNow(), ConsentSources.Psychologist);
+        if (groupOnly) client.MarkGroupOnly();
         client.SetProtected(
             crypto.ProtectJson("client", client.Id, "identity", new ClientIdentity(null, personId)),
             crypto.Protect("client", client.Id, "name", card.FullName),
@@ -110,13 +114,14 @@ public sealed class ClientService(
         }
     }
 
-    public async Task<Client> CreateManual(ManualClientRequest request, int consentVersion, CancellationToken ct)
+    public async Task<Client> CreateManual(ManualClientRequest request, int consentVersion, CancellationToken ct, bool groupOnly = false)
     {
         var name = request.FullName?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 300) throw PsychErrors.Invalid("Вкажіть ПІБ (до 300 символів).");
         var category = request.Category ?? ClientCategories.Employee;
         if (category is not (ClientCategories.Employee or ClientCategories.Veteran)) throw PsychErrors.Invalid("Категорія: employee або veteran.");
         var client = new Client(null, null, request.EnterpriseId, category, consentVersion, time.GetUtcNow(), ConsentSources.Psychologist);
+        if (groupOnly) client.MarkGroupOnly();
         client.SetProtected(
             crypto.ProtectJson("client", client.Id, "identity", new ClientIdentity(null, null)),
             crypto.Protect("client", client.Id, "name", name),
