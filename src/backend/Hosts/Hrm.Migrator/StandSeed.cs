@@ -199,9 +199,12 @@ internal static class StandSeed
         await transaction.CommitAsync(ct);
     }
 
+    // Прострочена чи невдала задача (агент не працював) ставиться знову при наступному запуску стенду.
+    private static bool Missing(AiTaskView? t) => t is null || t.Status is AiTaskStatuses.Expired or AiTaskStatuses.Failed;
+
     /// <summary>
     /// Перший прохід AI для кожної вакансії стенду: питання до співбесіди (без ПД) і AI shortlist (ПД, лише якщо юридичний замок
-    /// відкрито). Задачі виконує агент стенду (deploy/stand/agent). Лише раз: якщо задача такого типу для вакансії вже була, нову не ставимо.
+    /// відкрито). Задачі виконує агент стенду (deploy/stand/agent). Лише раз: якщо задача такого типу для вакансії вже була, нову не ставимо (крім простроченої чи невдалої — див. Missing).
     /// Питання ставить «Кадровик», shortlist — «Рекрутер» (ліміт активних задач на користувача).
     /// </summary>
     private static async Task EnqueueAi(IServiceProvider sp, Guid recruiter, Guid hr, CancellationToken ct)
@@ -219,10 +222,10 @@ internal static class StandSeed
         {
             try
             {
-                if (await results.Latest(RecruitingAiTypes.InterviewQuestions, RecruitingAiTypes.SubjectVacancy, v.Id, ct) is null)
+                if (Missing(await results.Latest(RecruitingAiTypes.InterviewQuestions, RecruitingAiTypes.SubjectVacancy, v.Id, ct)))
                     await queue.Enqueue(new EnqueueAiTask(RecruitingAiTypes.InterviewQuestions, RecruitingAiTypes.SubjectVacancy, v.Id, v.DepartmentId,
                         new JsonObject { ["vacancyId"] = v.Id }, $"{RecruitingAiTypes.InterviewQuestions}:{RecruitingAiTypes.SubjectVacancy}:{v.Id}", hr), ct);
-                if (await results.Latest(RecruitingAiTypes.Shortlist, RecruitingAiTypes.SubjectVacancy, v.Id, ct) is not null) continue;
+                if (!Missing(await results.Latest(RecruitingAiTypes.Shortlist, RecruitingAiTypes.SubjectVacancy, v.Id, ct))) continue;
                 var ids = await (from a in db.Applications.AsNoTracking()
                                  where a.VacancyId == v.Id && a.Status == ApplicationStatus.Active && stages.Contains(a.StageCode)
                                     && db.CandidateProfiles.Any(p => p.CandidateId == a.CandidateId)
