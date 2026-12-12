@@ -12,6 +12,7 @@ import { DecisionAction } from './decision-action';
 import { MeetingAction } from './meeting-action';
 import { LearningAssignAction, LearningReviewAction, LearningRunAction } from '../development/learning-actions';
 import { LearningTriggerRunDto, VeteranSuggestionDto } from 'api';
+import { HrAlertAction } from '../reports/hr-alert-action';
 import { VeteranAcceptAction, VeteranApproveAction, VeteranHandOverAction, VeteranNextAction } from '../veterans/veteran-actions';
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
@@ -64,6 +65,8 @@ export interface HomeQueueConfig {
   limit?: number;
   /** Дія, яку можна виконати прямо в панелі: рішення по фіналісту (F-006), «Виконано» задачі, «Зустріч відбулась» (F-104). */
   action?: (r: HomeRow) => HomeAction | null;
+  /** Пункт з прямої адреси, якого немає серед показаних рядків (інша плитка, далі ліміту): панель відкривається й читає його сама. */
+  unlisted?: (key: string) => HomeRow;
 }
 
 export type HomeAction =
@@ -76,7 +79,8 @@ export type HomeAction =
   | { kind: 'veteranAccept'; suggestion: VeteranSuggestionDto }
   | { kind: 'veteranNextAction'; caseId: string }
   | { kind: 'veteranHandOver'; caseId: string }
-  | { kind: 'veteranApprove'; postId: string };
+  | { kind: 'veteranApprove'; postId: string }
+  | { kind: 'hrAlert'; alertId: string };
 
 type Failure = 'error' | 'forbidden' | 'off';
 
@@ -87,13 +91,13 @@ type Failure = 'error' | 'forbidden' | 'off';
 @Component({
   selector: 'app-home-queue',
   imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog, LearningAssignAction, LearningRunAction, LearningReviewAction,
-    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction],
+    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction, HrAlertAction],
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
     <section class="hq card" [attr.data-test]="'home-queue-' + c.role" [attr.aria-label]="t + '.title' | transloco">
       <header class="hd">
-        <h2>{{ t + '.title' | transloco }}</h2>
+        <h2 tabindex="-1" data-test="hq-title">{{ t + '.title' | transloco }}</h2>
         @if (page()?.note; as n) { <span class="ui-mute small" data-test="hq-note">{{ n | transloco }}</span> }
         @if (page()?.truncated && page(); as p) {
           <span class="ui-mute small" data-test="hq-truncated">{{ 'home.queue.common.truncated' | transloco: { shown: p.rows.length, total: p.total ?? p.rows.length } }}</span>
@@ -193,14 +197,15 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('learningAssign') {
             <app-learning-assign [requestId]="$any(actionOf(r)).requestId" [dueOnDefault]="$any(actionOf(r)).dueOn" (done)="onDone()" />
           }
-          @case ('learningRun') { <app-learning-run [run]="$any(actionOf(r)).run" (done)="onDone()" /> }
+          @case ('learningRun') { <app-learning-run [run]="$any(actionOf(r)).run" (done)="onDone()" (kept)="onKept()" /> }
           @case ('learningReview') {
             <app-learning-review [planId]="$any(actionOf(r)).planId" [version]="$any(actionOf(r)).version" (done)="onDone()" />
           }
           @case ('veteranAccept') { <app-veteran-accept [suggestion]="$any(actionOf(r)).suggestion" (accepted)="onKept()" /> }
           @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
-          @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" /> }
-          @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" /> }
+          @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" (kept)="onKept()" /> }
+          @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" (kept)="onKept()" /> }
+          @case ('hrAlert') { <app-hr-alert [alertId]="$any(actionOf(r)).alertId" (done)="onDone()" (kept)="onKept()" /> }
           @default {
             @switch (target(r).state) {
               @case ('open') {
@@ -282,7 +287,9 @@ export class HomeQueue {
     const row = this.visible()[this.peekIndex()];
     if (row) return row;
     const h = this.held();
-    return h && h.key === this.peekKey() ? h : null;
+    if (h && h.key === this.peekKey()) return h;
+    const key = this.peekKey(), make = this.config().unlisted;
+    return key && make && !this.loading() && !this.failure() ? make(key) : null;
   });
   protected readonly position = computed(() => (this.peekIndex() < 0 ? null : `${this.peekIndex() + 1} / ${this.visible().length}`));
   protected readonly allTarget = computed<InboxTarget | null>(() => {
@@ -380,7 +387,8 @@ export class HomeQueue {
     const neighbour = before[i + 1] ?? before[i - 1] ?? null;
     this.reload();
     if (neighbour) this.open(neighbour); else this.closePeek(false);
-    setTimeout(() => (neighbour ? this.rowEl(neighbour.key) : null)?.focus());
+    // Фокус — на наступному рядку або на заголовку черги, якщо вона спорожніла (F-304/1).
+    setTimeout(() => (neighbour ? this.rowEl(neighbour.key) : (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>('[data-test="hq-title"]'))?.focus());
   }
 
   /** Дію виконано, але панель лишається на результаті (повернута справа, нова позиція звернення): лише перечитати чергу. */

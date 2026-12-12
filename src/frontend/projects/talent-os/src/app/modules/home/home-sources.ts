@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService, VeteranCaseRowDto, VeteransService } from 'api';
 import { veteranCode } from '../veterans/veteran-actions';
+import { alertMonth } from '../reports/hr-alert-action';
 import { map } from 'rxjs';
 import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
@@ -398,12 +399,21 @@ export class HomeSources {
     const load = (tile: { param?: unknown }) =>
       this.reports.listHrMetricAlerts({ ...(tile.param as object | undefined), limit: 20 }, quiet()).pipe(
         map((r): HomePage => ({
-          rows: r.items.map((a) => ({ key: a.id, title: a.title, subject: a.subject.label, meta: a.subject.enterpriseLabel, dueOn: null, link: a.link })),
+          rows: r.items.map((a) => ({
+            key: a.id, title: a.title,
+            subject: [a.subject.label, this.i18n.translate('reports.hrMetrics.alerts.periodShort', { month: alertMonth(a.month) })].join(' · '),
+            dueOn: null, link: a.link,
+          })),
+          note: r.nextCursor ? 'home.queue.cnb.limitNote' : null,
         })));
     return {
       role: 'cnb',
       tiles: [{ key: 'new', param: { status: 'open' } }, { key: 'acknowledged', param: { status: 'acknowledged' } }],
       load,
+      // Панель читає алерт сама (F-110/1): показник, період, поріг, значення, основа; дію дає лише сервер (`canAcknowledge`).
+      action: (r) => ({ kind: 'hrAlert', alertId: r.key }),
+      // Пряма адреса (сповіщення, «Вхідні») — будь-який алерт; поза областю панель скаже «Алерт недоступний» (F-110/2).
+      unlisted: (key) => ({ key, title: this.i18n.translate('reports.hrMetrics.alerts.title') }),
       all: { kind: 'registry', url: '/reports/hr-metrics/alerts' },
       limit: 12,
     };

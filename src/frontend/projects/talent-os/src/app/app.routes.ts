@@ -112,6 +112,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
       },
       {
+        path: 'reports/hr-metrics/alerts',
+        canActivate: [anyPermissionGuard(PERMISSIONS.hrMetricAlertRead, PERMISSIONS.hrMetricAlertPay, PERMISSIONS.salaryRead)],
+        loadChildren: () => import('./modules/reports/hr-alerts.routes').then((m) => m.HR_ALERTS_ROUTES),
+      },
+      {
         path: 'reports/psych-stats',
         canActivate: [permissionGuard(PERMISSIONS.psychStatsRead)],
         loadComponent: () => import('./modules/psych/stats/psych-stats').then((m) => m.PsychStats),

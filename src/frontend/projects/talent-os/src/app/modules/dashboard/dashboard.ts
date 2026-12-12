@@ -111,6 +111,6 @@ export class Dashboard {
   /** Власні черги ролей без окремої головної (F-007): розклад психолога, строки бронювання, алерти HR-метрик. */
   protected readonly showPsych = computed(() => this.auth.hasPermission(PERMISSIONS.psychWorkspace));
   protected readonly showMilitary = computed(() => this.auth.hasPermission(PERMISSIONS.militaryRead));
-  protected readonly showCnb = computed(() => this.auth.hasPermission(PERMISSIONS.hrMetricAlertRead));
+  protected readonly showCnb = computed(() => this.auth.hasPermission(PERMISSIONS.hrMetricAlertRead) || this.auth.hasPermission(PERMISSIONS.hrMetricAlertPay));
   protected readonly showMyPlan = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingMyPlan) && this.features.cabinetOn());
 }
