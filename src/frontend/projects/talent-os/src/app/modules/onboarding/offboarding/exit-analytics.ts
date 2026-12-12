@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DepartmentDto, ExitAnalyticsCell, ExitAnalyticsDto, OffboardingService, OrgService } from 'api';
 import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
@@ -36,12 +37,15 @@ const PERIODS = ['month', 'quarter', 'year'] as const;
           <ui-form-field #dp [label]="'onboarding.list.department' | transloco">
             <select [id]="dp.controlId" (change)="setDepartment($any($event.target).value)" data-test="analytics-department">
               <option value="">{{ 'offboarding.analytics.allDepartments' | transloco }}</option>
-              @for (d of departments(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+              @for (d of departments(); track d.id) { <option [value]="d.id" [selected]="d.id === departmentId()">{{ d.name }}</option> }
             </select>
           </ui-form-field>
         }
       </div>
 
+      @if (denied()) {
+        <ui-empty-state icon="info" [title]="'offboarding.analytics.denied' | transloco" data-test="analytics-denied" />
+      }
       @if (data(); as d) {
         <p class="range" data-test="analytics-range">{{ 'offboarding.analytics.range' | transloco }}: <span class="ui-mono">{{ d.from | kyivDate }} – {{ last(d.to) | kyivDate }}</span></p>
         @if (d.suppressed) {
@@ -125,6 +129,8 @@ export class ExitAnalytics implements OnInit {
   private readonly org = inject(OrgService);
   private readonly auth = inject(AuthService);
   private readonly features = inject(OffboardingFeatures);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   protected readonly periods = PERIODS;
   protected readonly period = signal<string>('quarter');
@@ -135,21 +141,48 @@ export class ExitAnalytics implements OnInit {
   protected readonly off = signal(false);
 
   ngOnInit(): void {
+    // Перехід із віджета HRBP: підрозділ і період з адреси (F-102/2); чужий підрозділ сервер відхиляє 404 — даних не показуємо.
+    const q = this.route.snapshot.queryParamMap;
+    const period = q.get('period');
+    if (period && (PERIODS as readonly string[]).includes(period)) this.period.set(period);
+    const from = q.get('from');
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) this.from.set(from);
+    this.departmentId.set(q.get('departmentId') ?? '');
     void this.features.load();
     if (this.auth.hasPermission(PERMISSIONS.orgRead)) this.org.listDepartments().subscribe((d) => this.departments.set(d));
     this.load();
   }
 
-  protected setPeriod(v: string): void { this.period.set(v); this.load(); }
-  protected setFrom(v: string): void { this.from.set(v || kyivToday()); this.load(); }
-  protected setDepartment(v: string): void { this.departmentId.set(v); this.load(); }
+  protected setPeriod(v: string): void { this.period.set(v); this.changed(); }
+  protected setFrom(v: string): void { this.from.set(v || kyivToday()); this.changed(); }
+  protected setDepartment(v: string): void { this.departmentId.set(v); this.changed(); }
 
+  private changed(): void {
+    void this.router.navigate([], { relativeTo: this.route, replaceUrl: true, queryParamsHandling: 'merge',
+      queryParams: { period: this.period(), from: this.from(), departmentId: this.departmentId() || null } });
+    this.load();
+  }
+
+  private seq = 0;
   private load(): void {
+    const mine = ++this.seq;
+    // Нове читання: попередні числа (іншого підрозділу) прибираємо одразу.
+    this.data.set(null);
+    this.denied.set(false);
     this.api.getExitAnalytics({ period: this.period(), from: this.from(), departmentId: this.departmentId() || undefined }).subscribe({
-      next: (d) => { this.data.set(d); this.off.set(false); },
-      error: (e: unknown) => { if (e instanceof HttpErrorResponse && e.status === 404) { this.off.set(true); this.data.set(null); } },
+      next: (d) => { if (mine === this.seq) { this.data.set(d); this.off.set(false); } },
+      error: (e: unknown) => {
+        if (mine !== this.seq || !(e instanceof HttpErrorResponse)) return;
+        // 404 з підрозділом — підрозділ поза областю; без підрозділу — розділ вимкнено.
+        if (e.status === 404 && this.departmentId()) this.denied.set(true);
+        else if (e.status === 404) this.off.set(true);
+        else if (e.status === 403) this.denied.set(true);
+      },
     });
   }
+
+  /** Підрозділ поза областю або немає доступу: жодних чисел. */
+  protected readonly denied = signal(false);
 
   protected min(d: ExitAnalyticsDto): number { return num(d.minGroup); }
 

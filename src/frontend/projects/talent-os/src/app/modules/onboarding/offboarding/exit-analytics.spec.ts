@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { OffboardingService, OrgService } from 'api';
 import { of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
@@ -15,9 +16,10 @@ const dto = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('ExitAnalytics', () => {
-  async function setup(get: ReturnType<typeof vi.fn>, perms = ['offboarding.analytics.read', 'offboarding.case.read', 'org.department.read']) {
+  async function setup(get: ReturnType<typeof vi.fn>, perms = ['offboarding.analytics.read', 'offboarding.case.read', 'org.department.read'], query: Record<string, string> = {}) {
     TestBed.configureTestingModule({
-      providers: [provideTestI18n(), provideFakeAuth(perms),
+      providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
+        ...(Object.keys(query).length ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(query) } } }] : []),
         { provide: OffboardingService, useValue: { getExitAnalytics: get, getExitReference: () => of(exitReference()) } },
         { provide: OrgService, useValue: { listDepartments: () => of([{ id: 'd1', name: 'Комерційний департамент' }]) } }],
     });
@@ -69,5 +71,20 @@ describe('ExitAnalytics', () => {
     TestBed.resetTestingModule();
     const off = await setup(vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))));
     expect(off.el.querySelector('[data-test="analytics-off"]')).not.toBeNull();
+  });
+  it('F-102/2: підрозділ і період з адреси відновлюються й передаються в API', async () => {
+    const get = vi.fn(() => of(dto()));
+    const { el } = await setup(get, undefined, { departmentId: 'd1', period: 'year', from: '2026-03-15' });
+    expect(get).toHaveBeenCalledWith({ period: 'year', from: '2026-03-15', departmentId: 'd1' });
+    expect(el.querySelector<HTMLSelectElement>('[data-test="analytics-period"]')!.value).toBe('year');
+    expect(el.querySelector<HTMLSelectElement>('[data-test="analytics-department"]')!.value).toBe('d1');
+  });
+
+  it('F-102/3: чужий підрозділ (404) — жодних чисел, окремий стан замість «розділ вимкнено»', async () => {
+    const get = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 })));
+    const { el } = await setup(get, undefined, { departmentId: 'foreign' });
+    expect(el.querySelector('[data-test="analytics-denied"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="analytics-off"]')).toBeNull();
+    expect(el.querySelector('[data-test="tile-total"]')).toBeNull();
   });
 });

@@ -1,10 +1,22 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import { InboxItemDto, ManagerCabinetService, MilitaryService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService } from 'api';
+import { InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService } from 'api';
 import { map } from 'rxjs';
 import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
 import { HomePage, HomeQueueConfig, HomeRow } from './home-queue';
+import { OffboardingFeatures } from '../onboarding/offboarding/offboarding-features';
+
+/** Ліміт віджета звільнень: сервер сортує за ID, тож у межах вибірки впорядковуємо за останнім днем (F-203/2). */
+export const EXITS_LIMIT = 50;
+
+/** Календарний тиждень у Києві: понеділок і неділя включно, `YYYY-MM-DD` (F-203/1). */
+export function kyivWeek(now: Date = new Date()): { from: string; to: string } {
+  const today = kyivToday(now);
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay(); // 0 — неділя
+  const from = addDays(today, -((dow + 6) % 7));
+  return { from, to: addDays(from, 6) };
+}
 
 const APP_LINK = /^\/recruiting\/applications\/([0-9a-f-]{36})(?:[/?#]|$)/i;
 
@@ -32,6 +44,8 @@ export class HomeSources {
   private readonly reports = inject(ReportsService);
   private readonly portal = inject(PortalService);
   private readonly onboarding = inject(OnboardingService);
+  private readonly offboarding = inject(OffboardingService);
+  private readonly offFeatures = inject(OffboardingFeatures);
   private readonly managerScope = inject(ManagerScope);
   private readonly i18n = inject(TranslocoService);
 
@@ -154,6 +168,38 @@ export class HomeSources {
         return t ? { kind: 'complete', taskId: t.taskId, title: t.title, category: t.category, workEmail: t.workEmail } : null;
       },
       all: { kind: 'registry', url: '/onboarding/tasks' },
+      limit: 12,
+    };
+  }
+
+  /**
+   * Кадровик: «Звільнення цього тижня» (F-203). Період — тиждень у Києві; прогрес обхідного — серверні `tasksDone/tasksTotal`.
+   * Сервер віддає справи за ID, тому рядки впорядковано за останнім днем у межах отриманої вибірки, а за наступного курсора
+   * віджет каже, що показано частину, і веде до списку з тим самим періодом.
+   */
+  exitsThisWeek(now: Date = new Date()): HomeQueueConfig {
+    const week = kyivWeek(now);
+    return {
+      role: 'exits',
+      tiles: [{ key: 'all', param: {} }, { key: 'overdue', param: { overdue: true } }],
+      load: (tile) => this.offboarding.listExitCases({ ...week, ...(tile.param as object), limit: EXITS_LIMIT }, quiet()).pipe(
+        map((p): HomePage => ({
+          rows: p.items
+            .filter((c) => c.lastDay >= week.from && c.lastDay <= week.to)
+            .map((c) => ({
+              key: c.id,
+              title: c.leaverName,
+              subject: `${c.positionName} · ${c.departmentName}`,
+              meta: this.i18n.translate('home.queue.exits.progress', { done: num(c.tasksDone), total: num(c.tasksTotal) }),
+              dueOn: c.lastDay,
+              overdue: c.overdue,
+              link: `/offboarding/${c.id}`,
+            }))
+            .sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? '') || a.key.localeCompare(b.key)),
+          note: p.nextCursor ? 'home.queue.exits.limitNote' : null,
+        }))),
+      off: () => !this.offFeatures.moduleOn(),
+      all: { kind: 'registry', url: '/offboarding', queryParams: { ...week } },
       limit: 12,
     };
   }

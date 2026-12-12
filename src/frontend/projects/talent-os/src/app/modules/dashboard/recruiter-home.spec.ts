@@ -49,6 +49,26 @@ describe('RecruiterHome', () => {
     expect(el.querySelector('[data-test="vacancies"] a')!.getAttribute('href')).toBe('/recruiting/vacancies/v1');
   });
 
+  it('F-008/3: «Розібрати» — лише в «Нових відгуках»; вихід із розбору перечитує той самий відбір і повертає фокус на «Розібрати»', async () => {
+    const { f, el } = setup();
+    await f.whenStable();
+    expect(el.querySelector('[data-test="review-start"]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-test="tile-received"]')!.click();
+    await f.whenStable();
+    el.querySelector<HTMLButtonElement>('[data-test="review-start"]')!.click();
+    await f.whenStable();
+    const session = el.querySelector('app-review-session');
+    expect(session).not.toBeNull();
+    const before = search.mock.calls.length;
+    session!.querySelector<HTMLButtonElement>('[data-test="drawer-close"]')!.click();
+    await f.whenStable();
+    await new Promise((r) => setTimeout(r));
+    expect(el.querySelector('app-review-session')).toBeNull();
+    const after = search.mock.calls.slice(before).map((c) => c[0].body as CandidateSearchRequest);
+    expect(after.some((b) => b.limit === 12 && JSON.stringify(b.filter) === JSON.stringify(queueFilter('received', true)))).toBe(true);
+    expect(document.activeElement?.getAttribute('data-test')).toBe('review-start');
+  });
+
   it('черга за замовчуванням — прострочені «мої», рядок відкриває швидку картку', async () => {
     const { f, el } = setup();
     await f.whenStable();

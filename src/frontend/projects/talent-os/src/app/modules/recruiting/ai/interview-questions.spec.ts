@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { InterviewQuestionsDto, RecruitingService } from 'api';
-import { Subject, of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AiAvailability } from '../../../core/ai/ai-availability.service';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
@@ -95,7 +96,7 @@ describe('InterviewQuestions', () => {
     await a.f.whenStable();
     click(a.el.querySelector('[data-test="generate-questions"]'));
     expect(start).toHaveBeenCalledWith({ id: 'v1', body: { applicationId: 'app1' } });
-    expect(get).toHaveBeenCalledWith({ id: 'v1', applicationId: 'app1' });
+    expect(get).toHaveBeenCalledWith({ id: 'v1', applicationId: 'app1' }, expect.anything());
     TestBed.resetTestingModule();
     const b = setup({ set: null, task: none, suggestion: null }, { perms: ['recruiting.candidate.read'] });
     await b.f.whenStable();
@@ -130,5 +131,79 @@ describe('InterviewQuestions', () => {
     set('[data-test="c-name"]', 'Назва');
     await f.whenStable();
     expect((el.querySelector('[data-test="q-save"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+  const setOf = (app: string, text: string): InterviewQuestionsDto => ({
+    set: { vacancyId: 'v1', applicationId: app, questions: [{ competency: 'Облік', question: text, type: 'behavioral', listenFor: '' }], criteria: [],
+      source: 'manual', aiTaskId: null, model: null, updatedAt: '2026-12-09T10:00:00Z' },
+    task: none, suggestion: null,
+  } as unknown as InterviewQuestionsDto);
+  const texts = (el: HTMLElement) => [...el.querySelectorAll<HTMLTextAreaElement>('[data-test="q-text"]')].map((x) => x.value);
+
+  it('F-012/1: набір конкретного найму — читання й запис з його applicationId, шаблон вакансії й інший найм не зачіпаються', async () => {
+    const { f, el } = setup(setOf('a1', 'Питання для a1'), { application: 'a1' });
+    await f.whenStable();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0][0]).toEqual({ id: 'v1', applicationId: 'a1' });
+    expect(texts(el)).toEqual(['Питання для a1']);
+    const t = el.querySelector<HTMLTextAreaElement>('[data-test="q-text"]')!;
+    t.value = 'Змінене питання для a1';
+    t.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-test="q-save"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(put.mock.calls[0][0]).toMatchObject({ id: 'v1', applicationId: 'a1' });
+    expect(put.mock.calls[0][0].body.questions[0].question).toBe('Змінене питання для a1');
+    // після збереження — перечитано той самий найм, а не вакансію чи інший найм
+    expect(get.mock.calls.map((c) => c[0].applicationId)).toEqual(['a1', 'a1']);
+    expect(put.mock.calls.every((c) => c[0].applicationId === 'a1')).toBe(true);
+  });
+
+  it('F-012/2: запізніла відповідь попереднього найму не показується після переходу до іншого', async () => {
+    const late = new Subject<InterviewQuestionsDto>();
+    const { f, el } = setup(setOf('a1', 'Питання для a1'), { application: 'a1' });
+    get.mockReset().mockImplementation(({ applicationId }) => (applicationId === 'a1' ? late : of(setOf('a2', 'Питання для a2'))));
+    f.componentRef.setInput('applicationId', 'a1');
+    f.componentRef.setInput('applicationId', 'a2');
+    await f.whenStable();
+    expect(texts(el)).toEqual(['Питання для a2']);
+    late.next(setOf('a1', 'Питання для a1'));
+    late.complete();
+    await f.whenStable();
+    expect(texts(el)).toEqual(['Питання для a2']);
+  });
+
+  it('F-012/2: відмова в доступі — попередні питання зникають і редактора немає; без права запису редагування немає', async () => {
+    const { f, el } = setup(setOf('a1', 'Питання для a1'), { application: 'a1' });
+    await f.whenStable();
+    expect(texts(el)).toEqual(['Питання для a1']);
+    get.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    f.componentRef.setInput('applicationId', 'a2');
+    await f.whenStable();
+    expect(el.querySelector('[data-test="q-unavailable"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('Питання для a1');
+    expect(el.querySelector('[data-test="q-save"]')).toBeNull();
+    expect(el.querySelector('[data-test="q-add"]')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const r = setup(setOf('a1', 'Питання для a1'), { application: 'a1', perms: [] });
+    await r.f.whenStable();
+    expect(r.el.textContent).toContain('Питання для a1');
+    expect(r.el.querySelector('[data-test="q-text"]')).toBeNull();
+    expect(r.el.querySelector('[data-test="q-save"]')).toBeNull();
+  });
+
+  it('F-012/2: збій читання поточного найму — «Повторити» перечитує той самий найм', async () => {
+    const { f, el } = setup(setOf('a1', 'Питання для a1'), { application: 'a1' });
+    await f.whenStable();
+    get.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    f.componentRef.setInput('applicationId', 'a2');
+    await f.whenStable();
+    expect(el.querySelector('[data-test="q-error"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('Питання для a1');
+    get.mockReturnValue(of(setOf('a2', 'Питання для a2')));
+    (el.querySelector('[data-test="q-retry"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    expect(get.mock.calls.at(-1)![0]).toEqual({ id: 'v1', applicationId: 'a2' });
+    expect(texts(el)).toEqual(['Питання для a2']);
   });
 });
