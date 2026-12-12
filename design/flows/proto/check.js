@@ -73,6 +73,21 @@ for (const m of modules) {
       if (html.includes(bad)) fail(m, `заборонене в психслужбі: «${bad}»`);
     }
   }
+  // Запобіжники виправлень кола 8 (P-801…P-810, prompts/ui-ux/08-prototypes.md).
+  const must = {
+    'hr-requests': ["hr-events.html?role=hradmin#event/'+r.event", "event:'HE-000131'", 'j6', 'У вас ще немає запитів до HR',
+      'За цим фільтром запитів немає', 'Показати ще', 'Керування процесами недоступне', 'BPMS вимкнено', 'canClaimExec', 'role="region"'],
+    'hr-events': ['hr-requests.html?role=manager&j6=done#init-panel/HR-00048', 'HE-000131', 'Пакет підготовлено (імітація)',
+      "setAttribute('inert'", 'role="region"'],
+    'psych-assessments': ['Коментар внесено', '<fieldset', '<legend', 'Висновок змінено — перегляньте нову редакцію', 'role="region"'],
+  };
+  const mustNot = {
+    'hr-requests': [/HE-000123/, /після подання/],
+    'hr-events': [/role="tab"/, /(hrbp|cb):\{[^}]*ok:\[[^\]]*'exchange'/],
+    'psych-assessments': [/<textarea[^>]*comment/i],
+  };
+  for (const s of must[m]) if (!html.includes(s)) fail(m, `немає «${s}» (виправлення кола 8)`);
+  for (const r of mustNot[m]) if (r.test(html)) fail(m, `є заборонене ${r} (виправлення кола 8)`);
   console.log(`${problems.some(p => p.startsWith(m + ':')) ? 'НЕ ОК' : 'ОК'}  ${m}.html — екранів ${screens.length}: ${screens.join(', ')}`);
 }
 

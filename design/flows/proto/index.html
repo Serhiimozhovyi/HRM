@@ -34,7 +34,12 @@ a.card ul{margin:0;padding-left:18px;font-size:13px}
 <a class="card" href="hr-events.html"><h2>Кадрові події й накази</h2><p>Журнал подій, кроки наказу (дані → 1С → DocNet → копія 1С), пакети й обміни, звірка розбіжностей.</p><ul><li>Кадровик — веде кроки</li><li>HRBP, C&amp;B — читачі</li><li>Ініціатор запиту — бачить рух</li></ul></a>
 <a class="card" href="psych-assessments.html"><h2>Психслужба: висновок про кандидата</h2><p>Черга служби, картка зі згодою, передача висновку, редакції, відповідальність у карті найму. Без імен і змісту.</p><ul><li>Психолог, головний психолог</li><li>Рекрутер, керівник, що наймає</li></ul></a>
 </div>
-<p class="note">Рішення, на яких побудовано прототипи, — «Рішення Claude» в prompts/ui-ux/07-new-modules.md і розділ 3.13 design/flows/ROLE-FLOWS.md. Перевірка без браузера: node design/flows/proto/check.js.</p>
+<h2 style="font-size:16px;margin:24px 0 8px">Наскрізні сценарії</h2>
+<div class="grid">
+<a class="card" href="hr-requests.html?role=hradmin#exec-panel/HR-00048"><h2>J-6 · запит → кадрова подія → запит</h2><p>Кадровик відкриває погоджений запит HR-00048, переходить у подію HE-000131, завершує її й повертається до запиту, закритого подією; ініціатор бачить «Виконано» і сповіщення.</p></a>
+<a class="card" href="psych-assessments.html?role=recruiter#hiring"><h2>J-7 · найм → висновок психолога → пропозиція</h2><p>Рекрутер передає кандидата на перевірку, психолог заводить і передає картку з того самого рядка черги, рекрутер чи керівник приймає умовні висновки й веде на пропозицію.</p></a>
+</div>
+<p class="note">Рішення, на яких побудовано прототипи, — «Рішення Claude» в prompts/ui-ux/07-new-modules.md і prompts/ui-ux/08-prototypes.md (виправлення кола 8), розділ 3.13 design/flows/ROLE-FLOWS.md. Перевірка без браузера: node design/flows/proto/check.js.</p>
 </main>
 </body>
 </html>

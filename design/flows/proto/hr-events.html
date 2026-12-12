@@ -109,7 +109,7 @@ ul.list li+li{border-top:1px solid var(--ui-line)}
 .err{color:var(--ui-bad-ink);font-size:var(--ui-fs-sm);margin:0 0 8px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--ui-line);margin:-16px -20px 16px;padding:0 20px}
 .tabs button{height:36px;padding:0 12px;border:0;background:transparent;font:inherit;cursor:pointer;border-bottom:2px solid transparent;color:var(--ui-ink-2)}
-.tabs button[aria-selected=true]{border-bottom-color:var(--ui-acc);color:var(--ui-acc-ink);font-weight:600}
+.tabs button[aria-current=true]{border-bottom-color:var(--ui-acc);color:var(--ui-acc-ink);font-weight:600}
 .kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:var(--ui-fs-sm);margin-bottom:12px} .kv dt{color:var(--ui-mute)} .kv dd{margin:0}
 .sk{height:16px;border-radius:var(--ui-r-sm);background:linear-gradient(90deg,var(--ui-bg-3),#fff,var(--ui-bg-3));margin:12px 0}
 .st{text-align:center;padding:40px 16px;border:1px dashed var(--ui-line-2);border-radius:var(--ui-r-lg);margin-top:12px}
@@ -144,19 +144,19 @@ ul.list li+li{border-top:1px solid var(--ui-line)}
 
     <section class="screen" data-screen="home" data-title="Головна · Вхідні">
       <div id="b-home"></div>
-      <div class="about"><b>Що показує цей екран</b>«Вхідні» кадровика зібрані з getHrEventsSummary і listHrEvents: крок, збій обміну, розбіжність із копією 1С, без ПІБ і сум. Ініціатор тут бачить «Мої запити».</div>
+      <div class="about"><b>Що показує цей екран</b>«Вхідні» кадровика зібрані з getHrEventsSummary і listHrEvents: крок, збій обміну, розбіжність із копією 1С, без ПІБ і сум. Кожен з трьох видів пунктів можна окремо перемкнути на «Розділ ще не відкрито» (маршруту немає). Ініціатор бачить «Мої запити» і сповіщення про виконаний запит (імітація).</div>
     </section>
 
     <section class="screen" data-screen="journal" data-title="Журнал кадрових подій">
       <div id="b-journal"></div>
-      <div class="about"><b>Що показує цей екран</b>Журнал подій у вашій області: плитки getHrEventsSummary (чотири з них ставлять фільтр чи є показником) і таблиця listHrEvents з поточним кроком, строком і виконавцем. Сум немає.</div>
+      <div class="about"><b>Що показує цей екран</b>Журнал подій у вашій області: плитки getHrEventsSummary (три ставлять фільтр: «Незавершені», «Прострочені кроки», «Чекає 1С»; «Прострочено підготовку» і «Розбіжності» — лише показники до F-704) і таблиця listHrEvents з поточним кроком, строком і виконавцем. Нова подія з’являється в таблиці навіть за несумісного фільтра: фільтр скидається. Сум немає.</div>
     </section>
 
     <section class="screen dr" data-screen="event" data-title="Панель події">
       <div class="scrim" data-act="close"></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="Панель події">
         <div id="b-event"></div>
-        <div class="about"><b>Що показує цей екран</b>Картка події getHrEvent: кроки зі статусами й строками, попередження, джерело. Дії — лише за прапорцями: claimHrEvent, completeHrEventStep, skipHrEventStep, reopenHrEventStep.</div>
+        <div class="about"><b>Що показує цей екран</b>Картка події getHrEvent: кроки зі статусами й строками, попередження, джерело. Дії — лише за прапорцями: claimHrEvent, completeHrEventStep, skipHrEventStep, reopenHrEventStep. Закрити крок може будь-який кадровик із правом виконання: «Узяти в роботу» необов’язкове. Крок, що чекає відповіді адаптера, закривається вручну лише з приміткою. Повернення приховано, якщо наказ закрито з 1С, джерело вже підтвердило або подію створено зі справи Онбордингу (HE-000108). Сценарій J-6: HE-000131 з запиту HR-00048 — завершіть подію й перейдіть до запиту.</div>
       </aside>
     </section>
 
@@ -172,7 +172,7 @@ ul.list li+li{border-top:1px solid var(--ui-line)}
       <div class="scrim" data-act="close"></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="Обміни з 1С і DocNet">
         <div id="b-exchange"></div>
-        <div class="about"><b>Що показує цей екран</b>Обміни кроку: журнал listHrEventExchanges, вивантаження пакета exportHrEventPackage, повтор retryHrEventStep і пакетне закриття completeHrEventSteps з підсумком по рядках.</div>
+        <div class="about"><b>Що показує цей екран</b>Обміни кроку: журнал listHrEventExchanges, підготовка пакета exportHrEventPackage (у прототипі файл не формується), повтор retryHrEventStep і пакетне закриття completeHrEventSteps з підсумком по рядках. Усе це лише для кадровика (право виконання): HRBP і C&amp;B бачать «Немає прав». Умови пакета й одиночної дії однакові: взяття не потрібне, для кроку, що чекає адаптера, потрібна примітка.</div>
       </aside>
     </section>
 
@@ -188,7 +188,7 @@ ul.list li+li{border-top:1px solid var(--ui-line)}
       <div class="scrim" data-act="close"></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="Запит ініціатора">
         <div id="b-request"></div>
-        <div class="about"><b>Що показує цей екран</b>Запит очима ініціатора: getHrRequest.hrEvent повертає лише номер події, статус і поточний крок. Строку кроку (F-704) і реквізитів наказу тут немає.</div>
+        <div class="about"><b>Що показує цей екран</b>Запит очима ініціатора: getHrRequest.hrEvent повертає лише номер події, статус і поточний крок. Статус запиту, статус події й поточний крок показані окремо. Строку кроку (F-704) і реквізитів наказу тут немає. Вхід: «Мої запити» або сповіщення. Для сценарію J-6 запит HR-00048 стає «Виконано» після завершення HE-000131.</div>
       </aside>
     </section>
 
@@ -206,21 +206,33 @@ const ALL=['prepare','onec','docnet','confirm'];
 const FLOW={'Прийом':ALL,'Переведення':ALL,'Зміна окладу':['prepare','onec','docnet'],'Звільнення':ALL};
 const ST={open:['Відкрита','info'],in_progress:['В роботі','acc'],awaiting_confirmation:['Очікує підтвердження','warn'],done:['Виконана','ok'],cancelled:['Скасована','mute']};
 const SP={done:['Виконано','ok'],active:['Поточний','acc'],wait:['Очікує','mute'],skipped:['Пропущено','info']};
-const LOGST={ok:['Успішно','ok'],pending:['Очікує відповіді','warn'],fail:['Не завершився','bad']};
+const LOGST={ok:['Успішно','ok'],pending:['Очікує відповіді','warn'],fail:['Не завершився','bad'],manual:['Закрито вручну','mute']};
+// Обміни й пакетне закриття — лише з правом .handle (кадровик): listHrEventExchanges, експорт пакета (HrEventEndpoints.cs:136-140)
 const ROLES={
   hr:{n:'Кадровик',home:'home',menu:[['home','Головна · Вхідні','◉'],['journal','Журнал подій','☰'],['create','Нова подія','＋']],ok:['home','journal','event','create','exchange','recon']},
-  hrbp:{n:'HRBP',home:'journal',menu:[['journal','Журнал подій','☰']],ok:['journal','event','exchange','recon']},
-  cb:{n:'C&B',home:'journal',menu:[['journal','Журнал подій','☰']],ok:['journal','event','exchange','recon']},
+  hrbp:{n:'HRBP',home:'journal',menu:[['journal','Журнал подій','☰']],ok:['journal','event','recon']},
+  cb:{n:'C&B',home:'journal',menu:[['journal','Журнал подій','☰']],ok:['journal','event','recon']},
   init:{n:'Ініціатор запиту',home:'home',menu:[['home','Мої запити','☰']],ok:['home','request']}
 };
 const FLOWNAV={
-  hr:[['Позначити крок виконаним','#event/HE-000123','3/0'],['Нова подія','#create','2/0'],['Пропустити DocNet / повернути крок','#event/HE-000124','2/0'],['Вивантажити пакет','#exchange/HE-000123','3/0'],['Звірка розбіжності','#recon/HE-000102','2/0'],['Пакетне закриття','#exchange/batch','2/0']],
+  hr:[['Позначити крок виконаним','#event/HE-000123','3/0'],['Нова подія','#create','2/0'],['Пропустити DocNet / повернути крок','#event/HE-000124','2/0'],['Підготувати пакет','#exchange/HE-000124','3/0'],['Звірка розбіжності','#recon/HE-000102','2/0'],['Пакетне закриття','#exchange/batch','2/0'],['Завершити подію з запиту HR-00048 (J-6)','#event/HE-000131','2/0']],
   hrbp:[['Журнал → рядок','#event/HE-000124','2/1'],['Прострочені кроки','#journal','+1','overdue']],
   cb:[['Журнал → рядок','#event/HE-000104','2/1']],
-  init:[['Мої запити → панель','#request/HR-00041','1/0']]
+  init:[['Мої запити → панель','#request/HR-00041','1/0'],['Сповіщення → запит HR-00048','#request/HR-00048','1/0']]
 };
 const DRAWERS=['event','create','exchange','recon','request'];
-const FORB='<div class="st"><div class="ic">🔒</div><h2>Деталі події недоступні</h2><p class="mute">У вашої ролі немає доступу до цього екрана або події.</p></div>';
+// тексти станів за сутністю: [збій, порожньо: заголовок, пояснення, з кнопкою скидання, немає прав: заголовок, пояснення]
+const ENT={
+  home:{err:'Не вдалося завантажити вхідні кадрових подій',empty:['Вхідних немає','Усі кроки опрацьовано або передано іншим.',false],forb:['Немає доступу до вхідних','У вашої ролі немає вхідних кадрових подій.']},
+  journal:{err:'Не вдалося завантажити кадрові події',empty:['За цим фільтром подій немає','Змініть або скиньте фільтр.',true],forb:['Немає доступу до журналу','У вашої ролі немає доступу до журналу кадрових подій.']},
+  event:{err:'Не вдалося завантажити подію',empty:['Кроків немає','У події ще немає кроків.',false],forb:['Деталі події недоступні','У вашої ролі немає доступу до цієї події.']},
+  create:{err:'Не вдалося відкрити форму нової події',empty:['Форму не заповнено','Заповніть поля, щоб створити подію.',false],forb:['Немає прав створювати події','Ручне створення доступне лише кадровику.']},
+  exchange:{err:'Не вдалося завантажити журнал обмінів',empty:['Обмінів ще немає','Журнал порожній: жодного обміну не було.',false],forb:['Немає прав на обміни','Журнал обмінів, пакети й пакетне закриття доступні лише кадровику з правом виконання. У вашої ролі — лише перегляд подій.']},
+  recon:{err:'Не вдалося завантажити звірку з копією 1С',empty:['Розбіжностей немає','Копія 1С збігається з подією.',false],forb:['Немає доступу до звірки','У вашої ролі немає доступу до цієї події.']},
+  request:{err:'Не вдалося завантажити запит',empty:['Запиту немає','Немає запитів для показу.',false],forb:['Запит недоступний','У вашої ролі немає доступу до цього запиту.']}
+};
+const forb=id=>{const f=(ENT[id]||ENT.event).forb;return`<div class="st"><div class="ic">🔒</div><h2>${f[0]}</h2><p class="mute">${f[1]}</p></div>`;};
+const KINDS={step:'Крок',failed:'Збій обміну',mismatch:'Розбіжність'};
 
 // ---------- дані (вигадані) ----------
 function addWd(d,n){const x=new Date(d+'T00:00:00Z');while(n>0){x.setUTCDate(x.getUTCDate()+1);const w=x.getUTCDay();if(w!==0&&w!==6)n--;}return x.toISOString().slice(0,10);}
@@ -244,20 +256,31 @@ const D=[
     refs:{onec:{ref:'105-к',date:'2026-12-08',origin:'onec'}},exch:[{at:'2026-12-12 09:40',sys:'DocNet',st:'pending',op:'Відправлення на підпис',code:'—'}]}),
   mk({n:106,kind:'Звільнення',dept:'Відділ А',person:'Працівник Лисенко А.',date:'2026-12-22',done:['prepare'],due:'2026-12-15',handler:null}),
   mk({n:107,kind:'Прийом',dept:'Відділ А',person:'Працівник Руденко М.',date:'2026-12-21',done:['prepare'],due:'2026-12-15',handler:'me',stale:true}),
+  mk({n:108,kind:'Прийом',dept:'Відділ А',person:'Працівник Дячук В.',date:'2026-12-24',done:['prepare','onec'],due:'2026-12-16',handler:'me',origin:'onboarding',source:'Онбординг · справа ON-0007',
+    refs:{onec:{ref:'122-к',date:'2026-12-11'}}}),
+  mk({n:109,kind:'Прийом',dept:'Склад 2',person:'Працівник Олійник К.',date:'2026-12-23',done:['prepare'],due:'2026-12-15',handler:'me',mode:'test',
+    exch:[{at:'2026-12-12 08:50',sys:'1С',st:'pending',op:'Запис наказу',code:'—'}]}),
   mk({n:110,kind:'Зміна окладу',dept:'Відділ А',person:'Працівник Савчук Р.',date:'2026-12-01',done:['prepare','onec','docnet'],handler:'me',req:'HR-00039',source:'Запит HR-00039',
     refs:{onec:{ref:'101-к',date:'2026-11-28'},docnet:{ref:'DN-501'}}}),
   mk({n:123,kind:'Переведення',dept:'Відділ А',person:'Працівник Коваль О.',date:'2026-12-18',done:['prepare'],due:'2026-12-15',handler:'me',req:'HR-00041',source:'Запит HR-00041',origin:'request',
     warnings:['Штатна одиниця зайнята — подію це не блокує']}),
   mk({n:124,kind:'Переведення',dept:'Відділ А',person:'Працівник Бондар С.',date:'2026-12-19',done:['prepare','onec'],due:'2026-12-16',handler:'me',req:'HR-00044',source:'Запит HR-00044',origin:'request',
-    refs:{onec:{ref:'119-к',date:'2026-12-11'}},exch:[{at:'2026-12-11 11:30',sys:'1С',st:'ok',op:'Вивантаження пакета (XLSX)',code:'—'}]})
+    refs:{onec:{ref:'119-к',date:'2026-12-11'}},exch:[{at:'2026-12-11 11:30',sys:'1С',st:'ok',op:'Вивантаження пакета (XLSX)',code:'—'}]}),
+  // J-6: подія з запиту HR-00048; на останньому кроці, кадровик закриває її за 1–2 дії
+  mk({n:131,kind:'Переведення',dept:'Склад 2',person:'Працівник Савчук М.',date:'2026-12-17',done:['prepare','onec','docnet'],due:'2026-12-16',handler:null,req:'HR-00048',source:'Запит HR-00048',origin:'request',
+    refs:{onec:{ref:'121-к',date:'2026-12-11'},docnet:{ref:'DN-548'}}})
 ];
-const REQS=[{id:'HR-00041',kind:'Переведення',ev:'HE-000123'},{id:'HR-00044',kind:'Переведення',ev:'HE-000124'},{id:'HR-00039',kind:'Зміна окладу',ev:'HE-000110'}];
+const REQS=[{id:'HR-00041',kind:'Переведення',ev:'HE-000123'},{id:'HR-00044',kind:'Переведення',ev:'HE-000124'},{id:'HR-00039',kind:'Зміна окладу',ev:'HE-000110'},{id:'HR-00048',kind:'Переведення',ev:'HE-000131'}];
+const NOTIF=[];
+const J6URL='hr-requests.html?role=manager&j6=done#init-panel/HR-00048';
 const PERSONS=['Працівник Коваль О.','Працівник Мельник І.','Працівник Шевчук Н.','Працівник Бондар С.','Працівник Ткаченко Л.'];
 let seq=125;
 
 // ---------- стан інтерфейсу ----------
 let role='hr',state='normal',lastBase='home',prevId=null,prevArg=null,dupFound=false;
-const cur={id:'home',arg:null,flt:null,completing:null,exp:null,err:'',conflict:null,denied:false,hl:null};
+let ret=null,opener=null;           // ret — вихідна панель вкладеного входу; opener — кнопка чи рядок, що відкрили панель з основного екрана
+const noRoute={step:false,failed:false,mismatch:false};
+const cur={id:'home',arg:null,flt:null,completing:null,exp:null,err:'',errF:null,conflict:null,denied:false,hl:null,nr:null};
 const draft={};
 let batch={ids:null,res:null,sel:{}};
 const modalSt={opener:null,ok:null,reason:false};
@@ -284,21 +307,33 @@ const who=e=>e.handler==='me'?(role==='hr'?'Ви':'Кадровик Т.'):e.hand
 function summary(){const v=visible().filter(live);
   return{unfinished:v.length,overdue:v.filter(e=>isOver(act(e))).length,missing:v.filter(e=>{const a=act(e);return a.code==='prepare'&&isOver(a);}).length,
     onec:v.filter(e=>act(e).code==='onec').length,mismatch:v.filter(e=>e.mismatch&&act(e).code==='confirm').length};}
-const FLT={unfinished:live,overdue:e=>live(e)&&isOver(act(e)),onec:e=>live(e)&&act(e).code==='onec',mismatch:e=>live(e)&&!!e.mismatch&&act(e).code==='confirm'};
+// розбіжності — лише показник до F-704 (немає серверного фільтра), тому в FLT їх немає
+const FLT={unfinished:live,overdue:e=>live(e)&&isOver(act(e)),onec:e=>live(e)&&act(e).code==='onec'};
+const isEx=a=>!!a&&(a.code==='onec'||a.code==='docnet');
+const sysOf=a=>a&&a.code==='docnet'?'DocNet':'1С';
+// крок чекає відповіді адаптера (waiting_adapter): ручне закриття лише з приміткою (HrEventService.cs:175-189, 232-261)
+const isWA=(e,a)=>e.mode==='test'&&isEx(a)&&!e.failed;
+const pendingFor=(e,a)=>{const x=e.exch[0];return !!x&&x.st==='pending'&&isEx(a)&&x.sys===sysOf(a);};
 function actions(e){
   const hr=role==='hr',lv=live(e),mine=e.handler==='me',a=act(e);
   const closed=[...e.steps].reverse().find(s=>s.status==='done'||s.status==='skipped');
-  const manual=!(e.mode==='test'&&a&&(a.code==='onec'||a.code==='docnet'));
-  const base=hr&&lv&&mine&&!!closed;
-  return{claim:hr&&lv&&!e.handler,
-    complete:hr&&lv&&mine&&!!a&&!e.failed&&manual,
-    skip:hr&&lv&&mine&&!!a&&a.code==='docnet'&&manual,
-    reopen:base&&closed.origin!=='onec'?closed:null,
-    srcLocked:base&&closed.origin==='onec'?closed:null,
-    retry:hr&&lv&&mine&&e.failed};
+  const manual=!isWA(e,a);
+  // Прапорці — як HrEventActionsDto (HrEventService.cs:401-410): право .handle в області й жива подія; бути виконавцем не потрібно.
+  const base=hr&&lv&&!!closed;
+  // повернення приховано: наказ закрито з 1С, джерело вже підтвердило, або подію створено з Онбордингу (HrEventService.cs:401-410)
+  const locked=!!closed&&(closed.origin==='onec'||e.origin==='onboarding');
+  return{claim:hr&&lv&&!mine,
+    complete:hr&&lv&&!!a&&!e.failed,   // без вимоги «взяти»: потрібні лише право .handle, область і активний крок
+    note:isWA(e,a),
+    skip:hr&&lv&&!!a&&a.code==='docnet'&&manual,
+    reopen:base&&!locked?closed:null,
+    srcLocked:base&&locked?closed:null,
+    retry:hr&&lv&&e.failed};
 }
 const dueHtml=s=>!s||!s.due?'—':isOver(s)?`<span class="over">прострочено</span> · ${s.due}`:s.due;
-const reqText=r=>{const a=act(byId(r.ev));return a?`Передано в кадрову подію ${r.ev} · крок „${STEPS[a.code]}“`:'Виконано';};
+const tw=(l,h)=>`<div class="tw" tabindex="0" role="region" aria-label="${l}">${h}</div>`;
+const fx=sel=>{const t=$(sel);if(t)t.focus();};
+function notify(e){NOTIF.unshift({req:e.req,at:TODAY+' 11:05',text:`Запит ${e.req} виконано: кадрову подію ${e.id} завершено`,read:false});}
 function toast(t){const el=$('#toast');el.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>{el.textContent='';},4200);}
 const log=(e,t)=>{e.log.unshift(TODAY+' · '+t);};
 function getEv(){const e=byId(cur.arg||'');return e&&vis(e)?e:null;}
@@ -307,11 +342,12 @@ function getEv(){const e=byId(cur.arg||'');return e&&vis(e)?e:null;}
 function stateBlock(id){
   const S=cur.denied&&cur.id===id?'forbidden':(id===cur.id?state:'normal');
   if(S==='loading')return`<div aria-busy="true" aria-label="Завантаження"><div class="sk"></div><div class="sk"></div><div class="sk" style="width:70%"></div><div class="sk"></div></div>`;
-  if(S==='empty')return`<div class="st"><div class="ic">∅</div><h2>За цим фільтром подій немає</h2><p class="mute">Змініть або скиньте фільтр.</p><button class="btn" data-act="clr">Скинути фільтр</button></div>`;
-  if(S==='error')return`<div class="st"><div class="ic">⚠</div><h2>Не вдалося завантажити кадрові події</h2><p class="mute">Дані не змінено.</p><button class="btn pri" data-act="retryState">Повторити</button></div>`;
-  if(S==='forbidden')return FORB;
+  const E=ENT[id]||ENT.event;
+  if(S==='empty')return`<div class="st"><div class="ic">∅</div><h2>${E.empty[0]}</h2><p class="mute">${E.empty[1]}</p>${E.empty[2]?'<button class="btn" data-act="clr">Скинути фільтр</button>':''}</div>`;
+  if(S==='error')return`<div class="st"><div class="ic">⚠</div><h2>${E.err}</h2><p class="mute">Дані не змінено.</p><button class="btn pri" data-act="retryState">Повторити</button></div>`;
+  if(S==='forbidden')return forb(id);
   if(S==='disabled')return id==='home'
-    ?`<div class="st"><div class="ic">⏳</div><h2>Розділ ще не відкрито</h2><p class="mute">Так поводиться пункт «Вхідних» до появи маршруту: кадровик бачить це повідомлення замість переходу в подію.</p></div>`
+    ?`<div class="st"><div class="ic">⏳</div><h2>Розділ ще не відкрито</h2><p class="mute">Так поводяться пункти «Вхідних» усіх трьох видів до появи маршруту: кадровик бачить це повідомлення замість переходу в подію.</p></div>`
     :`<div class="st"><div class="ic">⏻</div><h2>Кадрові події вимкнено</h2><p class="mute">Розділ вимкнено в налаштуваннях.</p></div>`;
   return'';
 }
@@ -321,45 +357,54 @@ const dhead=(t,sub)=>`<div class="dhead"><div class="t"><h2 tabindex="-1">${t}</
 function renderHome(){
   const box=$('#b-home');const sb=stateBlock('home');
   if(role==='init'){
-    box.innerHTML=`<h1>Мої запити</h1><p class="mute">Запити до HR, які ви подали.</p>`+(sb||`<div class="tw"><table><thead><tr><th>Запит</th><th>Вид</th><th>Статус</th></tr></thead><tbody>${REQS.map(r=>{const on=!!act(byId(r.ev));return`<tr tabindex="0" data-ev="${r.id}" data-go="#request/${r.id}"><td class="mono">${r.id}</td><td>${r.kind}</td><td>${pill(on?'acc':'ok',on?'Передано в кадрову подію':'Виконано')}</td></tr>`;}).join('')}</tbody></table></div>`);
+    box.innerHTML=`<h1 tabindex="-1">Мої запити</h1><p class="mute">Запити до HR, які ви подали.</p>`+(sb||`${NOTIF.length?`<h3>Сповіщення · ${NOTIF.length}</h3><ul class="list" style="margin-bottom:16px">${NOTIF.map(n=>`<li><button class="inb" data-go="#request/${n.req}" data-key="notif-${n.req}"><span class="ic" aria-hidden="true">🔔</span><span class="tx"><span class="ti">${esc(n.text)}</span><br><span class="sm mute">${n.at} · відкрити запит зі сповіщення (імітація)</span></span>${n.read?'':pill('acc','Нове')}</button></li>`).join('')}</ul>`:''}
+     <h3>Запити</h3>`+tw('Мої запити',`<table><thead><tr><th>Запит</th><th>Вид</th><th>Статус</th></tr></thead><tbody>${REQS.map(r=>{const on=!!act(byId(r.ev));return`<tr tabindex="0" data-ev="${r.id}" data-go="#request/${r.id}"><td class="mono">${r.id}</td><td>${r.kind}</td><td>${pill(on?'acc':'ok',on?'Передано в кадрову подію':'Виконано')}</td></tr>`;}).join('')}</tbody></table>`));
     return;}
   const items=visible().filter(e=>live(e)&&(e.handler==='me'||!e.handler)).map(e=>{
     const a=act(e);let k='step',title=`${STEPS[a.code]}: ${e.id}`,ic='✎',go='event',lab=pill('acc','Крок');
     if(e.mismatch&&a.code==='confirm'){k='mismatch';title='Розбіжність із копією 1С';ic='≠';go='recon';lab=pill('warn','Розбіжність');}
     else if(e.failed){k='failed';title='Обмін не завершився';ic='⚠';lab=pill('bad','Збій обміну');}
     return{e,a,k,title,ic,go,lab};}).sort((x,y)=>(y.k!=='step')-(x.k!=='step'));
-  box.innerHTML=`<h1>Головна · Вхідні</h1><p class="mute">Пункти кадрових подій. Без ПІБ і сум: лише номер, підрозділ і строк.</p>`+
-   (sb||`<h3>Вхідні · ${items.length}</h3><ul class="list">${items.map(i=>`<li><button class="inb" data-ev="${i.e.id}" data-go="#${i.go}/${i.e.id}"><span class="ic" aria-hidden="true">${i.ic}</span><span class="tx"><span class="ti">${esc(i.title)}</span><br><span class="sm mute">${i.k==='step'?'':i.e.id+' · '}${i.e.dept} · строк ${dueHtml(i.a)}</span></span>${i.lab}</button></li>`).join('')||'<li class="inb">Вхідних немає</li>'}</ul>
-    <p class="demo">Демонстрація: <button data-act="demoDisabled">показати поведінку пункту, поки розділ ще не відкрито</button></p>`);
+  const nrMsg=cur.nr?`<div class="alert info" id="nr-msg" role="alert" tabindex="-1"><b>Розділ ще не відкрито</b><br>Пункт виду «${KINDS[cur.nr]}» поки не веде в подію: маршруту немає, ви залишаєтесь на головній.<br><button class="btn" data-act="nrx">Закрити повідомлення</button></div>`:'';
+  box.innerHTML=`<h1 tabindex="-1">Головна · Вхідні</h1><p class="mute">Пункти кадрових подій. Без ПІБ і сум: лише номер, підрозділ і строк.</p>`+
+   (sb||`${nrMsg}<h3>Вхідні · ${items.length}</h3><ul class="list">${items.map(i=>{const nr=noRoute[i.k];return`<li><button class="inb" data-ev="${i.e.id}" ${nr?`data-act="nr" data-kind="${i.k}"`:`data-go="#${i.go}/${i.e.id}"`}><span class="ic" aria-hidden="true">${i.ic}</span><span class="tx"><span class="ti">${esc(i.title)}</span><br><span class="sm mute">${i.k==='step'?'':i.e.id+' · '}${i.e.dept} · строк ${dueHtml(i.a)}</span></span>${nr?pill('mute','розділ не відкрито'):''}${i.lab}</button></li>`;}).join('')||'<li class="inb">Вхідних немає</li>'}</ul>
+    <p class="demo">Демонстрація «розділ ще не відкрито» окремо для виду пункту: ${Object.keys(KINDS).map(k=>`<button data-act="tnr" data-kind="${k}" aria-pressed="${noRoute[k]}">${KINDS[k]}: ${noRoute[k]?'без маршруту':'з маршрутом'}</button>`).join(' · ')} · <button data-act="demoDisabled">усі разом (стан «Вимкнено»)</button></p>`);
 }
 function renderJournal(){
   const box=$('#b-journal');const sum=summary();const sb=stateBlock('journal');
   const rows=visible().filter(e=>cur.flt?FLT[cur.flt](e):true);
   const tile=(f,l,n)=>`<button class="tile" data-act="flt" data-f="${f}" aria-pressed="${cur.flt===f}"><span class="n">${n}</span><span class="l">${l}</span><span class="k">фільтр журналу</span></button>`;
   const scope=role==='hrbp'?'Область: Відділ А · лише перегляд':role==='cb'?'Область: переведення й зміни окладу · лише перегляд':'Область: усі підрозділи';
-  box.innerHTML=`<div class="bar"><div style="flex:1"><h1>Журнал кадрових подій</h1><span class="sm mute">${scope}</span></div>
-   ${role==='hr'?`<button class="btn" data-go="#exchange/batch">Пакетне закриття…</button><button class="btn pri" data-go="#create">Нова подія</button>`:''}</div>`+
+  const ind=(id,n,l,tip,last)=>`<div class="tile ind" tabindex="0" aria-describedby="${id}"><span class="n">${n}</span><span class="l">${l} <span aria-hidden="true">ⓘ</span></span><span class="k">показник, не фільтр</span><span class="tip" id="${id}" role="tooltip"${last?' style="left:auto;right:0"':''}>${tip}</span></div>`;
+  const blocked=['forbidden','disabled','error'].includes(state);
+  box.innerHTML=`<div class="bar"><div style="flex:1"><h1 tabindex="-1">Журнал кадрових подій</h1><span class="sm mute">${scope}</span></div>
+   ${role==='hr'&&!blocked?`<button class="btn" data-go="#exchange/batch" data-key="batch">Пакетне закриття…</button><button class="btn pri" data-go="#create" data-key="new">Нова подія</button>`:''}</div>`+
    (sb||`<div class="tiles">${tile('unfinished','Незавершені',sum.unfinished)}${tile('overdue','Прострочені кроки',sum.overdue)}
-    <div class="tile ind" tabindex="0" aria-describedby="tip1"><span class="n">${sum.missing}</span><span class="l">Прострочено підготовку документів <span aria-hidden="true">ⓘ</span></span><span class="k">показник, не фільтр</span>
-      <span class="tip" id="tip1" role="tooltip">Рахує прострочений крок „Дані й документи“; точний фільтр журналу — після F-704</span></div>
-    ${tile('onec','Чекає 1С',sum.onec)}${tile('mismatch','Розбіжності',sum.mismatch)}</div>
-   ${cur.flt?`<div class="bar"><span class="sm">Фільтр: ${pill('acc',{unfinished:'Незавершені',overdue:'Прострочені кроки',onec:'Чекає 1С',mismatch:'Розбіжності'}[cur.flt])}</span><button class="btn" data-act="clr">Скинути фільтр</button></div>`:''}
-   ${rows.length?`<div class="tw"><table><thead><tr><th>Номер</th><th>Вид</th><th>Підрозділ</th><th>Дата</th><th>Поточний крок</th><th>Строк</th><th>Виконавець</th></tr></thead><tbody>
-   ${rows.map(e=>{const a=act(e);return`<tr tabindex="0" data-ev="${e.id}" data-go="#event/${e.id}"${cur.hl===e.id?' class="hl"':''}><td class="mono">${e.id}</td><td>${e.kind}</td><td>${e.dept}</td><td>${e.date}</td><td>${a?STEPS[a.code]:pill(ST[sts(e)][1],ST[sts(e)][0])}</td><td>${dueHtml(a)}</td><td>${who(e)}</td></tr>`;}).join('')}</tbody></table></div>`
+    ${ind('tip1',sum.missing,'Прострочено підготовку документів','Рахує прострочений крок „Дані й документи“; точний фільтр журналу — після F-704')}
+    ${tile('onec','Чекає 1С',sum.onec)}${ind('tip2',sum.mismatch,'Розбіжності','Події, де на кроці „Зміна в копії 1С“ є розбіжність. Це показник: фільтр журналу за ним буде після F-704. Відкрити звірку можна з «Вхідних» або з панелі події.',true)}</div>
+   ${cur.flt?`<div class="bar"><span class="sm">Фільтр: ${pill('acc',{unfinished:'Незавершені',overdue:'Прострочені кроки',onec:'Чекає 1С'}[cur.flt])}</span><button class="btn" data-act="clr">Скинути фільтр</button></div>`:''}
+   ${rows.length?tw('Журнал кадрових подій',`<table><thead><tr><th>Номер</th><th>Вид</th><th>Підрозділ</th><th>Дата</th><th>Поточний крок</th><th>Строк</th><th>Виконавець</th></tr></thead><tbody>
+   ${rows.map(e=>{const a=act(e);return`<tr tabindex="0" data-ev="${e.id}" data-go="#event/${e.id}"${cur.hl===e.id?' class="hl"':''}><td class="mono">${e.id}</td><td>${e.kind}</td><td>${e.dept}</td><td>${e.date}</td><td>${a?STEPS[a.code]:pill(ST[sts(e)][1],ST[sts(e)][0])}</td><td>${dueHtml(a)}</td><td>${who(e)}</td></tr>`;}).join('')}</tbody></table>`)
    :`<div class="st"><div class="ic">∅</div><h2>За цим фільтром подій немає</h2><button class="btn" data-act="clr">Скинути фільтр</button></div>`}`);
 }
-function tabs(e,on){const a=act(e);const ex=a&&(a.code==='onec'||a.code==='docnet');
-  return`<div class="tabs" role="tablist"><button role="tab" aria-selected="${on==='steps'}" data-go="#event/${e.id}">Кроки</button>${ex?`<button role="tab" aria-selected="${on==='exch'}" data-go="#exchange/${e.id}">Обміни</button>`:''}</div>`;}
+// вкладки — звичайні кнопки навігації з aria-current (клавіатура: Tab, Enter, Пробіл); «Обміни» лише для кадровика (.handle)
+function tabs(e,on){const ex=role==='hr'&&isEx(act(e));
+  return`<nav class="tabs" aria-label="Розділи панелі події"><button data-go="#event/${e.id}" data-key="tab-steps"${on==='steps'?' aria-current="true"':''}>Кроки</button>${ex?`<button data-go="#exchange/${e.id}" data-key="tab-exch"${on==='exch'?' aria-current="true"':''}>Обміни</button>`:''}</nav>`;}
+// помилка пов’язана з полем: aria-invalid + aria-describedby на id повідомлення
+const inv=(n,id)=>cur.err&&cur.errF===n?` aria-invalid="true" aria-describedby="${id}"`:'';
+function focusInvalid(box){const t=$(`${box} [aria-invalid="true"]`);if(t)t.focus();}
 function completeForm(e,a){
-  const k=e.id;let f='',hint='';
-  if(a.code==='onec'){hint='<p class="sm">Запишіть номер і дату оформленого наказу</p>';f=`<label class="fld">Номер наказу<input type="text" data-k="${k}" data-d="ref" value="${esc(dv(k,'ref'))}" placeholder="123-к"></label><label class="fld">Дата наказу<input type="date" data-k="${k}" data-d="date" value="${esc(dv(k,'date',TODAY))}"></label>`;}
-  else if(a.code==='docnet')f=`<label class="fld">Номер документа<input type="text" data-k="${k}" data-d="ref" value="${esc(dv(k,'ref'))}" placeholder="DN-555"></label>`;
-  else f=`<label class="fld">Примітка${a.code==='confirm'&&e.mismatch?' (обов’язкова: є розбіжність)':''}<textarea data-k="${k}" data-d="note">${esc(dv(k,'note'))}</textarea></label>`;
-  return`<div class="card"><h3>Позначити крок виконаним: ${STEPS[a.code]}</h3>${hint}${f}<p class="err" role="alert">${esc(cur.err)}</p><div class="row"><button class="btn pri" data-act="savec">Зберегти</button><button class="btn" data-act="cancelc">Скасувати</button></div></div>`;
+  const k=e.id,wa=isWA(e,a),I=n=>inv(n,'e-c-ev');let f='',hint='',noteLab=null;
+  if(a.code==='onec'){hint='<p class="sm">Запишіть номер і дату оформленого наказу</p>';f=`<label class="fld">Номер наказу<input type="text" data-k="${k}" data-d="ref" value="${esc(dv(k,'ref'))}" placeholder="123-к"${I('ref')}></label><label class="fld">Дата наказу<input type="date" data-k="${k}" data-d="date" value="${esc(dv(k,'date',TODAY))}"${I('date')}></label>`;}
+  else if(a.code==='docnet')f=`<label class="fld">Номер документа<input type="text" data-k="${k}" data-d="ref" value="${esc(dv(k,'ref'))}" placeholder="DN-555"${I('ref')}></label>`;
+  else noteLab='Примітка'+(a.code==='confirm'&&e.mismatch?' (обов’язкова: є розбіжність)':'');
+  if(wa){noteLab='Примітка (обов’язкова: крок чекає відповіді системи, закриваєте вручну)';hint+='<p class="sm">Крок чекає відповіді тестового адаптера. Закрити його вручну можна лише з приміткою.</p>';}
+  if(noteLab)f+=`<label class="fld">${noteLab}<textarea data-k="${k}" data-d="note"${I('note')}>${esc(dv(k,'note'))}</textarea></label>`;
+  return`<div class="card"><h3>Позначити крок виконаним: ${STEPS[a.code]}</h3>${hint}${f}<p class="err" id="e-c-ev" role="alert">${esc(cur.err)}</p><div class="row"><button class="btn pri" data-act="savec">Зберегти</button><button class="btn" data-act="cancelc">Скасувати</button></div></div>`;
 }
 function renderEvent(){
   const box=$('#b-event');const e=getEv();const sb=stateBlock('event');
-  if(!e){box.innerHTML=dhead('Деталі події')+`<div class="dbody">${FORB}</div>`;return;}
+  if(!e){box.innerHTML=dhead('Деталі події недоступні')+`<div class="dbody">${forb('event')}</div>`;return;}
   if(sb){box.innerHTML=dhead('Панель події')+`<div class="dbody">${sb}</div>`;return;}
   const A=actions(e),a=act(e),[sl,sc]=ST[sts(e)];const ro=role!=='hr';
   const stepsHtml=e.steps.map((s,i)=>{const [pl,pc]=SP[s.status];
@@ -369,11 +414,13 @@ function renderEvent(){
   let ctl='';
   if(ro)ctl=`<div class="alert info">Лише перегляд: дії над кроками доступні кадровику.</div>`;
   else{
-    if(e.handler==='other')ctl+=`<div class="alert info">Подію веде інший кадровик.</div>`;
-    if(a&&a.code==='confirm'&&e.mismatch)ctl+=`<div class="alert warn">Перевірте розбіжність із копією 1С і додайте примітку<br><button class="btn" data-go="#recon/${e.id}">Відкрити звірку</button></div>`;
-    if(e.failed)ctl+=`<div class="alert bad">Обмін не завершився<br><button class="btn" data-go="#exchange/${e.id}">Відкрити обміни</button></div>`;
-    else if(a&&e.mode==='test'&&(a.code==='onec'||a.code==='docnet')&&e.exch[0]&&e.exch[0].st==='pending')ctl+=`<div class="alert info">Чекаємо відповіді системи<br><button class="btn" data-go="#exchange/${e.id}">Відкрити обміни</button></div>`;
-    if(A.srcLocked)ctl+=`<div class="alert info">Наказ зафіксовано з 1С. Повернення кроку недоступне</div>`;
+    if(!a&&e.req)ctl+=`<div class="alert ok" id="done-ok" tabindex="-1"><b>Подію завершено, запит ${e.req} закрито</b><br>Статус запиту — «Виконано». Ініціатор отримав сповіщення (імітація).<br><div class="row" style="margin-top:6px">${e.req==='HR-00048'?`<a class="btn" href="${J6URL}">Повернутися до запиту ${e.req}</a>`:''}<button class="btn" data-act="asInit" data-req="${e.req}">Подивитися очима ініціатора тут</button></div></div>`;
+    if(e.handler==='other')ctl+=`<div class="alert info">Подію веде інший кадровик. Закрити крок може й будь-який кадровик із правом виконання.</div>`;
+    else if(!e.handler&&live(e))ctl+=`<div class="alert info">Подію ще ніхто не веде. «Узяти в роботу» необов’язкове: крок можна закрити й без нього.</div>`;
+    if(a&&a.code==='confirm'&&e.mismatch)ctl+=`<div class="alert warn">Перевірте розбіжність із копією 1С і додайте примітку<br><button class="btn" data-go="#recon/${e.id}" data-key="btn-recon">Відкрити звірку</button></div>`;
+    if(e.failed)ctl+=`<div class="alert bad">Обмін не завершився<br><button class="btn" data-go="#exchange/${e.id}" data-key="btn-exch">Відкрити обміни</button></div>`;
+    else if(isWA(e,a)&&pendingFor(e,a))ctl+=`<div class="alert info">Чекаємо відповіді системи. Закрити крок вручну можна лише з приміткою<br><button class="btn" data-go="#exchange/${e.id}" data-key="btn-exch">Відкрити обміни</button></div>`;
+    if(A.srcLocked)ctl+=`<div class="alert info">${e.origin==='onboarding'?'Подія створена зі справи Онбордингу. Повернення кроку недоступне: так працює серверне правило для подій з Онбордингу':'Наказ зафіксовано з 1С. Повернення кроку недоступне'}</div>`;
     if(cur.conflict===e.id)ctl+=`<div class="alert bad" role="alert">Подія змінилась. Перегляньте актуальний стан<br><button class="btn" data-act="refresh">Оновити</button></div>`;
     if(cur.completing===e.id&&A.complete)ctl+=completeForm(e,a);
     else{
@@ -390,7 +437,7 @@ function renderEvent(){
    <dt>Виконавець</dt><dd>${who(e)}</dd><dt>Джерело</dt><dd>${e.source?esc(e.source):'Ручне створення'}${e.origin==='onec'?' · наказ з 1С':''}</dd></dl>
    ${e.warnings.map(w=>`<div class="alert warn">${esc(w)}</div>`).join('')}
    <h3>Кроки</h3><ol class="stepper">${stepsHtml}</ol>${ctl}
-   ${e.steps.some(s=>s.code==='confirm'&&s.status!=='wait')?`<p><button class="btn" data-go="#recon/${e.id}">Звірка з копією 1С</button></p>`:''}
+   ${e.steps.some(s=>s.code==='confirm'&&s.status!=='wait')?`<p><button class="btn" data-go="#recon/${e.id}" data-key="btn-recon2">Звірка з копією 1С</button></p>`:''}
    ${e.log.length?`<h3>Історія</h3><ul class="hist">${e.log.slice(0,5).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:''}
    ${role==='hr'?`<p class="demo">Демо: <button data-act="stale">імітувати зміну події іншим користувачем</button></p>`:''}</div>`;
 }
@@ -401,97 +448,109 @@ function renderCreate(){
    ${dupFound?`<div class="alert warn" role="alert"><b>Знайдено схожу подію</b><br>Для цього працівника вже є подія такого виду з близькою датою (±30 днів). Створіть нову, лише якщо це справді інша подія.<br><button class="btn" data-act="force">Все одно створити</button></div>`:''}
    <label class="fld">Працівник<select data-k="create" data-d="person">${PERSONS.map(x=>`<option${x===p?' selected':''}>${x}</option>`).join('')}</select></label>
    <label class="fld">Вид<select data-k="create" data-d="kind">${Object.keys(FLOW).map(x=>`<option${x===kd?' selected':''}>${x}</option>`).join('')}</select></label>
-   <label class="fld">Дата набрання чинності<input type="date" data-k="create" data-d="date" value="${dt}"></label>
-   <p class="err" role="alert">${esc(cur.err)}</p>
+   <label class="fld">Дата набрання чинності<input type="date" data-k="create" data-d="date" value="${dt}"${inv('date','e-create')}></label>
+   <p class="err" id="e-create" role="alert">${esc(cur.err)}</p>
    <div class="row"><button class="btn pri" data-act="create">Створити</button><button class="btn" data-act="close">Скасувати</button></div>
    <p class="demo">Підказка для демо: щоб побачити схожу подію, оберіть «Працівник Коваль О.» і вид «Переведення».</p>`)+`</div>`;
 }
 function batchRows(){return batch.ids||visible().filter(e=>live(e)&&act(e).code==='onec').map(e=>e.id);}
+// ті самі умови, що й в одиночному закритті: взяття не потрібне, для кроку, що чекає адаптера, потрібна примітка
 function batchHtml(){
   const ids=batchRows();let n=130;
   let sum='';
   if(batch.res){const ok=batch.res.filter(r=>r.ok).length,bad=batch.res.length-ok;
-    sum=`<div class="alert ${bad?'warn':'ok'}" role="status"><b>${ok} закрито${bad?`, ${bad} не вдалося: ${[...new Set(batch.res.filter(r=>!r.ok).map(r=>r.why))].join(', ')}`:''}</b><br>${bad?`<button class="btn" data-act="bretry">Повторити невдалі</button>`:`<button class="btn" data-act="bclear">Нова вибірка</button>`}</div>`;}
-  return`${sum}<p class="sm">Позначте крок «Наказ у 1С» виконаним для кількох подій. Для кожної вкажіть номер наказу; результат буде по кожному рядку.</p>
+    sum=`<div class="alert ${bad?'warn':'ok'}" role="status" id="b-sum" tabindex="-1"><b>${ok} закрито${bad?`, ${bad} не вдалося: ${[...new Set(batch.res.filter(r=>!r.ok).map(r=>r.why))].join(', ')}`:''}</b><br>${bad?`Виправте поля в рядках із помилкою й повторіть. Закриті рядки не зміняться; версії подій буде перечитано.<br><button class="btn" data-act="bretry">Повторити невдалі</button>`:`<button class="btn" data-act="bclear">Нова вибірка</button>`}</div>`;}
+  return`${sum}<p class="sm">Позначте крок «Наказ у 1С» виконаним для кількох подій. Для кожної вкажіть номер наказу; брати подію в роботу не потрібно. Для кроку, що чекає відповіді адаптера, потрібна примітка. Результат буде по кожному рядку.</p>
    <label class="fld">Дата наказу<input type="date" data-k="batch" data-d="date" value="${esc(dv('batch','date',TODAY))}"></label>
-   <div class="tw"><table><thead><tr><th></th><th>Подія</th><th>Підрозділ</th><th>Номер наказу</th><th>Результат</th></tr></thead><tbody>
-   ${ids.map(id=>{const e=byId(id);const r=batch.res&&batch.res.find(x=>x.id===id);const dk='n-'+id,def=(n++)+'-к';if((draft.batch||{})[dk]==null)setd('batch',dk,def);
-     return`<tr><td><input type="checkbox" data-act="bsel" data-id="${id}" aria-label="Вибрати ${id}"${batch.sel[id]!==false?' checked':''}${batch.res?' disabled':''}></td><td class="mono">${id}</td><td>${e.dept}</td>
-     <td><input type="text" data-k="batch" data-d="${dk}" value="${esc(dv('batch',dk))}" aria-label="Номер наказу ${id}"${batch.res?' disabled':''} style="width:100px"></td>
-     <td>${r?(r.ok?pill('ok','Закрито'):pill('bad','Не вдалося: '+r.why)):'—'}</td></tr>`;}).join('')||'<tr><td colspan="5">Подій із поточним кроком «Наказ у 1С» немає</td></tr>'}</tbody></table></div>
+   ${tw('Пакетне закриття: події',`<table><thead><tr><th></th><th>Подія</th><th>Підрозділ</th><th>Номер наказу</th><th>Примітка</th><th>Результат</th></tr></thead><tbody>
+   ${ids.map(id=>{const e=byId(id);const r=batch.res&&batch.res.find(x=>x.id===id);const done=!!r&&r.ok,bad=!!r&&!r.ok;const dk='n-'+id,tk='t-'+id,def=(n++)+'-к';if((draft.batch||{})[dk]==null)setd('batch',dk,def);
+     const wa=!done&&isWA(e,act(e));
+     const flag=f=>bad&&r.f===f?` aria-invalid="true" aria-describedby="br-${id}"`:'';
+     return`<tr><td><input type="checkbox" data-act="bsel" data-id="${id}" aria-label="Вибрати ${id}"${batch.sel[id]!==false?' checked':''}${batch.res?' disabled':''}></td><td class="mono">${id}${wa?'<br>'+pill('warn','чекає адаптер'):''}</td><td>${e.dept}</td>
+     <td><input type="text" data-k="batch" data-d="${dk}" value="${esc(dv('batch',dk))}" aria-label="Номер наказу ${id}"${done?' disabled':''}${flag('num')} style="width:100px"></td>
+     <td>${wa?`<input type="text" data-k="batch" data-d="${tk}" value="${esc(dv('batch',tk))}" aria-label="Примітка ${id} (обов’язкова: крок чекає адаптера)"${flag('note')} style="width:150px">`:'<span class="mute">—</span>'}</td>
+     <td id="br-${id}">${r?(r.ok?pill('ok','Закрито'):pill('bad','Не вдалося: '+r.why)):'—'}</td></tr>`;}).join('')||'<tr><td colspan="6">Подій із поточним кроком «Наказ у 1С» немає</td></tr>'}</tbody></table>`)}
    ${batch.res?'':`<p class="row" style="margin-top:12px"><button class="btn pri" data-act="brun">Закрити вибрані</button></p>`}`;
 }
 function renderExchange(){
   const box=$('#b-exchange');const sb=stateBlock('exchange');
-  if(cur.arg==='batch'||!cur.arg){box.innerHTML=dhead('Пакетне закриття',role==='hr'?'Крок «Наказ у 1С» для кількох подій':'Лише для кадровика')+`<div class="dbody">${sb||(role==='hr'?batchHtml():'<div class="alert info">Лише перегляд.</div>')}</div>`;return;}
+  // обміни й пакети — лише з правом .handle: для HRBP і C&B (також за прямим посиланням) — «Немає прав»
+  if(!ROLES[role].ok.includes('exchange')){box.innerHTML=dhead('Немає прав на обміни')+`<div class="dbody">${forb('exchange')}</div>`;return;}
+  if(cur.arg==='batch'||!cur.arg){box.innerHTML=dhead('Пакетне закриття','Крок «Наказ у 1С» для кількох подій')+`<div class="dbody">${sb||batchHtml()}</div>`;return;}
   const e=getEv();
-  if(!e){box.innerHTML=dhead('Деталі події недоступні')+`<div class="dbody">${FORB}</div>`;return;}
+  if(!e){box.innerHTML=dhead('Деталі події недоступні')+`<div class="dbody">${forb('event')}</div>`;return;}
   if(sb){box.innerHTML=dhead(`Обміни · ${e.id}`)+`<div class="dbody">${sb}</div>`;return;}
-  const a=act(e),A=actions(e),sys=a&&a.code==='docnet'?'DocNet':'1С';let body='';
-  const pending=e.exch[0]&&e.exch[0].st==='pending';
-  if(e.mode==='manual'){
-    body+=`<div class="alert info">Ручний режим: пакет вивантажується вручну, номер і дату записуєте на вкладці «Кроки» після оформлення в ${sys}.</div>`;
-    if(role==='hr'&&a&&(a.code==='onec'||a.code==='docnet')){
-      body+=`<div class="card"><h3>Пакет для ${sys}</h3>${e.kind==='Зміна окладу'?`<p class="sm">${pill('mute','сума в пакеті — за правом оплати')}</p>`:''}`;
-      if(!cur.exp)body+=`<button class="btn pri" data-act="exp">Вивантажити пакет для ${sys}</button>`;
-      else if(cur.exp.done)body+=`<div class="alert ok">Файл завантажено · ${esc(cur.exp.done)} (імітація)</div><button class="btn" data-act="exp">Вивантажити ще раз</button>`;
-      else body+=`<fieldset class="fld" style="border:0;padding:0"><legend class="sm">Формат файлу</legend><label><input type="radio" name="fmt" value="XLSX" data-act="fmt"${cur.exp.fmt==='XLSX'?' checked':''}> XLSX</label> <label><input type="radio" name="fmt" value="CSV" data-act="fmt"${cur.exp.fmt==='CSV'?' checked':''}> CSV</label></fieldset><div class="row"><button class="btn pri" data-act="doexp">Вивантажити</button><button class="btn" data-act="expx">Скасувати</button></div>`;
-      body+=`</div>`;
-    }else if(role!=='hr')body+=`<div class="alert info">Експорт пакета недоступний вашій ролі${role==='cb'?' (право оплати без права виконання)':''}.</div>`;
+  const a=act(e),A=actions(e),sys=sysOf(a);let body='';
+  if(!isEx(a)){
+    body+=`<div class="alert info">${a?`Поточний крок «${STEPS[a.code]}» не потребує обміну з 1С чи DocNet: його закриває зміна в копії 1С або кадровик у панелі події. Нижче — журнал попередніх обмінів.`:'Подію виконано, нових обмінів не буде. Нижче — журнал обмінів.'}</div>`;
+  }else if(e.mode==='manual'){
+    body+=`<div class="alert info">Ручний режим: пакет готується вручну, номер і дату записуєте в панелі події після оформлення в ${sys}.</div>`;
+    body+=`<div class="card"><h3>Пакет для ${sys}</h3>${e.kind==='Зміна окладу'?`<p class="sm">${pill('mute','сума в пакеті — за правом оплати')}</p>`:''}`;
+    if(!cur.exp)body+=`<button class="btn pri" data-act="exp">Підготувати пакет для ${sys}</button>`;
+    else if(cur.exp.done)body+=`<div class="alert ok" id="exp-ok" role="status" tabindex="-1">Пакет підготовлено (імітація) · ${cur.exp.fmt}. Файл у прототипі не формується.</div><button class="btn" data-act="exp">Підготувати ще раз</button>`;
+    else body+=`<fieldset class="fld" style="border:0;padding:0"><legend class="sm">Формат пакета</legend><label><input type="radio" name="fmt" value="XLSX" data-act="fmt"${cur.exp.fmt==='XLSX'?' checked':''}> XLSX</label> <label><input type="radio" name="fmt" value="CSV" data-act="fmt"${cur.exp.fmt==='CSV'?' checked':''}> CSV</label></fieldset><div class="row"><button class="btn pri" data-act="doexp">Підготувати</button><button class="btn" data-act="expx">Скасувати</button></div>`;
+    body+=`</div>`;
   }else{
-    if(e.failed)body+=`<div class="alert bad" role="alert">Обмін не завершився${A.retry?`<br><button class="btn" data-act="retry">Повторити обмін</button>`:''}</div>`;
-    else if(pending)body+=`<div class="alert info">Чекаємо відповіді системи<br><span class="sm">Дія кадровика не потрібна. Після відповіді крок закриється сам.</span>${role==='hr'&&a?`<br><button class="btn" data-act="sim">Демо: система відповіла</button>`:''}</div>`;
-    else body+=`<div class="alert ok">Обмін завершено.</div>`;
+    if(e.failed)body+=`<div class="alert bad" role="alert">Обмін із ${sys} не завершився${A.retry?`<br><button class="btn" data-act="retry">Повторити обмін</button>`:''}</div>`;
+    else if(pendingFor(e,a))body+=`<div class="alert info">Чекаємо відповіді ${sys}<br><span class="sm">Після відповіді крок закриється сам. Закрити його вручну можна лише з приміткою в панелі події.</span>${a?`<br><button class="btn" data-act="sim">Демо: система відповіла</button>`:''}</div>`;
+    else body+=`<div class="alert info">Тестовий адаптер ще не надсилав запит у ${sys} для кроку «${STEPS[a.code]}». Крок можна закрити вручну з приміткою в панелі події.</div>`;
   }
-  body+=`<h3>Журнал обмінів</h3>`+(e.exch.length?`<div class="tw"><table><thead><tr><th>Час</th><th>Система</th><th>Операція</th><th>Статус</th><th>Код</th></tr></thead><tbody>${e.exch.map(x=>`<tr><td>${x.at}</td><td>${x.sys}</td><td>${esc(x.op)}</td><td>${pill(LOGST[x.st][1],LOGST[x.st][0])}</td><td class="mono">${x.code}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute">Обмінів ще немає.</p>');
+  body+=`<h3>Журнал обмінів</h3>`+(e.exch.length?tw('Журнал обмінів',`<table><thead><tr><th>Час</th><th>Система</th><th>Операція</th><th>Статус</th><th>Код</th></tr></thead><tbody>${e.exch.map(x=>`<tr><td>${x.at}</td><td>${x.sys}</td><td>${esc(x.op)}</td><td>${pill(LOGST[x.st][1],LOGST[x.st][0])}</td><td class="mono">${x.code}</td></tr>`).join('')}</tbody></table>`):'<p class="mute">Обмінів ще немає.</p>');
   body+=`<p class="sm mute">У журналі обмінів лише коди й системи — без сум і реквізитів наказу.</p>`;
   box.innerHTML=dhead(`Обміни · ${e.id}`,`${e.kind} · ${e.dept}`)+`<div class="dbody">${tabs(e,'exch')}${body}</div>`;
 }
 function renderRecon(){
   const box=$('#b-recon');const sb=stateBlock('recon');
   const e=cur.arg?getEv():visible().find(x=>x.mismatch&&live(x));
-  if(!e){box.innerHTML=dhead('Деталі події недоступні')+`<div class="dbody">${FORB}</div>`;return;}
+  if(!e){box.innerHTML=dhead('Деталі події недоступні')+`<div class="dbody">${forb('recon')}</div>`;return;}
   if(sb){box.innerHTML=dhead(`Звірка · ${e.id}`)+`<div class="dbody">${sb}</div>`;return;}
   const a=act(e),A=actions(e),cs=e.steps.find(s=>s.code==='confirm'),os=e.steps.find(s=>s.code==='onec');let body='';
   body+=`<dl class="kv"><dt>Запис у 1С</dt><dd>${os&&os.status==='done'?pill('ok','Наказ '+os.ref+' внесено'):pill('mute','ще не внесено')}</dd><dt>Копія 1С</dt><dd>${e.mismatch?pill('warn','є розбіжність'):cs&&cs.status==='done'?pill('ok','зміна з’явилась'):pill('mute','очікуємо зміну')}</dd></dl>`;
   if(!cs)body+=`<div class="alert info">Для цього виду події крок «Зміна в копії 1С» не передбачено.</div>`;
   else if(e.mismatch){
-    body+=`<div class="alert warn">Перевірте розбіжність із копією 1С і додайте примітку</div><div class="tw"><table><thead><tr><th>Поле</th><th>У події</th><th>У копії 1С</th></tr></thead><tbody>${e.mismatch.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td><span class="over">${esc(r[2])}</span></td></tr>`).join('')}</tbody></table></div>`;
+    body+=`<div class="alert warn">Перевірте розбіжність із копією 1С і додайте примітку</div>`+tw('Розбіжності з копією 1С',`<table><thead><tr><th>Поле</th><th>У події</th><th>У копії 1С</th></tr></thead><tbody>${e.mismatch.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td><span class="over">${esc(r[2])}</span></td></tr>`).join('')}</tbody></table>`);
     if(role!=='hr')body+=`<div class="alert info" style="margin-top:12px">Лише перегляд: підтвердити крок може кадровик.</div>`;
     else if(!A.complete||!a||a.code!=='confirm')body+=`<div class="alert info" style="margin-top:12px">${a&&a.code!=='confirm'?'Підтвердження буде доступне на кроці „Зміна в копії 1С“.':e.handler?'Підтвердження недоступне.':'Спершу візьміть подію в роботу в панелі події.'}</div>`;
-    else body+=`<label class="fld" style="margin-top:12px">Примітка (обов’язкова)<textarea data-k="${e.id}" data-d="note">${esc(dv(e.id,'note'))}</textarea></label>${cur.conflict===e.id?`<div class="alert bad" role="alert">Подія змінилась. Перегляньте актуальний стан<br><button class="btn" data-act="refresh">Оновити</button></div>`:''}<p class="err" role="alert">${esc(cur.err)}</p><button class="btn pri" data-act="rconf">Підтвердити крок „Зміна в копії 1С“</button>`;
+    else body+=`<label class="fld" style="margin-top:12px">Примітка (обов’язкова)<textarea data-k="${e.id}" data-d="note"${inv('note','e-c-recon')}>${esc(dv(e.id,'note'))}</textarea></label>${cur.conflict===e.id?`<div class="alert bad" role="alert">Подія змінилась. Перегляньте актуальний стан<br><button class="btn" data-act="refresh">Оновити</button></div>`:''}<p class="err" id="e-c-recon" role="alert">${esc(cur.err)}</p><button class="btn pri" data-act="rconf">Підтвердити крок „Зміна в копії 1С“</button>`;
   }else if(cs.status==='done')body+=`<div class="alert ok">${cs.origin==='copy'?'Крок закрито джерелом: зміна з’явилась у копії 1С сама.':'Крок підтверджено.'}${cs.note?' Примітка: '+esc(cs.note):''}</div>`;
   else body+=`<div class="alert info">Розбіжностей немає. Крок закриється, коли зміна з’явиться в копії 1С, або його позначить кадровик.</div>`;
   box.innerHTML=dhead(`Звірка · ${e.id}`,`${e.kind} · ${e.dept}`)+`<div class="dbody">${body}<p style="margin-top:12px"><button class="btn" data-go="#event/${e.id}">До панелі події</button></p></div>`;
 }
 function renderRequest(){
   const box=$('#b-request');const sb=stateBlock('request');const r=REQS.find(x=>x.id===(cur.arg||'HR-00041'));
-  if(!r){box.innerHTML=dhead('Запит недоступний')+`<div class="dbody">${FORB}</div>`;return;}
-  const e=byId(r.ev),a=act(e);
+  if(!r||role!=='init'){box.innerHTML=dhead('Запит недоступний')+`<div class="dbody">${forb('request')}</div>`;return;}
+  const e=byId(r.ev),a=act(e),[sl,sc]=ST[sts(e)];
+  const nt=NOTIF.find(x=>x.req===r.id);if(nt&&cur.id==='request'&&cur.arg===r.id)nt.read=true;
   box.innerHTML=dhead(`Запит ${r.id}`,r.kind)+`<div class="dbody">`+(sb||`
-   <div class="card"><div class="row" style="margin-bottom:8px">${pill(a?'acc':'ok',a?'Передано в кадрову подію':'Виконано')}</div>
-   <p><b>${esc(reqText(r))}</b></p>
+   <div class="card"><h3>Статус запиту</h3><div class="row" style="margin-bottom:8px">${pill(a?'acc':'ok',a?'Передано в кадрову подію':'Виконано')}</div>
    <p class="sm mute">${a?'Кадровик веде оформлення. Ви отримаєте сповіщення, коли запит буде виконано.':`Кадрову подію ${e.id} завершено, запит закрито.`}</p></div>
+   <div class="card"><h3>Кадрова подія</h3><dl class="kv"><dt>Номер події</dt><dd class="mono">${e.id}</dd><dt>Статус події</dt><dd>${pill(sc,sl)}</dd><dt>Поточний крок</dt><dd>${a?STEPS[a.code]:'— (усі кроки виконано)'}</dd><dt>Строк кроку</dt><dd class="mute">не показується до F-704</dd></dl></div>
+   ${nt?`<div class="alert ok" role="status">Сповіщення отримано (імітація): «${esc(nt.text)}» · ${nt.at}</div>`:''}
    <p class="sm mute">Строк кроку й реквізити наказу ініціатору не показуються.</p>`)+`</div>`;
 }
 
 // ---------- каркас і маршрути ----------
 function renderChrome(){
   const R=ROLES[role];
-  $('#menu').innerHTML=`<div class="grp">Кадрові події</div>`+R.menu.map(m=>`<button data-go="#${m[0]}"${(cur.id===m[0]||(m[0]==='home'&&cur.id==='request'))?' aria-current="page"':''}><span aria-hidden="true">${m[2]}</span><span class="tx">${m[1]}</span></button>`).join('');
-  $('#flow').innerHTML=`<span class="lab">Флоу · ${R.n} · К/П</span>`+FLOWNAV[role].map(f=>`<button data-go="${f[1]}"${f[3]?` data-flt="${f[3]}"`:''}>${f[0]} <b>${f[2]}</b></button>`).join('');
+  const blocked=['forbidden','disabled','error'].includes(state);   // у цих станах кнопки створення й пакета не показуємо
+  $('#menu').innerHTML=`<div class="grp">Кадрові події</div>`+R.menu.filter(m=>!(blocked&&m[0]==='create')).map(m=>`<button data-go="#${m[0]}" data-key="menu-${m[0]}"${(cur.id===m[0]||(m[0]==='home'&&cur.id==='request'))?' aria-current="page"':''}><span aria-hidden="true">${m[2]}</span><span class="tx">${m[1]}</span></button>`).join('');
+  $('#flow').innerHTML=`<span class="lab">Флоу · ${R.n} · К/П</span>`+FLOWNAV[role].filter(f=>!(blocked&&/^#(create|exchange\/batch)/.test(f[1]))).map((f,i)=>`<button data-go="${f[1]}" data-key="flow-${f[1]}"${f[3]?` data-flt="${f[3]}"`:''}>${f[0]} <b>${f[2]}</b></button>`).join('');
 }
 function renderAll(){renderChrome();renderHome();renderJournal();renderEvent();renderCreate();renderExchange();renderRecon();renderRequest();}
 function route(){
   const h=location.hash.replace(/^#/,'');let [id,arg]=h.split('/');
   if(!id||!$(`[data-screen="${id}"]`)){id=ROLES[role].home;arg=null;}
   if(prevId!==null&&prevId!==id){state='normal';$('#state').value='normal';}
-  if(id!==prevId||arg!==prevArg){cur.err='';cur.completing=null;cur.exp=null;cur.conflict=null;if(id!=='create')dupFound=false;}
+  if(id!==prevId||arg!==prevArg){cur.err='';cur.errF=null;cur.nr=null;cur.completing=null;cur.exp=null;cur.conflict=null;if(id!=='create')dupFound=false;}
   cur.id=id;cur.arg=arg||null;cur.denied=!ROLES[role].ok.includes(id);
   if(!DRAWERS.includes(id))lastBase=id;
   if(role==='init')lastBase='home';else if(!['home','journal'].includes(lastBase)||!ROLES[role].ok.includes(lastBase))lastBase=ROLES[role].home;
   const base=DRAWERS.includes(id)?lastBase:id;
   $$('.screen').forEach(s=>{const sid=s.dataset.screen;s.classList.toggle('on',sid===base||sid===id);});
+  // поки панель відкрита, фон (меню, смуга флоу, основні екрани) недоступний; службові перемикачі ролі й стану лишаються
+  const open=DRAWERS.includes(id);
+  [$('#menu'),$('#flow'),...$$('.screen:not(.dr)')].forEach(el=>{if(open)el.setAttribute('inert','');else el.removeAttribute('inert');});
+  if(!open)ret=null;
   const sc=$(`[data-screen="${id}"]`);document.title='HRM · Прототип флоу · Кадрові події';
   renderAll();
   if((prevId!==id||prevArg!==cur.arg)&&DRAWERS.includes(id)){const h2=$('h2',sc);if(h2)h2.focus();}
@@ -499,23 +558,37 @@ function route(){
   prevId=id;prevArg=cur.arg;
 }
 function go(h){if(location.hash===h)route();else location.hash=h;}
-function focusRow(base,id){setTimeout(()=>{let t=id&&$(`#b-${base} [data-ev="${id}"]`);if(!t)t=$(`#b-${base} [data-ev]`);if(t)t.focus();},40);}
-function closeDrawer(){const id=cur.arg,base=lastBase;go('#'+base);focusRow(base,id);}
+// фокус після закриття панелі: кнопка, що її відкрила → той самий рядок → перший рядок → заголовок журналу чи «Вхідних»
+function focusRow(base,id){setTimeout(()=>{
+  let t=null;
+  if(opener&&opener.key)t=document.querySelector(`[data-key="${opener.key}"]`);
+  if(!t){const eid=(opener&&opener.ev)||id;t=eid&&$(`#b-${base} [data-ev="${eid}"]`);}
+  if(!t)t=$(`#b-${base} [data-ev]`);
+  if(!t){t=$(`#b-${base} h1`);if(t)t.setAttribute('tabindex','-1');}
+  if(t)t.focus();},40);}
+function closeDrawer(){
+  if(ret){const r=ret;ret=null;go('#'+r.id+(r.arg?'/'+r.arg:''));
+    setTimeout(()=>{const t=$(`[data-screen="${r.id}"] [data-key="${r.key}"]`)||$(`[data-screen="${r.id}"] h2`);if(t)t.focus();},40);return;}
+  const id=cur.arg,base=lastBase;go('#'+base);focusRow(base,id);}
 function afterAction(){renderAll();if(DRAWERS.includes(cur.id)){const h2=$(`[data-screen="${cur.id}"] h2`);if(h2)h2.focus();}}
 
 // ---------- дії ----------
 function stale(e){if(e.stale){cur.conflict=e.id;afterAction();return true;}return false;}
 function advance(e,s,d){
+  const x=e.exch[0];if(pendingFor(e,s)){x.st='manual';}   // ручне закриття кроку, що чекав адаптера
   s.status='done';s.ref=d.ref||'';s.date=d.date||'';s.note=d.note||'';s.origin='manual';
   const n=e.steps[e.steps.indexOf(s)+1];if(n){n.status='active';n.due=addWd(TODAY,2);}
+  else if(e.req)notify(e);   // подія з запиту сама закриває запит і повідомляє ініціатора (CompleteByHrEvent)
   e.version++;e.failed=false;return n;
 }
-const msgNext=(e,n)=>n?`Крок виконано · далі: ${STEPS[n.code]}, строк ${n.due}`:`Подію ${e.id} виконано`+(e.req?` · запит ${e.req} закрито`:'');
+const msgNext=(e,n)=>n?`Крок виконано · далі: ${STEPS[n.code]}, строк ${n.due}`:`Подію ${e.id} виконано`+(e.req?` · запит ${e.req} закрито · ініціатору надіслано сповіщення (імітація)`:'');
 function completeIt(e,d){
-  const a=act(e);cur.err='';
-  if(a.code==='onec'){if(!d.ref){cur.err='Вкажіть номер наказу';return false;}if(!d.date){cur.err='Вкажіть дату наказу';return false;}}
-  if(a.code==='docnet'&&!d.ref){cur.err='Вкажіть номер документа';return false;}
-  if(a.code==='confirm'&&e.mismatch&&!d.note){cur.err='Додайте примітку: є розбіжність із копією 1С';return false;}
+  const a=act(e);cur.err='';cur.errF=null;
+  const bad=(f,m)=>{cur.err=m;cur.errF=f;return false;};
+  if(a.code==='onec'){if(!d.ref)return bad('ref','Вкажіть номер наказу');if(!d.date)return bad('date','Вкажіть дату наказу');}
+  if(a.code==='docnet'&&!d.ref)return bad('ref','Вкажіть номер документа');
+  if(a.code==='confirm'&&e.mismatch&&!d.note)return bad('note','Додайте примітку: є розбіжність із копією 1С');
+  if(isWA(e,a)&&!d.note)return bad('note','Додайте примітку: крок чекає відповіді системи, вручну його закривають лише з приміткою');
   if(stale(e))return null;
   const n=advance(e,a,d);if(a.code==='confirm')e.mismatch=null;
   log(e,`Крок «${STEPS[a.code]}» виконано`);delete draft[e.id];cur.completing=null;cur.conflict=null;
@@ -529,54 +602,67 @@ function modal(o){
 function closeModal(){const m=$('#modal');m.hidden=true;m.innerHTML='';const o=modalSt.opener;if(o&&document.body.contains(o))o.focus();}
 const ACT={
   close:closeDrawer,
-  flt:el=>{cur.flt=cur.flt===el.dataset.f?null:el.dataset.f;renderJournal();},
+  flt:el=>{cur.flt=cur.flt===el.dataset.f?null:el.dataset.f;renderJournal();fx(`[data-act="flt"][data-f="${el.dataset.f}"]`);},
   clr:()=>{cur.flt=null;state='normal';$('#state').value='normal';renderAll();},
   retryState:()=>{state='normal';$('#state').value='normal';renderAll();},
   demoDisabled:()=>{state='disabled';$('#state').value='disabled';renderAll();},
+  nr:el=>{cur.nr=el.dataset.kind;renderHome();fx('#nr-msg');},
+  nrx:()=>{const k=cur.nr;cur.nr=null;renderHome();fx(`[data-act="nr"][data-kind="${k}"]`);},
+  tnr:el=>{const k=el.dataset.kind;noRoute[k]=!noRoute[k];cur.nr=null;renderHome();fx(`[data-act="tnr"][data-kind="${k}"]`);},
+  asInit:el=>{const req=el.dataset.req;role='init';$('#role').value='init';cur.flt=null;prevId=null;ret=null;opener=null;history.replaceState(null,'','?role=init');go('#request/'+req);},
   claim:()=>{const e=getEv();if(stale(e))return;e.handler='me';e.version++;log(e,'Подію взято в роботу');toast('Подію взято в роботу');afterAction();},
   startc:()=>{cur.completing=cur.arg;cur.err='';renderEvent();const i=$('#b-event input,#b-event textarea');if(i)i.focus();},
   cancelc:()=>{cur.completing=null;cur.err='';renderEvent();},
-  savec:()=>{const e=getEv(),k=e.id;const r=completeIt(e,{ref:dv(k,'ref').trim(),date:dv(k,'date',TODAY),note:dv(k,'note').trim()});if(r)afterAction();else if(r===false)renderEvent();},
+  savec:()=>{const e=getEv(),k=e.id;const r=completeIt(e,{ref:dv(k,'ref').trim(),date:dv(k,'date',TODAY),note:dv(k,'note').trim()});if(r){afterAction();if(!act(e))fx('#done-ok');}else if(r===false){renderEvent();focusInvalid('#b-event');}},
   skip:()=>{const e=getEv();modal({title:'Пропустити підписання в DocNet?',text:'Крок буде позначено пропущеним. Причина збережеться в історії події.',reason:true,ok:'Пропустити',onOk:r=>{
-    if(stale(e))return;const s=act(e);s.status='skipped';s.skip=r;const n=e.steps[e.steps.indexOf(s)+1];if(n){n.status='active';n.due=addWd(TODAY,2);}e.version++;log(e,'DocNet пропущено: '+r);toast(n?`Крок пропущено · далі: ${STEPS[n.code]}, строк ${n.due}`:`Подію ${e.id} виконано`);afterAction();}});},
+    if(stale(e))return;const s=act(e);s.status='skipped';s.skip=r;const n=e.steps[e.steps.indexOf(s)+1];if(n){n.status='active';n.due=addWd(TODAY,2);}else if(e.req)notify(e);e.version++;log(e,'DocNet пропущено: '+r);toast(n?`Крок пропущено · далі: ${STEPS[n.code]}, строк ${n.due}`:`Подію ${e.id} виконано`);afterAction();}});},
   reopen:()=>{const e=getEv(),c=actions(e).reopen;modal({title:'Повернути останній закритий крок?',text:`Крок «${STEPS[c.code]}» знову стане поточним, строк буде перераховано.`,ok:'Повернути',onOk:()=>{
     if(stale(e))return;const a=act(e);if(a){a.status='wait';a.due=null;}c.status='active';c.due=addWd(TODAY,2);c.skip='';e.version++;log(e,`Крок «${STEPS[c.code]}» повернуто`);toast(`Крок повернуто · поточний: ${STEPS[c.code]}, строк ${c.due}`);afterAction();}});},
   stale:()=>{getEv().stale=true;toast('Демо: іншу версію події вже збережено. Спробуйте будь-яку дію');},
   refresh:()=>{const e=byId(cur.conflict||cur.arg);e.stale=false;e.version++;cur.conflict=null;toast('Подію оновлено. Ваш текст збережено, повторіть дію');afterAction();},
-  exp:()=>{cur.exp={fmt:'XLSX'};renderExchange();},
-  expx:()=>{cur.exp=null;renderExchange();},
-  doexp:()=>{const e=getEv(),a=act(e),sys=a.code==='docnet'?'DocNet':'1С';const f=`hr-event-${e.id}-${a.code}.${cur.exp.fmt.toLowerCase()}`;
-    e.exch.unshift({at:TODAY+' 10:'+(40+e.exch.length%10),sys,st:'ok',op:`Вивантаження пакета (${cur.exp.fmt})`,code:'—'});log(e,`Пакет для ${sys} вивантажено`);cur.exp={fmt:cur.exp.fmt,done:f};toast('Файл завантажено');renderExchange();},
+  exp:()=>{cur.exp={fmt:'XLSX'};renderExchange();fx('#b-exchange [name="fmt"]:checked');},
+  expx:()=>{cur.exp=null;renderExchange();fx('#b-exchange [data-act="exp"]');},
+  doexp:()=>{const e=getEv(),a=act(e),sys=sysOf(a);
+    e.exch.unshift({at:TODAY+' 10:'+(40+e.exch.length%10),sys,st:'ok',op:`Підготовка пакета (${cur.exp.fmt}, імітація)`,code:'—'});log(e,`Пакет для ${sys} підготовлено (імітація)`);cur.exp={fmt:cur.exp.fmt,done:true};toast('Пакет підготовлено (імітація)');renderExchange();fx('#exp-ok');},
   retry:()=>{const e=getEv();modal({title:'Повторити обмін?',text:'Запит піде в систему ще раз. Крок не закривається, поки не прийде відповідь.',ok:'Повторити обмін',onOk:()=>{
     if(stale(e))return;e.failed=false;e.version++;e.exch.unshift({at:TODAY+' 10:58',sys:act(e).code==='docnet'?'DocNet':'1С',st:'pending',op:'Повтор обміну',code:'—'});log(e,'Обмін повторено');toast('Обмін запущено · чекаємо відповіді системи');afterAction();}});},
-  sim:()=>{const e=getEv(),a=act(e);e.exch[0].st='ok';const n=advance(e,a,{ref:a.code==='docnet'?'DN-556':'124-к',date:TODAY});e.mode='manual';log(e,'Система відповіла');toast(msgNext(e,n));afterAction();},
+  sim:()=>{const e=getEv(),a=act(e);e.exch[0].st='ok';const n=advance(e,a,{ref:a.code==='docnet'?'DN-556':'124-к',date:TODAY});log(e,'Система відповіла (тестовий адаптер)');
+    // адаптер сам надсилає наступний обмін; якщо наступний крок не обмін — панель це так і описує
+    if(n&&isEx(n)){e.exch.unshift({at:TODAY+' 11:02',sys:sysOf(n),st:'pending',op:n.code==='docnet'?'Відправлення на підпис':'Запис наказу',code:'—'});toast(msgNext(e,n)+` · запит у ${sysOf(n)} надіслано (імітація)`);}
+    else toast(msgNext(e,n));
+    afterAction();},
   brun:()=>{runBatch(batchRows().filter(id=>batch.sel[id]!==false));},
-  bretry:()=>{const ids=batch.res.filter(r=>!r.ok).map(r=>r.id);ids.forEach(id=>{byId(id).stale=false;byId(id).version++;});const keep=batch.res.filter(r=>r.ok);batch.res=null;runBatch(ids,keep);},
+  // повтор: невдалі рядки беруть поточні значення полів, версії перечитуються, успішні результати зберігаються
+  bretry:()=>{const ids=batch.res.filter(r=>!r.ok).map(r=>r.id);ids.forEach(id=>{byId(id).stale=false;byId(id).version++;});const keep=batch.res.filter(r=>r.ok);runBatch(ids,keep);},
   bclear:()=>{batch={ids:null,res:null,sel:{}};delete draft.batch;renderExchange();},
-  rconf:()=>{const e=getEv(),r=completeIt(e,{note:dv(e.id,'note').trim()});if(r)afterAction();else if(r===false)renderRecon();},
+  rconf:()=>{const e=getEv(),r=completeIt(e,{note:dv(e.id,'note').trim()});if(r)afterAction();else if(r===false){renderRecon();focusInvalid('#b-recon');}},
   create:()=>doCreate(false),
   force:()=>doCreate(true)
 };
 function runBatch(ids,keep){
   if(!batch.ids)batch.ids=batchRows();
   const date=dv('batch','date',TODAY);const res=(keep||[]).slice();
-  ids.forEach(id=>{const e=byId(id),a=act(e);const num=dv('batch','n-'+id).trim();
-    if(!num){res.push({id,ok:false,why:'вкажіть номер наказу'});return;}
-    if(e.stale){res.push({id,ok:false,why:'версія змінилась'});return;}
+  ids.forEach(id=>{const e=byId(id),a=act(e);const num=dv('batch','n-'+id).trim(),note=dv('batch','t-'+id).trim();
     if(!a||a.code!=='onec'){res.push({id,ok:false,why:'крок уже закрито'});return;}
-    advance(e,a,{ref:num,date});log(e,`Крок «Наказ у 1С» закрито пакетно (${num})`);res.push({id,ok:true});});
+    if(!num){res.push({id,ok:false,why:'вкажіть номер наказу',f:'num'});return;}
+    if(isWA(e,a)&&!note){res.push({id,ok:false,why:'потрібна примітка: крок чекає адаптера',f:'note'});return;}
+    if(e.failed){res.push({id,ok:false,why:'обмін не завершився — повторіть його в панелі події'});return;}
+    if(e.stale){res.push({id,ok:false,why:'версія змінилась'});return;}
+    advance(e,a,{ref:num,date,note});log(e,`Крок «Наказ у 1С» закрито пакетно (${num})`);res.push({id,ok:true});});
   batch.res=res;
   const ok=res.filter(r=>r.ok).length,bad=res.length-ok;
-  toast(`${ok} закрито`+(bad?`, ${bad} не вдалося`:''));renderAll();
+  toast(`${ok} закрито`+(bad?`, ${bad} не вдалося`:''));renderAll();fx('#b-sum');
 }
 function doCreate(force){
   const p=dv('create','person',PERSONS[3]),k=dv('create','kind','Прийом'),d=dv('create','date','2026-12-23');
-  cur.err='';if(!d){cur.err='Вкажіть дату набрання чинності';renderCreate();return;}
+  cur.err='';cur.errF=null;if(!d){cur.err='Вкажіть дату набрання чинності';cur.errF='date';renderCreate();focusInvalid('#b-create');return;}
   const near=D.some(e=>e.person===p&&e.kind===k&&Math.abs((new Date(e.date)-new Date(d))/864e5)<=30);
   if(near&&!force){dupFound=true;renderCreate();const b=$('#b-create .alert button');if(b)b.focus();return;}
+  while(byId('HE-'+String(seq).padStart(6,'0')))seq++;
   const e=mk({n:seq++,kind:k,dept:'Відділ А',person:p,date:d,done:[],due:addWd(TODAY,2),handler:'me'});
   e.log.unshift(TODAY+' · Подію створено вручну');D.push(e);delete draft.create;dupFound=false;cur.hl=e.id;
-  toast(`Подію ${e.id} створено`);go('#journal');focusRow('journal',e.id);
+  const hadFlt=!!cur.flt;cur.flt=null;ret=null;   // новий рядок має бути видно: несумісний фільтр скидаємо
+  toast(`Подію ${e.id} створено`+(hadFlt?' · фільтр журналу скинуто, щоб показати її':''));go('#journal');opener={ev:e.id};focusRow('journal',e.id);
 }
 
 // ---------- обробники ----------
@@ -589,23 +675,39 @@ document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-act],[data-go]');if(!t||t.matches('input'))return;
   if(t.dataset.act){ACT[t.dataset.act](t);return;}
   if(t.dataset.flt)cur.flt=t.dataset.flt;
+  // запам’ятовуємо, звідки відкрито панель: вкладений вхід (Обміни, Звірка) → вихідна панель і кнопка; з основного екрана → кнопка чи рядок
+  const to=t.dataset.go.slice(1).split('/')[0];
+  if(DRAWERS.includes(cur.id)){
+    if(DRAWERS.includes(to)&&to!==cur.id){if(ret&&ret.id===to)ret=null;else ret={id:cur.id,arg:cur.arg,key:t.dataset.key||''};}
+    else if(!DRAWERS.includes(to))ret=null;
+  }else{ret=null;opener=t.dataset.key?{key:t.dataset.key}:{ev:t.dataset.ev||null};}
   go(t.dataset.go);
 });
 document.addEventListener('change',ev=>{const t=ev.target;if(!t.dataset)return;
   if(t.dataset.act==='bsel')batch.sel[t.dataset.id]=t.checked;
-  if(t.dataset.act==='fmt')cur.exp.fmt=t.value;
+  if(t.dataset.act==='fmt'){cur.exp.fmt=t.value;t.focus();}   // перемальовування немає: фокус лишається на виборі формату
   if(t.dataset.k&&t.tagName==='SELECT'){setd(t.dataset.k,t.dataset.d,t.value);if(t.dataset.k==='create'){dupFound=false;renderCreate();}}});
 document.addEventListener('input',ev=>{const t=ev.target;if(t.dataset&&t.dataset.k&&t.tagName!=='SELECT'){setd(t.dataset.k,t.dataset.d,t.value);if(t.dataset.k==='create')dupFound=false;}});
 document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape'){if(!$('#modal').hidden){closeModal();return;}if(DRAWERS.includes(cur.id))closeDrawer();return;}
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('tr[data-go]')){ev.preventDefault();ev.target.click();}
   if(ev.key==='Tab'&&!$('#modal').hidden){const f=$$('#modal textarea,#modal button');const a=f[0],b=f[f.length-1];
-    if(ev.shiftKey&&document.activeElement===a){ev.preventDefault();b.focus();}else if(!ev.shiftKey&&document.activeElement===b){ev.preventDefault();a.focus();}}
+    if(ev.shiftKey&&document.activeElement===a){ev.preventDefault();b.focus();}else if(!ev.shiftKey&&document.activeElement===b){ev.preventDefault();a.focus();}return;}
+  // цикл Tab у відкритій панелі: з останнього елемента на перший і навпаки; фокус не виходить на фон
+  if(ev.key==='Tab'&&DRAWERS.includes(cur.id)&&!(ev.target.closest&&ev.target.closest('.top'))){
+    const dr=$(`[data-screen="${cur.id}"] .drawer`);
+    const f=$$('button,input,select,textarea,a[href],[tabindex="0"]',dr).filter(x=>!x.disabled&&x.offsetParent!==null);
+    if(!f.length)return;const i=f.indexOf(document.activeElement);
+    if(!dr.contains(document.activeElement)){ev.preventDefault();f[ev.shiftKey?f.length-1:0].focus();}
+    else if(ev.shiftKey&&i<=0){ev.preventDefault();f[f.length-1].focus();}
+    else if(!ev.shiftKey&&i===f.length-1){ev.preventDefault();f[0].focus();}}
 });
-$('#role').addEventListener('change',()=>{role=$('#role').value;cur.flt=null;prevId=null;history.replaceState(null,'','?role='+role+location.hash);go('#'+ROLES[role].home);});
+$('#role').addEventListener('change',()=>{role=$('#role').value;cur.flt=null;prevId=null;ret=null;opener=null;history.replaceState(null,'','?role='+role);go('#'+ROLES[role].home);});
 $('#state').addEventListener('change',()=>{state=$('#state').value;renderAll();});
 window.addEventListener('hashchange',route);
-const q=new URLSearchParams(location.search).get('role');
+// Назви ролей з інших прототипів (hr-requests.html?role=hradmin|manager|cnb) — на ролі цього файла.
+const q0=new URLSearchParams(location.search).get('role');
+const q={hradmin:'hr',manager:'init',mgr:'init',cnb:'cb'}[q0]||q0;
 if(q&&ROLES[q]){role=q;$('#role').value=q;}
 lastBase=ROLES[role].home;
 route();
