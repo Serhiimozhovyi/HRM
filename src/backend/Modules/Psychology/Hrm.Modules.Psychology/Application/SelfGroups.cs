@@ -48,14 +48,18 @@ public sealed class SelfGroupService(
                 .ToDictionaryAsync(p => p.EventId, ct);
         var mineIds = mine.Keys.ToList();
         var since = now.AddDays(-HistoryDays);
-        var candidates = await db.GroupEvents.AsNoTracking()
-            .Where(e => (e.Status == GroupStatuses.Announced && e.SelfRegistration && e.StartsAt > now) || mineIds.Contains(e.Id))
-            .Where(e => e.StartsAt >= since)
-            .OrderBy(e => e.StartsAt).Take(MaxRows).ToListAsync(ct);
-        // Власна участь видна завжди; анонс — лише своєї аудиторії й з вільним місцем.
-        var rows = candidates
-            .Where(e => mine.ContainsKey(e.Id) || (e.InAudience(enterprise) && e.HasFreeSeat))
-            .ToList();
+        // Власна участь — окремим запитом без ліміту (за 60 днів); анонси — фільтр аудиторії й вільних місць у SQL, потім ліміт:
+        // чужі заходи не витісняють свої з вибірки.
+        var own = mineIds.Count == 0 ? [] : await db.GroupEvents.AsNoTracking()
+            .Where(e => mineIds.Contains(e.Id) && e.StartsAt >= since).ToListAsync(ct);
+        var announced = db.GroupEvents.AsNoTracking()
+            .Where(e => e.Status == GroupStatuses.Announced && e.SelfRegistration && e.StartsAt > now && !mineIds.Contains(e.Id))
+            .Where(e => e.Capacity == null || e.Taken < e.Capacity);
+        announced = enterprise is { } ent
+            ? announced.Where(e => e.AudienceEnterpriseIds.Count == 0 || e.AudienceEnterpriseIds.Contains(ent))
+            : announced.Where(e => e.AudienceEnterpriseIds.Count == 0);
+        var offers = await announced.OrderBy(e => e.StartsAt).Take(MaxRows).ToListAsync(ct);
+        var rows = own.Concat(offers).OrderBy(e => e.StartsAt).ToList();
 
         var withSecrets = rows.Where(e => mine.TryGetValue(e.Id, out var p) && p.TakesSeat
                                           && (e.Description is not null || e.MeetingLinkProtected is not null)).Select(e => e.Id).ToList();
@@ -118,8 +122,13 @@ public sealed class SelfGroupService(
         var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
         var participant = await db.GroupParticipants.FirstOrDefaultAsync(p => p.EventId == e.Id && p.ClientId == client.Id, ct);
         if (participant is null || participant.Status == GroupParticipantStatuses.Cancelled) throw PsychErrors.NotFound();
-        if (participant.Status != GroupParticipantStatuses.Registered || !e.IsOpen)
+        // Працівник скасовує лише власний самозапис; участь, додану психологом, змінює психолог (TDD, уточнення PR 3).
+        if (participant.Source != GroupParticipantSources.Self)
+            throw new AppException("added_by_staff", "Участь додав психолог служби: щоб скасувати, зверніться до нього.");
+        if (!e.IsOpen)
             throw new AppException("group_closed", "Захід проведено або скасовано: змінити участь не можна.", StatusCodes.Status409Conflict);
+        if (participant.Status != GroupParticipantStatuses.Registered)
+            throw new AppException("participation_not_cancellable", "Цю участь зараз скасувати не можна.", StatusCodes.Status409Conflict);
         BookingRules.EnsureCanChange(e.StartsAt, now, cancelHours);
         e.ReleaseSeat();
         participant.Cancel();
@@ -151,7 +160,7 @@ public sealed class SelfGroupService(
             ? crypto.UnprotectOrNull("group_event", e.Id, "meeting_link", e.MeetingLinkProtected) : null;
         var canRegister = (p is null || p.Status == GroupParticipantStatuses.Cancelled)
                           && e.VisibleToEmployee(enterprise) && e.RegistrationOpen(now) && e.HasFreeSeat;
-        var canCancel = p is { Status: GroupParticipantStatuses.Registered } && e.IsOpen && e.StartsAt - now >= TimeSpan.FromHours(cancelHours);
+        var canCancel = p is { Status: GroupParticipantStatuses.Registered, Source: GroupParticipantSources.Self } && e.IsOpen && e.StartsAt - now >= TimeSpan.FromHours(cancelHours);
         return new MyGroupDto(e.Id, e.Kind, e.Title, e.StartsAt, e.EndsAt, e.Format, e.Location, e.Capacity, e.FreeSeats,
             e.RegistrationClosesAt, e.Status, p?.Status, registered ? e.Description : null, link, canRegister, canCancel);
     }

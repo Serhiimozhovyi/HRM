@@ -432,7 +432,7 @@ export class PsychologyService extends BaseService {
   static readonly CancelMyPsychGroupPath = '/api/v1/psych/my/groups/{id}/cancel';
 
   /**
-   * Скасувати участь. 404 — немає участі; 409 group_closed; 422 too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
+   * Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `cancelMyPsychGroup()` instead.
@@ -445,7 +445,7 @@ export class PsychologyService extends BaseService {
   }
 
   /**
-   * Скасувати участь. 404 — немає участі; 409 group_closed; 422 too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
+   * Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `cancelMyPsychGroup$Response()` instead.

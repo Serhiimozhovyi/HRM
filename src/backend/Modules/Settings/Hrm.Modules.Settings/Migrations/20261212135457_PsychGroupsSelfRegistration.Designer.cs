@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hrm.Modules.Settings.Migrations
 {
     [DbContext(typeof(SettingsDbContext))]
-    [Migration("20261212180000_PsychGroupsSelfRegistration")]
+    [Migration("20261212135457_PsychGroupsSelfRegistration")]
     partial class PsychGroupsSelfRegistration
     {
         /// <inheritdoc />

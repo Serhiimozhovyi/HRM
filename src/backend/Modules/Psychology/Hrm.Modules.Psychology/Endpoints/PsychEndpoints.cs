@@ -97,7 +97,7 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelMyPsychGroup")
-            .WithDescription("Скасувати участь. 404 — немає участі; 409 group_closed; 422 too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
+            .WithDescription("Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
             .RequirePermission(perm).RequirePsych(groups);
     }
 

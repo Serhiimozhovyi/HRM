@@ -19,12 +19,15 @@ export class PsychFeatures {
   private readonly selfBooking = signal<boolean | null>(null);
   private readonly workspace = signal<boolean | null>(null);
   private readonly stats = signal<boolean | null>(null);
+  private readonly groups = signal<boolean | null>(null);
   readonly unavailable = signal(false);
   readonly loaded = signal(false);
 
   readonly selfBookingOn = computed(() => this.selfBooking() !== false);
   readonly workspaceOn = computed(() => this.workspace() !== false);
   readonly statsOn = computed(() => this.stats() !== false);
+  /** Самозапис на заходи (`psych.groups.self-registration`): кнопку «Заходи» показуємо лише після підтвердженої проби. */
+  readonly groupsOn = computed(() => this.groups() === true);
 
   private pending: Promise<void> | null = null;
 
@@ -43,6 +46,7 @@ export class PsychFeatures {
     this.selfBooking.set(null);
     this.workspace.set(null);
     this.stats.set(null);
+    this.groups.set(null);
     this.unavailable.set(false);
     this.loaded.set(false);
     this.pending = null;
@@ -59,6 +63,10 @@ export class PsychFeatures {
       if (code === 503) this.unavailable.set(true);
     };
     if (has(PERMISSIONS.psychBookingSelf)) apply(this.selfBooking, await status(firstValueFrom(this.api.listPsychStaffPublic({}, quiet()))));
+    if (has(PERMISSIONS.psychBookingSelf) && this.selfBooking() !== false) {
+      const code = await status(firstValueFrom(this.api.listMyPsychGroups({}, quiet())));
+      this.groups.set(code === 200);
+    }
     if (has(PERMISSIONS.psychWorkspace)) apply(this.workspace, await status(firstValueFrom(this.api.getPsychDashboard({}, quiet()))));
     if (has(PERMISSIONS.psychStatsRead)) apply(this.stats, await status(firstValueFrom(this.api.getPsychStats({}, quiet()))));
     this.loaded.set(true);

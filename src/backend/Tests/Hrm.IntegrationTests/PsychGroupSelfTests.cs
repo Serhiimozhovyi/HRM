@@ -34,9 +34,9 @@ public class PsychGroupSelfTests(HrmFixture fx)
     }
 
     /// <summary>Анонсований захід із самозаписом; <paramref name="hours"/> — початок від зараз.</summary>
-    private async Task<(PsychUser Host, Guid Id)> Announced(int? capacity, Guid[]? audience = null, double hours = 72, DateTimeOffset? closes = null, bool self = true)
+    private async Task<(PsychUser Host, Guid Id)> Announced(int? capacity, Guid[]? audience = null, double hours = 72, DateTimeOffset? closes = null, bool self = true, PsychUser? by = null)
     {
-        var host = await _psych.NewPsychologist();
+        var host = by ?? await _psych.NewPsychologist();
         var start = DateTimeOffset.UtcNow.AddHours(hours);
         start = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, start.Minute, 0, TimeSpan.Zero);
         var created = await Ok(await host.Client.Post(B, new
@@ -217,5 +217,46 @@ public class PsychGroupSelfTests(HrmFixture fx)
         var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
         (await hr.Get($"{B}/{id}/participants")).StatusCode.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
         (await hr.Get($"{B}/{id}")).StatusCode.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Participation_added_by_the_psychologist_cannot_be_cancelled_by_the_employee()
+    {
+        var (host, first) = await Announced(5);
+        var (_, e) = await _psych.NewEmployee();
+        await Ok(await Register(e, first), HttpStatusCode.Created);
+        var clientId = (await Ok(await host.Client.Get($"{B}/{first}/participants"))).AsArray().Single()!["client"]!["id"]!.GetValue<Guid>();
+        var (_, second) = await Announced(5, by: host);
+        await Ok(await host.Client.Post($"{B}/{second}/participants", new { clientId, consentGiven = true }), HttpStatusCode.Created);
+
+        var row = (await Find(e, second))!;
+        row["myStatus"]!.GetValue<string>().ShouldBe("registered");
+        row["canCancel"]!.GetValue<bool>().ShouldBeFalse();
+        await Code(await e.Post($"{My}/{second}/cancel"), HttpStatusCode.UnprocessableEntity, "added_by_staff");
+        (await fx.Sql<int>($"select taken as \"Value\" from psych.group_event where id = '{second}'")).ShouldBe(1);
+        // Власний самозапис скасовується.
+        (await e.Post($"{My}/{first}/cancel")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task Foreign_audience_announcements_do_not_push_own_events_out_of_the_list()
+    {
+        var org = await OrgData.Create(fx);
+        var (_, e) = await EmployeeAt(org);
+        var (_, template) = await Announced(10, [Guid.NewGuid()], hours: 24);
+        var (_, mine) = await Announced(10, [org.EnterpriseId], hours: 200);
+        await Ok(await Register(e, mine), HttpStatusCode.Created);
+        var (_, offer) = await Announced(10, [org.EnterpriseId], hours: 190);
+        var columns = await fx.Sql<string>("""
+            select string_agg(quote_ident(column_name), ',') as "Value" from information_schema.columns
+            where table_schema = 'psych' and table_name = 'group_event' and column_name not in ('id')
+            """);
+        // Понад ліміт списку (200) анонсів чужої аудиторії, що починаються раніше за мої.
+        await fx.Exec($"insert into psych.group_event (id, {columns}) select gen_random_uuid(), {columns} from psych.group_event, generate_series(1, 230) where id = '{template}'");
+        var list = (await Ok(await e.Get(My))).AsArray().Select(x => x!["id"]!.GetValue<Guid>()).ToList();
+        list.ShouldContain(mine);
+        list.ShouldContain(offer);
+        list.ShouldNotContain(template);
+        await fx.Exec($"delete from psych.group_event where id <> '{template}' and title = (select title from psych.group_event where id = '{template}') and audience_enterprise_ids = (select audience_enterprise_ids from psych.group_event where id = '{template}')");
     }
 }
