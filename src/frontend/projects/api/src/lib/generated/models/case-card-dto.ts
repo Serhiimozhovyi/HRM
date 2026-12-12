@@ -3,6 +3,7 @@
 
 import { CheckpointDto } from '../models/checkpoint-dto';
 import { DecisionSummaryDto } from '../models/decision-summary-dto';
+import { OnboardingHrEventDto } from '../models/onboarding-hr-event-dto';
 import { ProcessStepDto } from '../models/process-step-dto';
 import { TaskDto } from '../models/task-dto';
 export interface CaseCardDto {
@@ -17,6 +18,7 @@ export interface CaseCardDto {
   departmentId: string;
   departmentName: string;
   firstDayTime: (string | null);
+  hrEvent?: (null | OnboardingHrEventDto);
   id: string;
   managerMissing: boolean;
   managerName: (string | null);

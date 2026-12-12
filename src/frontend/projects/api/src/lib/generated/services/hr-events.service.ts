@@ -212,7 +212,7 @@ export class HrEventsService extends BaseService {
   static readonly ClaimHrEventPath = '/api/v1/hr-events/{id}/claim';
 
   /**
-   * Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `claimHrEvent()` instead.
@@ -225,7 +225,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `claimHrEvent$Response()` instead.
@@ -243,7 +243,7 @@ export class HrEventsService extends BaseService {
   static readonly CompleteHrEventStepPath = '/api/v1/hr-events/{id}/steps/{code}/complete';
 
   /**
-   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `completeHrEventStep()` instead.
@@ -256,7 +256,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `completeHrEventStep$Response()` instead.
@@ -274,7 +274,7 @@ export class HrEventsService extends BaseService {
   static readonly SkipHrEventStepPath = '/api/v1/hr-events/{id}/steps/{code}/skip';
 
   /**
-   * Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `skipHrEventStep()` instead.
@@ -287,7 +287,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `skipHrEventStep$Response()` instead.
@@ -305,7 +305,7 @@ export class HrEventsService extends BaseService {
   static readonly ReopenHrEventStepPath = '/api/v1/hr-events/{id}/steps/{code}/reopen';
 
   /**
-   * Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `reopenHrEventStep()` instead.
@@ -318,7 +318,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `reopenHrEventStep$Response()` instead.
@@ -336,7 +336,7 @@ export class HrEventsService extends BaseService {
   static readonly RetryHrEventStepPath = '/api/v1/hr-events/{id}/steps/{code}/retry';
 
   /**
-   * Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `retryHrEventStep()` instead.
@@ -349,7 +349,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `retryHrEventStep$Response()` instead.
@@ -491,7 +491,7 @@ export class HrEventsService extends BaseService {
   static readonly CancelHrEventPath = '/api/v1/hr-events/{id}/cancel';
 
   /**
-   * Скасувати ручну подію без джерела з причиною. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Скасувати з причиною ручну подію без джерела або подію, джерело якої скасовано чи не знайдено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `cancelHrEvent()` instead.
@@ -504,7 +504,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Скасувати ручну подію без джерела з причиною. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Скасувати з причиною ручну подію без джерела або подію, джерело якої скасовано чи не знайдено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `cancelHrEvent$Response()` instead.

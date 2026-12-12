@@ -1,0 +1,134 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { GroupEventDto, PsychologyService } from 'api';
+import { UiToastService } from 'ui';
+import { of, throwError } from 'rxjs';
+import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
+import { PsychGroups } from './psych-groups';
+
+const future = new Date(Date.now() + 5 * 86400000).toISOString();
+const futureEnd = new Date(Date.now() + 5 * 86400000 + 7200000).toISOString();
+const past = new Date(Date.now() - 5 * 86400000).toISOString();
+
+const base: GroupEventDto = {
+  id: 'g1', kind: 'training', title: 'Тестовий тренінг', description: null, goal: null, hostStaffId: 's1', hostName: 'Тестовий Ведучий', hostExternal: null,
+  startsAt: future, endsAt: futureEnd, format: 'online', location: null, meetingLink: 'https://meet.example.test/x', capacity: 10, taken: 2,
+  audienceEnterpriseIds: [], selfRegistration: false, registrationClosesAt: null, status: 'draft', cancelledReason: null, cancelledAt: null,
+  canEdit: true, canSeeParticipants: true, version: 7,
+};
+const rows: GroupEventDto[] = [
+  base,
+  { ...base, id: 'g2', title: 'Тестова лекція', kind: 'lecture', startsAt: past, endsAt: past, status: 'held' },
+  { ...base, id: 'g3', title: 'Тестовий вебінар', kind: 'webinar', status: 'cancelled', canSeeParticipants: false },
+];
+
+describe('PsychGroups', () => {
+  const api = {
+    listPsychGroups: vi.fn(() => of(rows)),
+    listPsychTeam: () => of([{ id: 's1', kind: 'psychologist', name: 'Тестовий Ведучий' }]),
+    getPsychGroup: vi.fn((p: { id: string }) => of(rows.find((r) => r.id === p.id)!)),
+    createPsychGroup: vi.fn(() => of(base)),
+    updatePsychGroup: vi.fn(() => of(base)),
+    announcePsychGroup: vi.fn(() => of({ ...base, status: 'announced' })),
+    cancelPsychGroup: vi.fn(() => of({ ...base, status: 'cancelled', cancelledReason: 'Тестова причина' })),
+    copyPsychGroup: vi.fn(() => of({ ...base, id: 'g4' })),
+    listPsychGroupParticipants: vi.fn(() => of([{ id: 'p1', client: { id: 'c1', fullName: 'Учасник Вигаданий', category: 'employee', enterprise: null, department: null, position: null, source: 'manual', enterpriseId: null, code: 7 },
+      status: 'registered', source: 'staff', consentVersion: 1, consentSource: 'psychologist', createdAt: future }])),
+    addPsychGroupParticipant: vi.fn(() => of({})),
+    removePsychGroupParticipant: vi.fn(() => of(undefined)),
+    searchPsychOrgEmployees: vi.fn(() => of([{ personId: 'person-1', fullName: 'Працівник Вигаданий', enterprise: null, department: null, position: null }])),
+  };
+
+  async function setup() {
+    Object.values(api).forEach((f) => (f as { mockClear?: () => void }).mockClear?.());
+    TestBed.configureTestingModule({
+      providers: [provideTestI18n(), provideFakeAuth(['psych.workspace']), { provide: UiToastService, useValue: { success: vi.fn() } },
+        { provide: PsychologyService, useValue: api }],
+    });
+    const fixture = TestBed.createComponent(PsychGroups);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const q = (sel: string) => el.querySelector(sel) as HTMLElement;
+    const click = async (sel: string) => { q(sel).click(); fixture.detectChanges(); await fixture.whenStable(); };
+    const openRow = async (title: string) => {
+      const cell = [...el.querySelectorAll('[data-test="group-row"]')].find((x) => x.textContent?.includes(title)) as HTMLElement;
+      cell.click(); fixture.detectChanges(); await fixture.whenStable();
+    };
+    return { fixture, el, q, click, openRow };
+  }
+
+  it('список ділиться на майбутні, проведені й скасовані', async () => {
+    const { el, click } = await setup();
+    expect(el.textContent).toContain('Тестовий тренінг');
+    expect(el.textContent).not.toContain('Тестова лекція');
+    await click('[data-test="groups-tab-past"]');
+    expect(el.textContent).toContain('Тестова лекція');
+    await click('[data-test="groups-tab-cancelled"]');
+    expect(el.textContent).toContain('Тестовий вебінар');
+    expect(el.textContent).not.toContain('Тестовий тренінг');
+  });
+
+  it('бічна панель: картка з посиланням, анонс і скасування з причиною', async () => {
+    const { fixture, el, q, click, openRow } = await setup();
+    await openRow('Тестовий тренінг');
+    expect(api.getPsychGroup).toHaveBeenCalledWith({ id: 'g1' });
+    expect(q('[data-test="group-card"]').textContent).toContain('https://meet.example.test/x');
+    await click('[data-test="group-announce"]');
+    expect(api.announcePsychGroup).toHaveBeenCalledWith({ id: 'g1' });
+    await click('[data-test="group-cancel"]');
+    const confirm = q('[data-test="cancel-confirm"]') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    const reason = q('[data-test="cancel-reason-input"]') as HTMLTextAreaElement;
+    reason.value = 'Тестова причина'; reason.dispatchEvent(new Event('input')); fixture.detectChanges();
+    await click('[data-test="cancel-confirm"]');
+    expect(api.cancelPsychGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'g1', body: expect.objectContaining({ reason: 'Тестова причина' }) }));
+    expect(el.querySelector('[data-test="cancel-reason"]')?.textContent).toContain('Тестова причина');
+  });
+
+  it('вкладки «Учасники» немає, коли психолог не веде захід', async () => {
+    const { el, click, openRow } = await setup();
+    await click('[data-test="groups-tab-cancelled"]');
+    await openRow('Тестовий вебінар');
+    expect(el.querySelector('[data-test="tab-participants"]')).toBeNull();
+  });
+
+  it('учасник додається з пошуку Org лише після позначки згоди; прибирання', async () => {
+    const { fixture, q, click, openRow } = await setup();
+    await openRow('Тестовий тренінг');
+    await click('[data-test="tab-participants"]');
+    expect(api.listPsychGroupParticipants).toHaveBeenCalledWith({ id: 'g1' });
+    expect(q('[data-test="participants"]').textContent).toContain('Учасник Вигаданий');
+    vi.useFakeTimers();
+    try {
+      const search = q('[data-test="participant-search"]') as HTMLInputElement;
+      search.value = 'Прац'; search.dispatchEvent(new Event('input')); vi.advanceTimersByTime(400); fixture.detectChanges();
+    } finally { vi.useRealTimers(); }
+    await click('[data-test="participant-hit"]');
+    expect((q('[data-test="participant-add"]') as HTMLButtonElement).disabled).toBe(true);
+    await click('[data-test="participant-consent"]');
+    await click('[data-test="participant-add"]');
+    expect(api.addPsychGroupParticipant).toHaveBeenCalledWith({ id: 'g1', body: { personId: 'person-1', clientId: null, manualClient: null, consentGiven: true } });
+    await click('[data-test="participant-remove"]');
+    expect(api.removePsychGroupParticipant).toHaveBeenCalledWith({ id: 'g1', participantId: 'p1' });
+  });
+
+  it('створення: зовнішній ведучий і місткість ідуть у запит', async () => {
+    const { fixture, q, click } = await setup();
+    await click('[data-test="group-new"]');
+    const set = (sel: string, v: string, ev = 'input') => { const i = q(sel) as HTMLInputElement; i.value = v; i.dispatchEvent(new Event(ev)); fixture.detectChanges(); };
+    set('[data-test="form-title"]', 'Новий тестовий захід');
+    set('[data-test="form-host"]', '', 'change');
+    await click('[data-test="form-title"]');
+    set('[data-test="form-host-external"]', 'Зовнішній Тренер');
+    set('[data-test="form-capacity"]', '12');
+    await click('[data-test="form-save"]');
+    expect(api.createPsychGroup).toHaveBeenCalledWith({ body: expect.objectContaining({
+      title: 'Новий тестовий захід', hostStaffId: null, hostExternal: 'Зовнішній Тренер', capacity: 12, kind: 'training' }) });
+  });
+
+  it('вимкнений тогл — повідомлення замість списку', async () => {
+    api.listPsychGroups.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })) as never);
+    const { el } = await setup();
+    expect(el.querySelector('[data-test="groups-off"]')).not.toBeNull();
+  });
+});

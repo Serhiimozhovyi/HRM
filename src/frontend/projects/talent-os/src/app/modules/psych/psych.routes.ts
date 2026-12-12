@@ -13,6 +13,7 @@ export const PSYCH_ROUTES: Routes = [
       { path: 'consultations', loadComponent: () => import('./consultation-list').then((m) => m.ConsultationList) },
       { path: 'consultations/:id', loadComponent: () => import('./consultation-card').then((m) => m.ConsultationCard) },
       { path: 'clients/:id', loadComponent: () => import('./client-history').then((m) => m.ClientHistory) },
+      { path: 'groups', loadComponent: () => import('./psych-groups').then((m) => m.PsychGroups) },
       { path: 'access-log', loadComponent: () => import('./access-log').then((m) => m.AccessLog) },
       { path: 'profile', loadComponent: () => import('./my-profile').then((m) => m.MyProfile) },
       {

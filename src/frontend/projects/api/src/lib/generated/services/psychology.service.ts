@@ -11,25 +11,35 @@ import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
 import { AccessLogDto } from '../models/access-log-dto';
+import { addPsychGroupParticipant } from '../fn/psychology/add-psych-group-participant';
+import { AddPsychGroupParticipant$Params } from '../fn/psychology/add-psych-group-participant';
 import { addPsychStaff } from '../fn/psychology/add-psych-staff';
 import { AddPsychStaff$Params } from '../fn/psychology/add-psych-staff';
 import { amendPsychAssessment } from '../fn/psychology/amend-psych-assessment';
 import { AmendPsychAssessment$Params } from '../fn/psychology/amend-psych-assessment';
+import { announcePsychGroup } from '../fn/psychology/announce-psych-group';
+import { AnnouncePsychGroup$Params } from '../fn/psychology/announce-psych-group';
 import { cancelMyPsychBooking } from '../fn/psychology/cancel-my-psych-booking';
 import { CancelMyPsychBooking$Params } from '../fn/psychology/cancel-my-psych-booking';
 import { cancelPsychBookingByStaff } from '../fn/psychology/cancel-psych-booking-by-staff';
 import { CancelPsychBookingByStaff$Params } from '../fn/psychology/cancel-psych-booking-by-staff';
+import { cancelPsychGroup } from '../fn/psychology/cancel-psych-group';
+import { CancelPsychGroup$Params } from '../fn/psychology/cancel-psych-group';
 import { ClientHistoryDto } from '../models/client-history-dto';
 import { ConsentDto } from '../models/consent-dto';
 import { ConsultationCardDto } from '../models/consultation-card-dto';
 import { ConsultationDto } from '../models/consultation-dto';
 import { ConsultationListItemDto } from '../models/consultation-list-item-dto';
+import { copyPsychGroup } from '../fn/psychology/copy-psych-group';
+import { CopyPsychGroup$Params } from '../fn/psychology/copy-psych-group';
 import { createPsychAssessment } from '../fn/psychology/create-psych-assessment';
 import { CreatePsychAssessment$Params } from '../fn/psychology/create-psych-assessment';
 import { createPsychBooking } from '../fn/psychology/create-psych-booking';
 import { CreatePsychBooking$Params } from '../fn/psychology/create-psych-booking';
 import { createPsychConsultation } from '../fn/psychology/create-psych-consultation';
 import { CreatePsychConsultation$Params } from '../fn/psychology/create-psych-consultation';
+import { createPsychGroup } from '../fn/psychology/create-psych-group';
+import { CreatePsychGroup$Params } from '../fn/psychology/create-psych-group';
 import { createPsychSlot } from '../fn/psychology/create-psych-slot';
 import { CreatePsychSlot$Params } from '../fn/psychology/create-psych-slot';
 import { createPsychSlotPattern } from '../fn/psychology/create-psych-slot-pattern';
@@ -59,10 +69,14 @@ import { getPsychConsultation } from '../fn/psychology/get-psych-consultation';
 import { GetPsychConsultation$Params } from '../fn/psychology/get-psych-consultation';
 import { getPsychDashboard } from '../fn/psychology/get-psych-dashboard';
 import { GetPsychDashboard$Params } from '../fn/psychology/get-psych-dashboard';
+import { getPsychGroup } from '../fn/psychology/get-psych-group';
+import { GetPsychGroup$Params } from '../fn/psychology/get-psych-group';
 import { getPsychSchedule } from '../fn/psychology/get-psych-schedule';
 import { GetPsychSchedule$Params } from '../fn/psychology/get-psych-schedule';
 import { getPsychStats } from '../fn/psychology/get-psych-stats';
 import { GetPsychStats$Params } from '../fn/psychology/get-psych-stats';
+import { GroupEventDto } from '../models/group-event-dto';
+import { GroupParticipantDto } from '../models/group-participant-dto';
 import { listMyPsychBookings } from '../fn/psychology/list-my-psych-bookings';
 import { ListMyPsychBookings$Params } from '../fn/psychology/list-my-psych-bookings';
 import { listPsychAccessLog } from '../fn/psychology/list-psych-access-log';
@@ -77,6 +91,10 @@ import { listPsychConsultations } from '../fn/psychology/list-psych-consultation
 import { ListPsychConsultations$Params } from '../fn/psychology/list-psych-consultations';
 import { listPsychFreeSlots } from '../fn/psychology/list-psych-free-slots';
 import { ListPsychFreeSlots$Params } from '../fn/psychology/list-psych-free-slots';
+import { listPsychGroupParticipants } from '../fn/psychology/list-psych-group-participants';
+import { ListPsychGroupParticipants$Params } from '../fn/psychology/list-psych-group-participants';
+import { listPsychGroups } from '../fn/psychology/list-psych-groups';
+import { ListPsychGroups$Params } from '../fn/psychology/list-psych-groups';
 import { listPsychRetentionPending } from '../fn/psychology/list-psych-retention-pending';
 import { ListPsychRetentionPending$Params } from '../fn/psychology/list-psych-retention-pending';
 import { listPsychStaff } from '../fn/psychology/list-psych-staff';
@@ -109,6 +127,8 @@ import { readPsychClientName } from '../fn/psychology/read-psych-client-name';
 import { ReadPsychClientName$Params } from '../fn/psychology/read-psych-client-name';
 import { readPsychConsultationNotes } from '../fn/psychology/read-psych-consultation-notes';
 import { ReadPsychConsultationNotes$Params } from '../fn/psychology/read-psych-consultation-notes';
+import { removePsychGroupParticipant } from '../fn/psychology/remove-psych-group-participant';
+import { RemovePsychGroupParticipant$Params } from '../fn/psychology/remove-psych-group-participant';
 import { reschedulePsychBooking } from '../fn/psychology/reschedule-psych-booking';
 import { ReschedulePsychBooking$Params } from '../fn/psychology/reschedule-psych-booking';
 import { ScheduleItemDtoList } from '../models/schedule-item-dto-list';
@@ -134,6 +154,8 @@ import { updatePsychAssessmentComment } from '../fn/psychology/update-psych-asse
 import { UpdatePsychAssessmentComment$Params } from '../fn/psychology/update-psych-assessment-comment';
 import { updatePsychConsultation } from '../fn/psychology/update-psych-consultation';
 import { UpdatePsychConsultation$Params } from '../fn/psychology/update-psych-consultation';
+import { updatePsychGroup } from '../fn/psychology/update-psych-group';
+import { UpdatePsychGroup$Params } from '../fn/psychology/update-psych-group';
 import { updatePsychStaff } from '../fn/psychology/update-psych-staff';
 import { UpdatePsychStaff$Params } from '../fn/psychology/update-psych-staff';
 
@@ -1515,6 +1537,312 @@ export class PsychologyService extends BaseService {
     const resp = this.listPsychCandidateAssessments$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<PsychAssessmentHistoryItemDto>>): Array<PsychAssessmentHistoryItemDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychGroups()` */
+  static readonly ListPsychGroupsPath = '/api/v1/psych/groups';
+
+  /**
+   * Заходи служби (картки бачить кожен психолог; учасників — ні). Без посилання на зустріч і причини скасування.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychGroups()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychGroups$Response(params?: ListPsychGroups$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<GroupEventDto>>> {
+    const obs = listPsychGroups(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Заходи служби (картки бачить кожен психолог; учасників — ні). Без посилання на зустріч і причини скасування.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychGroups$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychGroups(params?: ListPsychGroups$Params, context?: HttpContext): Observable<Array<GroupEventDto>> {
+    const resp = this.listPsychGroups$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<GroupEventDto>>): Array<GroupEventDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `createPsychGroup()` */
+  static readonly CreatePsychGroupPath = '/api/v1/psych/groups';
+
+  /**
+   * Чернетка заходу. 422 validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createPsychGroup()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createPsychGroup$Response(params: CreatePsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = createPsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чернетка заходу. 422 validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createPsychGroup$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createPsychGroup(params: CreatePsychGroup$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.createPsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPsychGroup()` */
+  static readonly GetPsychGroupPath = '/api/v1/psych/groups/{id}';
+
+  /**
+   * Картка заходу; посилання й причину скасування бачать ведучий, автор і головний.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPsychGroup()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychGroup$Response(params: GetPsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = getPsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Картка заходу; посилання й причину скасування бачать ведучий, автор і головний.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPsychGroup$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychGroup(params: GetPsychGroup$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.getPsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updatePsychGroup()` */
+  static readonly UpdatePsychGroupPath = '/api/v1/psych/groups/{id}';
+
+  /**
+   * Зміна картки (ведучий, автор, головний; іншим — 404). 409 capacity_below_taken, group_closed, concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updatePsychGroup()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychGroup$Response(params: UpdatePsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = updatePsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Зміна картки (ведучий, автор, головний; іншим — 404). 409 capacity_below_taken, group_closed, concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updatePsychGroup$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychGroup(params: UpdatePsychGroup$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.updatePsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `copyPsychGroup()` */
+  static readonly CopyPsychGroupPath = '/api/v1/psych/groups/{id}/copy';
+
+  /**
+   * Копія заходу як чернетка без учасників і посилання.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `copyPsychGroup()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  copyPsychGroup$Response(params: CopyPsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = copyPsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Копія заходу як чернетка без учасників і посилання.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `copyPsychGroup$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  copyPsychGroup(params: CopyPsychGroup$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.copyPsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `announcePsychGroup()` */
+  static readonly AnnouncePsychGroupPath = '/api/v1/psych/groups/{id}/announce';
+
+  /**
+   * Анонс чернетки. 409 group_not_draft; 422 group_in_past.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `announcePsychGroup()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  announcePsychGroup$Response(params: AnnouncePsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = announcePsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Анонс чернетки. 409 group_not_draft; 422 group_in_past.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `announcePsychGroup$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  announcePsychGroup(params: AnnouncePsychGroup$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.announcePsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelPsychGroup()` */
+  static readonly CancelPsychGroupPath = '/api/v1/psych/groups/{id}/cancel';
+
+  /**
+   * Скасування з причиною (шифрується). 422 reason_required; 409 group_closed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelPsychGroup()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelPsychGroup$Response(params: CancelPsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = cancelPsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Скасування з причиною (шифрується). 422 reason_required; 409 group_closed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelPsychGroup$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelPsychGroup(params: CancelPsychGroup$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.cancelPsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychGroupParticipants()` */
+  static readonly ListPsychGroupParticipantsPath = '/api/v1/psych/groups/{id}/participants';
+
+  /**
+   * Учасники: ведучий (для зовнішнього ведучого — автор картки) і головний; іншим — 404. Рядок list з id учасників зберігається до відповіді: збій журналу — 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychGroupParticipants()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychGroupParticipants$Response(params: ListPsychGroupParticipants$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<GroupParticipantDto>>> {
+    const obs = listPsychGroupParticipants(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Учасники: ведучий (для зовнішнього ведучого — автор картки) і головний; іншим — 404. Рядок list з id учасників зберігається до відповіді: збій журналу — 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychGroupParticipants$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychGroupParticipants(params: ListPsychGroupParticipants$Params, context?: HttpContext): Observable<Array<GroupParticipantDto>> {
+    const resp = this.listPsychGroupParticipants$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<GroupParticipantDto>>): Array<GroupParticipantDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `addPsychGroupParticipant()` */
+  static readonly AddPsychGroupParticipantPath = '/api/v1/psych/groups/{id}/participants';
+
+  /**
+   * Додати учасника (clientId | personId | manualClient). 409 group_full, participant_exists, group_closed; 422 consent_required.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addPsychGroupParticipant()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addPsychGroupParticipant$Response(params: AddPsychGroupParticipant$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupParticipantDto>> {
+    const obs = addPsychGroupParticipant(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Додати учасника (clientId | personId | manualClient). 409 group_full, participant_exists, group_closed; 422 consent_required.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addPsychGroupParticipant$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addPsychGroupParticipant(params: AddPsychGroupParticipant$Params, context?: HttpContext): Observable<GroupParticipantDto> {
+    const resp = this.addPsychGroupParticipant$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupParticipantDto>): GroupParticipantDto => r.body)
+    );
+  }
+
+  /** Path part for operation `removePsychGroupParticipant()` */
+  static readonly RemovePsychGroupParticipantPath = '/api/v1/psych/groups/{id}/participants/{participantId}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `removePsychGroupParticipant()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  removePsychGroupParticipant$Response(params: RemovePsychGroupParticipant$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = removePsychGroupParticipant(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `removePsychGroupParticipant$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  removePsychGroupParticipant(params: RemovePsychGroupParticipant$Params, context?: HttpContext): Observable<void> {
+    const resp = this.removePsychGroupParticipant$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
     );
   }
 
