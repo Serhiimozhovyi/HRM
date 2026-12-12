@@ -31,7 +31,7 @@ updated: 2026-12-12
    дата й час, тривалість, формат (очно / онлайн), місце чи посилання, місткість, аудиторія (усі або перелік підприємств),
    мета. Стани: `draft` → `announced` → `held` / `cancelled`. Індивідуальний сеанс БСТ — це консультація зрізу 1, не захід.
 2. **Учасники (БВ-6).** Психолог додає учасників із Org (як клієнтів служби, `psych.client`) або вручну, бачить список,
-   прибирає учасника. Список учасників бачать лише психологи служби, які веде захід, і головний психолог.
+   прибирає учасника. Список учасників бачать лише ведучий заходу (для зовнішнього ведучого — автор картки) і головний психолог.
 3. **Відвідування й підсумок (БВ-5, БВ-6).** Після заходу ведучий позначає «був» / «не був», фіксує фактичну кількість
    (у т. ч. без списку, напр. вебінар), коротку нотатку про проведення (шифровано). Захід переходить у `held`.
 4. **Самозапис (БВ-14, БВ-15).** Працівник бачить анонсовані заходи своєї аудиторії з вільними місцями, реєструється
@@ -40,8 +40,7 @@ updated: 2026-12-12
    пропонується першому в черзі з обмеженим часом на підтвердження. Підтвердження, нагадування за 1 день і за 2 години —
    текстом без виду, назви й теми заходу.
 6. **Анонімне опитування (БВ-11, БВ-15).** Після `held` відкривається вікно оцінки (1–5 і необов'язковий коментар) для тих,
-   хто був. Відповідь не пов'язана з людиною в БД; ведучий бачить результати лише після закриття вікна, разом і в довільному
-   порядку, і лише якщо відповідей не менше порогу.
+   хто був. Відповідь не пов'язана з людиною в БД (ні полями, ні часом, ні транзакцією); ведучий бачить результати лише після закриття вікна, разом і в довільному порядку, і лише якщо відповідей не менше порогу малих груп.
 7. **Агрегати й звіти (БВ-1, БВ-12).** Головна психолога — найближчі заходи й незакриті підсумки; HR (`psych.stats.read`)
    бачить кількість заходів, учасників і середню оцінку за видом і підприємством з порогом малих груп
    (`SmallCellSuppression`). Повні звіти БВ-12 з експортом — окремий зріз звітності.
@@ -85,20 +84,38 @@ updated: 2026-12-12
 
 | Таблиця | Що | Ключове |
 |---|---|---|
-| `group_event` | Захід | `kind` (`bst_group`/`training`/`webinar`/`lecture`/`support_group`), `title`, `description`, `goal`, `host_staff_id` (null), `host_external` (null), `starts_at`, `ends_at`, `format` (`in_person`/`online`), `location`, `meeting_link_protected`, `capacity` (null — без обмеження), `audience_enterprise_ids uuid[]` (порожній — усі), `self_registration` (bool), `registration_closes_at`, `status`, `held_count` (null), `summary_protected`, `created_by`, `cancelled_reason_protected`, `xmin` |
-| `group_participant` | Учасник | `event_id`, `client_id`, `status` (`registered`/`waitlisted`/`offered`/`cancelled`/`attended`/`no_show`), `source` (`self`/`staff`), `waitlist_seq`, `offer_expires_at`, `reminded_day_at`, `reminded_2h_at`, `feedback_issued` (bool); унікальний `(event_id, client_id)` |
-| `group_feedback` | Відповідь опитування | `event_id`, `score` (1–5), `comment_protected` (null); **без** `client_id`, `participant_id`, часу створення й `xmin`-залежних полів у API |
+| `group_event` | Захід | `kind` (`bst_group`/`training`/`webinar`/`lecture`/`support_group`), `title`, `description`, `goal`, `host_staff_id` (null), `host_external` (null), `starts_at`, `ends_at`, `format` (`in_person`/`online`), `location`, `meeting_link_protected`, `capacity` (null — без обмеження), `audience_enterprise_ids uuid[]` (порожній — усі), `self_registration` (bool), `registration_closes_at`, `status`, `held_count` (null), `summary_protected`, `created_by`, `cancelled_reason_protected`, `taken` (зайняті місця), `waitlist_next` (лічильник черги), `feedback_count`, `feedback_avg` (агрегати, що переживають ретенцію), `xmin` |
+| `group_participant` | Учасник | `event_id`, `client_id`, `status` (`registered`/`waitlisted`/`offered`/`cancelled`/`attended`/`no_show`), `source` (`self`/`staff`), `waitlist_seq`, `offer_expires_at`, `reminded_day_at`, `reminded_2h_at`, `consent_version`, `consent_source` (`self`/`psychologist`); унікальний `(event_id, client_id)` |
+| `group_feedback_token` | Хто вже відповів | `event_id`, `client_hash` (HMAC `psych-feedback` від `client_id`+`event_id`); простий клас, не `Entity`: без `created_at`/`updated_at`, без аудиту |
+| `group_feedback_buffer` | Відповідь до закриття вікна | `id` (v4), `event_id`, `score` (1–5), `comment_protected` (null); простий клас, не `Entity`, без часу й аудиту |
+| `group_feedback` | Відповідь після закриття вікна | те саме, що в буфері; рядки вставляє лише джоба закриття вікна |
 
 - `Client` перевикористовується (новий клієнт із Org чи вручну — як у зрізі 1; самозапис — за `user_hash` зі згодою).
-- Аудит: `psych.change_log` лише з назвами полів (`AuditValues = false`), як для всього `psych`. Для `group_feedback`
-  інтерцептор аудиту вимкнено (позначка сутності `[NoAudit]`, новий атрибут платформи лише для `psych`): рядок
-  аудиту з `occurred_at` і `user_id` зв'язав би відповідь з людиною.
-- **Анонімність опитування.** Голос дозволено лише учаснику зі статусом `attended` і `feedback_issued = false`; в одній
-  транзакції ставиться `feedback_issued = true` і вставляється `group_feedback` без посилання на учасника. Щоб порядок
-  рядків (id v7, фізичний порядок) не видав, хто відповів, `group_feedback.id` — `Guid.NewGuid()` (v4), і API віддає
-  відповіді лише після закриття вікна, усі разом, перемішаними на сервері. Відкрито вікно: `held` + `psych.groups.feedback-days`
-  (7). Результати показуються, якщо відповідей ≥ `psych.groups.feedback-min` (3); інакше «замало відповідей». Коментар
-  шифровано; показ коментарів — лише ведучому й головному.
+- Аудит: `psych.change_log` лише з назвами полів (`AuditValues = false`), як для всього `psych`. Таблиці опитування —
+  прості класи (як `PsychAccessLogEntry`), не `Entity`: інтерцептор не штампує `CreatedAt`/`UpdatedAt` і не пише аудит;
+  `PsychDbContext.ShouldAudit` (наявний віртуальний метод `HrmDbContext`) додатково повертає `false` для них. Нового
+  атрибута платформи не потрібно.
+- **Анонімність опитування (ADR-0026).** Голос: перевірка, що учасник `attended`, вікно відкрите й у `group_feedback_token`
+  немає його хешу; в одній транзакції — вставка токена й рядка в `group_feedback_buffer`. Обидва рядки без часу, з
+  незалежними v4 id; `group_participant` не змінюється (жодного `UpdatedAt` і рядка аудиту). Токен — лише HMAC, який
+  відкривається ключем модуля для конкретної пари «клієнт, захід» (перевірка «вже відповів»), а не переліком. Під час
+  закриття вікна джоба `psych-group-feedback` однією транзакцією переносить буфер у `group_feedback` у випадковому
+  порядку, видаляє буфер і токени, оновлює `feedback_count`/`feedback_avg`. Після цього в БД немає ні зв'язку, ні
+  порядку, ні часу голосу.
+- **Показ результатів.** До закриття вікна — нічого, навіть кількості (лічильник дозволив би зіставити відповідь із
+  розмовою). Після закриття — кількість, середня й розподіл 1–5, якщо відповідей ≥ `psych.stats.min-group` (5, той самий
+  поріг, що в агрегатах модуля); інакше «замало відповідей». Коментарі — від `psych.groups.feedback-comments-min` (8) і за
+  тоглом `psych.groups.feedback-comments` (стиль тексту в малій групі видає автора); шифровані, бачать ведучий і головний,
+  перемішані.
+- **Місткість і черга.** Реєстрація, ручне додавання, скасування, прийняття пропозиції й джоба прострочених пропозицій
+  виконуються під `SELECT … FOR UPDATE` рядка `group_event`: перевірка `taken < capacity`, зміна `taken`, видача
+  `waitlist_seq = waitlist_next++`. Скасування зайнятого місця в тій самій транзакції пропонує його наступному в черзі
+  (`offered`, `offer_expires_at = min(now + offer-hours, starts_at − cancel-min-hours)`); якщо до заходу менше за
+  `cancel-min-hours` — пропозиції немає, місце вільне для самозапису. Зменшення `capacity` нижче `taken` — 409
+  `capacity_below_taken`. Скасування працівником пізніше `starts_at − psych.groups.cancel-min-hours` — 422
+  `too_late_to_change` (як у зрізі 1).
+- **Згода.** Самозапис — згода працівника (`self`, версія `psych.consent-version`); ручне додавання психологом — психолог
+  позначає згоду (`psychologist`), без неї — 422 `consent_required`.
 
 ### API (`/api/v1/psych`, `.RequireFeature("psych.groups")`)
 
@@ -109,10 +126,10 @@ updated: 2026-12-12
 | `GET /groups?from=&to=&status=&kind=` | заходи служби (усі психологи бачать картки заходів; учасників — ні) |
 | `POST /groups`, `PUT /groups/{id}`, `POST /groups/{id}/copy` | створення чернетки, зміна (`xmin`), копія без учасників |
 | `POST /groups/{id}/announce`, `POST /groups/{id}/cancel` `{reason}` | анонс (видно працівникам за тоглом самозапису); скасування — сигнал усім учасникам |
-| `GET /groups/{id}/participants` | лише ведучий і головний; `access_log.list` з id учасників; іншим — 404 |
+| `GET /groups/{id}/participants` | ведучий (для зовнішнього — автор картки `created_by`) і головний; `access_log.list` з id учасників; іншим — 404 |
 | `POST /groups/{id}/participants` `{clientId \| personId \| manualClient}`, `DELETE /groups/{id}/participants/{pid}` | додати / прибрати; місткість — 409 `group_full` (або в лист очікування, PR 4) |
 | `POST /groups/{id}/attendance` `{items: [{participantId, attended}], heldCount?, summary?}` | позначити відвідування, перевести в `held` (не раніше `starts_at`) |
-| `GET /groups/{id}/feedback` | після закриття вікна: `count`, `avg`, розподіл 1–5, коментарі (перемішані); до закриття — лише `count`; < порогу — `tooFew` |
+| `GET /groups/{id}/feedback` | лише після закриття вікна: `count`, `avg`, розподіл 1–5, коментарі за окремим порогом; до закриття — 409 `feedback_open` без кількості; < порогу — `tooFew`; журнал доступу — факт перегляду, без id відповідей |
 
 **Працівник** (`psych.booking.self`, тогл `psych.groups.self-registration`):
 
@@ -132,24 +149,31 @@ updated: 2026-12-12
 ### Права
 
 Нових дозволів немає: `psych.workspace` (психолог, головний), `psych.booking.self` (працівник), `psych.stats.read` (HR).
-Учасників бачить ведучий (`host_staff_id`) і головний; інші психологи — лише кількість. Зовнішній ведучий
-(`host_external`) доступу до системи не має; учасниками такого заходу керує автор картки (`created_by`).
+Учасників бачить і змінює ведучий (`host_staff_id`) і головний; для заходу із зовнішнім ведучим (`host_external`) —
+автор картки (`created_by`, психолог служби). Інші психологи — лише кількість. Самореєстрація й перегляд `GET /my/groups`
+пишуться в журнал доступу як дія клієнта (HMAC `psych-user`, без id учасника, як самозапис зрізу 1).
 
 ### Тогли й налаштування
 
 Тогли (вимкнені; Local вмикає Migrator): `psych.groups` (заходи для психологів), `psych.groups.self-registration`
-(самозапис і показ анонсів працівникам), `psych.groups.waitlist`, `psych.groups.feedback`. Нагадування — під наявним
+(самозапис і показ анонсів працівникам), `psych.groups.waitlist`, `psych.groups.feedback`, `psych.groups.feedback-comments`. Нагадування — під наявним
 `psych.reminders`.
 
 Settings: `psych.groups.max-capacity` 200, `psych.groups.offer-hours` 24, `psych.groups.cancel-min-hours` 2,
-`psych.groups.feedback-days` 7, `psych.groups.feedback-min` 3, `psych.groups.retention-years` 3.
+`psych.groups.feedback-days` 7, `psych.groups.feedback-comments-min` 8, `psych.groups.retention-years` 3,
+`psych.groups.draft-retention-days` 90, `psych.groups.cancel-spread-minutes` 10. Поріг результатів — наявний
+`psych.stats.min-group` (5).
 
 ### Події, джоби й повідомлення
 
 - Події (лише `psych.outbox_message`, id і вид): `psych.group-registered`, `psych.group-cancelled` (`By = client|staff|event`),
-  `psych.group-offered`, `psych.group-reminder-due` (`day|2h`), `psych.group-feedback-open`.
-- Тексти повідомлень без виду, назви, теми й ведучого: «Вас зареєстровано на захід 15.12.2026 о 10:00 (онлайн). Деталі —
-  у розділі «Мої записи»». Пропозиція місця — «Для вас звільнилося місце на захід 15.12.2026 о 10:00. Підтвердіть до …».
+  `psych.group-offered`, `psych.group-reminder-due` (`day|2h`), `psych.group-feedback-open` (на рівні заходу; адресатів
+  обробник бере зі статусу `attended`, без зв'язку з токенами).
+- У Notifications шаблони заходів і консультацій однакові за формою (лише «запис», дата, час, формат), рядки `notify`
+  не аудитуються (як `care.*`). Скасування заходу психологом розсилається окремими подіями на кожного учасника з
+  рознесенням у межах `psych.groups.cancel-spread-minutes`, щоб у `notify` не з'являлась пачка одного часу.
+- Тексти повідомлень без виду, назви, теми й ведучого: «Ваш запис на 15.12.2026 о 10:00 (онлайн). Деталі —
+  у розділі «Мої записи»». Пропозиція місця — «Для вас звільнилося місце на 15.12.2026 о 10:00. Підтвердіть до …».
 - Джоби Worker: `psych-group-reminders` (щохвилини, як `psych-reminders`), `psych-group-offers` (прострочені пропозиції →
   наступний у черзі), `psych-group-feedback` (відкрити й закрити вікно). Ретенція — у наявній `psych-retention`.
 
@@ -157,7 +181,7 @@ Settings: `psych.groups.max-capacity` 200, `psych.groups.offer-hours` 24, `psych
 
 Через `psych.groups.retention-years` (3) після `ends_at`: учасники, нотатка, посилання й коментарі опитування
 видаляються; лишаються вид, дата, підприємства аудиторії, `held_count`, кількість і середня оцінка (агрегати для звітів).
-Скасовані чернетки — через 90 днів (`psych.cancelled-booking-retention-days`).
+Скасовані чернетки — через `psych.groups.draft-retention-days` (90). Розширюється наявна джоба `psych-retention`.
 
 ### Фронтенд (`talent-os`, лише десктоп)
 
@@ -170,19 +194,19 @@ Settings: `psych.groups.max-capacity` 200, `psych.groups.offer-hours` 24, `psych
 
 | PR | Що | Тогл |
 |---|---|---|
-| 1 | Заходи й учасники (психолог): таблиці `group_event`, `group_participant`, CRUD, анонс, скасування, учасники з Org/вручну, журнал доступу, UI психолога | `psych.groups` |
-| 2 | Відвідування й підсумок, плитки головної, агрегати в `/stats`, ретенція | `psych.groups` |
-| 3 | Самозапис працівника, аудиторія за підприємством, підтвердження | `psych.groups.self-registration` |
+| 1 | Заходи й учасники (психолог): таблиці `group_event`, `group_participant`, CRUD, анонс, скасування, учасники з Org/вручну зі згодою, місткість під блокуванням, журнал доступу, тогли й Settings (міграція), перевірка, що тест ізоляції перебирає всі таблиці `psych`, UI психолога | `psych.groups` |
+| 2 | Відвідування й підсумок, плитки головної, агрегати в `/stats`, ретенція (розширення `psych-retention`) | `psych.groups` |
+| 3 | Самозапис працівника, аудиторія за підприємством, підтвердження; заходи в наявному екрані «Мої записи» | `psych.groups.self-registration` |
 | 4 | Лист очікування, пропозиція місця, нагадування | `psych.groups.waitlist`, `psych.reminders` |
-| 5 | Анонімне опитування після заходу | `psych.groups.feedback` |
+| 5 | Анонімне опитування: токени, буфер, джоба `psych-group-feedback` (відкриття, закриття з перемішуванням), результати з порогами, UI працівника й ведучого | `psych.groups.feedback` |
 
 ## Безпека й ПД (SDR-0001)
 
 - Учасники — через `client` (шифрована ідентичність, HMAC-хеші); у `group_participant` відкриті лише статуси й дати.
 - Кожен показ списку учасників, додавання, прибирання й відвідування — `psych.access_log`.
 - `hrm_app` до таблиць зрізу доступу не має (`PsychRoleGrants`, тест ізоляції покриває нові таблиці автоматично).
-- Опитування: без зв'язку з людиною в даних, аудиті й журналі доступу (`feedback` пише в журнал лише факт перегляду
-  результатів ведучим, без id відповідей). Показ лише після закриття вікна й від порогу.
+- Опитування: без зв'язку з людиною в даних, часі, аудиті й журналі доступу; після закриття вікна в БД немає ні порядку,
+  ні часу голосу. Показ лише після закриття вікна, від порогу 5, коментарі — від 8.
 - AI: жодних даних зрізу (ADR-0007); Psychology не посилається на `AiTasks.Contracts` (архітектурний тест).
 
 ## Розглянуті підходи
@@ -210,11 +234,16 @@ Settings: `psych.groups.max-capacity` 200, `psych.groups.offer-hours` 24, `psych
 
 - Інтеграційні: ізоляція (`hrm_app` не читає нові таблиці), учасників не бачить психолог, що не веде захід (404), місткість
   під паралельною реєстрацією (рівно `capacity` успіхів), лист очікування й прострочена пропозиція, один голос на
-  учасника, результати до закриття вікна недоступні, менше порогу — `tooFew`, у `change_log` немає рядків `group_feedback`.
+  учасника, результати до закриття вікна недоступні (навіть кількість), менше порогу — `tooFew`; **тест анонімності**: після
+  закриття вікна за даними БД (`group_feedback`, `change_log`, `access_log`, outbox, `group_participant`) неможливо
+  зіставити відповідь з учасником — немає часу, токенів і буфера, `updated_at` учасників не змінювався; зменшення
+  місткості нижче зайнятих — 409; конкурентні прийняття пропозиції й прострочення — одне місце.
 - Архітектурні: Psychology без нових ребер графа.
 - Фронтенд: Vitest на кожен критерій; наскрізний сценарій у браузері на стенді.
 
 ## Ризики й відкриті питання
 
-Питання — у [`open-questions.md`](../../../open-questions.md#психологічна-підтримка-зріз-3), Q-220…Q-227. Ризик: у дуже
-малих групах навіть агрегована оцінка ідентифікує людину — тому поріг `feedback-min` і `SmallCellSuppression` у HR-звітах.
+Питання — у [`open-questions.md`](../../../open-questions.md#психологічна-підтримка-зріз-3), Q-220…Q-227. Ризики: у малих
+групах агрегована оцінка чи стиль коментаря ідентифікують людину — поріг 5 (`psych.stats.min-group`), коментарі від 8 і
+окремим тоглом, `SmallCellSuppression` у HR-звітах; доступ до `hrm_psych` чи бекапу до закриття вікна бачить буфер без
+зв'язку з людиною (токен не відкривається без ключа модуля).
