@@ -28,7 +28,8 @@ public static class OnboardingActionKinds
 /// Новачок власної справи не діє як керівник, кадровик чи погоджувач (як у <see cref="CaseAccess"/>).
 /// </summary>
 internal sealed class OnboardingActionSource(
-    OnboardingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time) : IPendingActionSource
+    OnboardingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time, HrEventOwnership hrEvents)
+    : IPendingActionSource
 {
     public const string ModuleName = "Onboarding";
 
@@ -122,27 +123,33 @@ internal sealed class OnboardingActionSource(
         var ids = manageScope.DepartmentIds.ToList();
         var reconcile = await toggles.IsEnabled(OnboardingFeatureKeys.OrgReconcile, ct);
         var deactivate = await toggles.IsEnabled(OnboardingFeatureKeys.DeactivateAccount, ct);
+        // Справа з кадровою подією (TDD «hr-events-orders», PR 4): наказ і дату з Org веде подія — «Оформити наказ…» і «Дата в Org розходиться…» тут не
+        // показуються, поки подія жива (hr_event_done_at порожня) і ввімкнено hr-events і hr-events.onboarding. Вимкнули чи подію завершено — як до зрізу.
+        var eventsOwn = await hrEvents.On(ct);
         var soon = today.AddDays(3);
         var query = db.ExitCases.AsNoTracking().Where(c => (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated)
                 && (c.LeaverUserId == null || c.LeaverUserId != me) && (manageScope.Unrestricted || ids.Contains(c.DepartmentId))
-                && ((reconcile && c.OrgEndDate != null && c.OrgEndDate != c.LastDay)
+                && ((reconcile && c.OrgEndDate != null && c.OrgEndDate != c.LastDay && !(eventsOwn && c.HrEventId != null && c.HrEventDoneAt == null))
                     || (c.LinkedRequestId != null && c.OrderAckAt == null)
+                    || (c.OrderAckHrEventId != null && c.OrderAckAt == null)
                     || c.LeaverUserId == null
                     || (c.Status == ExitStatuses.Separated && c.AccountDeactivatedAt == null && (!deactivate || c.AccountIssue != null))
-                    || (c.OrderAckAt == null && c.LastDay <= soon)
+                    || (c.OrderAckAt == null && c.LastDay <= soon && !(eventsOwn && c.HrEventId != null && c.HrEventDoneAt == null))
                     || (c.Status == ExitStatuses.Separated && c.SettlementAckAt == null)))
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue, c.LinkedRequestId, c.LinkedRequestNumber });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue, c.LinkedRequestId, c.LinkedRequestNumber, c.HrEventId, c.HrEventDoneAt, c.OrderAckHrEventId });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.LastDay < today, ct);
         var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
         return (rows.Select(x =>
         {
             var manual = x.Status == ExitStatuses.Separated && x.AccountDeactivatedAt is null && (x.LeaverUserId is null || !deactivate || x.AccountIssue is not null);
+            var owned = eventsOwn && x.HrEventId is not null && x.HrEventDoneAt is null;
             var title = x.LinkedRequestId is not null && x.OrderAckAt is null ? $"Запит HR {x.LinkedRequestNumber}: справа звільнення вже є"
-                : reconcile && x.OrgEndDate is { } org && org != x.LastDay ? "Дата звільнення в Org розходиться з останнім днем"
+                : x.OrderAckHrEventId is not null && x.OrderAckAt is null ? "Вкажіть категорію звільнення"
+                : reconcile && !owned && x.OrgEndDate is { } org && org != x.LastDay ? "Дата звільнення в Org розходиться з останнім днем"
                 : manual ? "Вимкніть доступ до HRM вручну"
                 : x.LeaverUserId is null ? "Вкажіть обліковий запис працівника, що звільняється"
-                : x.OrderAckAt is null ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим";
+                : x.OrderAckAt is null && !owned ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим";
             return Make(OnboardingActionKinds.ExitHrAttention, x.Id, title, x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}");
         }), total, overdue);
     }

@@ -2,11 +2,11 @@
 type: tdd
 title: HR Admin, зріз 3 — кадрові події (прийом, переведення, зміна окладу, звільнення) як журнал обробки наказу з кроками 1С → DocNet → копія 1С; входи з запитів HR і справ Onboarding, ручний адаптер «пакет + позначка», звірка з Org
 project: hrm
-status: draft
+status: done
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: ["https://github.com/Serhiimozhovyi/HRM/pull/45", "https://github.com/Serhiimozhovyi/HRM/pull/49", "https://github.com/Serhiimozhovyi/HRM/pull/50"]
+pr: ["https://github.com/Serhiimozhovyi/HRM/pull/45", "https://github.com/Serhiimozhovyi/HRM/pull/49", "https://github.com/Serhiimozhovyi/HRM/pull/50", "https://github.com/Serhiimozhovyi/HRM/pull/57"]
 created: 2026-12-12
 updated: 2026-12-12
 ---
@@ -913,6 +913,27 @@ PR 4:
 | 11 | `check_run` звірки | `hr-events-nightly` пише рядок завжди (коли обидва тогли ввімкнено); обробник `OrgImported` — лише якщо були події з активним `confirm` чи збій (рядок `hr-events-nightly` з `manual = false`). Запуски — по черзі під advisory lock (рев'ю PR 3) |
 | 12 | Картка | Нові поля `actions.canRetry` і `steps[].externalRef` |
 
+## Відхилення в реалізації PR 4
+
+Реалізація 2026-12-12, гілка `feat/hrm-hr-events-onboarding` (поверх PR 3).
+
+| # | Що в дизайні | Що зроблено й чому |
+|---|---|---|
+| 1 | `IHrEventSourceFeed` — три методи | Додано `Enabled(ct)`: реалізація Onboarding сама каже, чи ввімкнено її тогли (`onboarding`, для звільнень — `offboarding`). HR Admin не читає тогли чужого модуля. HR Admin шукає порт як `IEnumerable<IHrEventSourceFeed>` з DI (як `IDismissalCaseLookup`), посилання HR Admin → Onboarding немає. Немає реалізації чи `Enabled = false` — фаза `feed` нічого не робить, а `check_run` `hr-events-sync` отримує `error = feed_unavailable` |
+| 2 | `source_synced_at` оновлюється кожним запуском | Лише коли стрічка щось змінила в події. Інакше раз на 15 хв на кожну відкриту подію був би рядок аудиту й новий `xmin` (конфлікти версії в кадровика). Лічильник `found` у `check_run` — теж лише змінені події й збої |
+| 3 | Скасування джерелом: `cancel_reason` = `source_cancelled` | `cancel_reason` лишається порожнім (поле шифроване й призначене для тексту людини), код `source_cancelled` — у `data.reason` запису `cancelled` історії, як `request_cancelled` у PR 2 |
+| 4 | `cancelHrEvent` лише для ручних подій | Також для подій, джерело яких `cancelled` (після `onec`) чи `missing`: інакше кадровик не міг би закрити подію, коли наказ скасовано в 1С чи справу видалено |
+| 5 | `OrderAckAt` справи адаптації — коли всі пункти кроку 4 закриті | І хоча б один із них `done`: справа, де всі пункти кроку 4 `not_needed`, наказу не підтверджує |
+| 6 | Звірка звільнення бере `OrgEndDate` зі стрічки | Так; якщо `OrgEndDate` ще немає (Onboarding не знімав дату), звірка бере дату з Org, як для ручної події |
+| 7 | `order-registered` / `order-signed` — для подій Onboarding | Публікуються для всіх подій; обробники Onboarding ігнорують `source_ref`, що не належить Onboarding (`onboard.onboarding_case:` / `onboard.exit_case:`) |
+| 8 | Приєднання джерела | Подія знову публікує `hr-events.opened` з `source_ref`, щоб Onboarding поставив `hr_event_id`; Notifications дедуплікує за id події, другого повідомлення немає |
+| 9 | «Наказ оформлено» без категорії звільнення | Справа запам'ятовує подію в новій колонці `exit_case.order_ack_hr_event_id`. Коли кадровик вказує категорію (`PUT …/reason`), позначка ставиться автоматично (історія `order_acked`). До того — вхідна `offboarding.hr-attention` «Вкажіть категорію звільнення» |
+| 10 | Картка справи звільнення: `ExitCaseDto` | DTO називається `ExitCardDto`; поля `hrEvent { id, number, status }` і окреме `orderAckFromHrEventNumber`. Справа адаптації — `CaseCardDto.hrEvent` |
+| 11 | Вхідні «скасуйте наказ у 1С» і «джерело не знайдено» | Види `hr-events.source-cancelled` і `hr-events.source-missing` з ключем `{вид}:{eventId}`: виконавцю події чи кадровикам області без виконавця |
+| 12 | Ретенція — фаза `hr-events-nightly` | Окремий рядок `check_run` з `job = hr-events-retention` (лише коли щось знеособлено, видалено чи збій), під тоглом `hr-events` (а не `hr-events.reconcile`). `retention-days` має межі 30–36500. Рядки обміну видаляються пакетами по 1000 через `RemoveRange` (аудит, без `ExecuteDelete`); `poll` зі статусом `ok` — старші за `min(retention-days, 90)` |
+| 13 | Тестовий хост вмикає всі тогли | Крім `hr-events.onboarding`: з ним кожен запуск `hr-events-sync` у будь-якому тесті відкривав би події для справ інших тестів. Тести PR 4 вмикають його самі й повертають точний стан |
+| 14 | `reopenHrEventStep` для `onec` після «наказ оформлено» в справі | 409 `order_already_propagated`, поки подія має `source_order_ack_seen_at`; для `onec`, закритого з джерела, — 409 `step_closed_by_source` |
+
 ## Зміни API для фронтенду
 
 PR 1 (тег `HrEvents`, усе за тоглом `hr-events`, відповіді `Cache-Control: no-store`):
@@ -973,6 +994,24 @@ PR 3:
 - Вхідні: нові дії `hr-events.adapter-failed` і `hr-events.mismatch` (посилання `/hr-events/{id}`); крок `waiting_adapter` у вхідних не показується.
 - Тогл `hr-events` не вмикається (409 `hr_event_adapter_unavailable`), якщо налаштований адаптер не зареєстровано. Новий тогл `hr-events.reconcile`.
 
+PR 4:
+
+- `GET /api/v1/hr-events/{id}` (`HrEventCardDto`): нові поля `sourceStatus` (`active`/`finished`/`cancelled`/`missing` або `null`),
+  `sourceSyncedAt`, `sourceAttachedAt` (подію приєднано до справи). `event.origin` — також `onboarding` і `offboarding`; для прийому без особи
+  `personName` — ім'я з справи адаптації.
+- `steps[].doneOrigin` — також `source`; кроки до `onec` при закритті з джерела — `skipped` без причини, у `onec` `reference = null`.
+- `actions.canCancel` — також для подій, джерело яких `cancelled` чи `missing`.
+- `reopenHrEventStep` для `onec`: 409 `step_closed_by_source` (закрито з джерела) чи `order_already_propagated` (справа вже має «наказ оформлено» з
+  події).
+- Історія: нові записи `source_attached`, `source_changed`, `source_missing`, `purged`; `cancelled` з `data.reason = "source_cancelled"`.
+- Вхідні: нові дії `hr-events.source-cancelled` («скасуйте наказ у 1С») і `hr-events.source-missing` (посилання `/hr-events/{id}`).
+- `GET /api/v1/offboarding/cases/{id}` (`ExitCardDto`): `hrEvent { id, number, status }` або `null`, `orderAckFromHrEventNumber` (номер події, що
+  поставила «наказ оформлено»). Вхідна `offboarding.hr-attention` має новий текст «Вкажіть категорію звільнення»; «Оформити наказ» і «Дата звільнення
+  в Org розходиться» не показуються, поки справа має подію (тогли `hr-events` і `hr-events.onboarding`).
+- `GET /api/v1/onboarding/cases/{id}` (`CaseCardDto`): `hrEvent { id, number, status }` або `null`. Пункти кроків 4 і 5 закриває подія (системний
+  виконавець, коментар з номером `HE-…`).
+- Новий тогл `hr-events.onboarding`, Settings `hr-events.sync-lookback-days`, `hr-events.retention-days`.
+
 ## Зміни після рев'ю PR 1
 
 Рев'ю коду 2026-12-12, гілка `feat/hrm-hr-processes`.
@@ -1025,3 +1064,20 @@ PR 3:
 | 11 | Ручне закриття кроку, що чекає адаптера | Лише з приміткою (422 `note_required`), і в пакетній позначці. Ризик: система ще може зареєструвати документ — тоді в 1С два накази; примітка фіксує, що кадровик перевірив систему. Опитування після ручного закриття не буде (крок уже `done`) |
 | 12 | Тести залежали від інших подій у БД (результат `RunNightly`) | Перевірки — лише на id подій тесту; `RunNightly()` = 0 перевіряється лише з вимкненим тоглом. Прибирання рядків обміну — і за `event_ids` подій тесту |
 | 13 | Ріст журналу обмінів | Записано в «Ретенція» для PR 4 |
+
+## Зміни після рев'ю PR 4
+
+Рев'ю коду 2026-12-12, гілка `feat/hrm-hr-events-onboarding`. Міграції PR 4 (`HrAdmin.HrEventFeed`, `Onboarding.HrEventLink`) ще не злиті — перегенеровано з новими колонками, окремих міграцій немає. OpenAPI не змінився; для фронтенду змінилось лише те, що `actions.reopenStep` для `onec` події зі справою Onboarding тепер завжди `null`.
+
+| # | Зауваження | Що змінено |
+|---|---|---|
+| 1 | Загублений «наказ оформлено»: приєднання справи до ручної події з уже виконаним `onec`, тогл `hr-events.onboarding` вимкнений під час кроку, те саме для «підписано» | `HrEvent.PropagateToSource` у `HrEventFeedWorker.Apply` (і для живої, і для виконаної події; справа-джерело `active`): `onec` виконано вручну чи адаптером, а `OrderAckAt` справи порожній — ще раз `hr-events.order-registered`; прийом з закритим `docnet`, а в справі є відкриті пункти кроку 5 (нове поле стрічки `HrEventSourceState.SignPending`) — ще раз `hr-events.order-signed`. Кожне — раз на подію: колонки `hr_event.order_propagated_at` і `signed_propagated_at`. Обробники Onboarding ідемпотентні, тож дубль у звичайному потоці (стрічка встигла раніше за outbox) нешкідливий; якщо справа однаково не прийняла (закрита, немає категорії) — це видно в справі, раз на 15 хв сигнал не повторюється. Тести: юніт (приєднання, пропуски, виконана подія прийому) й інтеграційні (`Manual_onec_before_attach_…`, `Order_registered_while_onboarding_toggle_off_…`, `Signed_while_onboarding_toggle_off_…`) |
+| 2 | Гонка повернення `onec`: кадровик повернув крок, поки стрічка ще не побачила позначку справи, поставлену цією ж подією, — стрічка закрила б крок «з джерела» | Обрано відмову, а не `OrderAckHrEventId` у стрічці (простіше: стрічці не треба знати, хто поставив позначку, а справа адаптації такого поля й не має). Повернення `onec` події з посиланням на справу Onboarding — завжди 409 (`step_closed_by_source` для закритого з джерела, інакше `order_already_propagated`), кнопки `reopenStep` немає. Ручна подія без джерела повертається як раніше. Замінює відхилення 14 PR 4. Тести: юніт і `Manual_onec_of_onboarding_event_cannot_be_reopened_before_feed_sees_ack` |
+| 3 | Приглушення вхідних Onboarding трималося й після завершення події | Нова колонка `exit_case.hr_event_done_at`: обробник `hr-events.closed` для `done` її ставить (посилання `hr_event_id` лишається для картки), для `cancelled` — знімає посилання, як і раніше. «Оформити наказ…» і «Дата звільнення в Org розходиться…» приглушуються лише поки `hr_event_id` є, а `hr_event_done_at` порожня. Справа адаптації вхідних не приглушує — для неї `done` нічого не змінює. Тест `Done_event_no_longer_suppresses_exit_inbox` |
+| 4 | `SyncFromSource` стирав посаду й штатну одиницю події, якщо в справі їх немає | Беруться лише непорожні значення джерела. Юніт-тест |
+| 5 | Звірка звільнення віддавала перевагу знімку Onboarding | Відомі трудові відносини — дата з Org наживо; `OrgEndDate` стрічки — лише запасний варіант (відносин немає чи Org їх не знайшов). Замінює відхилення 6 PR 4. Тест `Dismissal_reconcile_prefers_org_over_stale_case_snapshot` |
+| 6 | Ретенція паралельно зі звіркою; рядки обмінів живих подій могли видалитись | Ретенція — під тим самим advisory lock `hradmin.hr-events-reconcile`; `DbUpdateConcurrencyException` при знеособленні — не збій (наступна ретенція повторить). Рядок журналу обмінів, у `event_ids` якого є жива подія, не видаляється за жодним строком. Тест — у `Retention_wipes_notes_and_raises_purged` |
+| 7 | `feed_unavailable` давав рядок `check_run` кожні 15 хвилин; оновлення подій рахувались як `closed` | Плановий запуск без знахідок пише рядок лише при зміні доступності стрічки (попередній рядок `hr-events-sync` мав чи не мав `feed_unavailable`) — і коли стала недоступною, і коли знову працює; ручний запуск — завжди. Оновлення стрічкою — окремий лічильник (`Tally.Updated`), у `check_run` входять лише в `found`; `closed` — закриті адаптерами кроки. Тест `Feed_disabled_when_onboarding_toggles_off_records_check_run_only_on_state_change` |
+| 8 | Вхідні `hr-events.source-cancelled` / `source-missing` при вимкненій стрічці | Лише при ввімкненому `hr-events.onboarding`. Тест `Source_inbox_items_hidden_when_onboarding_toggle_off` |
+| 9 | Обробники Onboarding жорстко залежали від `IHrEventLinks` | `IEnumerable<IHrEventLinks>`: без HR Admin у складі хоста коментар пунктів — без номера події |
+| 10 | Тести | Прибирання `HrEventFeedTests` за часом спирається на послідовну колекцію `hrm` — записано в коментарі. Уточнено коментар `DevelopmentRulesTests` («хоча б одна особа з меншим id») |

@@ -177,6 +177,9 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<IPendingActionSource, OnboardingActionSource>();
         // Порт HR Admin: hr-requests-sync перевіряє, чи стало погоджене звільнення справою (HR Admin про Onboarding не знає).
         services.AddScoped<Hrm.Modules.HrAdmin.Contracts.IDismissalCaseLookup, Hrm.Modules.Onboarding.Application.DismissalCaseLookup>();
+        // Порт HR Admin: стрічка справ прийому й звільнення для кадрових подій (hr-events-sync, фаза feed; TDD «hr-events-orders», PR 4).
+        services.AddScoped<Hrm.Modules.HrAdmin.Contracts.IHrEventSourceFeed, HrEventSourceFeed>();
+        services.AddScoped<HrEventOwnership>();
         services.AddHandlersFrom(typeof(OnboardingModule).Assembly);
     }
 

@@ -401,7 +401,10 @@ internal sealed class SetExitReasonHandler(OnboardingDbContext db, ExitAccess ac
             }
             c.SetReason(command.Category, command.Code, command.LegalBasis, command.Comment);
             // Журнал: лише категорія. Код і коментар — чутливі й до історії не потрапляють.
-            ExitLog.Add(db, c.Id, "reason_set", user.UserId, time.GetUtcNow(), new { category = c.ReasonCategory });
+            var now = time.GetUtcNow();
+            ExitLog.Add(db, c.Id, "reason_set", user.UserId, now, new { category = c.ReasonCategory });
+            // Наказ уже зареєстровано кадровою подією, а категорії не було: «наказ оформлено» ставиться зараз.
+            if (c.ApplyPendingHrEventAck(now)) ExitLog.Add(db, c.Id, "order_acked", null, now, new { hrEventId = c.OrderAckHrEventId });
             await db.SaveChangesAsync(ct);
             return await views.Card(c, ct);
         });

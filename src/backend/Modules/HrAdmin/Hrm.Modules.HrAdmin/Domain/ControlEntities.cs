@@ -506,11 +506,14 @@ public static class CheckJobs
     /// <summary>Кадрові події: прострочені кроки (TDD «hr-events-orders»).</summary>
     public const string HrEventsDaily = "hr-events-daily";
 
-    /// <summary>Кадрові події: синхронізація (фази <c>requests</c> — наздоганяння запитів HR, <c>adapters</c> — адаптери 1С і DocNet; далі PR 4).</summary>
+    /// <summary>Кадрові події: синхронізація (фази <c>requests</c> — наздоганяння запитів HR, <c>adapters</c> — адаптери 1С і DocNet, <c>feed</c> — стрічка Onboarding).</summary>
     public const string HrEventsSync = "hr-events-sync";
 
     /// <summary>Кадрові події: нічна звірка з копією 1С (і та сама звірка після <c>org.imported</c>).</summary>
     public const string HrEventsNightly = "hr-events-nightly";
+
+    /// <summary>Кадрові події: ретенція (фаза <c>retention</c> нічної джоби) — знеособлення закритих подій і чищення журналу обмінів.</summary>
+    public const string HrEventsRetention = "hr-events-retention";
 }
 
 /// <summary>Запуск джоби (шапка «нічна перевірка · дата, час» і моніторинг): кількості й код помилки, без даних.</summary>
