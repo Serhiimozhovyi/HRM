@@ -232,7 +232,7 @@ public class HrRequestReviewTests(HrmFixture fixture) : HrRequestHarness(fixture
         await using var w = await NewWorld();
         var e = await NewEmployee(w);
         var id = IdOf(await Sent(w.Manager, "salary_change", SalaryForm(), e.Employment.Id));
-        var logged = $"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}' and action = 'view'";
+        var logged = $"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}' and action = 'view' and details is distinct from 'salary'";
         var before = await fx.Sql<int>(logged);
 
         (await w.Hr.Post($"{Api}/{id}/claim")).EnsureSuccessStatusCode();

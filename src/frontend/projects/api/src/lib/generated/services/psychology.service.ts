@@ -131,6 +131,8 @@ import { removePsychGroupParticipant } from '../fn/psychology/remove-psych-group
 import { RemovePsychGroupParticipant$Params } from '../fn/psychology/remove-psych-group-participant';
 import { reschedulePsychBooking } from '../fn/psychology/reschedule-psych-booking';
 import { ReschedulePsychBooking$Params } from '../fn/psychology/reschedule-psych-booking';
+import { savePsychGroupAttendance } from '../fn/psychology/save-psych-group-attendance';
+import { SavePsychGroupAttendance$Params } from '../fn/psychology/save-psych-group-attendance';
 import { ScheduleItemDtoList } from '../models/schedule-item-dto-list';
 import { searchPsychOrgEmployees } from '../fn/psychology/search-psych-org-employees';
 import { SearchPsychOrgEmployees$Params } from '../fn/psychology/search-psych-org-employees';
@@ -1843,6 +1845,37 @@ export class PsychologyService extends BaseService {
     const resp = this.removePsychGroupParticipant$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `savePsychGroupAttendance()` */
+  static readonly SavePsychGroupAttendancePath = '/api/v1/psych/groups/{id}/attendance';
+
+  /**
+   * Відвідування й підсумок: ведучий (для зовнішнього — автор) і головний; іншим — 404. Переводить у held. 422 group_not_started (раніше starts_at), validation; 409 group_closed (скасовано), concurrency (застаріла чи відсутня version повторного збереження).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `savePsychGroupAttendance()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  savePsychGroupAttendance$Response(params: SavePsychGroupAttendance$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupEventDto>> {
+    const obs = savePsychGroupAttendance(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Відвідування й підсумок: ведучий (для зовнішнього — автор) і головний; іншим — 404. Переводить у held. 422 group_not_started (раніше starts_at), validation; 409 group_closed (скасовано), concurrency (застаріла чи відсутня version повторного збереження).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `savePsychGroupAttendance$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  savePsychGroupAttendance(params: SavePsychGroupAttendance$Params, context?: HttpContext): Observable<GroupEventDto> {
+    const resp = this.savePsychGroupAttendance$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
     );
   }
 

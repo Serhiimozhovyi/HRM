@@ -5519,6 +5519,48 @@
         }
       }
     },
+    "/api/v1/psych/groups/{id}/attendance": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Відвідування й підсумок: ведучий (для зовнішнього — автор) і головний; іншим — 404. Переводить у held. 422 group_not_started (раніше starts_at), validation; 409 group_closed (скасовано), concurrency (застаріла чи відсутня version повторного збереження).",
+        "operationId": "savePsychGroupAttendance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupAttendanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hr-requests/types": {
       "get": {
         "tags": [
@@ -5685,6 +5727,7 @@
         "tags": [
           "HrRequests"
         ],
+        "description": "Картка запиту. Новий оклад (form.newSalary у переведенні й зміні окладу) отримує ініціатор або користувач з hradmin.hr-event.pay, область якого містить підрозділ запиту; показ не ініціатору пишеться в audit.access_log (details = salary). Іншим поля newSalary у form немає (ключ відсутній). Списки й «Вхідні» окладу не містять (Q-210).",
         "operationId": "getHrRequest",
         "parameters": [
           {
@@ -21341,6 +21384,16 @@
                 "$ref": "#/components/schemas/PsychAssessmentCountsDto"
               }
             ]
+          },
+          "groups": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GroupDashboardDto"
+              }
+            ]
           }
         }
       },
@@ -22658,6 +22711,63 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "EnterpriseGroupStatsDto": {
+        "required": [
+          "enterpriseId",
+          "enterprise",
+          "suppressed",
+          "display",
+          "events",
+          "participants",
+          "byKind"
+        ],
+        "type": "object",
+        "properties": {
+          "enterpriseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterprise": {
+            "type": "string"
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "display": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "events": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "participants": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byKind": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GroupKindStatDto"
+            }
           }
         }
       },
@@ -23991,6 +24101,157 @@
           }
         }
       },
+      "GroupAttendanceItem": {
+        "required": [
+          "participantId",
+          "attended"
+        ],
+        "type": "object",
+        "properties": {
+          "participantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attended": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GroupAttendanceRequest": {
+        "required": [
+          "items",
+          "heldCount",
+          "summary",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/GroupAttendanceItem"
+            }
+          },
+          "heldCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "GroupDashboardDto": {
+        "required": [
+          "upcoming",
+          "withoutSummary",
+          "withoutSummaryCount"
+        ],
+        "type": "object",
+        "properties": {
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupDashboardItemDto"
+            }
+          },
+          "withoutSummary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupDashboardItemDto"
+            }
+          },
+          "withoutSummaryCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "GroupDashboardItemDto": {
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "startsAt",
+          "endsAt",
+          "format",
+          "capacity",
+          "taken",
+          "status",
+          "overdue"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "taken": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
       "GroupEventDto": {
         "required": [
           "id",
@@ -24147,6 +24408,21 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "heldCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -24262,6 +24538,37 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "GroupKindStatDto": {
+        "required": [
+          "events",
+          "participants",
+          "suppressed"
+        ],
+        "type": "object",
+        "properties": {
+          "events": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "participants": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "suppressed": {
+            "type": "boolean"
           }
         }
       },
@@ -38433,6 +38740,15 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EnterpriseStatsDto"
+            }
+          },
+          "groups": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseGroupStatsDto"
             }
           }
         }

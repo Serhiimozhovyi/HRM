@@ -342,5 +342,10 @@ internal static class PsychEndpoints
             })
             .WithName("removePsychGroupParticipant")
             .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/attendance", (Guid id, GroupAttendanceRequest r, GroupService s, CancellationToken ct) => s.Attendance(id, r, ct))
+            .WithName("savePsychGroupAttendance")
+            .WithDescription("Відвідування й підсумок: ведучий (для зовнішнього — автор) і головний; іншим — 404. Переводить у held. " +
+                             "422 group_not_started (раніше starts_at), validation; 409 group_closed (скасовано), concurrency (застаріла чи відсутня version повторного збереження).")
+            .RequirePermission(perm).RequirePsych(feature);
     }
 }

@@ -318,6 +318,16 @@ public sealed class HrmFixture : IAsyncLifetime
         return new TestUser(sub, displayName, email, user.Id);
     }
 
+    /// <summary>Додаткове призначення ролі з власною областю (до першого запиту користувача: кеш тримає права).</summary>
+    public async Task AddRole(TestUser user, string role, ScopeKind scope, Guid? rootDepartmentId)
+    {
+        await using var scope2 = Factory.Services.CreateAsyncScope();
+        var db = scope2.ServiceProvider.GetRequiredService<AccessDbContext>();
+        var roleRow = await db.Roles.AsNoTracking().FirstAsync(r => r.Code == role);
+        db.RoleAssignments.Add(new RoleAssignment(user.Id, roleRow.Id, scope, rootDepartmentId));
+        await db.SaveChangesAsync();
+    }
+
     public ApiClient ClientFor(TestUser user, bool emailVerified = false)
     {
         var http = Factory.CreateClient();

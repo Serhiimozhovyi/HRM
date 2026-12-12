@@ -58,4 +58,19 @@ describe('PsychStats', () => {
     expect(card.textContent).toContain('< 5');
     expect(card.textContent).not.toMatch(/\b0\b/);
   });
+
+  it('розділ заходів: кількість і учасники за видом, мала група — «< 5»', async () => {
+    const groups = [
+      { enterpriseId: 'e1', enterprise: 'Тест-підприємство А', suppressed: false, display: null, events: 2, participants: 9,
+        byKind: { training: { events: 2, participants: 9, suppressed: false }, webinar: { events: null, participants: null, suppressed: true } } },
+      { enterpriseId: 'e2', enterprise: 'Тест-підприємство Б', suppressed: true, display: '< порогу', events: null, participants: null, byKind: null },
+    ];
+    const { el } = await setup(of({ ...stats, groups }));
+    const cards = el.querySelectorAll('[data-test="group-enterprise"]');
+    expect(cards.length).toBe(2);
+    expect(cards[0].querySelector('[data-test="group-participants"]')?.textContent?.trim()).toBe('9');
+    expect(cards[0].textContent).toContain('2 / 9');
+    expect(cards[0].textContent).toContain('< 5');
+    expect(cards[1].querySelector('[data-test="group-suppressed"]')).not.toBeNull();
+  });
 });

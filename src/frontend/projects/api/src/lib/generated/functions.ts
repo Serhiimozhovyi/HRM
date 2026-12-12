@@ -375,6 +375,8 @@ export type { AddPsychGroupParticipant$Params as AddPsychGroupParticipant$Params
 export { addPsychGroupParticipant as addPsychGroupParticipant } from './fn/psychology/add-psych-group-participant';
 export type { RemovePsychGroupParticipant$Params as RemovePsychGroupParticipant$Params } from './fn/psychology/remove-psych-group-participant';
 export { removePsychGroupParticipant as removePsychGroupParticipant } from './fn/psychology/remove-psych-group-participant';
+export type { SavePsychGroupAttendance$Params as SavePsychGroupAttendance$Params } from './fn/psychology/save-psych-group-attendance';
+export { savePsychGroupAttendance as savePsychGroupAttendance } from './fn/psychology/save-psych-group-attendance';
 export type { ListHrRequestTypes$Params as ListHrRequestTypes$Params } from './fn/hr-requests/list-hr-request-types';
 export { listHrRequestTypes as listHrRequestTypes } from './fn/hr-requests/list-hr-request-types';
 export type { ListHrRequestPeople$Params as ListHrRequestPeople$Params } from './fn/hr-requests/list-hr-request-people';
