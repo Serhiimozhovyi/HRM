@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="proto-module" content="hr-requests">
+<title>HRM · Прототип флоу · Запити до HR</title>
+<style>
+:root{
+  --ui-bg:#ffffff; --ui-bg-2:#fafafa; --ui-bg-3:#f4f4f5; --ui-bg-hover:#f4f4f5; --ui-bg-selected:#eef2ff;
+  --ui-line:#e4e4e7; --ui-line-2:#d4d4d8; --ui-line-control:#777782;
+  --ui-ink:#18181b; --ui-ink-2:#3f3f46; --ui-mute:#60606b; --ui-mute-2:#a1a1aa;
+  --ui-acc:#4f46e5; --ui-acc-hover:#4338ca; --ui-acc-2:#eef2ff; --ui-acc-3:#c7d2fe; --ui-acc-ink:#4338ca;
+  --ui-ai:#6d28d9; --ui-ai-2:#f5f3ff; --ui-ai-3:#ddd6fe;
+  --ui-ok:#059669; --ui-ok-2:#ecfdf5; --ui-ok-ink:#047857;
+  --ui-warn:#d97706; --ui-warn-2:#fffbeb; --ui-warn-ink:#b45309;
+  --ui-bad:#dc2626; --ui-bad-2:#fef2f2; --ui-bad-ink:#b91c1c;
+  --ui-info:#0284c7; --ui-info-2:#f0f9ff; --ui-info-ink:#0369a1;
+  --ui-sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --ui-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --ui-fs-xs:12px; --ui-lh-xs:16px; --ui-fs-sm:13px; --ui-lh-sm:20px; --ui-fs-md:14px; --ui-lh-md:20px;
+  --ui-fs-lg:16px; --ui-lh-lg:24px; --ui-fs-xl:20px; --ui-lh-xl:28px; --ui-fs-2xl:24px; --ui-lh-2xl:32px;
+  --ui-s-1:4px; --ui-s-2:8px; --ui-s-3:12px; --ui-s-4:16px; --ui-s-5:20px; --ui-s-6:24px; --ui-s-8:32px; --ui-s-10:40px; --ui-s-12:48px;
+  --ui-h-sm:28px; --ui-h-md:32px; --ui-h-lg:36px; --ui-row-compact:36px; --ui-row:48px;
+  --ui-r-xs:4px; --ui-r-sm:6px; --ui-r:8px; --ui-r-lg:12px; --ui-r-full:999px;
+  --ui-shadow-1:0 1px 2px rgba(16,24,40,.06);
+  --ui-shadow-2:0 4px 12px rgba(16,24,40,.10), 0 1px 2px rgba(16,24,40,.06);
+  --ui-shadow-3:0 16px 40px rgba(16,24,40,.18), 0 2px 6px rgba(16,24,40,.08);
+  --ui-scrim:rgba(24,24,27,.32);
+  --ui-focus:0 0 0 2px var(--ui-bg), 0 0 0 4px var(--ui-acc);
+  --ui-dur-2:180ms; --ui-ease:cubic-bezier(.2,0,0,1);
+  --ui-z-sticky:100; --ui-z-drawer:1100; --ui-z-modal:1200; --ui-z-toast:1300;
+  --ui-nav-w:240px; --ui-top-h:52px; --ui-page-px:24px; --ui-form-max:880px; --ui-drawer-md:640px; --ui-modal-sm:400px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:var(--ui-fs-md)/var(--ui-lh-md) var(--ui-sans);color:var(--ui-ink);background:var(--ui-bg)}
+button,select,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:none;box-shadow:var(--ui-focus)}
+h1{font-size:var(--ui-fs-xl);line-height:var(--ui-lh-xl);margin:0 0 4px}
+h2{font-size:var(--ui-fs-lg);line-height:var(--ui-lh-lg);margin:0 0 8px}
+.mute{color:var(--ui-mute)} .mono{font-family:var(--ui-mono)}
+/* верхня смуга */
+.top{position:fixed;inset:0 0 auto 0;height:var(--ui-top-h);display:flex;align-items:center;gap:12px;padding:0 var(--ui-page-px);background:var(--ui-bg);border-bottom:1px solid var(--ui-line);z-index:var(--ui-z-sticky)}
+.top b{font-size:var(--ui-fs-lg)} .top .mod{color:var(--ui-ink-2)}
+.badge{font-size:var(--ui-fs-xs);padding:2px 8px;border-radius:var(--ui-r-full);background:var(--ui-ai-2);color:var(--ui-ai);border:1px solid var(--ui-ai-3)}
+.top .sp{flex:1}
+.top label,.actions label{display:flex;align-items:center;gap:6px;font-size:var(--ui-fs-sm);color:var(--ui-mute)}
+select,input[type=text],input[type=number],input[type=date],textarea{height:var(--ui-h-md);border:1px solid var(--ui-line-control);border-radius:var(--ui-r);background:var(--ui-bg);padding:0 10px}
+textarea{height:auto;min-height:72px;padding:8px 10px;width:100%;resize:vertical}
+[aria-invalid=true]{border-color:var(--ui-bad)}
+/* смуга флоу */
+.flow{position:fixed;top:var(--ui-top-h);left:0;right:0;height:44px;display:flex;align-items:center;gap:8px;padding:0 var(--ui-page-px);background:var(--ui-bg-2);border-bottom:1px solid var(--ui-line);z-index:var(--ui-z-sticky);overflow-x:auto;white-space:nowrap}
+.flow .lbl{font-size:var(--ui-fs-xs);color:var(--ui-mute);margin-right:4px}
+.flow button{height:var(--ui-h-md);display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-full);background:var(--ui-bg);cursor:pointer;font-size:var(--ui-fs-sm)}
+.flow button .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ui-bg-3);font-size:var(--ui-fs-xs);font-weight:600}
+.flow button .kp{color:var(--ui-mute);font-size:var(--ui-fs-xs);font-family:var(--ui-mono)}
+.flow button[aria-current=step]{background:var(--ui-acc-2);border-color:var(--ui-acc);color:var(--ui-acc-ink)}
+.flow button[aria-current=step] .n{background:var(--ui-acc);color:#fff}
+/* меню і сторінка */
+.menu{position:fixed;top:calc(var(--ui-top-h) + 44px);bottom:0;left:0;width:var(--ui-nav-w);padding:12px;border-right:1px solid var(--ui-line);background:var(--ui-bg);overflow:auto}
+.menu h3{margin:16px 8px 4px;font-size:var(--ui-fs-xs);font-weight:600;color:var(--ui-mute);text-transform:uppercase;letter-spacing:.04em}
+.menu a{display:flex;align-items:center;gap:8px;height:var(--ui-h-lg);padding:0 8px;border-radius:var(--ui-r);color:var(--ui-ink-2);text-decoration:none}
+.menu a:hover{background:var(--ui-bg-hover)}
+.menu a[aria-current=page]{background:var(--ui-bg-selected);color:var(--ui-acc-ink);font-weight:600}
+.menu a .c{margin-left:auto;font-size:var(--ui-fs-xs);background:var(--ui-acc);color:#fff;border-radius:var(--ui-r-full);padding:0 6px;min-width:20px;text-align:center}
+main{margin:calc(var(--ui-top-h) + 44px) 0 0 var(--ui-nav-w);padding:var(--ui-s-6) var(--ui-page-px) 64px;max-width:1280px}
+.screen{display:none} .screen.on{display:block}
+.card{border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);background:var(--ui-bg);padding:var(--ui-s-4);margin-bottom:var(--ui-s-4)}
+.about{margin-top:32px;padding:10px 12px;border:1px dashed var(--ui-line-2);border-radius:var(--ui-r);background:var(--ui-bg-2);font-size:var(--ui-fs-xs);line-height:var(--ui-lh-xs);color:var(--ui-mute)}
+.about b{color:var(--ui-ink-2)}
+/* кнопки, пілюлі */
+.btn{height:var(--ui-h-md);display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;border-radius:var(--ui-r);border:1px solid var(--ui-line-control);background:var(--ui-bg);cursor:pointer;text-decoration:none;color:var(--ui-ink);white-space:nowrap}
+.btn:hover{background:var(--ui-bg-hover)}
+.btn.pri{background:var(--ui-acc);border-color:var(--ui-acc);color:#fff} .btn.pri:hover{background:var(--ui-acc-hover)}
+.btn.bad{background:var(--ui-bad);border-color:var(--ui-bad);color:#fff}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.link{border-color:transparent;background:none;color:var(--ui-acc-ink);padding:0 6px;text-decoration:underline}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:var(--ui-r-full);font-size:var(--ui-fs-xs);font-weight:500;white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ui-ok-2);color:var(--ui-ok-ink)} .pill.warn{background:var(--ui-warn-2);color:var(--ui-warn-ink)}
+.pill.bad{background:var(--ui-bad-2);color:var(--ui-bad-ink)} .pill.info{background:var(--ui-info-2);color:var(--ui-info-ink)}
+.pill.acc{background:var(--ui-acc-2);color:var(--ui-acc-ink)} .pill.neu{background:var(--ui-bg-3);color:var(--ui-ink-2)}
+/* плитки-фільтри */
+.tiles{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.tile{min-width:170px;text-align:left;border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);background:var(--ui-bg);padding:12px 14px;cursor:pointer}
+.tile:hover{background:var(--ui-bg-hover)}
+.tile[aria-pressed=true]{border-color:var(--ui-acc);background:var(--ui-acc-2)}
+.tile .v{display:block;font-size:var(--ui-fs-2xl);line-height:var(--ui-lh-2xl);font-weight:600}
+.tile .t{font-size:var(--ui-fs-sm);color:var(--ui-ink-2)}
+/* таблиці */
+table{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);overflow:hidden}
+th{height:36px;text-align:left;font-size:var(--ui-fs-xs);font-weight:600;color:var(--ui-mute);background:var(--ui-bg-2);padding:0 12px;border-bottom:1px solid var(--ui-line)}
+td{height:var(--ui-row);padding:0 12px;border-bottom:1px solid var(--ui-line)}
+tbody tr:last-child td{border-bottom:0}
+tr[data-open]{cursor:pointer} tr[data-open]:hover{background:var(--ui-bg-hover)}
+tr[data-open]:focus-visible{box-shadow:inset 0 0 0 2px var(--ui-acc)}
+/* стани */
+.stateblk{border:1px dashed var(--ui-line-2);border-radius:var(--ui-r-lg);padding:40px 16px;text-align:center;background:var(--ui-bg-2)}
+.stateblk .ic{font-size:28px} .stateblk b{display:block;font-size:var(--ui-fs-lg);margin:6px 0 2px}
+.skel{height:48px;border-radius:var(--ui-r);margin:8px 0;background:linear-gradient(90deg,var(--ui-bg-3),var(--ui-bg-2),var(--ui-bg-3));background-size:200% 100%;animation:sk 1.2s linear infinite}
+@keyframes sk{to{background-position:-200% 0}}
+/* форма */
+.form{max-width:var(--ui-form-max)} .fld{margin:0 0 14px;display:flex;flex-direction:column;gap:4px}
+.fld label{font-size:var(--ui-fs-sm);font-weight:500} .fld select,.fld input{width:100%;max-width:420px}
+.err{color:var(--ui-bad-ink);font-size:var(--ui-fs-xs)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.banner{border:1px solid;border-radius:var(--ui-r);padding:10px 12px;margin:12px 0;font-size:var(--ui-fs-sm)}
+.banner.warn{background:var(--ui-warn-2);border-color:var(--ui-warn);color:var(--ui-warn-ink)}
+.banner.info{background:var(--ui-info-2);border-color:var(--ui-info);color:var(--ui-info-ink)}
+.banner.bad{background:var(--ui-bad-2);border-color:var(--ui-bad);color:var(--ui-bad-ink)}
+.banner.ok{background:var(--ui-ok-2);border-color:var(--ui-ok);color:var(--ui-ok-ink)}
+/* панель */
+.scrim{display:none;position:fixed;inset:0;background:var(--ui-scrim);z-index:calc(var(--ui-z-drawer) - 1)}
+.drawer{display:none;position:fixed;top:0;right:0;bottom:0;width:min(var(--ui-drawer-md),100vw);background:var(--ui-bg);box-shadow:var(--ui-shadow-3);z-index:var(--ui-z-drawer);flex-direction:column}
+.screen.on .scrim{display:block} .screen.on .drawer{display:flex}
+.drawer header{display:flex;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--ui-line)}
+.drawer header h2{margin:0;flex:1} .drawer .body{padding:16px 20px;overflow:auto;flex:1}
+.x{width:var(--ui-h-md);height:var(--ui-h-md);border:1px solid transparent;border-radius:var(--ui-r);background:none;cursor:pointer;font-size:18px}
+.x:hover{background:var(--ui-bg-hover)}
+dl.kv{display:grid;grid-template-columns:180px 1fr;gap:8px 12px;margin:0 0 16px}
+dl.kv dt{color:var(--ui-mute);font-size:var(--ui-fs-sm)} dl.kv dd{margin:0}
+.thread{display:flex;flex-direction:column;gap:8px;margin:8px 0 16px}
+.msg{border:1px solid var(--ui-line);border-radius:var(--ui-r);padding:8px 12px;background:var(--ui-bg-2)}
+.msg small{display:block;color:var(--ui-mute)}
+.confirm{border:1px solid var(--ui-acc-3);background:var(--ui-acc-2);border-radius:var(--ui-r-lg);padding:12px;margin-top:12px}
+.sim{margin-top:20px;font-size:var(--ui-fs-xs);color:var(--ui-mute)}
+.proto-note{font-size:var(--ui-fs-xs);color:var(--ui-warn-ink);background:var(--ui-warn-2);border-radius:var(--ui-r-xs);padding:1px 6px;margin-left:6px}
+/* модалка і тост */
+.mwrap{display:none;position:fixed;inset:0;background:var(--ui-scrim);z-index:var(--ui-z-modal);align-items:center;justify-content:center}
+.mwrap.on{display:flex}
+.modal{width:min(var(--ui-modal-sm),92vw);background:var(--ui-bg);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-3);padding:20px}
+.modal p{margin:0 0 16px;color:var(--ui-ink-2)} .modal .actions{justify-content:flex-end;margin:0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:var(--ui-z-toast);background:var(--ui-ink);color:#fff;padding:10px 16px;border-radius:var(--ui-r);box-shadow:var(--ui-shadow-2);display:none}
+#toast.on{display:block}
+@media (max-width:1199px){.lo{display:none}}
+@media (max-width:959px){.menu{width:56px}.menu span.t{display:none}main{margin-left:56px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <b>AgriChain HRM</b><span class="mod">Запити до HR і процеси погодження</span>
+  <span class="badge">Прототип · вигадані дані</span><span class="sp"></span>
+  <label>Роль <select id="role" aria-label="Роль">
+    <option value="mgr">Керівник (ініціатор)</option><option value="hrbp">HRBP (ініціатор, погоджує розвиток)</option>
+    <option value="cnb">C&amp;B (погоджувач оплати)</option><option value="hr">Кадровик (погоджувач/виконавець)</option></select></label>
+  <label>Стан <select id="state" aria-label="Стан екрана">
+    <option value="normal">Звичайний</option><option value="loading">Завантаження</option><option value="empty">Порожньо</option>
+    <option value="error">Збій</option><option value="forbidden">Немає прав</option><option value="disabled">Вимкнено</option></select></label>
+</header>
+<nav class="flow" id="flow" aria-label="Флоу ролі"></nav>
+<aside class="menu" id="menu" aria-label="Меню"></aside>
+<main id="main">
+  <section class="screen" data-screen="home" data-title="Головна"><div class="c"></div>
+    <div class="about"><b>Що показує цей екран.</b> Чергу рішень і «Мої запити» зі статусом і полем <code>awaiting</code> з відповіді запитів; пункти черги — з <code>processes.approval</code>. Суми окладу в списках не показуємо.</div></section>
+  <section class="screen" data-screen="form" data-title="Новий запит до HR"><div class="c"></div>
+    <div class="about"><b>Що показує цей екран.</b> Форму виду запиту: поля залежать від виду, подання і чернетка — окремі дії (дозволи — <code>actions.canSubmit</code>). Суму окладу вводить лише ініціатор.</div></section>
+  <section class="screen" data-screen="init-panel" data-title="Панель ініціатора"><div class="bg"></div><div class="scrim" data-act="close"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Запит"></aside>
+    <div class="about"><b>Що показує цей екран.</b> Картку власного запиту (<code>getHrRequest</code>): статус, питання HR з <code>hr-requests.clarification</code>, передачу в кадрову подію.</div></section>
+  <section class="screen" data-screen="decide-panel" data-title="Панель рішення"><div class="bg"></div><div class="scrim" data-act="close"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Рішення щодо запиту"></aside>
+    <div class="about"><b>Що показує цей екран.</b> Запит для погодження з черги <code>processes.approval</code>; кнопки визначає сервер (<code>actions.canClaim</code>, <code>canDecide</code>). Сума — лише для C&amp;B.</div></section>
+  <section class="screen" data-screen="exec-panel" data-title="Панель виконання"><div class="bg"></div><div class="scrim" data-act="close"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Виконання запиту"></aside>
+    <div class="about"><b>Що показує цей екран.</b> Опрацювання запиту кадровиком: <code>hr-requests.unrouted</code>, <code>hr-requests.reply</code>, <code>hr-requests.fulfil</code>; «Виконано» — за <code>actions.canDone</code>, для кадрової події — 409 <code>use_hr_event</code>.</div></section>
+  <section class="screen" data-screen="inbox" data-title="Вхідні"><div class="c"></div>
+    <div class="about"><b>Що показує цей екран.</b> Єдиний список дій ролі з «Вхідних»: <code>processes.approval</code>, <code>hr-requests.clarification</code>, <code>.reply</code>, <code>.fulfil</code>, <code>.unrouted</code>. Без сум.</div></section>
+  <section class="screen" data-screen="admin" data-title="Адмінка процесів"><div class="c"></div>
+    <div class="about"><b>Що показує цей екран.</b> Запуски погодження на <code>/admin/processes</code> (право <code>processes.run.manage</code>); збої — з <code>processes.attention</code>. Перевід на ручне — лише за <code>processes.bpms</code>.</div></section>
+</main>
+<div class="mwrap" id="mwrap"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><div class="actions"><button class="btn" id="mno">Скасувати</button><button class="btn pri" id="myes"></button></div></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const TODAY='2026-12-12';
+const addDays=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+const K={transfer:{n:'Переведення',pay:1,sal:1,sla:5},salary:{n:'Зміна окладу',pay:1,sal:1,sla:5},bonus:{n:'Доплата чи премія',pay:1,sla:5},
+  training:{n:'Навчання',dev:1,sla:5},mentor:{n:'Наставник',dev:1,sla:5},reserve:{n:'Резерв',dev:1,sla:10},dismissal:{n:'Звільнення',sla:2},question:{n:'Питання до HR',sla:3}};
+const WHO={cnb:'C&B',hrbp:'HRBP',hr:'Кадровик',mgr:'Керівник',init:'Ініціатор'};
+const EMP=[['Працівник Коваль О.','Відділ А'],['Працівник Шевчук І.','Склад 2'],['Працівник Мельник Д.','Відділ А'],['Працівник Бондар С.','Склад 2'],['Працівник Ткач Н.','Відділ А']];
+const mk=(id,kind,emp,unit,init,o)=>Object.assign({id,kind,emp,unit,init,status:'in_approval',awaiting:'approver',approver:null,claimedBy:null,due:addDays(TODAY,K[kind].sla),salary:null,event:null,step:null,unrouted:false,bpmsFail:false,reason:'',comments:[]},o||{});
+const R=[
+ mk('HR-00041','transfer','Працівник Коваль О.','Відділ А','mgr',{approver:'cnb',salary:52000,due:'2026-12-17'}),
+ mk('HR-00042','salary','Працівник Шевчук І.','Склад 2','mgr',{approver:'cnb',salary:47500,due:'2026-12-17'}),
+ mk('HR-00043','bonus','Працівник Мельник Д.','Відділ А','mgr',{approver:'cnb',due:'2026-12-16'}),
+ mk('HR-00044','training','Працівник Бондар С.','Склад 2','mgr',{approver:'hrbp',due:'2026-12-19'}),
+ mk('HR-00045','mentor','Працівник Гончар В.','Відділ А','mgr',{approver:'hrbp',due:'2026-12-18'}),
+ mk('HR-00046','dismissal','Працівник Лисенко Р.','Склад 2','mgr',{approver:'hr',due:'2026-12-14'}),
+ mk('HR-00047','training','Працівник Ткач Н.','Відділ А','mgr',{status:'approved',awaiting:'initiator',approver:'hrbp',due:'2026-12-20',comments:[{by:'hr',t:'Уточніть, будь ласка, дату початку навчання.',d:'2026-12-11'}]}),
+ mk('HR-00048','transfer','Працівник Савчук М.','Склад 2','mgr',{status:'approved',awaiting:'hr',approver:'cnb',salary:55000,event:'HE-000123',step:'Наказ у 1С'}),
+ mk('HR-00049','reserve','Працівник Романюк Т.','Відділ А','hrbp',{approver:'hr',due:'2026-12-22'}),
+ mk('HR-00050','salary','Працівник Петренко Л.','Склад 2','mgr',{status:'submitted',awaiting:'hr',unrouted:true,salary:44000,reason:'Для підрозділу «Склад 2» не призначено погоджувача оплати.'}),
+ mk('HR-00051','training','Працівник Кравець Є.','Відділ А','mgr',{status:'approved',awaiting:'hr',approver:'hrbp',due:'2026-12-20'}),
+ mk('HR-00052','bonus','Працівник Мороз А.','Відділ А','mgr',{approver:'cnb',bpmsFail:true,due:'2026-12-15'}),
+ mk('HR-00053','dismissal','Працівник Гринюк А.','Склад 2','mgr',{status:'done',awaiting:null,approver:'hr',due:'2026-12-08'}),
+ mk('HR-00054','mentor','Працівник Іваненко П.','Склад 2','mgr',{status:'rejected',awaiting:null,approver:'hrbp',due:'2026-12-09',comments:[{by:'hrbp',t:'Причина відхилення: наставник уже веде двох працівників.',d:'2026-12-09'}]}),
+ mk('HR-00055','transfer','Працівник Дяченко К.','Склад 2','hrbp',{approver:'cnb',salary:50500,due:'2026-12-18'}),
+ mk('HR-00056','training','Працівник Руденко В.','Відділ А','mgr',{status:'draft',awaiting:'initiator',approver:'hrbp'}),
+ mk('HR-00057','training','Працівник Захарчук Ю.','Склад 2','mgr',{status:'approved',awaiting:'hr',approver:'hrbp',due:'2026-12-21',comments:[{by:'hr',t:'Підтвердіть, будь ласка, кількість днів навчання.',d:'2026-12-10'},{by:'init',t:'Три дні, з 2027-01-12.',d:'2026-12-11'}]}),
+ mk('HR-00058','reserve','Працівник Сидоренко Б.','Склад 2','mgr',{approver:'hrbp',bpmsFail:true,due:'2026-12-22'})];
+const RUNS=[
+ {id:'PR-0201',req:'HR-00052',engine:'BPMS',st:'fail',why:'Тайм-аут відповіді BPMS'},
+ {id:'PR-0202',req:'HR-00058',engine:'BPMS',st:'fail',why:'Помилка передачі кроку погодження'},
+ {id:'PR-0203',req:'HR-00041',engine:'Ручний',st:'run',why:''},
+ {id:'PR-0204',req:'HR-00046',engine:'Ручний',st:'run',why:''},
+ {id:'PR-0205',req:'HR-00053',engine:'Ручний',st:'done',why:''}];
+let nextId=59, nextEvent=124;
+const S={role:'mgr',sel:null,from:'home',cur:null,filter:{},mode:null,txt:{reply:'',ask:'',reject:''},form:{kind:'transfer',emp:'',reason:'',sal:'',date:''},formErr:{},result:null,
+  adminFilter:'attn',stale:false,refocus:null,asking:false};
+const ACCESS={mgr:['home','inbox','form','init-panel'],hrbp:['home','inbox','form','init-panel','decide-panel'],cnb:['home','inbox','decide-panel'],hr:['home','inbox','decide-panel','exec-panel','admin']};
+const PANELS=['init-panel','decide-panel','exec-panel'];
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const byId=id=>R.find(r=>r.id===id);
+const isOpen=r=>['submitted','in_approval','approved'].includes(r.status);
+const pill=(c,t)=>`<span class="pill ${c}"><i></i>${esc(t)}</span>`;
+const fmtSum=n=>n.toLocaleString('uk-UA').replace(/ /g,' ')+' грн';
+
+/* ---------- вибірки ---------- */
+const queue=role=>R.filter(r=>r.status==='in_approval'&&!r.unrouted&&!r.bpmsFail&&r.awaiting==='approver'&&r.approver===role&&r.init!==role&&(!r.claimedBy||r.claimedBy===role));
+const isExec=r=>(r.status==='approved'&&r.awaiting==='hr')||r.unrouted;
+const execType=r=>r.unrouted?'unrouted':r.event?'event':(r.comments.length&&r.comments[r.comments.length-1].by==='init')?'reply':'fulfil';
+const TYPE={decide:'Погодити запит',clarification:'Відповісти HR',unrouted:'Нерозподілений запит',event:'Крок кадрової події',reply:'Відповідь ініціатора',fulfil:'До виконання'};
+function inboxItems(role){
+  const a=[];
+  if(role==='mgr'||role==='hrbp') R.filter(r=>r.init===role&&r.awaiting==='initiator'&&isOpen(r)).forEach(r=>a.push({r,type:'clarification',panel:'init-panel'}));
+  queue(role).forEach(r=>a.push({r,type:'decide',panel:'decide-panel'}));
+  if(role==='hr') R.filter(isExec).forEach(r=>a.push({r,type:execType(r),panel:'exec-panel'}));
+  return a;
+}
+const mineTiles=[['my_all','Усі мої запити',r=>true],['my_wait','Чекає на вашу відповідь',r=>isOpen(r)&&r.awaiting==='initiator'],
+  ['my_appr','На погодженні',r=>isOpen(r)&&r.awaiting==='approver'],['my_hr','У роботі HR',r=>isOpen(r)&&r.awaiting==='hr'],['my_closed','Закриті',r=>['done','rejected','cancelled'].includes(r.status)]];
+function tilesFor(role){
+  const t=[];
+  if(role!=='mgr') t.push({id:'q_decide',label:'Чекає мого рішення',kind:'queue',rows:()=>queue(role)});
+  if(role==='hr'){t.push({id:'q_unrouted',label:'Нерозподілені',kind:'exec',rows:()=>R.filter(r=>r.unrouted)});
+    t.push({id:'q_fulfil',label:'До виконання',kind:'exec',rows:()=>R.filter(r=>isExec(r)&&!r.unrouted)});}
+  if(role==='mgr'||role==='hrbp') mineTiles.forEach(([id,label,f])=>t.push({id,label,kind:'mine',rows:()=>R.filter(r=>r.init===role&&f(r))}));
+  return t;
+}
+function statusInfo(r,ctx){
+  if(r.status==='draft') return ['neu','Чернетка'];
+  if(r.status==='rejected') return ['bad','Відхилено'];
+  if(r.status==='done') return ['ok','Виконано'];
+  if(r.status==='cancelled') return ['neu','Скасовано'];
+  if(r.unrouted&&ctx==='exec') return ['bad','Нерозподілений'];
+  if(r.event) return ['acc','Передано в кадрову подію'];
+  if(r.awaiting==='initiator') return ['warn','Чекає на вашу відповідь'];
+  if(ctx==='queue'&&r.awaiting==='approver') return ['warn','Чекає мого рішення'];
+  if(ctx==='exec'&&r.status==='approved') return ['ok','Погоджено · до виконання'];
+  if(r.awaiting==='approver') return ['info','На погодженні'];
+  return ['acc','У роботі HR'];
+}
+const stPill=(r,ctx)=>pill(...statusInfo(r,ctx));
+
+/* ---------- блоки станів ---------- */
+function stateBlock(st,sub){
+  if(st==='loading') return '<div aria-busy="true"><div class="mute">Завантаження…</div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
+  const m={empty:['▢','Запитів до розгляду немає','За цим фільтром запитів немає.'],
+    error:['!','Не вдалося завантажити запити',''],forbidden:['⛔','Деталі запиту недоступні','У вашої ролі немає права на перегляд цих даних.'],
+    disabled:['⏻','Запити цього виду вимкнено','Вид вимкнено перемикачем розділу.']}[st];
+  return `<div class="stateblk"><div class="ic">${m[0]}</div><b>${m[1]}</b><div class="mute">${esc(sub||m[2])}</div>${st==='error'?'<p><button class="btn" data-act="retry">Повторити</button></p>':''}</div>`;
+}
+const curState=()=>$('#state').value;
+
+/* ---------- таблиці ---------- */
+function rowsTable(rows,kind,panel){
+  if(!rows.length) return stateBlock('empty');
+  const head=kind==='mine'?['Номер','Вид','Працівник','Статус','Строк запиту']:['Номер','Вид','Працівник','<span class="lo">Підрозділ</span>','Строк запиту','Статус'];
+  const body=rows.map(r=>{
+    const c=kind==='mine'?`<td>${esc(r.emp)}</td><td>${stPill(r,'mine')}</td><td>${r.due}</td>`:`<td>${esc(r.emp)}</td><td class="lo">${esc(r.unit)}</td><td>${r.event?'—':r.due}</td><td>${stPill(r,kind)}</td>`;
+    return `<tr tabindex="0" data-open="${panel}" data-id="${r.id}"><td class="mono">${r.id}</td><td>${K[r.kind].n}</td>${c}</tr>`;
+  }).join('');
+  return `<table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function homeHtml(){
+  const role=S.role,tl=tilesFor(role);
+  if(!tl.find(t=>t.id===S.filter[role])) S.filter[role]=tl[0].id;
+  const cur=tl.find(t=>t.id===S.filter[role]);
+  const tiles=tl.map(t=>`<button class="tile" data-act="tile" data-id="${t.id}" aria-pressed="${t.id===cur.id}"><span class="v">${t.rows().length}</span><span class="t">${t.label}</span></button>`).join('');
+  const panel=cur.kind==='mine'?'init-panel':cur.kind==='queue'?'decide-panel':'exec-panel';
+  return `<h1>Головна</h1><div class="mute">${role==='mgr'?'Мої запити до HR':'Запити до розгляду'}</div>
+   <div class="tiles" role="group" aria-label="Фільтр">${tiles}</div><h2>${cur.label}</h2>${rowsTable(cur.rows(),cur.kind,panel)}`;
+}
+function inboxHtml(){
+  const it=inboxItems(S.role);
+  if(!it.length) return '<h1>Вхідні</h1>'+stateBlock('empty');
+  const body=it.map(x=>`<tr tabindex="0" data-open="${x.panel}" data-id="${x.r.id}"><td>${pill(x.type==='decide'?'info':x.type==='unrouted'?'bad':x.type==='clarification'?'warn':'acc',x.type==='decide'?TYPE.decide+': '+K[x.r.kind].n:TYPE[x.type])}</td><td class="mono">${x.r.id}</td><td>${K[x.r.kind].n}</td><td class="lo">${esc(x.r.unit)}</td><td>${x.type==='event'?'—':x.r.due}</td></tr>`).join('');
+  return `<h1>Вхідні</h1><div class="mute">Дії, що чекають вас · ${it.length}</div><p></p><table><thead><tr><th>Дія</th><th>Номер</th><th>Вид</th><th class="lo">Підрозділ</th><th>Строк запиту</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+function listBody(id){ // тіло списку з урахуванням стану
+  const st=curState();
+  if(st==='normal') return id==='inbox'?inboxHtml():homeHtml();
+  return `<h1>${id==='inbox'?'Вхідні':'Головна'}</h1>`+stateBlock(st);
+}
+
+/* ---------- форма ---------- */
+function formHtml(){
+  const st=curState(), f=S.form, k=K[f.kind], e=S.formErr;
+  if(S.result){const r=S.result;return `<h1>Новий запит до HR</h1><div class="card form"><div class="banner ok" role="status"><b>${r.draft?'Чернетку збережено':'Запит подано'}: <span class="mono">${r.id}</span></b><br>Статус: ${stPill(byId(r.id),'mine')}</div>
+    <div class="actions"><button class="btn pri" data-act="openres">Відкрити запит</button><button class="btn" data-act="newreq">Створити ще один</button></div></div>`}
+  if(st==='loading'||st==='error'||st==='forbidden'||st==='disabled') return '<h1>Новий запит до HR</h1>'+stateBlock(st);
+  const fe=n=>e[n]?`<span class="err" role="alert">${e[n]}</span>`:'';
+  const opts=Object.entries(K).map(([id,v])=>`<option value="${id}"${id===f.kind?' selected':''}>${v.n}</option>`).join('');
+  const emps=EMP.map(([n,u])=>`<option value="${esc(n)}"${n===f.emp?' selected':''}>${esc(n)} · ${u}</option>`).join('');
+  return `<h1>Новий запит до HR</h1><div class="mute">Подання — прямо з форми; чернетка зберігається лише кнопкою.</div><div class="card form" style="margin-top:12px">
+  <div class="fld"><label for="f-kind">Вид запиту</label><select id="f-kind" data-f="kind">${opts}</select></div>
+  <div class="fld"><label for="f-emp">Працівник</label><select id="f-emp" data-f="emp" ${e.emp?'aria-invalid="true"':''}><option value="">Оберіть працівника</option>${emps}</select>${fe('emp')}</div>
+  ${k.sal?`<div class="fld"><label for="f-sal">Новий оклад, грн</label><input id="f-sal" type="number" min="0" data-f="sal" value="${esc(f.sal)}" ${e.sal?'aria-invalid="true"':''}>${fe('sal')}<span class="mute" style="font-size:12px">Суму бачите лише ви у формі. У списках і сповіщеннях її немає.</span></div>`:''}
+  ${f.kind==='dismissal'?`<div class="fld"><label for="f-date">Бажана дата звільнення</label><input id="f-date" type="date" data-f="date" value="${esc(f.date)}" ${e.date?'aria-invalid="true"':''}>${fe('date')}</div>`:''}
+  <div class="fld"><label for="f-reason">Обґрунтування</label><textarea id="f-reason" data-f="reason" ${e.reason?'aria-invalid="true"':''}>${esc(f.reason)}</textarea>${fe('reason')}</div>
+  <div class="mute" style="font-size:12px">Строк розгляду виду: ${k.sla} дн.</div>
+  <div class="actions"><button class="btn pri" data-act="submit">Подати запит</button><button class="btn" data-act="draft">Зберегти чернетку</button></div></div>`;
+}
+function validate(draft){
+  const f=S.form,k=K[f.kind],e={};
+  if(!f.emp) e.emp='Оберіть працівника';
+  if(!draft){ if(!f.reason.trim()) e.reason='Заповніть обґрунтування';
+    if(k.sal&&!(+f.sal>0)) e.sal='Вкажіть суму більше нуля';
+    if(f.kind==='dismissal'&&!f.date) e.date='Вкажіть дату'; }
+  S.formErr=e; return !Object.keys(e).length;
+}
+function createReq(draft){
+  const f=S.form,k=K[f.kind],unit=(EMP.find(x=>x[0]===f.emp)||['',''])[1];
+  const approver=k.pay?'cnb':k.dev?(S.role==='hrbp'?'hr':'hrbp'):'hr';
+  const id='HR-'+String(nextId++).padStart(5,'0');
+  R.push(mk(id,f.kind,f.emp,unit,S.role,{status:draft?'draft':'in_approval',awaiting:draft?'initiator':'approver',approver,salary:k.sal&&f.sal?+f.sal:null,
+    comments:f.reason.trim()?[{by:'init',t:f.reason.trim(),d:TODAY}]:[]}));
+  S.result={id,draft}; S.form={kind:f.kind,emp:'',reason:'',sal:'',date:''}; S.formErr={};
+  toast(draft?'Чернетку збережено':'Запит подано');
+  render();
+}
+
+/* ---------- панелі ---------- */
+function msgs(r){return r.comments.length?`<h2>Коментарі</h2><div class="thread">${r.comments.map(c=>`<div class="msg"><small>${c.by==='init'?'Ініціатор':WHO[c.by]||'HR'} · ${c.d}</small>${esc(c.t)}</div>`).join('')}</div>`:''}
+const assign=r=>r.unrouted?'Погоджувача не призначено':r.claimedBy==='other'?'У роботі іншого погоджувача':r.claimedBy?'У роботі: '+WHO[r.claimedBy]:r.status==='in_approval'?'Не взято в роботу · погоджує: '+WHO[r.approver]:r.status==='approved'?'У роботі HR':'—';
+const kv=(r,extra)=>`<dl class="kv"><dt>Вид</dt><dd>${K[r.kind].n}</dd><dt>Працівник</dt><dd>${esc(r.emp)}</dd><dt>Підрозділ</dt><dd>${esc(r.unit)}</dd>
+  <dt>Строк запиту</dt><dd>${r.event?'—':r.due}</dd><dt>Поточне призначення</dt><dd>${assign(r)}</dd>${extra||''}</dl>`;
+function drawerShell(r,inner,ctx){return `<header><h2 data-focus tabindex="-1">${r?`<span class="mono">${r.id}</span> · ${K[r.kind].n}`:'Запит'}</h2>${r?stPill(r,ctx):''}<button class="x" data-act="close" aria-label="Закрити">✕</button></header><div class="body">${inner}</div>`}
+function pickFor(panel){
+  const role=S.role,ok={'init-panel':r=>r.init===role,'decide-panel':r=>r.approver===role&&r.init!==role&&!r.unrouted,'exec-panel':r=>true}[panel];
+  const r=byId(S.sel); if(r&&ok(r)) return r;
+  const lists={'init-panel':()=>R.filter(x=>x.init===role&&isOpen(x)),'decide-panel':()=>queue(role),'exec-panel':()=>R.filter(isExec)};
+  return lists[panel]()[0]||null;
+}
+function panelHtml(panel){
+  const st=curState();
+  if(st!=='normal') return drawerShell(null,stateBlock(st));
+  const r=pickFor(panel);
+  if(!r) return drawerShell(null,stateBlock('empty'));
+  S.sel=r.id;
+  return panel==='init-panel'?initPanel(r):panel==='decide-panel'?decidePanel(r):execPanel(r);
+}
+function initPanel(r){
+  let h=kv(r,K[r.kind].sal?'<dt>Оклад</dt><dd class="mute">показ після подання <span class="proto-note">Показ суми — до рішення Q-210</span></dd>':'');
+  if(r.event) h+=`<div class="banner info"><b>Передано в кадрову подію ${r.event}</b> · крок «${r.step}»<br>Статус: ${stPill(r,'mine')}</div>`;
+  h+=msgs(r);
+  if(r.status==='draft') h+=`<div class="actions"><button class="btn pri" data-act="submitdraft" data-af>Подати запит</button></div>`;
+  if(r.awaiting==='initiator'&&isOpen(r)) h+=`<div class="banner warn">HR чекає на вашу відповідь.</div><div class="fld"><label for="t-reply">Ваша відповідь</label><textarea id="t-reply" data-txt="reply" data-af>${esc(S.txt.reply)}</textarea>${S.formErr.reply?`<span class="err" role="alert">${S.formErr.reply}</span>`:''}</div>
+    <div class="actions"><button class="btn pri" data-act="sendreply">Надіслати відповідь</button></div>`;
+  return drawerShell(r,h,'mine');
+}
+function decidePanel(r){
+  const role=S.role,taken=r.claimedBy==='other'||(r.claimedBy&&r.claimedBy!==role),stale=S.stale&&!taken;
+  const sum=role==='cnb'&&K[r.kind].sal&&r.salary?`<dt>Новий оклад</dt><dd>${fmtSum(r.salary)}<span class="proto-note">Показ суми — до рішення Q-210</span></dd>`:'';
+  let h=kv(r,sum)+msgs(r);
+  if(stale) h+=`<div class="banner warn" role="alert"><b>Запит змінився. Перегляньте актуальний стан</b><div class="actions"><button class="btn" data-act="reread" data-af>Перечитати</button></div></div>`;
+  else if(taken) h+=`<div class="banner info">Запит уже в роботі іншого погоджувача. Рішення недоступне.</div>`;
+  const dis=stale||taken?'disabled':'';
+  if(!S.mode) h+=`<div class="actions">${!r.claimedBy?`<button class="btn" data-act="claim" ${dis}>Узяти в роботу</button>`:''}<button class="btn pri" data-act="approve" ${dis} ${dis?'':'data-af'}>Погодити</button><button class="btn" data-act="reject" ${dis}>Відхилити</button></div>`;
+  if(S.mode==='approve') h+=`<div class="confirm" role="group"><b>Погодити запит?</b>${r.kind==='dismissal'?'<div>Справу звільнення буде створено після погодження</div>':''}<div class="actions"><button class="btn pri" data-act="doapprove" data-af>Погодити</button><button class="btn" data-act="cancelmode">Скасувати</button></div></div>`;
+  if(S.mode==='reject') h+=`<div class="confirm" role="group"><b>Відхилити запит</b><div class="fld"><label for="t-rej">Причина відхилення</label><textarea id="t-rej" data-txt="reject" data-af ${S.formErr.reject?'aria-invalid="true"':''}>${esc(S.txt.reject)}</textarea>${S.formErr.reject?`<span class="err" role="alert">${S.formErr.reject}</span>`:''}</div>
+    <div class="actions"><button class="btn bad" data-act="doreject">Відхилити запит</button><button class="btn" data-act="cancelmode">Скасувати</button></div></div>`;
+  if(!stale&&!taken&&!S.mode) h+=`<div class="sim">Лише для прототипу: <button class="btn link" data-act="simstale">показати стан «застаріла»</button></div>`;
+  return drawerShell(r,h,'queue');
+}
+function execPanel(r){
+  let h=kv(r);
+  if(r.unrouted) h+=`<div class="banner bad"><b>Нерозподілений запит</b><br>${esc(r.reason)} Погоджувача не призначено — доступні дії нижче.</div>`;
+  h+=msgs(r);
+  if(S.asking) h+=`<div class="fld"><label for="t-ask">Питання ініціатору</label><textarea id="t-ask" data-txt="ask" data-af>${esc(S.txt.ask)}</textarea>${S.formErr.ask?`<span class="err" role="alert">${S.formErr.ask}</span>`:''}</div><div class="actions"><button class="btn pri" data-act="sendask">Надіслати</button><button class="btn" data-act="cancelask">Скасувати</button></div>`;
+  else if(S.mode==='done') h+=`<div class="confirm" role="group"><b>Позначити виконаним?</b><div class="actions"><button class="btn pri" data-act="dodone" data-af>Позначити виконаним</button><button class="btn" data-act="cancelmode">Скасувати</button></div></div>`;
+  else if(r.unrouted) h+=`<div class="actions"><button class="btn pri" data-act="takeunrouted" data-af>Узяти в роботу</button><button class="btn" data-act="ask">Поставити питання ініціатору</button></div>`;
+  else if(r.event) h+=`<div class="banner info"><b>Передано в кадрову подію ${r.event}</b> · крок «${r.step}»</div><div class="actions"><a class="btn pri" href="hr-events.html#journal" data-af>Відкрити подію</a><button class="btn" data-act="ask">Поставити питання ініціатору</button></div><div class="mute" style="font-size:12px;margin-top:8px">«Виконано» для такого запиту недоступно: крок веде кадрова подія. Перехід — поза цим прототипом.</div>`;
+  else if(isExec(r)) h+=`<div class="actions"><button class="btn" data-act="ask" data-af>Поставити питання ініціатору</button><button class="btn pri" data-act="done">Позначити виконаним</button></div>`;
+  else h+='<div class="mute">Для цього запиту дій виконавця немає.</div>';
+  return drawerShell(r,h,'exec');
+}
+
+/* ---------- адмінка ---------- */
+function adminHtml(){
+  const st=curState(),h='<h1>Адмінка процесів</h1>';
+  if(st==='disabled') return h+'<div class="banner info">BPMS не ввімкнено — доступне лише ручне погодження.</div>'+stateBlock('disabled','BPMS не ввімкнено — лише ручне погодження.');
+  if(st!=='normal') return h+stateBlock(st,st==='forbidden'?'Немає доступу: потрібне право processes.run.manage.':undefined);
+  const rows=RUNS.filter(x=>S.adminFilter==='all'||x.st==='fail');
+  const stp={fail:['bad','Збій BPMS'],run:['info','Ручне погодження'],done:['ok','Завершено'],manual:['info','Ручне погодження']};
+  const body=rows.map(x=>{const r=byId(x.req);return `<tr><td class="mono">${x.id}</td><td class="mono">${x.req}</td><td>${K[r.kind].n}</td><td>${x.engine}</td><td>${pill(...stp[x.st])}</td><td class="lo">${esc(x.why)}</td>
+    <td>${x.st==='fail'?`<button class="btn" data-act="tomanual" data-id="${x.id}">Перевести на ручне погодження</button>`:''}</td></tr>`}).join('');
+  return `${h}<div class="mute">Запуски погодження запитів</div><div class="actions"><label>Фільтр <select id="adm-f" data-act="admf"><option value="attn"${S.adminFilter==='attn'?' selected':''}>Потребує уваги</option><option value="all"${S.adminFilter==='all'?' selected':''}>Усі процеси</option></select></label></div>
+  ${rows.length?`<table style="margin-top:12px"><thead><tr><th>Процес</th><th>Запит</th><th>Вид</th><th>Рушій</th><th>Стан</th><th class="lo">Причина збою</th><th></th></tr></thead><tbody>${body}</tbody></table>`:'<div style="margin-top:12px">'+stateBlock('empty','Збоїв процесів немає.')+'</div>'}`;
+}
+
+/* ---------- флоу і меню ---------- */
+const FLOW={
+ mgr:[{l:'Подати запит',kp:'3/1',s:'form'},{l:'Мої запити → панель',kp:'1/0',s:'init-panel',pick:r=>r.init==='mgr'&&isOpen(r)},{l:'Відповісти HR',kp:'2/0',s:'inbox'}],
+ hrbp:[{l:'Подати запит',kp:'3/1',s:'form'},{l:'Мої запити → панель',kp:'1/0',s:'init-panel',pick:r=>r.init==='hrbp'},{l:'Рішення щодо розвитку',kp:'3/0',s:'decide-panel',pick:r=>queue('hrbp').includes(r)},{l:'Відповісти HR',kp:'2/0',s:'inbox'}],
+ cnb:[{l:'Чекає мого рішення',kp:'1/0',s:'home'},{l:'Рішення щодо оплати',kp:'3/0',s:'decide-panel',pick:r=>queue('cnb').includes(r)},{l:'Вхідні',kp:'1/0',s:'inbox'}],
+ hr:[{l:'Вхідні',kp:'1/0',s:'inbox'},{l:'Нерозподілений запит',kp:'2/0',s:'exec-panel',pick:r=>r.unrouted},{l:'Питання ініціатору',kp:'3/0',s:'exec-panel',pick:r=>isExec(r)&&!r.unrouted&&!r.event,ask:1},{l:'Виконати',kp:'3/0',s:'exec-panel',pick:r=>isExec(r)&&!r.unrouted&&!r.event},{l:'Кадрова подія',kp:'+1/1',s:'exec-panel',pick:r=>!!r.event&&isExec(r)},{l:'Рішення (звільнення)',kp:'3/0',s:'decide-panel',pick:r=>queue('hr').includes(r)},{l:'Адмінка процесів',kp:'3/1',s:'admin'}]};
+function drawFlow(cur){
+  const steps=FLOW[S.role],sel=byId(S.sel);
+  let act=steps.findIndex(s=>s.s===cur&&(!s.pick||(sel&&s.pick(sel))));
+  if(act<0) act=steps.findIndex(s=>s.s===cur);
+  $('#flow').innerHTML='<span class="lbl">Флоу ролі</span>'+steps.map((s,i)=>`<button data-act="step" data-i="${i}"${i===act?' aria-current="step"':''}><span class="n">${i+1}</span>${s.l}<span class="kp">${s.kp}</span></button>`).join('');
+}
+const MENU=[['home','Головна','⌂'],['inbox','Вхідні','✉'],['form','Новий запит до HR','＋'],['admin','Адмінка процесів','⚙']],MENUP=[['init-panel','Панель запиту'],['decide-panel','Панель рішення'],['exec-panel','Панель виконання']];
+function drawMenu(cur){
+  const ok=ACCESS[S.role],link=(id,t,ic)=>`<a href="#${id}"${id===cur?' aria-current="page"':''}><span aria-hidden="true">${ic||'▫'}</span><span class="t">${t}</span>${id==='inbox'?`<span class="c">${inboxItems(S.role).length}</span>`:''}</a>`;
+  $('#menu').innerHTML=MENU.filter(m=>ok.includes(m[0])).map(m=>link(...m)).join('')+'<h3>Панелі</h3>'+MENUP.filter(m=>ok.includes(m[0])).map(m=>link(m[0],m[1])).join('');
+}
+
+/* ---------- рендер ---------- */
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),3200)}
+function render(){
+  let id=(location.hash||'').slice(1); if(!$(`[data-screen="${id}"]`)) id='home';
+  if(PANELS.includes(id)){
+    if(['home','inbox'].includes(S.cur)) S.from=S.cur;
+    else if(!['home','inbox'].includes(S.from)) S.from=id==='exec-panel'?'inbox':'home';
+  }
+  const denied=!ACCESS[S.role].includes(id), isPanel=PANELS.includes(id);
+  $$('.screen').forEach(s=>s.classList.toggle('on',s.dataset.screen===id));
+  const sec=$(`[data-screen="${id}"]`);
+  if(isPanel){
+    $('.bg',sec).innerHTML=listBody(S.from==='inbox'?'inbox':'home');
+    $('.drawer',sec).innerHTML=denied?drawerShell(null,stateBlock('forbidden')):panelHtml(id);
+  } else {
+    $('.c',sec).innerHTML=denied?'<h1>Деталі запиту недоступні</h1>'+stateBlock('forbidden'):id==='home'||id==='inbox'?listBody(id):id==='form'?formHtml():adminHtml();
+  }
+  drawFlow(id);drawMenu(id);S.cur=id;
+  if(isPanel){const root=$('.drawer',sec),t=$('[data-af]',root)||$('[data-focus]',root);t&&t.focus();}
+  else if(S.refocus){ // повернення фокусу в рядок або на наступний
+    const rows=$$('tr[data-open]',sec),tgt=rows.find(r=>r.dataset.id===S.refocus.id)||rows[Math.min(S.refocus.idx,rows.length-1)];
+    tgt&&tgt.focus();S.refocus=null;}
+}
+function go(id){if(location.hash==='#'+id)render();else location.hash=id}
+function resetPanel(){S.mode=null;S.asking=false;S.stale=false;S.formErr={};S.txt={reply:'',ask:'',reject:''}}
+function openPanel(panel,id,row){
+  S.sel=id;resetPanel();
+  const rows=$$('tr[data-open]',row.closest('.screen'));S.refocus={id,idx:rows.indexOf(row)};
+  go(panel);
+}
+function closePanel(){go(S.from||'home')}
+function afterAction(msg){resetPanel();toast(msg);closePanel()} // пункт міг зникнути: фокус піде на наступний рядок
+function confirmModal(title,text,ok,fn,opener){
+  $('#mt').textContent=title;$('#mp').textContent=text;$('#myes').textContent=ok;
+  const w=$('#mwrap');w.classList.add('on');w._op=opener||document.activeElement;w._fn=fn;$('#myes').focus();
+}
+function closeModal(){const w=$('#mwrap');w.classList.remove('on');w._op&&w._op.isConnected&&w._op.focus()}
+
+/* ---------- дії ---------- */
+const A={
+ retry(){$('#state').value='normal';render()},
+ close(){closePanel()},
+ tile(el){S.filter[S.role]=el.dataset.id;render()},
+ submit(){
+   if(!validate(false)) return render();
+   if(S.form.kind==='dismissal') return confirmModal('Подати запит на звільнення?','Справу звільнення буде створено після погодження','Подати запит на звільнення',()=>createReq(false));
+   createReq(false)},
+ draft(){if(!validate(true)) return render();createReq(true)},
+ openres(){S.sel=S.result.id;S.result=null;S.from='home';resetPanel();go('init-panel')},
+ newreq(){S.result=null;render()},
+ submitdraft(){const r=byId(S.sel);r.status='in_approval';r.awaiting='approver';afterAction('Запит подано')},
+ sendreply(){const r=byId(S.sel);if(!S.txt.reply.trim()){S.formErr.reply='Введіть відповідь';return render()}
+   r.comments.push({by:'init',t:S.txt.reply.trim(),d:TODAY});r.awaiting='hr';afterAction('Відповідь надіслано')},
+ claim(){byId(S.sel).claimedBy=S.role;toast('Запит взято в роботу');render()},
+ approve(){S.mode='approve';render()},
+ reject(){S.mode='reject';S.formErr={};render()},
+ cancelmode(){S.mode=null;S.formErr={};render()},
+ doapprove(){const r=byId(S.sel);r.claimedBy=null;
+   if(r.kind==='dismissal'){r.status='done';r.awaiting=null;r.comments.push({by:'hr',t:'Справу звільнення створено.',d:TODAY})}
+   else{r.status='approved';r.awaiting='hr';if(K[r.kind].sal){r.event='HE-000'+(nextEvent++);r.step='Наказ у 1С'}}
+   afterAction('Запит погоджено')},
+ doreject(){const r=byId(S.sel);if(!S.txt.reject.trim()){S.formErr.reject='Вкажіть причину відхилення';return render()}
+   r.status='rejected';r.awaiting=null;r.claimedBy=null;r.comments.push({by:S.role,t:'Причина відхилення: '+S.txt.reject.trim(),d:TODAY});afterAction('Запит відхилено')},
+ simstale(){S.stale=true;render()},
+ reread(){byId(S.sel).claimedBy='other';S.stale=false;render()},
+ takeunrouted(){const r=byId(S.sel);r.unrouted=false;r.status='in_approval';r.awaiting='approver';r.approver='hr';r.claimedBy='hr';toast('Запит взято в роботу');resetPanel();S.from='home';S.filter.hr='q_decide';go('decide-panel')},
+ ask(){S.asking=true;S.mode=null;render()},
+ cancelask(){S.asking=false;S.formErr={};render()},
+ sendask(){const r=byId(S.sel);if(!S.txt.ask.trim()){S.formErr.ask='Введіть питання';return render()}
+   r.comments.push({by:'hr',t:S.txt.ask.trim(),d:TODAY});r.awaiting='initiator';afterAction('Питання надіслано')},
+ done(){S.mode='done';render()},
+ dodone(){const r=byId(S.sel);r.status='done';r.awaiting=null;afterAction('Запит виконано')},
+ admf(el){S.adminFilter=el.value;render()},
+ tomanual(el){const run=RUNS.find(x=>x.id===el.dataset.id);
+   confirmModal('Перевести на ручне погодження?','Запит з’явиться в черзі ручного погодження','Перевести',()=>{
+     run.st='manual';run.engine='Ручний';run.why='';byId(run.req).bpmsFail=false;toast('Запит переведено на ручне погодження');render()},el)},
+ step(el){const s=FLOW[S.role][+el.dataset.i];
+   resetPanel();
+   if(s.pick){const r=R.find(s.pick);if(r)S.sel=r.id}
+   if(s.ask)S.asking=true;
+   if(PANELS.includes(s.s))S.from=s.s==='exec-panel'?'inbox':'home';
+   if(s.s==='home')S.filter[S.role]=tilesFor(S.role)[0].id;
+   go(s.s)}
+};
+document.addEventListener('click',e=>{
+  if(e.target.closest('#mwrap'))return;
+  const t=e.target.closest('[data-act],tr[data-open]');if(!t)return;
+  if(t.matches('tr[data-open]')) return openPanel(t.dataset.open,t.dataset.id,t);
+  if(t.tagName==='SELECT') return;
+  A[t.dataset.act]&&A[t.dataset.act](t);
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.act==='admf') A.admf(t);
+  if(t.dataset.f){S.form[t.dataset.f]=t.value;if(t.dataset.f==='kind'){S.formErr={};render();$('#f-kind').focus()}}
+});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.txt)S.txt[t.dataset.txt]=t.value;if(t.dataset.f&&t.dataset.f!=='kind')S.form[t.dataset.f]=t.value});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if($('#mwrap').classList.contains('on')){closeModal();return}
+    if(PANELS.includes(S.cur)){closePanel();return}
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('tr[data-open]')){e.preventDefault();e.target.click()}
+  if(e.key==='Tab'){ // пастка фокуса у панелі й модалці
+    const box=$('#mwrap').classList.contains('on')?$('.modal'):PANELS.includes(S.cur)?$(`[data-screen="${S.cur}"] .drawer`):null;if(!box)return;
+    const f=$$('button:not(:disabled),a[href],textarea,select,input',box);if(!f.length)return;
+    const a=f[0],z=f[f.length-1];
+    if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}
+  }
+});
+$('#myes').addEventListener('click',()=>{const f=$('#mwrap')._fn;closeModal();f&&f()});
+$('#mno').addEventListener('click',closeModal);
+$('#role').addEventListener('change',()=>{
+  S.role=$('#role').value;S.sel=null;S.result=null;S.from='home';resetPanel();
+  try{const u=new URL(location.href);u.searchParams.set('role',S.role);history.replaceState(null,'',u)}catch(_){}
+  const id=(location.hash||'#home').slice(1);
+  if(!ACCESS[S.role].includes(id)||PANELS.includes(id)) go('home');else render();
+});
+$('#state').addEventListener('change',render);
+window.addEventListener('hashchange',render);
+const qr=new URLSearchParams(location.search).get('role');
+if(qr&&ACCESS[qr]){S.role=qr;$('#role').value=qr}
+render();
+</script>
+</body>
+</html>
