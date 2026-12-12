@@ -12,13 +12,14 @@ public sealed record HrEventPage(IReadOnlyList<HrEventItemDto> Items, string? Ne
 
 public sealed record HrEventStepDto(
     string Code, string Name, int Seq, string Status, DateTimeOffset? ActivatedAt, DateOnly? DueOn, bool Overdue, DateTimeOffset? DoneAt, Guid? DoneByUserId,
-    string? DoneByName, string? DoneOrigin, string? Reference, DateOnly? ReferenceDate, string Note, string SkipReason);
+    string? DoneByName, string? DoneOrigin, string? Reference, DateOnly? ReferenceDate, string Note, string SkipReason, string? ExternalRef);
 
 public sealed record HrEventLogDto(string Kind, string? Step, Guid? ByUserId, string? ByName, DateTimeOffset At, IReadOnlyDictionary<string, string?> Data);
 
-/// <summary>Що можна зробити зараз: дії й вимоги до полів активного кроку.</summary>
+/// <summary>Що можна зробити зараз: дії й вимоги до полів активного кроку. <c>CanRetry</c> — адаптер 1С/DocNet не впорався з кроком (<c>failed</c>).</summary>
 public sealed record HrEventActionsDto(
-    bool CanClaim, bool CanComplete, bool CanSkip, string? ReopenStep, bool CanCancel, bool ReferenceRequired, bool ReferenceDateRequired, bool NoteRequired);
+    bool CanClaim, bool CanComplete, bool CanSkip, string? ReopenStep, bool CanCancel, bool ReferenceRequired, bool ReferenceDateRequired, bool NoteRequired,
+    bool CanRetry);
 
 public sealed record HrEventCardDto(
     HrEventItemDto Event, string? SourceRef, Guid? RequestId, Guid? EmploymentId, Guid? StaffingUnitId, DateOnly? TemporaryUntil, string Note, string CancelReason,
@@ -38,3 +39,24 @@ public sealed record HrEventReasonBody(uint? Version, string? Reason);
 
 /// <summary>«Оновити зараз»: скільки подій відкрито запуском (фаза <c>requests</c>) і коли.</summary>
 public sealed record HrEventsSyncResultDto(int Opened, DateTimeOffset At);
+
+/// <summary>Пакетна позначка «внесено в 1С» чи «підписано в DocNet»: <c>code</c> — <c>onec</c> або <c>docnet</c>, до <c>hr-events.batch-max</c> подій.</summary>
+public sealed record HrEventBatchCompleteBody(string? Code, IReadOnlyList<HrEventBatchItemBody>? Items);
+
+public sealed record HrEventBatchItemBody(Guid? Id, uint? Version, string? Reference, DateOnly? ReferenceDate, string? Note);
+
+/// <summary>Результат елемента: <c>ok</c> з новою версією чи <c>error</c> з кодом помилки (той самий, що в одиночній дії).</summary>
+public sealed record HrEventBatchItemResultDto(Guid? Id, string Status, string? Code, uint? Version);
+
+public sealed record HrEventBatchResultDto(int Completed, int Failed, IReadOnlyList<HrEventBatchItemResultDto> Items);
+
+/// <summary>
+/// Рядок журналу обмінів з 1С і DocNet: лише коди, кількість подій і зовнішній id. <see cref="EventCount"/> пакетного рядка (пакетний експорт, позначка)
+/// бачить лише його автор, іншим — null: пакет міг містити події поза їхньою областю (рев'ю PR 3). Рядок однієї події — 1.
+/// </summary>
+public sealed record HrEventExchangeDto(
+    Guid Id, string System, string Adapter, string Operation, string? Format, string Status, string? ErrorCode, string? ExternalRef, int? EventCount,
+    Guid? ByUserId, string? ByName, DateTimeOffset At);
+
+/// <summary>Файл пакета наказу (в пам'яті, не зберігається).</summary>
+public sealed record HrEventPackageFile(byte[] Content, string ContentType, string FileName, int Count, int Total);

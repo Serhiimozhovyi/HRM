@@ -22,6 +22,17 @@ public static class HrEventSettings
     public const string BatchMax = "hr-events.batch-max";
     public const int DefaultBatchMax = 200;
 
+    /// <summary>Невдалі спроби адаптера 1С/DocNet поспіль, після яких крок стає <c>failed</c> (PR 3).</summary>
+    public const string AdapterMaxAttempts = "hr-events.adapter-max-attempts";
+    public const int DefaultAdapterMaxAttempts = 5;
+
+    /// <summary>
+    /// Скільки календарних днів крок може чекати системи, що відповідає «ще обробляється» (<c>accepted</c> на опитування), від останньої передачі; далі —
+    /// <c>failed</c> з <c>adapter_wait_timeout</c> і вхідною дією кадровику (рев'ю PR 3). Межі 1–60.
+    /// </summary>
+    public const string AdapterWaitDays = "hr-events.adapter-wait-days";
+    public const int DefaultAdapterWaitDays = 5;
+
     /// <summary>Джерело, старше за добу, дає подію наздоганяння (<c>backfilled</c>): без повідомлень про прострочення.</summary>
     public static readonly TimeSpan BackfillAge = TimeSpan.FromHours(24);
 
@@ -34,11 +45,13 @@ public static class HrEventSettings
     /// <summary>Верхня межа днів у <c>sla-days</c> і <c>lead-days</c> (більші значення ігноруються як зіпсовані).</summary>
     public const int MaxDays = 120;
 
-    /// <summary>Усі налаштування PR 1: ключ → значення за замовчуванням (для міграції Settings і тестів сіду).</summary>
+    /// <summary>Усі налаштування кадрових подій (PR 1, PR 3): ключ → значення за замовчуванням (для міграції Settings і тестів сіду).</summary>
     public static IReadOnlyDictionary<string, string> Defaults() => new Dictionary<string, string>
     {
         [SlaDays] = DefaultSlaDays, [LeadDays] = DefaultLeadDays, [DocNetKinds] = DefaultDocNetKinds, [ConfirmKinds] = DefaultConfirmKinds,
-        [BatchMax] = DefaultBatchMax.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        [BatchMax] = DefaultBatchMax.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [AdapterMaxAttempts] = DefaultAdapterMaxAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [AdapterWaitDays] = DefaultAdapterWaitDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
     };
 
     /// <summary>JSON «крок → робочі дні»: невідомі кроки й значення поза 0..<see cref="MaxDays"/> ігноруються, бракує ключа — значення з коду.</summary>

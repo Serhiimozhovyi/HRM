@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Hrm.Modules.HrAdmin.Endpoints;
 
 /// <summary>
-/// Кадрові події (TDD «hr-events-orders», PR 1). Група за тоглом <c>hr-events</c> (вимкнено — 404), кожен ендпоінт — з дозволом; область перевіряє
+/// Кадрові події (TDD «hr-events-orders», PR 1–3). Група за тоглом <c>hr-events</c> (вимкнено — 404), кожен ендпоінт — з дозволом; область перевіряє
 /// сервіс (чужа подія — 404 <c>hr_event_not_found</c>). Відповіді — <c>Cache-Control: no-store</c>.
 /// </summary>
 internal static class HrEventEndpoints
@@ -77,7 +77,8 @@ internal static class HrEventEndpoints
             .WithName("completeHrEventStep")
             .WithDescription("Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після " +
                              "розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. " +
-                             "Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). " + Codes)
+                             "Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає " +
+                             "адаптера (waiting_adapter), — лише з приміткою (422 note_required). " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
         g.MapPost("/{id:guid}/steps/{code}/skip", (Guid id, string code, HrEventReasonBody body, HrEventService s, CancellationToken ct) => s.Skip(id, code, body, ct))
@@ -89,8 +90,65 @@ internal static class HrEventEndpoints
             .WithName("reopenHrEventStep").WithDescription("Повернути останній виконаний крок, поки подію не завершено. " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
+        g.MapPost("/{id:guid}/steps/{code}/retry", (Guid id, string code, HrEventVersionBody body, HrEventService s, CancellationToken ct) =>
+                s.Retry(id, code, body.Version, ct))
+            .WithName("retryHrEventStep")
+            .WithDescription("Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть " +
+                             "його адаптеру ще раз. Закрити крок вручну можна й без повтору. " + Codes)
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
+        g.MapPost("/steps/complete-batch", (HrEventBatchCompleteBody body, HrEventService s, CancellationToken ct) => s.CompleteBatch(body, ct))
+            .WithName("completeHrEventSteps")
+            .WithDescription("Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до " +
+                             "hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами " +
+                             "completeHrEventStep; результат по кожному: status ok (нова version) чи error з кодом (hr_event_not_found, version_conflict, invalid_step, " +
+                             "reference_required, note_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, " +
+                             "повтор події. Idempotency-Key — необов'язковий (повтор з тим самим ключем повертає ту саму відповідь).")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequirePermission(HrEventPermissionCodes.Handle)
+            .WithIdempotency(required: false);
+
+        g.MapGet("/{id:guid}/package", async (Guid id, string? system, string? format, HrEventPackages p, HttpContext http, CancellationToken ct) =>
+                File(http, await p.ExportOne(id, system, format, ct)))
+            .WithName("exportHrEventPackage")
+            .WithDescription("Пакет наказу однієї події для 1С (system = onec) чи картки DocNet (system = docnet), format = xlsx (за замовчуванням) або json. " +
+                             "ПІБ і ключ фізособи з Org; новий оклад (переведення, зміна окладу з запиту HR) — лише з hradmin.hr-event.pay в області події, інакше " +
+                             "колонки немає (salary_hidden). Рядок журналу доступу пишеться до видачі: збій — 503 access_log_unavailable без даних. Файл не " +
+                             "зберігається (Cache-Control: no-store). Лише для живої події з активним кроком цієї системи. Коди: 404 hr_event_not_found, " +
+                             "409 hr_event_package_not_applicable, 422 validation, 503 access_log_unavailable.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
+        g.MapGet("/packages", async (string? system, string? format, string? kind, Guid? departmentId, HrEventPackages p, HttpContext http, CancellationToken ct) =>
+                File(http, await p.ExportMany(system, format, kind, departmentId, ct)))
+            .WithName("exportHrEventPackages")
+            .WithDescription("Пакетне вивантаження: живі події в області handle з активним кроком системи (onec — «Наказ у 1С», docnet — «Підписання в DocNet»), " +
+                             "фільтри kind і departmentId, до hr-events.batch-max подій за датою події. Заголовок X-Total-Count — скільки подій підходить усього. " +
+                             "Оклад — як в exportHrEventPackage. Коди: 409 hr_event_package_empty, 422 validation, 503 access_log_unavailable.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
+        g.MapGet("/{id:guid}/exchanges", (Guid id, HrEventService s, CancellationToken ct) => s.Exchanges(id, ct))
+            .WithName("listHrEventExchanges")
+            .WithDescription("Журнал обмінів події з 1С і DocNet (ADR-0011): експорти пакетів, виклики адаптера (submit, poll), позначки, від найновіших, до 200. " +
+                             "Лише коди, кількість подій і зовнішній id; кількість подій пакетного рядка — лише його автору (іншим null). 404 hr_event_not_found.")
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
         g.MapPost("/{id:guid}/cancel", (Guid id, HrEventReasonBody body, HrEventService s, CancellationToken ct) => s.Cancel(id, body, ct))
             .WithName("cancelHrEvent").WithDescription("Скасувати ручну подію без джерела з причиною. " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
+    }
+
+    private static IResult File(HttpContext http, HrEventPackageFile file)
+    {
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers["X-Total-Count"] = file.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Results.File(file.Content, file.ContentType, file.FileName);
     }
 }

@@ -26,6 +26,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     public DbSet<HrEvent> HrEvents => Set<HrEvent>();
     public DbSet<HrEventStep> HrEventSteps => Set<HrEventStep>();
     public DbSet<HrEventLog> HrEventLogs => Set<HrEventLog>();
+    public DbSet<HrEventExchange> HrEventExchanges => Set<HrEventExchange>();
 
     /// <summary>
     /// Військовий облік у <c>audit.change_log</c> не потрапляє, окрім назв полів запису: журнал змін, імпорти, кроки строків і задачі військових
@@ -33,7 +34,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity switch
     {
-        MilitaryChange or DeadlineStep or ControlTaskEvent or CheckRun or HrEventLog => false,
+        MilitaryChange or DeadlineStep or ControlTaskEvent or CheckRun or HrEventLog or HrEventExchange => false,
         MilitaryImport => false,
         Deadline d => !d.IsMilitary,
         ControlTask t => !t.IsMilitary,
@@ -262,6 +263,21 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.Property(x => x.Step).HasMaxLength(16);
             b.Property(x => x.DataJson).HasColumnName("data").HasColumnType("jsonb");
             b.HasIndex(x => new { x.EventId, x.At });
+        });
+        // Журнал обмінів (PR 3, ADR-0011): без зовнішнього ключа на подію — пакетні рядки мають лише event_ids.
+        modelBuilder.Entity<HrEventExchange>(b =>
+        {
+            b.ToTable("hr_event_exchange");
+            b.Property(x => x.EventIds).HasColumnType("uuid[]");
+            b.Property(x => x.System).HasMaxLength(16);
+            b.Property(x => x.Adapter).HasMaxLength(16);
+            b.Property(x => x.Operation).HasMaxLength(16);
+            b.Property(x => x.Format).HasMaxLength(8);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.ErrorCode).HasMaxLength(64);
+            b.Property(x => x.ExternalRef).HasMaxLength(100);
+            b.HasIndex(x => new { x.EventId, x.At });
+            b.HasIndex(x => x.EventIds).HasMethod("gin");
         });
     }
 }

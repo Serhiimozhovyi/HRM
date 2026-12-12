@@ -15,6 +15,9 @@ public static class HrEventFeatureKeys
     /// <c>requests</c> джоби <c>hr-events-sync</c> (наздоганяння).
     /// </summary>
     public const string Requests = "hr-events.requests";
+
+    /// <summary>Автоматичне закриття кроку <c>confirm</c> звіркою з копією 1С (обробник <c>org.imported</c> і нічна джоба <c>hr-events-nightly</c>) і розбіжності.</summary>
+    public const string Reconcile = "hr-events.reconcile";
 }
 
 public static class HrEventPermissionCodes
@@ -22,7 +25,7 @@ public static class HrEventPermissionCodes
     public const string Read = "hradmin.hr-event.read";
     public const string Handle = "hradmin.hr-event.handle";
 
-    /// <summary>Колонка нового окладу в пакеті для 1С (PR 3). У PR 1 нічого не відкриває.</summary>
+    /// <summary>Колонка нового окладу в пакеті для 1С (одиночному й пакетному); кожне вивантаження пишеться в журнал доступу.</summary>
     public const string Pay = "hradmin.hr-event.pay";
 }
 
@@ -60,6 +63,13 @@ public sealed record HrEventOpened(Guid EventId, string Kind, Guid DepartmentId,
 public sealed record HrEventStepOverdue(Guid EventId, string Step, Guid DepartmentId, Guid? HandlerUserId, DateTimeOffset? ActivatedAt = null) : IIntegrationEvent;
 
 /// <summary>
+/// Звірка з копією 1С знайшла розбіжність (<see cref="Code"/>: <c>date_differs</c>, <c>position_differs</c>), раз на код: виконавцю або кадровикам області —
+/// лист і в застосунку.
+/// </summary>
+[IntegrationEvent("hr-events.mismatch")]
+public sealed record HrEventMismatch(Guid EventId, string Code, Guid DepartmentId, Guid? HandlerUserId) : IIntegrationEvent;
+
+/// <summary>
 /// Дані події для повідомлень: номер, назва виду, активний крок і його термін, підрозділ і посилання. Адресати — id користувачів: виконавець
 /// (<see cref="HandlerUserId"/>) і кадровики областей події з <c>hradmin.hr-event.handle</c> (<see cref="Handlers"/>). Без ПІБ, сум і приміток.
 /// </summary>
@@ -86,6 +96,12 @@ public interface IHrEventJobs
     /// відкритих подій; блокування тримає інший запуск — 0.
     /// </summary>
     Task<int> Sync(CancellationToken ct = default);
+
+    /// <summary>
+    /// <c>hr-events-nightly</c> (03:25): фаза <c>reconcile</c> — звірка подій з активним <c>confirm</c> з копією 1С (тогл <c>hr-events.reconcile</c>).
+    /// Повертає кількість закритих подій.
+    /// </summary>
+    Task<int> RunNightly(CancellationToken ct = default);
 }
 
 public static class HrEventNumber
