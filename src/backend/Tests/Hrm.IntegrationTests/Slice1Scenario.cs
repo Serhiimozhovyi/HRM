@@ -7,8 +7,6 @@ namespace Hrm.IntegrationTests;
 /// <summary>Підрозділи, користувачі й клієнти зрізу 1: рекрутери Схід/Захід, керівник Комерційного департаменту, HR Admin.</summary>
 internal sealed class Slice1Scenario
 {
-    private static readonly Random Rng = new();
-
     public required HrmFixture Fx { get; init; }
     public required OrgTree Org { get; init; }
     public required string Tag { get; init; }
@@ -49,7 +47,15 @@ internal sealed class Slice1Scenario
         return vacancies.First(v => v!["requisitionId"]!.GetValue<Guid>() == requisitionId)!["id"]!.GetValue<Guid>();
     }
 
-    public static string RandomPhoneDigits() => "050" + Rng.Next(1_000_000, 9_999_999);
+    /// <summary>
+    /// Унікальний у межах прогону телефон (база тестів своя на прогін): лічильник, а не випадкове число — випадкові 7 цифр за тисяч кандидатів
+    /// збігалися з наявними (409 candidate_possible_duplicate). Лічильник перемішано взаємно однозначно (множник взаємно простий з 7 000 000), щоб у
+    /// номері не було довгих нулів і малих чисел, які пошук знайшов би як номер кандидата чи найму. Діапазон 2 000 000–8 999 999 не перетинає
+    /// фіксованих номерів тестів (050 123 45 67, 050 999 88 77).
+    /// </summary>
+    public static string RandomPhoneDigits() => "050" + (2_000_000 + Interlocked.Increment(ref _phone) * 2_718_281 % 7_000_000);
+
+    private static long _phone;
 
     public static string UniqueEmail(string prefix = "cand") => $"{prefix}-{Guid.NewGuid():N}@example.test";
 

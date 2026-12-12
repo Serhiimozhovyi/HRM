@@ -25,11 +25,18 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
     private const string TccText = "Вигаданий ТЦК № 77";
     private const string RefText = "БР-77-вигадане";
 
-    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+    /// <summary>Стан тоглів hr-% до тесту: тести вимикають їх і повертають саме цей стан, а не «усе ввімкнено» (hr-events.requests фікстура тримає вимкненим).</summary>
+    private string _toggles = "[]";
+
+    public async ValueTask InitializeAsync() =>
+        _toggles = await fx.Sql<string>("select coalesce(json_agg(json_build_object('key', key, 'enabled', enabled)), '[]')::text from settings.feature_toggle where key like 'hr-%'");
 
     public async ValueTask DisposeAsync()
     {
-        await fx.Exec("update settings.feature_toggle set enabled = true where key like 'hr-%'");
+        await fx.Exec($"""
+            update settings.feature_toggle t set enabled = s.enabled
+            from json_to_recordset('{_toggles}'::json) as s(key text, enabled boolean) where t.key = s.key
+            """);
         await fx.Exec("delete from notify.email_outbox where dedupe_key like 'hr-deadlines:%' or dedupe_key like 'hr-control:%' or dedupe_key like 'hr-military.%'");
     }
 
