@@ -1,5 +1,6 @@
-import { HttpContext } from '@angular/common/http';
-import { UiBadgeTone } from 'ui';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
+import { TranslocoService } from '@jsverse/transloco';
+import { UiBadgeTone, UiToastService } from 'ui';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 import { PERMISSIONS } from '../../core/permissions';
 
@@ -8,6 +9,17 @@ export const num = (v: number | string | null | undefined): number => (v == null
 
 /** Запит без toast: помилку (404 — модуль вимкнено) показує сам екран. */
 export const quiet = (): HttpContext => new HttpContext().set(SILENT_ERRORS, true);
+
+/**
+ * Помилка тихого запиту (з `quiet()`) — той самий toast, що й у перехоплювачі: `title` і `detail` ProblemDetails,
+ * інакше текст за кодом (0 — немає зв'язку, 403, 404). 409 і 401 обробляє викликач / перехоплювач.
+ */
+export function showProblem(toast: UiToastService, i18n: TranslocoService, e: unknown): void {
+  if (!(e instanceof HttpErrorResponse)) return;
+  const body = e.error as { title?: string; detail?: string } | null;
+  const key = e.status === 0 ? 'errors.network' : e.status === 403 ? 'errors.forbidden' : e.status === 404 ? 'errors.notFound' : 'errors.generic';
+  toast.error(body?.title || i18n.translate(key), body?.detail);
+}
 
 export const REQUEST_STATUSES = ['draft', 'submitted', 'in_approval', 'approved', 'rejected', 'done', 'cancelled'] as const;
 export const REQUEST_STATUS_TONE: Record<string, UiBadgeTone> = {

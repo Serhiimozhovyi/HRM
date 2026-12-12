@@ -37,7 +37,11 @@ internal static class HrRequestEndpoints
             .WithName("createHrRequest").RequirePermission(HrAdminPermissionCodes.RequestCreate);
 
         g.MapGet("/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetRequestQuery(id), ct))
-            .WithName("getHrRequest").RequirePermission(HrAdminPermissionCodes.RequestRead);
+            .WithName("getHrRequest")
+            .WithDescription("Картка запиту. Новий оклад (form.newSalary у переведенні й зміні окладу) отримує ініціатор або користувач з hradmin.hr-event.pay, " +
+                             "область якого містить підрозділ запиту; показ не ініціатору пишеться в audit.access_log (details = salary). Іншим поля newSalary " +
+                             "у form немає (ключ відсутній). Списки й «Вхідні» окладу не містять (Q-210).")
+            .RequirePermission(HrAdminPermissionCodes.RequestRead);
 
         g.MapPut("/{id:guid}", (Guid id, HrRequestUpdateBody body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new UpdateRequestCommand(id, body.Version, body.SubjectEmploymentId, body.DepartmentId, body.Form), ct))

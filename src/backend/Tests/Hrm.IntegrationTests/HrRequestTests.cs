@@ -140,12 +140,12 @@ public class HrRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         (await w.Manager2.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await w.Manager2.GetJson($"{Api}?view=all"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(id);
 
-        var before = await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}'");
+        var before = await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}' and details is distinct from 'salary'");
         (await w.Hr.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await w.Cnb.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}'")).ShouldBe(before + 2);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}' and details is distinct from 'salary'")).ShouldBe(before + 2);
         (await w.Manager.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}'")).ShouldBe(before + 2);
+        (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{id}' and details is distinct from 'salary'")).ShouldBe(before + 2);
         (await w.Hrbp.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // Вид «scope» (навчання) бачать керівники області, але не суб'єкт запиту.

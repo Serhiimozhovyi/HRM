@@ -19,28 +19,28 @@ import { HR_STYLES, OPTION_KEYS, REQUEST_FIELDS } from './hr-requests-common';
                      [hint]="hintKey(f.key) ? (hintKey(f.key) | transloco) : ''" [error]="missing().includes(f.key) ? ('app.required' | transloco) : ''">
         @switch (f.kind) {
           @case ('textarea') {
-            <textarea [id]="ff.controlId" rows="3" [attr.maxlength]="f.max ?? 2000" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key"></textarea>
+            <textarea [id]="ff.controlId" rows="3" [attr.maxlength]="f.max ?? 2000" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null"></textarea>
           }
           @case ('text') {
-            <input [id]="ff.controlId" type="text" [attr.maxlength]="f.max ?? 2000" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" />
+            <input [id]="ff.controlId" type="text" [attr.maxlength]="f.max ?? 2000" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
           }
           @case ('money') {
-            <input [id]="ff.controlId" type="number" min="0" step="0.01" inputmode="decimal" [value]="str(f.key)" (input)="setNumber(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" />
+            <input [id]="ff.controlId" type="number" min="0" step="0.01" inputmode="decimal" [value]="str(f.key)" (input)="setNumber(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
           }
           @case ('percent') {
-            <input [id]="ff.controlId" type="number" min="0" max="100" step="0.01" inputmode="decimal" [value]="str(f.key)" (input)="setNumber(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" />
+            <input [id]="ff.controlId" type="number" min="0" max="100" step="0.01" inputmode="decimal" [value]="str(f.key)" (input)="setNumber(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
           }
           @case ('date') {
-            <input [id]="ff.controlId" type="date" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" />
+            <input [id]="ff.controlId" type="date" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
           }
           @case ('select') {
-            <select [id]="ff.controlId" (change)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key">
+            <select [id]="ff.controlId" (change)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null">
               <option value="" [selected]="!str(f.key)">—</option>
               @for (o of f.options; track o) { <option [value]="o" [selected]="str(f.key) === o">{{ 'hrRequests.options.' + optionKey(f.key) + '.' + o | transloco }}</option> }
             </select>
           }
           @case ('department') {
-            <select [id]="ff.controlId" (change)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key">
+            <select [id]="ff.controlId" (change)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null">
               <option value="" [selected]="!str(f.key)">—</option>
               @for (d of departments(); track d.id) { <option [value]="d.id" [selected]="str(f.key) === d.id">{{ d.name }}</option> }
             </select>

@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { InboxItemDto, NewcomerRowDto, VacancyRowDto } from 'api';
 import { UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { InboxRoutes } from '../home/inbox-routes';
+import { hrRequestId } from '../home/home-sources';
 import { MANAGER_STYLES, has, int, num } from './manager-common';
 
 /** Внутрішній маршрут SPA з відповіді бекенду; сторонні посилання (`//host`, `http:`) не пропускаємо. */
@@ -12,12 +13,14 @@ export function safeLink(link: string | null | undefined): string | null {
   return link && link.startsWith('/') && !link.startsWith('//') ? link : null;
 }
 
+export interface InboxReview { key: string; id: string; title: string; subject: string }
+
 /** Список вхідних дій: тип, назва, предмет, підрозділ, строк, позначка прострочення, посилання на екран дії. */
 @Component({
   selector: 'app-inbox-items',
   imports: [RouterLink, TranslocoPipe, UiStatusBadge, KyivDatePipe],
   template: `
-    <table class="t fixed" data-test="inbox-table">
+    <table class="t fixed" data-test="inbox-table" tabindex="-1">
       <thead>
         <tr>
           <th scope="col" style="width: 22%">{{ 'manager.inbox.columns.action' | transloco }}</th>
@@ -41,6 +44,9 @@ export function safeLink(link: string | null | undefined): string | null {
               @if (it.overdue) { <ui-status-badge tone="bad" data-test="overdue">{{ 'manager.inbox.overdue' | transloco }}</ui-status-badge> }
             </td>
             <td>
+              @if (hrId(it); as rid) {
+                <button type="button" class="linkbtn" aria-haspopup="dialog" (click)="review.emit({ key: it.key, id: rid, title: kindLabel(it), subject: it.subject })" [attr.data-key]="it.key" data-test="inbox-review">{{ 'hrRequests.panel.review' | transloco }}</button>
+              }
               @switch (target(it).state) {
                 @case ('open') { <a [routerLink]="link(it)" data-test="inbox-open">{{ 'manager.inbox.open' | transloco }}</a> }
                 @case ('off') { <span class="mute small" data-test="inbox-section-off">{{ 'home.queue.common.sectionOff' | transloco }}</span> }
@@ -52,11 +58,14 @@ export function safeLink(link: string | null | undefined): string | null {
       </tbody>
     </table>
   `,
-  styles: MANAGER_STYLES,
+  styles: MANAGER_STYLES + `.linkbtn { border: 0; background: none; color: var(--ui-acc); cursor: pointer; font: 13px var(--ui-sans); padding: 0 8px 0 0; text-decoration: underline; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class InboxItems {
   readonly items = input.required<readonly InboxItemDto[]>();
+  /** Рішення по запиту до HR відкривається панеллю сторінки «Вхідні» (F-601); панель живе поза переліком і переживає його перебудову. */
+  readonly review = output<InboxReview>();
+  protected readonly hrId = (it: InboxItemDto) => hrRequestId({ key: it.key, title: it.title, kind: it.kind, link: it.link });
   protected readonly link = (it: InboxItemDto) => safeLink(it.link);
   private readonly routes = inject(InboxRoutes);
   /** Пункт без екрана чи з вимкненою функцією лишається в переліку й лічильнику, але без переходу (F-201). */
