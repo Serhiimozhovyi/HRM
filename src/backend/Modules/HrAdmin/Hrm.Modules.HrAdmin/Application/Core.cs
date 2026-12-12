@@ -221,5 +221,8 @@ public sealed record HrRequestCardDto(
     HrRequestProcessDto Process, IReadOnlyList<HrRequestFileDto> Files, IReadOnlyList<HrRequestEventDto> History, IReadOnlyList<HrRequestCommentDto> Comments,
     HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent);
 
-/// <summary>Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок (без кроків, приміток і сум).</summary>
-public sealed record HrRequestHrEventDto(Guid Id, string Number, string Status, string? CurrentStep);
+/// <summary>
+/// Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок з назвою (<c>HrEventCatalog.StepName</c>). Без кроків, строків,
+/// реквізитів наказу, приміток і сум (F-704).
+/// </summary>
+public sealed record HrRequestHrEventDto(Guid Id, string Number, string Status, string? CurrentStep, string? CurrentStepName);

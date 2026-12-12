@@ -2,8 +2,13 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Modules.Processes.Contracts;
+using Hrm.Modules.Org.Domain;
 using Hrm.Platform.Features;
+using Hrm.Platform.Realtime;
+using Hrm.Platform.Security;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Hrm.IntegrationTests;
 
@@ -267,6 +272,100 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         (await Outbox("hr-requests.done", id)).ShouldBe(1);
         await fx.Drain();
         (await Notices(w.ManagerUser.Id, $"hr-requests.done:{id}")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Hr_event_card_shows_source_request_number_and_status_only_to_who_can_read_the_request()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var id = IdOf(card);
+        var eventId = EventIdOf(card);
+
+        // Кадровик області запиту (hradmin.request.read) бачить номер HR-…, статус і посилання.
+        var ev = await w.Hr.GetJson($"{Events}/{eventId}");
+        ev["requestId"]!.GetValue<Guid>().ShouldBe(id);
+        ev["request"]!["id"]!.GetValue<Guid>().ShouldBe(id);
+        ev["request"]!["number"]!.GetValue<string>().ShouldBe(card["number"]!.GetValue<string>());
+        ev["request"]!["number"]!.GetValue<string>().ShouldStartWith("HR-");
+        ev["request"]!["status"]!.GetValue<string>().ShouldBe("approved");
+        ev["request"]!["closed"]!.GetValue<bool>().ShouldBeFalse();
+
+        // Кадровик і C&B цільового підрозділу бачать подію переведення, але не запит: ні номера, ні id, ні службового ключа з GUID.
+        var cnb = fx.ClientFor(await fx.CreateUser("cnb", ScopeKind.Subtree, w.Other.Id));
+        foreach (var foreign in new[] { w.ForeignHr, cnb })
+        {
+            var hidden = await foreign.GetJson($"{Events}/{eventId}");
+            hidden["event"]!["id"]!.GetValue<Guid>().ShouldBe(eventId);
+            hidden["request"].ShouldBeNull();
+            hidden["requestId"].ShouldBeNull();
+            hidden["sourceRef"].ShouldBeNull();
+            var json = hidden.ToJsonString();
+            json.ShouldNotContain(id.ToString());
+            json.ShouldNotContain(card["number"]!.GetValue<string>());
+            json.ShouldNotContain("hr_request");
+            (await foreign.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+    }
+
+    [Fact]
+    public async Task Hr_event_done_closes_request_marks_it_closed_and_notifies_initiator_with_inbox_change()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "salary_change", SalaryForm(), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var id = IdOf(card);
+        await fx.Drain();
+        var unread = (await w.Manager.GetJson("/api/v1/notifications"))["unread"]!.GetValue<int>();
+
+        var ev = await CompleteSalaryEvent(w.Hr, EventIdOf(card));
+        ev["request"]!["status"]!.GetValue<string>().ShouldBe("done");
+        ev["request"]!["closed"]!.GetValue<bool>().ShouldBeTrue();
+
+        // Подію hr-requests.done доставляє хост із записувачем реального часу: ініціатор отримує повідомлення й inboxChanged.
+        var realtime = new RecordingRealtime();
+        await using (var recorded = fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+                     {
+                         services.RemoveAll<IRealtimePublisher>();
+                         services.AddSingleton<IRealtimePublisher>(realtime);
+                     })))
+            for (var i = 0; i < 50; i++)
+            {
+                await using var scope = recorded.Services.CreateAsyncScope();
+                var count = await scope.ServiceProvider.GetRequiredService<Hrm.Platform.Messaging.OutboxDispatcher>().DispatchBatch(CancellationToken.None);
+                if (count < Hrm.Platform.Messaging.OutboxDispatcher.BatchSize) break;
+            }
+        (await Notices(w.ManagerUser.Id, $"hr-requests.done:{id}")).ShouldBe(1);
+        realtime.Messages.ShouldContain(m => m.UserId == w.ManagerUser.Id && m.Method == "inboxChanged");
+        var after = await w.Manager.GetJson("/api/v1/notifications");
+        after["unread"]!.GetValue<int>().ShouldBe(unread + 1);
+        var items = after["items"]!.ToJsonString();
+        (items.Contains(id.ToString()) || items.Contains(card["number"]!.GetValue<string>())).ShouldBeTrue(items);
+        StatusOf(await Card(w.Manager, id)).ShouldBe("done");
+    }
+
+    [Fact]
+    public async Task Request_card_hr_event_has_current_step_name_without_due_date_or_order_details()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "salary_change", SalaryForm(), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var hrEvent = (await Card(w.Manager, IdOf(card)))["hrEvent"]!;
+        hrEvent["currentStep"]!.GetValue<string>().ShouldBe("prepare");
+        hrEvent["currentStepName"]!.GetValue<string>().ShouldBe("Дані й документи");
+        hrEvent.AsObject().Select(p => p.Key).ShouldBe(["id", "number", "status", "currentStep", "currentStepName"], ignoreOrder: true);
+    }
+
+    /// <summary>Записувач реального часу: лише запам'ятовує повідомлення (без pg_notify).</summary>
+    private sealed class RecordingRealtime : IRealtimePublisher
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<RealtimeMessage> _messages = new();
+
+        public IReadOnlyCollection<RealtimeMessage> Messages => _messages.ToArray();
+
+        public Task Publish(Microsoft.EntityFrameworkCore.DbContext db, RealtimeMessage message, CancellationToken ct = default)
+        {
+            _messages.Enqueue(message);
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

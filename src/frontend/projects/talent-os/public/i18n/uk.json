@@ -3429,6 +3429,7 @@
       "noHandler": "Не призначено",
       "source": "Джерело",
       "openRequest": "Відкрити запит-джерело",
+      "requestClosed": "запит закрито",
       "sourceOf": {
         "request": "Запит {{ ref }}",
         "onboarding": "Онбординг · {{ ref }}",
@@ -3501,7 +3502,7 @@
       "reopened": "Крок повернуто",
       "cancelled": "Подію скасовано",
       "retried": "Обмін повторено",
-      "requestClosed": "Подію виконано. Стан запиту-джерела оновить сервер."
+      "requestClosed": "Запит {{ number }} закрито"
     },
     "reconcile": {
       "onec": "Запис у 1С",

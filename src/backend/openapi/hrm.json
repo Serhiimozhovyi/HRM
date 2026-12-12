@@ -25795,7 +25795,8 @@
           "version",
           "sourceStatus",
           "sourceSyncedAt",
-          "sourceAttachedAt"
+          "sourceAttachedAt",
+          "request"
         ],
         "type": "object",
         "properties": {
@@ -25898,6 +25899,16 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "request": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrEventSourceRequestDto"
+              }
+            ]
           }
         }
       },
@@ -26359,6 +26370,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "HrEventSourceRequestDto": {
+        "required": [
+          "id",
+          "number",
+          "status",
+          "closed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
           }
         }
       },
@@ -27712,7 +27747,8 @@
           "id",
           "number",
           "status",
-          "currentStep"
+          "currentStep",
+          "currentStepName"
         ],
         "type": "object",
         "properties": {
@@ -27727,6 +27763,12 @@
             "type": "string"
           },
           "currentStep": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentStepName": {
             "type": [
               "null",
               "string"

@@ -151,11 +151,20 @@ internal sealed class HrEventRequestLink(HrAdminDbContext db, TimeProvider time)
         db.TrackNewLog(e);
     }
 
+    /// <summary>Запит-джерело події, якщо користувач його бачить (та сама видимість, що в <c>getHrRequest</c>); інакше null.</summary>
+    public static async Task<HrEventSourceRequestDto?> SourceFor(RequestAccess access, Guid requestId, CancellationToken ct)
+    {
+        var s = await access.Scopes(ct);
+        var row = await access.Visible(s).AsNoTracking().Where(r => r.Id == requestId).Select(r => new { r.Id, r.Number, r.Status }).FirstOrDefaultAsync(ct);
+        return row is null ? null : new HrEventSourceRequestDto(row.Id, HrRequestNumber.Format(row.Number), row.Status, row.Status == HrRequestStatuses.Done);
+    }
+
     public async Task<HrRequestHrEventDto?> ForRequest(Guid requestId, CancellationToken ct)
     {
         var sourceRef = HrEvent.RequestSourceRef(requestId);
         var row = await db.HrEvents.AsNoTracking().Where(e => e.SourceRef == sourceRef)
             .Select(e => new { e.Id, e.Number, e.Status, e.CurrentStep }).FirstOrDefaultAsync(ct);
-        return row is null ? null : new HrRequestHrEventDto(row.Id, HrEventNumber.Format(row.Number), row.Status, row.CurrentStep);
+        return row is null ? null : new HrRequestHrEventDto(row.Id, HrEventNumber.Format(row.Number), row.Status, row.CurrentStep,
+            row.CurrentStep is { } step ? HrEventCatalog.StepName(step) : null);
     }
 }
