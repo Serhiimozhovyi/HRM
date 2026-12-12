@@ -58,6 +58,7 @@ main{flex:1;min-width:0;padding:var(--ui-s-6) var(--ui-page-px);max-width:1200px
 .btn:hover{background:var(--ui-bg-hover)}
 .btn.pri{background:var(--ui-acc);border-color:var(--ui-acc);color:#fff}.btn.pri:hover{background:var(--ui-acc-hover)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.btn[aria-current=page]{border-color:var(--ui-acc);background:var(--ui-acc-2);color:var(--ui-acc-ink);font-weight:600}
 .pill{display:inline-flex;align-items:center;gap:5px;border-radius:var(--ui-r-full);padding:2px 10px;font-size:var(--ui-fs-xs);font-weight:600;white-space:nowrap}
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .pill.ok{background:var(--ui-ok-2);color:var(--ui-ok-ink)}.pill.warn{background:var(--ui-warn-2);color:var(--ui-warn-ink)}
@@ -66,17 +67,20 @@ main{flex:1;min-width:0;padding:var(--ui-s-6) var(--ui-page-px);max-width:1200px
 .card{border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);background:var(--ui-bg);box-shadow:var(--ui-shadow-1);margin-bottom:var(--ui-s-4)}
 .pad{padding:var(--ui-s-4)}
 .tiles{display:flex;gap:var(--ui-s-4);flex-wrap:wrap;margin-bottom:var(--ui-s-4)}
-.tile{flex:1;min-width:220px;text-align:left;border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);padding:var(--ui-s-4);background:var(--ui-bg);cursor:pointer;display:block}
+/* три плитки вміщуються й на 960 px: мінімальна ширина 180 px (3×180 + 2×16 = 572 px) */
+.tile{flex:1 1 180px;min-width:180px;text-align:left;border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);padding:var(--ui-s-4);background:var(--ui-bg);cursor:pointer;display:block}
 .tile:hover{background:var(--ui-bg-hover)}
 .tile .num{display:block;font-size:var(--ui-fs-3xl);line-height:36px;font-weight:700;color:var(--ui-acc-ink)}
 .tile .cap{color:var(--ui-ink-2)}
 .bar{display:flex;align-items:center;gap:var(--ui-s-3);margin-bottom:var(--ui-s-3);flex-wrap:wrap}
 .bar .cnt{font-weight:600}.mute{color:var(--ui-mute);font-size:var(--ui-fs-sm)}
-.tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);overflow:hidden}
+.tscroll{overflow-x:auto;border-radius:var(--ui-r-lg);margin-bottom:var(--ui-s-2)}
+.tbl{width:100%;min-width:900px;border-collapse:separate;border-spacing:0;border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);overflow:hidden}
 .tbl th{height:36px;background:var(--ui-bg-2);text-align:left;font-size:var(--ui-fs-xs);color:var(--ui-mute);padding:0 var(--ui-s-3);border-bottom:1px solid var(--ui-line)}
 .tbl td{height:var(--ui-row);padding:0 var(--ui-s-3);border-bottom:1px solid var(--ui-line)}
 .tbl tr:last-child td{border-bottom:0}
 .tbl .code,.code{font-weight:600;font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .kv{display:grid;grid-template-columns:160px 1fr;gap:6px var(--ui-s-3);margin:0 0 var(--ui-s-3)}
 .kv dt{color:var(--ui-mute);font-size:var(--ui-fs-sm)}.kv dd{margin:0}
 .about{margin-top:var(--ui-s-6);border:1px dashed var(--ui-line-2);border-radius:var(--ui-r-lg);background:var(--ui-bg-2);padding:var(--ui-s-3) var(--ui-s-4);font-size:var(--ui-fs-sm);color:var(--ui-ink-2)}
@@ -92,6 +96,7 @@ main{flex:1;min-width:0;padding:var(--ui-s-6) var(--ui-page-px);max-width:1200px
 .proto-ctl{display:flex;gap:var(--ui-s-3);align-items:center;margin:var(--ui-s-3) 0;font-size:var(--ui-fs-sm);color:var(--ui-mute);flex-wrap:wrap}
 .pc{border:1px solid var(--ui-line);border-radius:var(--ui-r);padding:var(--ui-s-3) var(--ui-s-4);margin-bottom:var(--ui-s-3)}
 .pc .pch{display:flex;gap:var(--ui-s-2);align-items:center;margin-bottom:var(--ui-s-2);flex-wrap:wrap}
+.pc .stline{display:flex;gap:var(--ui-s-2);align-items:center;flex-wrap:wrap;margin:0 0 var(--ui-s-2)}
 .pc ul,.drawer ul{margin:4px 0 var(--ui-s-3);padding-left:20px}
 .q196{font-size:var(--ui-fs-xs);color:var(--ui-mute);border:1px solid var(--ui-line-2);border-radius:var(--ui-r-xs);padding:0 5px;margin-left:var(--ui-s-2)}
 .scrim{position:fixed;inset:0;background:var(--ui-scrim);z-index:1050;display:none}
@@ -104,7 +109,9 @@ main{flex:1;min-width:0;padding:var(--ui-s-6) var(--ui-page-px);max-width:1200px
 .df{border-top:1px solid var(--ui-line);padding:var(--ui-s-3) var(--ui-s-5);display:flex;gap:var(--ui-s-2);align-items:center;flex-wrap:wrap}
 .field{margin-bottom:var(--ui-s-4)}
 .field>label,.field>.lab{display:block;font-weight:600;font-size:var(--ui-fs-sm);margin-bottom:4px}
-.field .req{color:var(--ui-bad-ink)}
+.field .req,legend .req{color:var(--ui-bad-ink)}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+legend{font-weight:600;font-size:var(--ui-fs-sm);padding:0;margin-bottom:4px}
 .chk{display:flex;gap:var(--ui-s-2);align-items:center;min-height:var(--ui-h-md)}
 .err{color:var(--ui-bad-ink);font-size:var(--ui-fs-sm);margin-top:4px}
 .ph{background:var(--ui-bg-3);color:var(--ui-mute);border-radius:var(--ui-r);padding:var(--ui-s-3);font-size:var(--ui-fs-sm)}
@@ -151,51 +158,51 @@ main{flex:1;min-width:0;padding:var(--ui-s-6) var(--ui-page-px);max-width:1200px
   <main id="main">
 
 <section class="screen" data-screen="home" data-title="Головна служби" hidden>
-  <h1>Головна служби</h1>
+  <h1 tabindex="-1">Головна служби</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Лічильник «Без картки в показаній черзі» і мої чернетки; черга перечитується вручну, окремого сигналу немає (Q-202). Операція API: <code>listPsychAssessmentQueue</code>.</div>
+  <div class="about"><b>Що показує цей екран</b>Лічильник «Без картки в показаній черзі»; плитки «Мої чернетки» і «Передано мною» відкривають відфільтрований перелік черги, а не фіксовану картку. Черга перечитується вручну, окремого сигналу немає (Q-202). Стан «Вимкнено» вимикає створення нових карток. Операція API: <code>listPsychAssessmentQueue</code>.</div>
 </section>
 
 <section class="screen" data-screen="queue" data-title="Черга кандидатів" hidden>
-  <h1>Черга кандидатів</h1>
+  <h1 tabindex="-1">Черга кандидатів</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Живу чергу заявок на етапі «Перевірка психолога», найстаріші першими, зі станом картки: «Без картки», «Чернетка», «Передано». Операція API: <code>listPsychAssessmentQueue</code>. У продукті черга має приходити без імен (F-701).</div>
+  <div class="about"><b>Що показує цей екран</b>Живу чергу заявок на етапі «Перевірка психолога», найстаріші першими: рядок черги (З-…), заявка, код картки, стан («Без картки», «Чернетка», «Передано»). Список показує не більше шести найстаріших, решту лічить окремим рядком; після виходу заявки з етапу її рядки зникають. Рядок з’являється, коли рекрутер у карті найму натискає «На перевірку психолога». Таблиця з локальною прокруткою. Операція API: <code>listPsychAssessmentQueue</code>. У продукті черга має приходити без імен (F-701).</div>
 </section>
 
 <section class="screen" data-screen="draft" data-title="Чернетка картки" hidden>
-  <h1>Чернетка картки</h1>
+  <h1 tabindex="-1">Чернетка картки</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Створення картки зі згодою, заповнення висновку й передачу його учасникам найму; чернетка видаляється через 90 днів. Операції API: <code>createPsychAssessment</code>, <code>updatePsychAssessment</code>, <code>finalizePsychAssessment</code>.</div>
+  <div class="about"><b>Що показує цей екран</b>Створення картки з рядка черги (<code>#draft/new/З-…</code>) зі згодою, перевіркою дати й зв’язку з рядком; картка прив’язується до заявки з цього рядка. Заповнення висновку, ознака «Коментар внесено» (без тексту) і передача учасникам найму; чернетка видаляється через 90 днів. Чужа чернетка за прямим маршрутом і невідомий рядок черги дають нейтральний стан без коду. Операції API: <code>createPsychAssessment</code>, <code>updatePsychAssessment</code>, <code>finalizePsychAssessment</code>.</div>
   <div class="scrim"></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt-draft" tabindex="-1"><div class="dh"><h2 id="dt-draft">Картка</h2><button class="btn" data-act="close" aria-label="Закрити">✕</button></div><div class="db"></div><div class="df"></div></aside>
 </section>
 
 <section class="screen" data-screen="card" data-title="Передана картка" hidden>
-  <h1>Передана картка</h1>
+  <h1 tabindex="-1">Передана картка</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Передану картку для автора й читача: висновок, редакцію, рекомендації й історію; чужий коментар недоступний. Операції API: <code>getPsychAssessment</code>, <code>amendPsychAssessment</code>.</div>
+  <div class="about"><b>Що показує цей екран</b>Передану картку для автора й читача: висновок, редакцію, рекомендації й історію; чужий коментар недоступний. Нова редакція: висновок, дозволені рекомендації й причина (без зміни коментаря, як у чинному amend). Операції API: <code>getPsychAssessment</code>, <code>amendPsychAssessment</code>.</div>
   <div class="scrim"></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt-card" tabindex="-1"><div class="dh"><h2 id="dt-card">Картка</h2><button class="btn" data-act="close" aria-label="Закрити">✕</button></div><div class="db"></div><div class="df"></div></aside>
 </section>
 
 <section class="screen" data-screen="lead" data-title="Панель керівника служби" hidden>
-  <h1>Панель керівника служби</h1>
+  <h1 tabindex="-1">Панель керівника служби</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Картки служби й панель картки: коментар колеги лише після причини доступу з записом у журнал, нова редакція з причиною від 10 символів. Операції API: <code>readPsychAssessmentComment</code>, <code>amendPsychAssessment</code>.</div>
+  <div class="about"><b>Що показує цей екран</b>Передані картки служби й панель картки: коментар колеги лише після причини доступу з записом у журнал (фокус переходить на результат аудиту), нова редакція зі зміною висновку, дозволеними рекомендаціями й причиною від 10 символів, без поля коментаря. Після втрати доступу в панелі лишається тільки «Деталі недоступні» без коду й дій. Операції API: <code>readPsychAssessmentComment</code>, <code>amendPsychAssessment</code>.</div>
   <div class="scrim"></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt-lead" tabindex="-1"><div class="dh"><h2 id="dt-lead">Картка</h2><button class="btn" data-act="close" aria-label="Закрити">✕</button></div><div class="db"></div><div class="df"></div></aside>
 </section>
 
 <section class="screen" data-screen="hiring" data-title="Карта найму" hidden>
-  <h1>Карта найму</h1>
+  <h1 tabindex="-1">Карта найму</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Блок «Висновок психолога» по кожній переданій картці окремо: висновок, дата, вид, редакція, відповідальність, рекомендації для адаптації. Операції API: <code>getApplication.psychConclusion</code>, <code>acceptPsychConclusionResponsibility</code>.</div>
+  <div class="about"><b>Що показує цей екран</b>Заявки в області ролі. Рекрутер на етапі «Співбесіда» (Н-0108) натискає «На перевірку психолога», і рядок з’являється в черзі психолога; висновок, переданий психологом, повертається в ту саму заявку. Блок «Висновок психолога» по кожній картці окремо (дві умовні в Н-0107): статус, редакція й відповідальність одним рядком; прийняття однієї картки не знімає 422 по іншій, нова редакція скидає лише власне прийняття. Права Q-196: рекрутер з правами рішення й читання може прийняти, без них — «Деталі недоступні», керівник — окремий приклад. Тогли: оцінювання вимкнено (нових карток немає, передані читаються), рекомендації вимкнено (приховуються лише вони). HRBP бачить звичайну карту без блоку й без перемикача прикладів, і в станах збою та вимкнення теж. Операції API: <code>getApplication.psychConclusion</code>, <code>acceptPsychConclusionResponsibility</code>.</div>
 </section>
 
 <section class="screen" data-screen="transition" data-title="Підтвердження переходу" hidden>
-  <h1>Підтвердження переходу</h1>
+  <h1 tabindex="-1">Підтвердження переходу</h1>
   <div class="body"></div>
-  <div class="about"><b>Що показує цей екран</b>Підтвердження переходу «На пропозицію» в панелі та відповіді сервера: успіх, 422, 403, 503; доступність переходу визначає сервер. Умови читаються з <code>getApplication.psychConclusion</code>; «Не рекомендовано» перехід не блокує.</div>
+  <div class="about"><b>Що показує цей екран</b>Підтвердження переходу «На пропозицію» в панелі та відповіді сервера: успіх, 422, 403, 503; доступність переходу визначає сервер. Після 422/403/503 панель лишається відкритою, фокус на повідомленні, а після 422 є «Оновити висновки» з перечитуванням усіх редакцій. Після успіху рядки заявки зникають з черги психолога. Умови читаються з <code>getApplication.psychConclusion</code>; «Не рекомендовано» перехід не блокує.</div>
   <div class="scrim"></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt-transition" tabindex="-1"><div class="dh"><h2 id="dt-transition">Перехід на етап «Пропозиція»</h2><button class="btn" data-act="close" aria-label="Закрити">✕</button></div><div class="db"></div><div class="df"></div></aside>
 </section>
@@ -208,7 +215,7 @@ main{flex:1;min-width:0;padding:var(--ui-s-6) var(--ui-page-px);max-width:1200px
 <script>
 (function(){
 'use strict';
-var TODAY='2026-12-12', SLA=5;
+var TODAY='2026-12-12', SLA=5, LIMIT=6;
 var ROLES={psychologist:'Психолог',psychlead:'Головний психолог',recruiter:'Рекрутер',manager:'Керівник (що наймає)',hrbp:'HRBP'};
 var SCR={home:'Головна служби',queue:'Черга кандидатів',draft:'Чернетка картки',card:'Передана картка',lead:'Картки служби',hiring:'Карта найму',transition:'Перехід на пропозицію'};
 var ACCESS={psychologist:['home','queue','draft','card'],psychlead:['home','queue','lead'],recruiter:['hiring','transition'],manager:['hiring'],hrbp:['hiring']};
@@ -218,30 +225,45 @@ var KIND={diagnostics:'Діагностика',interview:'Співбесіда'}
 var CON={recommended:{t:'Рекомендовано',c:'ok'},conditional:{t:'Умовно',c:'warn'},not_recommended:{t:'Не рекомендовано',c:'bad'}};
 var CONSENT={psychologist_written:'письмова',psychologist_oral:'усна'};
 var ADAPT=['Поступове введення в обов\'язки','Наставник на перші 2 тижні','Додаткова зустріч після першого місяця','Гнучкий графік перших днів'];
-var STAGE={psych_check:'Перевірка психолога',offer:'Пропозиція'};
+var STAGE={interview:'Співбесіда',psych_check:'Перевірка психолога',offer:'Пропозиція'};
+var SCOPE=['Н-0107','Н-0108'];
+var PERMS=[['both','Рішення + читання висновку (може прийняти)'],['read','Лише читання висновку, без права рішення'],['none','Без цих прав']];
+var FILTERS={drafts:'Мої чернетки',sent:'Передано мною'};
 
 // ---- вигадані дані (лише в пам'яті) ----
 var D;
 function fresh(){
   D={
+    apps:{
+      'Н-0107':{id:'Н-0107',vacancy:'Оператор складу',unit:'Склад 2',stage:'psych_check'},
+      'Н-0108':{id:'Н-0108',vacancy:'Комірник',unit:'Склад 1',stage:'interview'},
+      'Н-0211':{id:'Н-0211',vacancy:'Водій навантажувача',unit:'Склад 3',stage:'psych_check'},
+      'Н-0212':{id:'Н-0212',vacancy:'Оператор лінії',unit:'Цех 1',stage:'psych_check'},
+      'Н-0213':{id:'Н-0213',vacancy:'Охоронець',unit:'Склад 2',stage:'psych_check'},
+      'Н-0301':{id:'Н-0301',vacancy:'Прибиральник',unit:'Склад 1',stage:'psych_check'},
+      'Н-0302':{id:'Н-0302',vacancy:'Слюсар',unit:'Цех 2',stage:'psych_check'},
+      'Н-0303':{id:'Н-0303',vacancy:'Лаборант',unit:'Лабораторія',stage:'psych_check'}
+    },
     queue:[
-      {id:'З-7F3A',days:6,card:null},
-      {id:'З-2C91',days:3,card:null,exists:true},
-      {id:'З-91B0',days:5,card:'PD-0041'},
-      {id:'З-4E10',days:4,card:'PD-0042'},
-      {id:'З-0D58',days:2,card:'PD-0043'}
+      {id:'З-7F3A',days:6,card:null,appId:'Н-0211'},
+      {id:'З-91B0',days:5,card:'PD-0041',appId:'Н-0107'},
+      {id:'З-4E10',days:4,card:'PD-0042',appId:'Н-0107'},
+      {id:'З-2C91',days:3,card:null,appId:'Н-0212',exists:true},
+      {id:'З-3D58',days:2,card:'PD-0043',appId:'Н-0213'},
+      {id:'З-1A07',days:1,card:null,appId:'Н-0301'},
+      {id:'З-1B42',days:0,card:null,appId:'Н-0302'},
+      {id:'З-1C63',days:0,card:null,appId:'Н-0303'}
     ],
     cards:[
-      {code:'PD-0041',appId:'Н-0107',kind:'interview',concl:'recommended',date:'2026-12-09',rev:1,status:'final',mine:false,consent:'psychologist_written',adapt:['Наставник на перші 2 тижні'],resp:null,hasComment:true,hist:[{rev:1,date:'2026-12-09'}]},
+      {code:'PD-0041',appId:'Н-0107',kind:'interview',concl:'conditional',date:'2026-12-09',rev:1,status:'final',mine:false,consent:'psychologist_written',adapt:['Наставник на перші 2 тижні'],resp:null,hasComment:true,hist:[{rev:1,date:'2026-12-09'}]},
       {code:'PD-0042',appId:'Н-0107',kind:'diagnostics',concl:'conditional',date:'2026-12-10',rev:1,status:'final',mine:true,consent:'psychologist_oral',adapt:['Поступове введення в обов\'язки','Наставник на перші 2 тижні'],resp:null,hasComment:true,hist:[{rev:1,date:'2026-12-10'}]},
-      {code:'PD-0043',appId:null,kind:'interview',concl:null,date:'2026-12-12',rev:1,status:'draft',mine:true,consent:'psychologist_written',adapt:[],resp:null,hasComment:false,hist:[]}
-    ],
-    app:{id:'Н-0107',vacancy:'Оператор складу',unit:'Склад 2',stage:'psych_check'}
+      {code:'PD-0043',appId:'Н-0213',kind:'interview',concl:null,date:'2026-12-12',rev:1,status:'draft',mine:true,consent:'psychologist_written',adapt:[],resp:null,hasComment:false,hist:[]}
+    ]
   };
 }
 fresh();
 var role='psychologist', state='normal';
-var ui={fk:null,revealed:{},amend:null,err:{},lost:false,srv:'auto',srvMsg:null,mass:false,kase:'default',conflict:false,modal:null,prevFocus:null,cur:null,arg:null,wasOpen:false};
+var ui={fk:null,pf:null,fm:null,refocus:false,revealed:{},amend:null,err:{},lost:false,srv:'auto',srvMsg:null,reads:0,mass:false,kase:'default',perm:'both',assessOff:false,recoOff:false,conflict:false,modal:null,prevFocus:null,cur:null,arg:null,wasOpen:false};
 var F=null;
 
 // ---- утиліти ----
@@ -251,13 +273,50 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function pill(c,t){return '<span class="pill '+c+'">'+esc(t)+'</span>'}
 function conPill(k){return pill(CON[k].c,CON[k].t)}
 function cardOf(code){return D.cards.filter(function(c){return c.code===code})[0]}
-function noCardCount(){return D.queue.filter(function(r){return !r.card}).length}
+function appOf(id){return D.apps[id]}
+function rowOf(id){return D.queue.filter(function(r){return r.id===id})[0]}
+function rowOfCard(code){return D.queue.filter(function(r){return r.card===code})[0]}
+function rowsActive(){return D.queue.filter(function(r){return appOf(r.appId).stage==='psych_check'}).sort(function(a,b){return b.days-a.days||(a.id<b.id?-1:1)})}
+function rowsShown(){return rowsActive().slice(0,LIMIT)}
+function rowShown(id){return rowsShown().some(function(r){return r.id===id})}
+function noCardCount(){return rowsShown().filter(function(r){return !r.card}).length}
+function isMineDraft(r){var c=r.card&&cardOf(r.card);return !!c&&c.status==='draft'&&c.mine}
+function isMineSent(r){var c=r.card&&cardOf(r.card);return !!c&&c.status==='final'&&c.mine}
 function nextCode(){var m=0;D.cards.forEach(function(c){m=Math.max(m,+c.code.slice(3))});return 'PD-'+String(m+1).padStart(4,'0')}
 function toast(t){var d=document.createElement('div');d.className='toast';d.textContent=t;$('#toasts').appendChild(d);setTimeout(function(){d.remove()},3600)}
 function needsComment(k){return k==='conditional'||k==='not_recommended'}
 function respOf(c){if(c.concl!=='conditional')return 'na';if(!c.resp)return 'none';return c.resp.rev===c.rev?'accepted':'stale'}
-function finals(){return ui.kase==='none'?[]:D.cards.filter(function(c){return c.appId===D.app.id&&c.status==='final'})}
-function pendingCond(){return finals().some(function(c){return c.concl==='conditional'&&respOf(c)!=='accepted'})}
+function finals(id){if(id==='Н-0107'&&ui.kase==='none')return [];return D.cards.filter(function(c){return c.appId===id&&c.status==='final'})}
+function pendingList(id){return finals(id).filter(function(c){return c.concl==='conditional'&&respOf(c)!=='accepted'})}
+function pendingCond(id){return pendingList(id).length>0}
+function hasRoleBlock(){return role==='recruiter'||role==='manager'}
+function canRead(){return hasRoleBlock()&&ui.perm!=='none'}
+function canAccept(){return hasRoleBlock()&&ui.perm==='both'}
+function respText(c){var r=respOf(c);if(r==='none')return 'не прийнято';if(r==='accepted')return 'прийнято за редакцією '+c.rev;if(r==='stale')return 'прийнято за редакцією '+c.resp.rev+', втратило силу';return 'не потрібна'}
+
+// ---- доступ: перевірка автора й області до показу та перед дією ----
+function guard(scr,arg){
+  if(!allowed(scr))return 'denied';
+  var c,r;
+  if(scr==='draft'){
+    if(!arg)return 'missing';
+    if(arg.indexOf('new/')===0){r=rowOf(arg.slice(4));return(r&&rowShown(r.id)&&!r.card)?'ok':'missing'}
+    c=cardOf(arg);if(!c)return 'missing';
+    return(c.status==='draft'&&!c.mine)?'denied':'ok';
+  }
+  if(scr==='card'){c=cardOf(arg);if(!c)return 'missing';return c.status==='final'?'ok':'denied'}
+  if(scr==='lead'){
+    if(!arg)return 'ok';
+    c=cardOf(arg);if(!c)return 'missing';
+    if(c.status!=='final')return 'denied';
+    return ui.lost?'lost':'ok';
+  }
+  if(scr==='hiring'||scr==='transition'){
+    if(!appOf(arg))return 'missing';
+    return SCOPE.indexOf(arg)>-1?'ok':'denied';
+  }
+  return 'ok';
+}
 
 // ---- маршрут ----
 function parse(){
@@ -267,50 +326,59 @@ function parse(){
 function allowed(scr){return ACCESS[role].indexOf(scr)>-1}
 function route(){
   var p=parse(), scr=SCR[p.scr]?p.scr:HOME[role];
-  var arg=p.arg;
+  var arg=p.arg, mode=p.mode;
   if(allowed(scr)){
-    if(scr==='draft'&&!arg){var r=D.queue.filter(function(x){return !x.card})[0];arg=r?r.id:'PD-0043'}
+    if(scr==='draft'&&arg==='new'){
+      arg='new/'+(mode||'');mode=null;
+      var rr=rowOf(arg.slice(4));
+      if(rr&&rr.card)arg=rr.card;
+    }
     if(scr==='card'&&!arg)arg='PD-0042';
-    if(scr==='transition'&&!arg)arg=D.app.id;
+    if((scr==='transition'||scr==='hiring')&&!arg)arg='Н-0107';
   }
   var prev=ui.cur,prevArg=ui.arg;
   ui.cur=scr;
-  if(scr==='draft'&&(arg!==prevArg||prev!=='draft'))initDraftForm(arg);
-  if(scr!==prev||arg!==prevArg){ui.amend=null;ui.err={};ui.srvMsg=null;ui.mass=false;ui.conflict=false;if(scr!=='lead'&&scr!=='card')ui.revealed={}}
+  var g=guard(scr,arg);
+  if(scr==='draft'&&g==='ok'&&(arg!==prevArg||prev!=='draft'))initDraftForm(arg);
+  if(scr!==prev||arg!==prevArg){ui.amend=null;ui.err={};ui.srvMsg=null;ui.mass=false;ui.conflict=false;ui.reads=0;if(scr!=='lead'&&scr!=='card')ui.revealed={}}
   ui.arg=arg;
-  if(p.mode==='amend'&&!ui.amend&&(scr==='lead'||scr==='card')&&arg)startAmend(arg);
+  if(mode==='amend'&&!ui.amend&&(scr==='lead'||scr==='card')&&arg&&g==='ok')startAmend(arg);
   render();
 }
 function go(h){if(location.hash===h||decodeURIComponent(location.hash)===h)route();else location.hash=h}
 
 // ---- каркас ----
 function render(){
-  var scr=ui.cur;
+  var scr=ui.cur, g=guard(scr,ui.arg);
   $$('.screen').forEach(function(s){s.hidden=s.getAttribute('data-screen')!==scr});
   renderMenu();renderFlow();
   var sec=$('.screen[data-screen="'+scr+'"]'), body=$('.body',sec);
   var panelScr=PANEL[scr]!==undefined;
-  var open=false;
+  var open=false, dr=panelScr?$('.drawer',sec):null;
   if(!allowed(scr)){body.innerHTML=stateBox('Деталі недоступні')}
-  else if(state!=='normal'){body.innerHTML=stateBody(scr)}
+  else if(['loading','empty','error','forbidden'].indexOf(state)>-1){body.innerHTML=stateBody(scr)}
+  else if(g==='lost'){body.innerHTML=bodyFor(scr);open=fillLost(sec)}
+  else if(g==='denied'){body.innerHTML=stateBox('Деталі недоступні')}
+  else if(g==='missing'){body.innerHTML=stateBox('Запис не знайдено','<p class="note">Запису немає або він уже не в показаній черзі. Оновіть список.</p><button class="btn" data-go="'+(PANEL[scr]||'#home')+'">До списку</button>')}
   else{
     body.innerHTML=bodyFor(scr);
     if(panelScr&&(scr!=='lead'||ui.arg)){open=fillDrawer(scr,sec)}
   }
   $$('.drawer').forEach(function(d){d.classList.remove('open')});
   $$('.scrim').forEach(function(d){d.classList.remove('open')});
-  if(panelScr){
-    var dr=$('.drawer',sec);
-    dr.classList.toggle('open',open);$('.scrim',sec).classList.toggle('open',open);
-    if(open&&!ui.wasOpen){setTimeout(function(){dr.focus()},0)}
-    ui.wasOpen=open;
-    if(!open&&ui.fk&&!ui.modal){restoreFocus()}
-  } else {ui.wasOpen=false;if(ui.fk&&!ui.modal)restoreFocus()}
+  if(panelScr){dr.classList.toggle('open',open);$('.scrim',sec).classList.toggle('open',open)}
+  // фокус: повідомлення, потім ціль у панелі, потім опорний елемент із запасною ціллю, потім початковий фокус панелі
+  var done=false;
+  if(!ui.modal){
+    if(ui.fm){done=focusSel(ui.fm,open?dr:sec)||focusSel(ui.fm,sec);ui.fm=null}
+    if(!done&&open&&ui.pf)done=focusSel('[data-pf="'+ui.pf+'"]',dr);
+    ui.pf=null;
+    if(!done&&!open&&ui.fk){done=focusSel('[data-fk="'+ui.fk+'"]',sec)||focusSel('h1',sec);ui.fk=null}
+    if(!done&&open&&(!ui.wasOpen||ui.refocus)){setTimeout(function(){dr.focus()},0)}
+  }
+  ui.wasOpen=open;ui.refocus=false;
 }
-function restoreFocus(){
-  var el=$('[data-fk="'+ui.fk+'"]',$('.screen:not([hidden])'));
-  if(el){el.focus();ui.fk=null}
-}
+function focusSel(sel,scope){var el=$(sel,scope);if(el){el.focus();return true}return false}
 function renderMenu(){
   var h='<div class="role">'+esc(ROLES[role])+'</div>';
   ACCESS[role].forEach(function(s){
@@ -320,11 +388,11 @@ function renderMenu(){
   $('#menu').innerHTML=h;
 }
 var STEPS={
-  psychologist:[['Головна служби','1/0','#home'],['Черга','1/0','#queue'],['Створити картку','3/0','#draft/З-7F3A'],['Передати висновок','2/0','#draft/PD-0043'],['Моя картка','1/0','#card/PD-0042']],
+  psychologist:[['Головна служби','1/0','#home'],['Черга','1/0','#queue'],['Створити картку','3/0','#draft/new/З-7F3A'],['Передати висновок','2/0','#draft/PD-0043'],['Моя картка','1/0','#card/PD-0042']],
   psychlead:[['Картки служби','1/0','#lead'],['Показати коментар','3/0','#lead/PD-0041'],['Нова редакція','3/0','#lead/PD-0042/amend']],
-  recruiter:[['Карта найму','1/0','#hiring'],['На пропозицію','2/0','#transition/Н-0107']],
-  manager:[['Карта найму','1/0','#hiring'],['Прийняти відповідальність','2/0','#hiring']],
-  hrbp:[['Карта найму','0/0','#hiring']]
+  recruiter:[['На перевірку психолога','1/0','#hiring/Н-0108'],['Висновок і відповідальність','1/0','#hiring/Н-0107'],['На пропозицію','2/0','#transition/Н-0107']],
+  manager:[['Карта найму','1/0','#hiring/Н-0107'],['Прийняти відповідальність','2/0','#hiring/Н-0107']],
+  hrbp:[['Карта найму','0/0','#hiring/Н-0107']]
 };
 function renderFlow(){
   var cur='#'+ui.cur+(ui.arg?'/'+ui.arg:''), best=-1;
@@ -339,11 +407,11 @@ function renderFlow(){
 function stateBox(t,extra,alert){return '<div class="state" role="'+(alert?'alert':'status')+'"><strong>'+esc(t)+'</strong>'+(extra||'')+'</div>'}
 function stateBody(scr){
   var hiring=scr==='hiring'||scr==='transition';
+  var plain=hiring&&role==='hrbp';
   if(state==='loading')return '<div aria-busy="true" aria-label="Завантаження"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';
-  if(state==='empty')return stateBox(hiring?'Висновок ще не передано':'Кандидатів у черзі немає');
-  if(state==='error')return stateBox(hiring?'Не вдалося завантажити висновок':'Не вдалося завантажити чергу','<button class="btn pri" data-act="retry">Повторити</button>',true);
-  if(state==='forbidden')return stateBox('Деталі недоступні');
-  return stateBox('Оцінювання кандидатів вимкнено');
+  if(state==='empty')return stateBox(plain?'Даних немає':hiring?'Висновок ще не передано':'Кандидатів у черзі немає');
+  if(state==='error')return stateBox(plain?'Не вдалося завантажити карту найму':hiring?'Не вдалося завантажити висновок':'Не вдалося завантажити чергу','<button class="btn pri" data-act="retry">Повторити</button>',true);
+  return stateBox('Деталі недоступні');
 }
 function bodyFor(scr){
   if(scr==='home')return homeBody();
@@ -351,20 +419,24 @@ function bodyFor(scr){
   if(scr==='hiring'||scr==='transition')return hiringBody();
   return queueBody();
 }
+function offAlert(){return ui.assessOff?'<div class="alert info" role="status">Створення нових карток вимкнено. Уже передані висновки лишаються доступними за правами.</div>':''}
+function toggles(){
+  return '<div class="proto-ctl"><label class="chk"><input type="checkbox" data-ui="assessOff"'+(ui.assessOff?' checked':'')+'> Оцінювання вимкнено (нові картки)</label>'+
+    '<label class="chk"><input type="checkbox" data-ui="recoOff"'+(ui.recoOff?' checked':'')+'> Рекомендації вимкнено</label></div>';
+}
 
 // ---- головна й черга ----
 function homeBody(){
-  var mine=D.cards.filter(function(c){return c.mine&&c.status==='draft'}).length;
-  var sent=D.cards.filter(function(c){return c.mine&&c.status==='final'}).length;
+  var sh=rowsShown(), mine=sh.filter(isMineDraft).length, sent=sh.filter(isMineSent).length;
   var h='<div class="tiles">'+
    '<button class="tile" data-go="#queue" data-fk="t-q"><span class="num">'+noCardCount()+'</span><span class="cap">Без картки в показаній черзі: '+noCardCount()+'</span></button>';
   if(role==='psychologist'){
-    h+='<button class="tile" data-go="#draft/PD-0043" data-fk="t-d"><span class="num">'+mine+'</span><span class="cap">Мої чернетки</span></button>'+
-       '<button class="tile" data-go="#card/PD-0042" data-fk="t-c"><span class="num">'+sent+'</span><span class="cap">Передано мною</span></button>';
+    h+='<button class="tile" data-go="#queue/drafts" data-fk="t-d"><span class="num">'+mine+'</span><span class="cap">Мої чернетки</span></button>'+
+       '<button class="tile" data-go="#queue/sent" data-fk="t-c"><span class="num">'+sent+'</span><span class="cap">Передано мною</span></button>';
   } else {
-    h+='<button class="tile" data-go="#lead" data-fk="t-l"><span class="num">'+D.cards.length+'</span><span class="cap">Картки служби</span></button>';
+    h+='<button class="tile" data-go="#lead" data-fk="t-l"><span class="num">'+D.cards.filter(function(c){return c.status==='final'}).length+'</span><span class="cap">Картки служби</span></button>';
   }
-  h+='</div><div class="bar"><button class="btn" data-act="refresh">Оновити чергу</button><span class="mute">Окремого сигналу про нових кандидатів немає, оновлюйте вручну</span></div>';
+  h+='</div>'+offAlert()+'<div class="bar"><button class="btn" data-act="refresh">Оновити чергу</button><span class="mute">Окремого сигналу про нових кандидатів немає, оновлюйте вручну</span></div>'+toggles();
   return h;
 }
 function dueCell(r){
@@ -379,58 +451,71 @@ function rowState(r){
 }
 function rowAction(r){
   var c=r.card&&cardOf(r.card);
-  if(!c){return role==='psychologist'?'<button class="btn pri" data-go="#draft/'+r.id+'" data-fk="'+r.id+'">Створити картку</button>':''}
+  if(!c){return role==='psychologist'?'<button class="btn pri" data-go="#draft/new/'+r.id+'" data-fk="'+r.id+'"'+(ui.assessOff?' disabled title="Створення карток вимкнено"':'')+'>Створити картку</button>':''}
   if(c.status==='draft'){
     return c.mine&&role==='psychologist'?'<button class="btn" data-go="#draft/'+c.code+'" data-fk="'+r.id+'">Продовжити</button>':'<button class="btn" disabled title="Чернетка доступна лише автору">Недоступно</button>';
   }
   return '<button class="btn" data-go="#'+(role==='psychlead'?'lead':'card')+'/'+c.code+'" data-fk="'+r.id+'">Відкрити</button>';
 }
+function tscroll(inner,label){return '<div class="tscroll" role="region" aria-label="'+esc(label)+'" tabindex="0">'+inner+'</div>'}
 function queueBody(){
-  var rows=D.queue.slice().sort(function(a,b){return b.days-a.days});
-  var h='<div class="bar"><span class="cnt">Без картки в показаній черзі: '+noCardCount()+'</span><span class="mute">Показано найстаріші '+rows.length+' заявок</span><button class="btn" data-act="refresh">Оновити чергу</button></div>';
-  h+='<table class="tbl"><thead><tr><th>Заявка / код картки</th><th>Вакансія</th><th>Підрозділ</th><th>Днів на етапі</th><th>Строк</th><th>Стан картки</th><th></th></tr></thead><tbody>';
+  var f=FILTERS[ui.arg]?ui.arg:null, all=rowsActive(), sh=rowsShown(), beyond=all.length-sh.length, rows=sh;
+  if(f==='drafts')rows=sh.filter(isMineDraft);
+  if(f==='sent')rows=sh.filter(isMineSent);
+  var h='<div class="bar"><span class="cnt">Без картки в показаній черзі: '+noCardCount()+'</span><span class="mute" id="qlimit">'+(beyond>0?'Показано найстаріші '+sh.length+' заявок із '+all.length+'. Ще '+beyond+' новіших не показано':'Показано всі '+sh.length+' заявок')+'</span><button class="btn" data-act="refresh">Оновити чергу</button></div>'+offAlert();
+  if(f)h+='<div class="bar"><span class="pill acc">Фільтр: '+FILTERS[f]+'</span><button class="btn" data-go="#queue">Показати всю чергу</button></div>';
+  if(!rows.length)return h+stateBox('За фільтром нічого немає','<button class="btn" data-go="#queue">Показати всю чергу</button>');
+  var t='<table class="tbl"><thead><tr><th>Рядок черги</th><th>Заявка</th><th>Код картки</th><th>Вакансія / підрозділ</th><th>Днів на етапі</th><th>Строк</th><th>Стан картки</th><th><span class="sr">Дія</span></th></tr></thead><tbody>';
   rows.forEach(function(r){
-    h+='<tr><td class="code">'+esc(r.card||r.id)+'</td><td>Оператор складу</td><td>Склад 2</td><td>'+r.days+'</td><td>'+dueCell(r)+'</td><td>'+rowState(r)+'</td><td>'+rowAction(r)+'</td></tr>';
+    var a=appOf(r.appId);
+    t+='<tr><td class="code">'+esc(r.id)+'</td><td class="code">'+esc(r.appId)+'</td><td class="code">'+esc(r.card||'—')+'</td><td>'+esc(a.vacancy)+' · '+esc(a.unit)+'</td><td>'+r.days+'</td><td>'+dueCell(r)+'</td><td>'+rowState(r)+'</td><td>'+rowAction(r)+'</td></tr>';
   });
-  return h+'</tbody></table><p class="note">У продукті черга має приходити без імен (F-701). Рядок лишається в черзі до зміни етапу заявки.</p>';
+  t+='</tbody></table>';
+  h+=tscroll(t,'Черга кандидатів, таблиця з прокруткою');
+  if(beyond>0&&!f)h+='<p class="note" id="qmore">Ще '+beyond+' новіших заявок за межею показаних. Вони з\'являться, коли звільниться місце після переходів заявок.</p>';
+  return h+'<p class="note">У продукті черга має приходити без імен (F-701). Рядок зникає з черги, коли заявка залишає етап «Перевірка психолога».</p>';
 }
 
 // ---- чернетка ----
 function initDraftForm(arg){
   var c=cardOf(arg);
-  if(c)F={kind:c.kind,date:c.date,consent:c.consent,consentForm:c.consent||'psychologist_written',concl:c.concl,comment:'',commentSaved:c.hasComment,adapt:c.adapt.slice()};
-  else F={kind:'interview',date:TODAY,consent:null,consentForm:'psychologist_written',concl:null,comment:'',commentSaved:false,adapt:[]};
+  if(c)F={kind:c.kind,date:c.date,consent:c.consent,consentForm:c.consent||'psychologist_written',concl:c.concl,hasCom:c.hasComment,adapt:c.adapt.slice()};
+  else F={kind:'interview',date:TODAY,consent:null,consentForm:'psychologist_written',concl:null,hasCom:false,adapt:[]};
   ui.err={};ui.conflict=false;
 }
-function adaptChecks(form,sel){
-  return ADAPT.map(function(a){return '<label class="chk"><input type="checkbox" data-form="'+form+'" data-f="adapt" value="'+esc(a)+'"'+(sel.indexOf(a)>-1?' checked':'')+'> '+esc(a)+'</label>'}).join('');
+function adaptChecks(form,sel,legend){
+  return '<fieldset><legend>'+esc(legend)+'</legend>'+ADAPT.map(function(a,i){return '<label class="chk"><input type="checkbox" data-form="'+form+'" data-f="adapt" data-pf="ad'+form+i+'" value="'+esc(a)+'"'+(sel.indexOf(a)>-1?' checked':'')+'> '+esc(a)+'</label>'}).join('')+'</fieldset>';
 }
-function concRadios(form,val){
-  return Object.keys(CON).map(function(k){return '<label class="chk"><input type="radio" name="concl-'+form+'" data-form="'+form+'" data-f="concl" value="'+k+'"'+(val===k?' checked':'')+'> '+conPill(k)+'</label>'}).join('');
+function concRadios(form,val,errKey,legend,req){
+  var e=ui.err[errKey];
+  return '<fieldset'+(e?' aria-describedby="err-'+errKey+'"':'')+'><legend>'+esc(legend)+(req?' <span class="req">*</span>':'')+'</legend>'+Object.keys(CON).map(function(k){return '<label class="chk"><input type="radio" name="concl-'+form+'" data-form="'+form+'" data-f="concl" data-pf="r'+form+k+'" value="'+k+'"'+(val===k?' checked':'')+'> '+conPill(k)+'</label>'}).join('')+errMsg(errKey)+'</fieldset>';
 }
-function errMsg(k){return ui.err[k]?'<div class="err" role="alert">'+esc(ui.err[k])+'</div>':''}
+function errMsg(k){return ui.err[k]?'<div class="err" id="err-'+k+'" role="alert" tabindex="-1" data-err>'+esc(ui.err[k])+'</div>':''}
 function fillDraft(sec){
   var c=cardOf(ui.arg), db=$('.db',sec), df=$('.df',sec), t=$('h2',sec.querySelector('.drawer'));
   var h='';
   if(!c){
-    t.textContent='Нова картка · заявка '+ui.arg;
-    if(ui.conflict)h+='<div class="alert warn" role="alert">Картку для цієї заявки вже створено <button class="btn" data-act="refresh-conflict">Оновити чергу</button></div>';
-    h+='<p class="note">Заявка · Оператор складу · Склад 2. Імена не показуємо; після створення з\'явиться код оцінки.</p>'+
+    var r=rowOf(ui.arg.slice(4)), a=appOf(r.appId);
+    t.textContent='Нова картка · '+r.id+' · заявка '+a.id;
+    if(ui.err.link)h+='<div class="alert bad" role="alert" tabindex="-1" data-err id="err-link">'+esc(ui.err.link)+'</div>';
+    if(ui.conflict)h+='<div class="alert warn" role="alert" tabindex="-1" id="conflict">Картку для цієї заявки вже створено <button class="btn" data-act="refresh-conflict">Оновити чергу</button></div>';
+    h+=offAlert()+'<p class="note">Заявка '+a.id+' · '+esc(a.vacancy)+' · '+esc(a.unit)+'. Імена не показуємо; після створення з\'явиться код оцінки, прив\'язаний до цієї заявки.</p>'+
       '<div class="field"><label for="f-kind">Вид</label><select id="f-kind" data-form="F" data-f="kind"><option value="diagnostics"'+(F.kind==='diagnostics'?' selected':'')+'>Діагностика</option><option value="interview"'+(F.kind==='interview'?' selected':'')+'>Співбесіда</option></select></div>'+
-      '<div class="field"><label for="f-date">Дата</label><input id="f-date" type="date" data-form="F" data-f="date" value="'+F.date+'"></div>'+
+      '<div class="field"><label for="f-date">Дата</label><input id="f-date" type="date" max="'+TODAY+'" data-form="F" data-f="date" value="'+esc(F.date)+'"'+(ui.err.date?' aria-describedby="err-date" aria-invalid="true"':'')+'>'+errMsg('date')+'</div>'+
       '<div class="field"><span class="lab">Згода</span>'+(F.consent?pill('ok','Згоду зафіксовано · '+CONSENT[F.consent]):
         '<select aria-label="Форма згоди" data-form="F" data-f="consentForm"><option value="psychologist_written"'+(F.consentForm==='psychologist_written'?' selected':'')+'>Письмова</option><option value="psychologist_oral"'+(F.consentForm==='psychologist_oral'?' selected':'')+'>Усна</option></select> <button class="btn" data-act="consent">Зафіксувати згоду</button>')+errMsg('consent')+'</div>';
-    df.innerHTML='<button class="btn pri" data-act="create">Створити чернетку</button><button class="btn" data-act="close">Скасувати</button>';
+    df.innerHTML='<button class="btn pri" data-act="create"'+(ui.assessOff?' disabled title="Створення карток вимкнено"':'')+'>Створити чернетку</button><button class="btn" data-act="close">Скасувати</button>';
   } else {
     t.textContent='Картка '+c.code+(c.status==='draft'?' · чернетка':' · передано');
     if(c.status!=='draft'){
       h='<div class="alert info" role="status">Картку вже передано. Зміни оформлюються новою редакцією.</div>';
       df.innerHTML='<button class="btn pri" data-go="#card/'+c.code+'">Відкрити передану картку</button><button class="btn" data-act="close">Закрити</button>';
     } else {
-      h+='<dl class="kv"><dt>Вид</dt><dd>'+KIND[c.kind]+'</dd><dt>Дата</dt><dd>'+esc(c.date)+'</dd><dt>Згода</dt><dd>'+pill('ok','Згоду зафіксовано · '+CONSENT[c.consent])+'</dd><dt>Статус</dt><dd>'+pill('info','Чернетка')+'</dd></dl>'+
-        '<div class="field"><span class="lab">Висновок <span class="req">*</span></span>'+concRadios('F',F.concl)+errMsg('concl')+'</div>'+
-        '<div class="field"><label for="f-com">Коментар <span class="req" id="reqmark">'+(needsComment(F.concl)?'* обов\'язковий':'')+'</span></label><textarea id="f-com" data-form="F" data-f="comment" placeholder="Коментар бачить лише служба">'+esc(F.comment)+'</textarea>'+(F.commentSaved?'<div class="note">Коментар збережено; введіть новий, щоб замінити. Текст у прототипі не показується.</div>':'')+'<div class="note">Обов\'язковий для «Умовно» і «Не рекомендовано».</div>'+errMsg('comment')+'</div>'+
-        '<div class="field"><span class="lab">Рекомендації для адаптації</span>'+adaptChecks('F',F.adapt)+'</div>';
+      var rw=rowOfCard(c.code);
+      h+='<dl class="kv"><dt>Заявка</dt><dd class="code">'+esc(c.appId)+(rw?' · рядок черги '+esc(rw.id):'')+'</dd><dt>Вид</dt><dd>'+KIND[c.kind]+'</dd><dt>Дата</dt><dd>'+esc(c.date)+'</dd><dt>Згода</dt><dd>'+pill('ok','Згоду зафіксовано · '+CONSENT[c.consent])+'</dd><dt>Статус</dt><dd>'+pill('info','Чернетка')+'</dd></dl>'+
+        '<div class="field">'+concRadios('F',F.concl,'concl','Висновок',true)+'</div>'+
+        '<div class="field"><span class="lab">Коментар</span><label class="chk"><input type="checkbox" data-form="F" data-f="hasCom"'+(F.hasCom?' checked':'')+(ui.err.comment?' aria-describedby="err-comment"':'')+'> Коментар внесено</label><div class="note">Лише ознака наявності: текст коментаря в прототипі не вводиться й не показується. Потрібен для «Умовно» і «Не рекомендовано».</div>'+errMsg('comment')+'</div>'+
+        '<div class="field">'+adaptChecks('F',F.adapt,'Рекомендації для адаптації')+'</div>';
       df.innerHTML='<button class="btn" data-act="save">Зберегти чернетку</button><button class="btn pri" data-act="finalize">Передати висновок</button><span class="mute">Чернетки видаляються через 90 днів</span>';
     }
   }
@@ -440,53 +525,58 @@ function fillDraft(sec){
 // ---- картка (автор, читач, керівник служби) ----
 function startAmend(code){
   var c=cardOf(code);if(!c||c.status!=='final')return;
-  ui.amend={code:code,reason:'',concl:c.concl,comment:'',adapt:c.adapt.slice()};ui.err={};
+  ui.amend={code:code,reason:'',concl:c.concl,adapt:c.adapt.slice()};ui.err={};
 }
 function canAmend(c){return c.status==='final'&&(c.mine||role==='psychlead')}
+function fillLost(sec){
+  $('h2',sec.querySelector('.drawer')).textContent='Деталі недоступні';
+  $('.db',sec).innerHTML='<div class="state" role="status"><strong>Деталі недоступні</strong>Доступ втрачено. Закрийте панель і оновіть список.</div>';
+  $('.df',sec).innerHTML='<button class="btn" data-act="close">Закрити</button>';
+  return true;
+}
+function amendSummary(c,a){
+  var added=a.adapt.filter(function(x){return c.adapt.indexOf(x)<0}).length, removed=c.adapt.filter(function(x){return a.adapt.indexOf(x)<0}).length;
+  return '<dl class="kv"><dt>Висновок</dt><dd>'+(a.concl===c.concl?esc(CON[c.concl].t)+' (без змін)':esc(CON[c.concl].t)+' → '+esc(CON[a.concl].t))+'</dd><dt>Рекомендації</dt><dd>'+(added||removed?'додано '+added+', знято '+removed:'без змін')+'</dd><dt>Редакція</dt><dd>'+c.rev+' → '+(c.rev+1)+'</dd></dl>';
+}
 function cardPanel(sec,c){
   var db=$('.db',sec), df=$('.df',sec), t=$('h2',sec.querySelector('.drawer'));
   t.textContent='Картка '+c.code;
   var h='';
-  if(ui.lost&&role==='psychlead'){
-    db.innerHTML='<div class="state" role="status"><strong>Деталі недоступні</strong>Доступ до картки втрачено. Закрийте панель і оновіть список.</div>';
-    df.innerHTML='<button class="btn" data-act="close">Закрити</button>';return;
-  }
-  if(c.status==='draft'){
-    db.innerHTML='<div class="state" role="status"><strong>Деталі недоступні</strong>Чернетка доступна лише автору.</div>';
-    df.innerHTML='<button class="btn" data-act="close">Закрити</button>';return;
-  }
   var author=c.mine?'Психолог (автор)':'Психолог';
-  h+='<dl class="kv"><dt>Висновок</dt><dd>'+conPill(c.concl)+(c.rev>1?' '+pill('info','змінено'):'')+'</dd><dt>Вид</dt><dd>'+KIND[c.kind]+'</dd><dt>Дата</dt><dd>'+esc(c.date)+'</dd><dt>Редакція</dt><dd>'+c.rev+'</dd><dt>Згода</dt><dd>'+CONSENT[c.consent]+'</dd><dt>Автор</dt><dd>'+author+'</dd></dl>';
+  h+='<dl class="kv"><dt>Висновок</dt><dd>'+conPill(c.concl)+(c.rev>1?' '+pill('info','змінено'):'')+'</dd><dt>Вид</dt><dd>'+KIND[c.kind]+'</dd><dt>Дата</dt><dd>'+esc(c.date)+'</dd><dt>Редакція</dt><dd tabindex="-1" data-pf="rev">'+c.rev+'</dd><dt>Згода</dt><dd>'+CONSENT[c.consent]+'</dd><dt>Автор</dt><dd>'+author+'</dd></dl>';
   h+='<div class="sec"><h3>Коментар</h3>';
   if(!c.hasComment)h+='<p class="note">Коментаря немає.</p>';
-  else if(c.mine)h+='<div class="ph" role="note">[текст коментаря у прототипі не показується]</div>';
+  else if(c.mine)h+='<div class="ph" role="note">Коментар внесено · текст у прототипі не показується</div>';
   else if(role==='psychlead'){
-    if(ui.revealed[c.code])h+='<div class="alert ok" role="status">Доступ зафіксовано в журналі служби</div><div class="ph" role="note">[текст коментаря у прототипі не показується]</div>';
-    else h+='<button class="btn" data-act="showcomment" data-fk="showc">Показати коментар</button><p class="note">Чужий коментар відкривається лише з причиною доступу.</p>';
+    if(ui.revealed[c.code])h+='<div class="alert ok" id="audit" tabindex="-1" role="status" data-pf="audit">Доступ зафіксовано в журналі служби</div><div class="ph" role="note">Коментар внесено · текст у прототипі не показується</div>';
+    else h+='<button class="btn" data-act="showcomment" data-pf="showc">Показати коментар</button><p class="note">Чужий коментар відкривається лише з причиною доступу.</p>';
   } else h+='<p class="note">Коментар колеги недоступний.</p>';
   h+='</div>';
   h+='<div class="sec"><h3>Рекомендації для адаптації</h3>'+(c.adapt.length?'<ul>'+c.adapt.map(function(a){return '<li>'+esc(a)+'</li>'}).join('')+'</ul>':'<p class="note">Не вказано.</p>')+'</div>';
   h+='<div class="sec"><h3>Історія</h3><ul>'+c.hist.map(function(x){return '<li>Редакція '+x.rev+' · '+esc(x.date)+(x.rev>1?' · змінено, причина вказана':' · передано')+'</li>'}).join('')+'</ul></div>';
   if(ui.amend&&ui.amend.code===c.code){
     var a=ui.amend;
-    h+='<div class="sec"><h3>Нова редакція</h3>'+
-      '<div class="field"><label for="a-reason">Причина (не менше 10 символів) <span class="req">*</span></label><textarea id="a-reason" data-form="A" data-f="reason" placeholder="Вкажіть причину зміни">'+esc(a.reason)+'</textarea><div class="note" id="a-cnt">'+a.reason.trim().length+' / 10</div>'+errMsg('reason')+'</div>'+
-      '<div class="field"><span class="lab">Висновок</span>'+concRadios('A',a.concl)+'</div>'+
-      (needsComment(a.concl)&&!c.hasComment?'<div class="field"><label for="a-com">Коментар <span class="req">* обов\'язковий</span></label><textarea id="a-com" data-form="A" data-f="comment" placeholder="Коментар бачить лише служба">'+esc(a.comment)+'</textarea>'+errMsg('acomment')+'</div>':'')+
-      '<div class="field"><span class="lab">Рекомендації для адаптації</span>'+adaptChecks('A',a.adapt)+'</div></div>';
+    h+='<div class="sec"><h3>Нова редакція '+(c.rev+1)+'</h3>'+
+      '<div class="field"><label for="a-reason">Причина (не менше 10 символів) <span class="req">*</span></label><textarea id="a-reason" data-form="A" data-f="reason" data-pf="a-reason" placeholder="Вкажіть причину зміни"'+(ui.err.reason?' aria-describedby="err-reason"':'')+'>'+esc(a.reason)+'</textarea><div class="note" id="a-cnt">'+a.reason.trim().length+' / 10</div>'+errMsg('reason')+'</div>'+
+      '<div class="field">'+concRadios('A',a.concl,'aconcl','Висновок у новій редакції',false)+'</div>'+
+      '<div class="field">'+adaptChecks('A',a.adapt,'Дозволені рекомендації для адаптації')+'</div>'+
+      '<div aria-live="polite" class="note"><b>Що зміниться</b>'+amendSummary(c,a)+'</div>'+
+      '<p class="note">Коментар у цій дії не змінюється: чинний запит нової редакції містить висновок, рекомендації й причину.</p></div>';
     df.innerHTML='<button class="btn pri" data-act="amend-submit">Передати нову редакцію</button><button class="btn" data-act="amend-cancel">Скасувати</button>';
   } else {
-    df.innerHTML=(canAmend(c)?'<button class="btn pri" data-act="amend" data-fk="amendb">Нова редакція</button>':'')+'<button class="btn" data-act="close">Закрити</button>';
+    df.innerHTML=(canAmend(c)?'<button class="btn pri" data-act="amend" data-pf="amendb">Нова редакція</button>':'')+'<button class="btn" data-act="close">Закрити</button>';
   }
   db.innerHTML=h;
 }
 function leadBody(){
-  var h='<div class="bar"><span class="cnt">Картки служби: '+D.cards.length+'</span><button class="btn" data-act="refresh">Оновити</button></div>';
-  h+='<table class="tbl"><thead><tr><th>Код</th><th>Вид</th><th>Висновок</th><th>Редакція</th><th>Автор</th><th>Статус</th><th></th></tr></thead><tbody>';
-  D.cards.forEach(function(c){
-    h+='<tr><td class="code">'+c.code+'</td><td>'+KIND[c.kind]+'</td><td>'+(c.concl?conPill(c.concl):'—')+'</td><td>'+c.rev+(c.rev>1?' '+pill('info','змінено'):'')+'</td><td>'+(c.mine?'Психолог (автор)':'Психолог')+'</td><td>'+(c.status==='draft'?pill('info','Чернетка'):pill('acc','Передано'))+'</td><td><button class="btn" data-go="#lead/'+c.code+'" data-fk="'+c.code+'">Відкрити</button></td></tr>';
+  var fin=D.cards.filter(function(c){return c.status==='final'});
+  var h='<div class="bar"><span class="cnt">Картки служби: '+fin.length+'</span><button class="btn" data-act="refresh">Оновити</button></div>';
+  var t='<table class="tbl"><thead><tr><th>Код</th><th>Заявка</th><th>Вид</th><th>Висновок</th><th>Редакція</th><th>Автор</th><th>Статус</th><th><span class="sr">Дія</span></th></tr></thead><tbody>';
+  fin.forEach(function(c){
+    t+='<tr><td class="code">'+c.code+'</td><td class="code">'+esc(c.appId)+'</td><td>'+KIND[c.kind]+'</td><td>'+conPill(c.concl)+'</td><td>'+c.rev+(c.rev>1?' '+pill('info','змінено'):'')+'</td><td>'+(c.mine?'Психолог (автор)':'Психолог')+'</td><td>'+pill('acc','Передано')+'</td><td><button class="btn" data-go="#lead/'+c.code+'" data-fk="'+c.code+'">Відкрити</button></td></tr>';
   });
-  h+='</tbody></table><div class="proto-ctl"><label class="chk"><input type="checkbox" data-ui="lost"'+(ui.lost?' checked':'')+'> Приклад: втрачений доступ до картки</label></div>';
+  t+='</tbody></table>';
+  h+=tscroll(t,'Картки служби, таблиця з прокруткою')+'<div class="proto-ctl"><label class="chk"><input type="checkbox" data-ui="lost"'+(ui.lost?' checked':'')+'> Приклад: втрачений доступ до картки</label></div><p class="note">Чернетки авторів у цьому переліку не показуються.</p>';
   return h;
 }
 function fillDrawer(scr,sec){
@@ -498,66 +588,87 @@ function fillDrawer(scr,sec){
 }
 
 // ---- карта найму ----
-function psychBlock(){
-  if(role==='hrbp')return '<section class="card pad" aria-label="Висновок психолога"><h2>Висновок психолога</h2><div class="state" role="status"><strong>Деталі недоступні</strong></div></section>';
-  var list=finals(), h='<section class="card pad" aria-label="Висновок психолога"><h2>Висновок психолога</h2>';
-  if(!list.length)return h+'<div class="state" role="status"><strong>Висновок ще не передано</strong></div></section>';
+function psychBlock(a){
+  if(role==='hrbp')return '';
+  var h='<section class="card pad" aria-label="Висновок психолога"><h2>Висновок психолога</h2>';
+  if(!canRead())return h+'<div class="state" role="status"><strong>Деталі недоступні</strong></div></section>';
+  var list=finals(a.id);
+  if(!list.length)return h+'<div class="state" role="status"><strong>'+(a.stage==='interview'?'Заявку ще не передано психологу':'Висновок ще не передано')+'</strong>'+(a.stage==='psych_check'?'Заявка на перевірці в психолога. Оновіть карту пізніше.':'')+'</div></section>';
+  if(ui.recoOff)h+='<p class="note">Рекомендації для адаптації вимкнено й приховані; висновки видно.</p>';
   list.forEach(function(c){
-    var r=respOf(c), resp='Не потрібна';
-    if(r==='none')resp='Не прийнято';
-    if(r==='accepted')resp='Прийнято за редакцією '+c.rev;
-    if(r==='stale')resp='Прийнято за редакцією '+c.resp.rev+', втратило силу';
-    h+='<article class="pc"><div class="pch"><h3>'+KIND[c.kind]+' — '+CON[c.concl].t+'</h3>'+conPill(c.concl)+(c.rev>1?pill('info','змінено'):'')+'</div>'+
-      '<dl class="kv"><dt>Дата</dt><dd>'+esc(c.date)+'</dd><dt>Вид</dt><dd>'+KIND[c.kind]+'</dd><dt>Редакція</dt><dd>'+c.rev+'</dd><dt>Відповідальність</dt><dd>'+resp+'</dd></dl>'+
-      '<b>Рекомендації для адаптації</b>'+(c.adapt.length?'<ul>'+c.adapt.map(function(a){return '<li>'+esc(a)+'</li>'}).join('')+'</ul>':'<p class="note">Не вказано.</p>');
+    var r=respOf(c);
+    h+='<article class="pc" aria-labelledby="h-'+c.code+' st-'+c.code+'"><div class="pch"><h3 id="h-'+c.code+'">'+KIND[c.kind]+' · '+c.code+'</h3></div>'+
+      '<p class="stline" id="st-'+c.code+'" tabindex="-1" data-fk="st-'+c.code+'">'+conPill(c.concl)+' <span>Редакція '+c.rev+(c.rev>1?' (змінено)':'')+' · відповідальність: '+esc(respText(c))+'</span></p>'+
+      '<dl class="kv"><dt>Дата</dt><dd>'+esc(c.date)+'</dd></dl>';
+    if(!ui.recoOff)h+='<b>Рекомендації для адаптації</b>'+(c.adapt.length?'<ul>'+c.adapt.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul>':'<p class="note">Не вказано.</p>');
     if(r==='stale')h+='<div class="alert warn" role="status">Є нова редакція. Перегляньте висновок знову</div>';
     if(c.concl==='not_recommended')h+='<p class="note">Цей висновок сам по собі не блокує перехід.</p>';
     if(c.concl==='conditional'&&r!=='accepted'){
-      if(role==='manager')h+='<button class="btn pri" data-act="accept" data-code="'+c.code+'" data-fk="acc-'+c.code+'">Прийняти відповідальність</button><span class="q196" title="Чинне припущення Q-196: прийняти може будь-хто з правом рішення й читання висновку в області заявки; у прототипі показано керівника">хто приймає — Q-196</span>';
-      else h+='<p class="note">Відповідальність приймає учасник найму з правом рішення (у прототипі — керівник) <span class="q196">Q-196</span></p>';
+      if(canAccept())h+='<button class="btn pri" data-act="accept" data-code="'+c.code+'" data-fk="acc-'+c.code+'">Прийняти відповідальність</button>';
+      else h+='<p class="note">Відповідальність приймає учасник найму з правами рішення й читання висновку в області заявки <span class="q196" title="Припущення Q-196: окремого правила «лише керівник вакансії» немає">Q-196</span></p>';
     }
     h+='</article>';
   });
-  if(pendingCond())h+='<div class="alert warn" role="status">Потрібно прийняти відповідальність за всі поточні умовні висновки</div>';
+  if(pendingCond(a.id))h+='<div class="alert warn" role="status">Потрібно прийняти відповідальність за всі поточні умовні висновки</div>';
   return h+'</section>';
 }
 function hiringBody(){
-  var a=D.app, offer=a.stage==='offer';
-  var h='<div class="card pad"><dl class="kv"><dt>Заявка</dt><dd class="code">'+a.id+'</dd><dt>Вакансія</dt><dd>'+a.vacancy+'</dd><dt>Підрозділ</dt><dd>'+a.unit+'</dd><dt>Етап</dt><dd>'+pill(offer?'ok':'acc',STAGE[a.stage])+'</dd></dl>';
-  if(role==='recruiter')h+='<button class="btn pri" data-go="#transition/'+a.id+'" data-fk="trans"'+(offer?' disabled':'')+'>На пропозицію</button>';
-  h+='</div>'+psychBlock();
-  var opts=[['default','Дві передані картки, умовна без відповідальності'],['none','Висновок ще не передано'],['accepted','Прийнята поточна редакція'],['changed','Змінена редакція']];
-  h+='<div class="proto-ctl"><label>Приклад у прототипі <select data-ui="kase">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(ui.kase===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></label></div>';
+  var a=appOf(ui.arg), st=a.stage;
+  var h='<nav class="bar" aria-label="Заявки в області">'+SCOPE.map(function(id){return '<button class="btn" data-go="#hiring/'+id+'"'+(id===a.id?' aria-current="page"':'')+'>'+id+' · '+esc(appOf(id).vacancy)+'</button>'}).join('')+'</nav>';
+  h+='<div class="card pad"><dl class="kv"><dt>Заявка</dt><dd class="code">'+a.id+'</dd><dt>Вакансія</dt><dd>'+esc(a.vacancy)+'</dd><dt>Підрозділ</dt><dd>'+esc(a.unit)+'</dd><dt>Етап</dt><dd tabindex="-1" data-fk="stage">'+pill(st==='offer'?'ok':'acc',STAGE[st])+'</dd></dl>';
+  if(role==='recruiter'){
+    if(st==='interview')h+='<button class="btn pri" data-act="to-psych"'+(ui.assessOff?' disabled title="Оцінювання вимкнено"':'')+'>На перевірку психолога</button>';
+    else h+='<button class="btn pri" data-go="#transition/'+a.id+'" data-fk="trans"'+(st==='offer'?' disabled':'')+'>На пропозицію</button>';
+  }
+  h+='</div>'+(hasRoleBlock()?offAlert():'')+psychBlock(a);
+  if(hasRoleBlock()){
+    h+='<div class="proto-ctl"><label>Права в області заявки (Q-196) <select data-ui="perm">'+PERMS.map(function(o){return '<option value="'+o[0]+'"'+(ui.perm===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></label></div>'+toggles();
+    if(a.id==='Н-0107'){
+      var opts=[['default','Дві умовні, жодна не прийнята'],['none','Висновок ще не передано'],['one','Прийнята одна з двох'],['changed','Обидві прийняті, у другої нова редакція'],['accepted','Обидві прийняті']];
+      h+='<div class="proto-ctl"><label>Приклад у прототипі <select data-ui="kase">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(ui.kase===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></label></div>';
+    }
+  }
   return h;
 }
 function applyCase(k){
-  var b=cardOf('PD-0042');
-  b.rev=1;b.resp=null;b.hist=[{rev:1,date:'2026-12-10'}];b.concl='conditional';b.adapt=['Поступове введення в обов\'язки','Наставник на перші 2 тижні'];
-  D.app.stage='psych_check';
-  if(k==='accepted')b.resp={rev:1};
-  if(k==='changed'){b.rev=2;b.resp={rev:1};b.hist.push({rev:2,date:TODAY})}
+  var a=cardOf('PD-0041'), b=cardOf('PD-0042');
+  [a,b].forEach(function(c){c.rev=1;c.resp=null;c.concl='conditional'});
+  a.hist=[{rev:1,date:'2026-12-09'}];b.hist=[{rev:1,date:'2026-12-10'}];
+  D.apps['Н-0107'].stage='psych_check';
+  if(k==='one')b.resp={rev:1};
+  if(k==='accepted'){a.resp={rev:1};b.resp={rev:1}}
+  if(k==='changed'){a.resp={rev:1};b.resp={rev:1};b.rev=2;b.hist.push({rev:2,date:TODAY})}
   ui.kase=k;
 }
 
 // ---- перехід ----
+function concList(a){
+  if(!canRead())return '<p class="note">Деталі недоступні</p>';
+  var l=finals(a.id);
+  if(!l.length)return '<p class="note">Передані висновки відсутні.</p>';
+  return '<ul>'+l.map(function(c){return '<li>'+c.code+' · '+esc(CON[c.concl].t)+' · редакція '+c.rev+' · відповідальність: '+esc(respText(c))+'</li>'}).join('')+'</ul>';
+}
 function fillTransition(sec){
-  var a=D.app, db=$('.db',sec), df=$('.df',sec), m=ui.srvMsg;
+  var a=appOf(ui.arg), db=$('.db',sec), df=$('.df',sec), m=ui.srvMsg;
   var opts=[['auto','За даними висновків'],['ok','Успіх'],['422','422 · потрібна відповідальність'],['403','403 · немає права'],['503','503 · перевірка недоступна']];
-  var h='<dl class="kv"><dt>Заявка</dt><dd>'+a.id+'</dd><dt>Вакансія</dt><dd>'+a.vacancy+' · '+a.unit+'</dd><dt>Етап зараз</dt><dd>'+STAGE[a.stage]+'</dd><dt>Новий етап</dt><dd>Пропозиція</dd></dl>'+
+  var h='<dl class="kv"><dt>Заявка</dt><dd>'+a.id+'</dd><dt>Вакансія</dt><dd>'+esc(a.vacancy)+' · '+esc(a.unit)+'</dd><dt>Етап зараз</dt><dd>'+STAGE[a.stage]+'</dd><dt>Новий етап</dt><dd>Пропозиція</dd></dl>'+
     '<p>Сервер перевірить умови переходу. «Не рекомендовано» перехід не блокує.</p>'+
     '<div class="field"><label for="srv">Відповідь сервера (перемикач прототипу)</label><select id="srv" data-ui="srv">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(ui.srv===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></div>';
-  if(m)h+='<div class="alert '+m.k+'" role="alert">'+esc(m.t)+'</div>';
+  if(m)h+='<div class="alert '+m.k+'" id="srvmsg" role="alert" tabindex="-1">'+esc(m.t)+'</div>';
+  h+='<div class="sec"><h3>Висновки в межах рішення</h3><div id="concl-list" tabindex="-1">'+concList(a)+'</div>'+
+    (m&&m.code==='422'?'<button class="btn" data-act="reload-concl">Оновити висновки</button><p class="note">Відповідальність приймають у карті найму; після цього тут можна оновити висновки.</p>':'')+
+    (ui.reads?'<p class="note" role="status">Висновки перечитано: усі редакції, читання '+ui.reads+'</p>':'')+'</div>';
   h+='<div class="sec"><h3>Масова дія</h3><button class="btn" data-act="mass">Показати підсумок масової дії</button>'+(ui.mass?'<div class="alert info" role="status">Деякі заявки потребують окремого переходу в карті найму</div>':'')+'</div>';
   db.innerHTML=h;
-  df.innerHTML='<button class="btn pri" data-act="confirm-move"'+(a.stage==='offer'?' disabled':'')+'>Підтвердити перехід</button><button class="btn" data-act="close">Скасувати</button>';
+  df.innerHTML='<button class="btn pri" data-act="confirm-move"'+(a.stage!=='psych_check'?' disabled':'')+'>Підтвердити перехід</button><button class="btn" data-act="close">Скасувати</button>';
 }
 function doMove(){
-  var r=ui.srv;if(r==='auto')r=pendingCond()?'422':'ok';
-  if(r==='ok'){D.app.stage='offer';ui.srvMsg=null;toast('Заявку переведено на етап «Пропозиція»');ui.arg=null;go('#hiring');return}
-  if(r==='422')ui.srvMsg={k:'warn',t:'Потрібно прийняти відповідальність за всі поточні умовні висновки'};
-  if(r==='403')ui.srvMsg={k:'bad',t:'Перехід недоступний. Зверніться до відповідального за найм'};
-  if(r==='503')ui.srvMsg={k:'bad',t:'Не вдалося перевірити умови переходу. Спробуйте пізніше'};
-  route();
+  var a=appOf(ui.arg), r=ui.srv;if(r==='auto')r=pendingCond(a.id)?'422':'ok';
+  if(r==='ok'){a.stage='offer';ui.srvMsg=null;toast('Заявку переведено на етап «Пропозиція». Її рядки зникли з черги психолога');ui.fk='stage';ui.arg=null;go('#hiring/'+a.id);return}
+  if(r==='422')ui.srvMsg={k:'warn',code:'422',t:'Потрібно прийняти відповідальність за всі поточні умовні висновки'};
+  if(r==='403')ui.srvMsg={k:'bad',code:'403',t:'Перехід недоступний. Зверніться до відповідального за найм'};
+  if(r==='503')ui.srvMsg={k:'bad',code:'503',t:'Не вдалося перевірити умови переходу. Спробуйте пізніше'};
+  ui.fm='#srvmsg';route();
 }
 
 // ---- модальне підтвердження ----
@@ -567,73 +678,110 @@ function openModal(m){
   var f=$('#modalRoot textarea')||$('#modalRoot .pri');f.focus();
 }
 function closeModal(){
-  ui.modal=null;$('#modalRoot').innerHTML='';
+  ui.modal=null;ui.fk=null;$('#modalRoot').innerHTML='';
   var p=ui.prevFocus;ui.prevFocus=null;
-  if(ui.fk){route()}
-  else if(p&&document.body.contains(p))p.focus();
+  if(p&&document.body.contains(p))p.focus();
+  else{ui.refocus=true;route()}
 }
 
 // ---- дії ----
 function save(c){
   c.concl=F.concl;c.adapt=F.adapt.slice();
-  if(F.comment.trim())c.hasComment=true;
+  c.hasComment=!!F.hasCom;
 }
 function validateFinalize(){
   ui.err={};
   if(!F.concl)ui.err.concl='Оберіть висновок';
-  if(needsComment(F.concl)&&!F.comment.trim()&&!F.commentSaved)ui.err.comment='Коментар обов\'язковий для висновку «Умовно» і «Не рекомендовано»';
+  if(needsComment(F.concl)&&!F.hasCom)ui.err.comment='Позначте «Коментар внесено»: він обов\'язковий для висновку «Умовно» і «Не рекомендовано»';
   return !Object.keys(ui.err).length;
 }
+var GUARDED=['create','save','finalize','showcomment','amend','amend-submit','accept','confirm-move','to-psych','reload-concl'];
 function act(name,el){
-  var c,r;
+  var c,r,a;
+  if(name!=='sim-rev'&&name!=='mcancel')ui.refocus=true;
+  if(GUARDED.indexOf(name)>-1){
+    var g=guard(ui.cur,ui.arg);
+    if(g!=='ok'||(name==='accept'&&!canAccept())){toast('Дія недоступна: доступ або дані змінилися');route();return}
+  }
   switch(name){
   case 'close':closePanel();break;
   case 'retry':$('#state').value=state='normal';toast('Дані завантажено');route();break;
   case 'refresh':toast('Чергу оновлено');route();break;
   case 'refresh-conflict':
-    r=D.queue.filter(function(x){return x.id===ui.arg})[0];
-    if(r){var code=nextCode();D.cards.push({code:code,appId:null,kind:'interview',concl:null,date:TODAY,rev:1,status:'draft',mine:false,consent:'psychologist_written',adapt:[],resp:null,hasComment:false,hist:[]});r.card=code;r.exists=false}
+    r=rowOf(ui.arg.slice(4));
+    if(r){var code=nextCode();D.cards.push({code:code,appId:r.appId,kind:'interview',concl:null,date:TODAY,rev:1,status:'draft',mine:false,consent:'psychologist_written',adapt:[],resp:null,hasComment:false,hist:[]});r.card=code;r.exists=false}
     ui.conflict=false;toast('Чергу оновлено');closePanel();break;
   case 'consent':F.consent=F.consentForm;ui.err={};route();break;
   case 'create':
-    ui.err={};
-    if(!F.consent){ui.err.consent='Зафіксуйте згоду, щоб створити картку';route();break}
-    r=D.queue.filter(function(x){return x.id===ui.arg})[0];
-    if(r&&r.exists){ui.conflict=true;route();break}
-    c={code:nextCode(),appId:null,kind:F.kind,concl:null,date:F.date,rev:1,status:'draft',mine:true,consent:F.consent,adapt:[],resp:null,hasComment:false,hist:[]};
-    D.cards.push(c);if(r)r.card=c.code;
-    toast('Створено чернетку '+c.code);go('#draft/'+c.code);break;
-  case 'save':c=cardOf(ui.arg);save(c);F.commentSaved=c.hasComment;F.comment='';toast('Чернетку збережено');route();break;
+    ui.err={};ui.conflict=false;
+    r=rowOf(ui.arg.slice(4));
+    if(!r||!rowShown(r.id)||r.card)ui.err.link='Рядок черги недоступний. Оновіть чергу й оберіть заявку знову';
+    if(!F.consent)ui.err.consent='Зафіксуйте згоду, щоб створити картку';
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(F.date||'')||isNaN(Date.parse(F.date)))ui.err.date='Вкажіть дату у форматі РРРР-ММ-ДД';
+    else if(F.date>TODAY)ui.err.date='Дата не може бути в майбутньому';
+    if(ui.assessOff)ui.err.link='Створення нових карток вимкнено';
+    if(Object.keys(ui.err).length){ui.fm='[data-err]';route();break}
+    if(r.exists){ui.conflict=true;ui.fm='#conflict';route();break}
+    c={code:nextCode(),appId:r.appId,kind:F.kind,concl:null,date:F.date,rev:1,status:'draft',mine:true,consent:F.consent,adapt:[],resp:null,hasComment:false,hist:[]};
+    D.cards.push(c);r.card=c.code;
+    toast('Створено чернетку '+c.code+' · заявка '+r.appId);go('#draft/'+c.code);break;
+  case 'save':c=cardOf(ui.arg);save(c);toast('Чернетку збережено');route();break;
   case 'finalize':
-    if(!validateFinalize()){route();break}
+    if(!validateFinalize()){ui.fm='[data-err]';route();break}
     openModal({title:'Передати висновок?',body:'<p>Висновок побачать учасники найму з доступом. Зміни оформлюються новою редакцією</p>',ok:'Передати',onOk:function(){
       var cc=cardOf(ui.arg);save(cc);cc.status='final';cc.date=TODAY;cc.hist=[{rev:1,date:TODAY}];
-      toast('Висновок передано · '+cc.code);ui.arg=null;go('#queue');}});break;
+      var rw=rowOfCard(cc.code);ui.fk=rw?rw.id:null;
+      toast('Висновок передано · '+cc.code+' · заявка '+cc.appId);ui.arg=null;go('#queue');}});break;
   case 'showcomment':
     c=cardOf(ui.arg);
     openModal({title:'Вкажіть причину доступу',body:'<label for="m-reason" class="mute">Причина</label><textarea id="m-reason" placeholder="Причина доступу"></textarea><div class="err" id="m-err" role="alert"></div>',ok:'Показати коментар',onOk:function(){
       if(!$('#m-reason').value.trim()){$('#m-err').textContent='Вкажіть причину доступу';return false}
-      ui.revealed[c.code]=true;toast('Доступ зафіксовано в журналі служби');}});break;
-  case 'amend':startAmend(ui.arg);route();break;
-  case 'amend-cancel':ui.amend=null;ui.err={};route();break;
+      ui.revealed[c.code]=true;ui.fm='#audit';toast('Доступ зафіксовано в журналі служби');}});break;
+  case 'amend':startAmend(ui.arg);ui.pf='a-reason';route();break;
+  case 'amend-cancel':ui.amend=null;ui.err={};ui.pf='amendb';route();break;
   case 'amend-submit':
-    c=cardOf(ui.arg);var a=ui.amend;ui.err={};
+    c=cardOf(ui.arg);a=ui.amend;ui.err={};
     if(a.reason.trim().length<10)ui.err.reason='Причина — не менше 10 символів';
-    if(needsComment(a.concl)&&!c.hasComment&&!a.comment.trim())ui.err.acomment='Коментар обов\'язковий для висновку «Умовно» і «Не рекомендовано»';
-    if(Object.keys(ui.err).length){route();break}
-    openModal({title:'Передати нову редакцію?',body:'<p>Попереднє прийняття відповідальності втратить силу</p>',ok:'Передати',onOk:function(){
-      c.rev+=1;c.concl=a.concl;c.adapt=a.adapt.slice();if(a.comment.trim())c.hasComment=true;
-      c.hist.push({rev:c.rev,date:TODAY});ui.amend=null;toast('Видано редакцію '+c.rev+' · змінено');}});break;
+    if(Object.keys(ui.err).length){ui.fm='[data-err]';route();break}
+    openModal({title:'Передати нову редакцію?',body:'<p>Редакція '+c.rev+' → '+(c.rev+1)+'. Попереднє прийняття відповідальності за цю картку втратить силу, інші картки не зачіпаються</p>',ok:'Передати',onOk:function(){
+      c.rev+=1;c.concl=a.concl;c.adapt=a.adapt.slice();
+      c.hist.push({rev:c.rev,date:TODAY});ui.amend=null;ui.pf='rev';toast('Видано редакцію '+c.rev+' · змінено');}});break;
   case 'accept':
     c=cardOf(el.getAttribute('data-code'));
-    openModal({title:'Прийняти відповідальність за цю редакцію?',body:'<p>Картка '+c.code+' · редакція '+c.rev+'</p>',ok:'Прийняти',onOk:function(){
-      c.resp={rev:c.rev};toast('Відповідальність прийнято');}});break;
+    openModal({title:'Прийняти відповідальність за цю редакцію?',cap:c.rev,body:'<p>Картка '+c.code+' · редакція <b id="m-rev">'+c.rev+'</b></p><div id="m-live"></div><div class="proto-ctl"><button class="btn" data-act="sim-rev" data-code="'+c.code+'">Приклад: психолог видав нову редакцію, поки вікно відкрите</button></div>',ok:'Прийняти',onOk:function(){
+      var mm=ui.modal;
+      if(c.rev!==mm.cap){
+        mm.cap=c.rev;$('#m-rev').textContent=c.rev;
+        $('#m-live').innerHTML='<div class="alert warn" id="m-409" role="alert" tabindex="-1">409 · Висновок змінено — перегляньте нову редакцію. Тепер це редакція '+c.rev+'. Підтвердьте ще раз</div>';
+        $('#m-409').focus();return false;
+      }
+      c.resp={rev:c.rev};
+      var nx=pendingList(c.appId)[0];ui.fk=nx?'acc-'+nx.code:'st-'+c.code;
+      toast('Відповідальність прийнято · '+c.code+' · редакція '+c.rev);}});break;
+  case 'sim-rev':
+    c=cardOf(el.getAttribute('data-code'));
+    if(c){c.rev+=1;c.hist.push({rev:c.rev,date:TODAY});toast('Приклад: у картки '+c.code+' з\'явилась редакція '+c.rev)}break;
+  case 'to-psych':
+    a=appOf(ui.arg);
+    if(a.stage==='interview'){
+      var id=rowOf('З-0B22')?'З-0B'+(D.queue.length+10):'З-0B22';
+      a.stage='psych_check';D.queue.push({id:id,days:1,card:null,appId:a.id});
+      toast('Заявку '+a.id+' передано психологу · рядок черги '+id);
+    }
+    ui.fk='stage';route();break;
+  case 'reload-concl':
+    ui.reads+=1;
+    if(!pendingCond(ui.arg)){ui.srvMsg=null;toast('Висновки оновлено: умови виконано')}
+    else toast('Висновки оновлено');
+    ui.fm='#concl-list';route();break;
   case 'mass':ui.mass=true;route();break;
   case 'confirm-move':doMove();break;
   case 'mcancel':closeModal();break;
   case 'mok':
-    var m=ui.modal;if(m&&m.onOk){var res=m.onOk();if(res===false)return}
-    closeModal();route();break;
+    var m=ui.modal;
+    if(guard(ui.cur,ui.arg)!=='ok'){closeModal();toast('Дія недоступна: доступ змінився');route();return}
+    if(m&&m.onOk){var res=m.onOk();if(res===false)return}
+    ui.modal=null;$('#modalRoot').innerHTML='';ui.prevFocus=null;ui.refocus=true;route();break;
   }
 }
 function closePanel(){
@@ -660,19 +808,20 @@ function onField(e){
   var t=e.target, f=t.getAttribute&&t.getAttribute('data-f');
   if(f){
     var o=formObj(t);if(!o)return;
+    var isA=t.getAttribute('data-form')==='A';
     if(f==='adapt'){o.adapt=$$('[data-form="'+t.getAttribute('data-form')+'"][data-f="adapt"]:checked').map(function(x){return x.value})}
+    else if(f==='hasCom'){o.hasCom=t.checked}
     else{o[f]=t.value}
     if(f==='reason'){var n=$('#a-cnt');if(n)n.textContent=t.value.trim().length+' / 10'}
-    if(f==='concl'&&e.type==='change'){
-      if(t.getAttribute('data-form')==='F'){var mk=$('#reqmark');if(mk)mk.textContent=needsComment(o.concl)?'* обов\'язковий':''}
-      else{route()}
-    }
+    if(isA&&e.type==='change'&&(f==='concl'||f==='adapt')){ui.pf=t.getAttribute('data-pf');route()}
     return;
   }
   var u=t.getAttribute&&t.getAttribute('data-ui');
   if(u&&e.type==='change'){
     if(u==='kase')applyCase(t.value);
     else if(u==='srv'){ui.srv=t.value;return}
+    else if(u==='perm')ui.perm=t.value;
+    else if(u==='assessOff'||u==='recoOff')ui[u]=t.checked;
     else if(u==='lost')ui.lost=t.checked;
     route();
   }
@@ -697,11 +846,11 @@ $('#role').addEventListener('change',function(){
   role=this.value;
   var q=new URLSearchParams(location.search);q.set('role',role);
   history.replaceState(null,'','?'+q.toString()+location.hash);
-  ui.arg=null;ui.revealed={};ui.amend=null;ui.fk=null;
+  ui.arg=null;ui.revealed={};ui.amend=null;ui.fk=null;ui.pf=null;ui.fm=null;
   var p=parse();
   if(!SCR[p.scr]||!allowed(p.scr)){go('#'+HOME[role])}else route();
 });
-$('#state').addEventListener('change',function(){state=this.value;route()});
+$('#state').addEventListener('change',function(){state=this.value;ui.assessOff=(state==='disabled');route()});
 window.addEventListener('hashchange',route);
 
 var q0=new URLSearchParams(location.search).get('role');
