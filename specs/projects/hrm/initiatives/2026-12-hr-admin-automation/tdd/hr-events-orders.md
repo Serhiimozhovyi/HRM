@@ -6,7 +6,7 @@ status: done
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: ["https://github.com/Serhiimozhovyi/HRM/pull/45", "https://github.com/Serhiimozhovyi/HRM/pull/49", "https://github.com/Serhiimozhovyi/HRM/pull/50"]
+pr: ["https://github.com/Serhiimozhovyi/HRM/pull/45", "https://github.com/Serhiimozhovyi/HRM/pull/49", "https://github.com/Serhiimozhovyi/HRM/pull/50", "https://github.com/Serhiimozhovyi/HRM/pull/57"]
 created: 2026-12-12
 updated: 2026-12-12
 ---
