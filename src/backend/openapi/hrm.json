@@ -5727,6 +5727,7 @@
         "tags": [
           "HrRequests"
         ],
+        "description": "Картка запиту. Новий оклад (form.newSalary у переведенні й зміні окладу) отримує ініціатор або користувач з hradmin.hr-event.pay, область якого містить підрозділ запиту; показ не ініціатору пишеться в audit.access_log (details = salary). Іншим поля newSalary у form немає (ключ відсутній). Списки й «Вхідні» окладу не містять (Q-210).",
         "operationId": "getHrRequest",
         "parameters": [
           {

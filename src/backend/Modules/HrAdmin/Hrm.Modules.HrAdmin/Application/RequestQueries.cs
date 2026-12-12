@@ -21,7 +21,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class RequestViews(
     HrAdminDbContext db, RequestCrypto crypto, IAccessDirectory directory, IFileStore files, IProcessEngine engine, IEmployeeDirectory employees,
-    IAccessLog accessLog, RequestAvailability availability, HrEventRequestLink hrEvents, TimeProvider time)
+    IAccessLog accessLog, RequestAvailability availability, HrEventRequestLink hrEvents, HrEventAccess hrEventAccess, TimeProvider time)
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
@@ -54,6 +54,7 @@ internal sealed class RequestViews(
         var engineChanged = run is not null && r.Engine is not null && run.Engine != r.Engine;
         var purged = r.PurgedAt is not null;
         var form = purged || string.IsNullOrEmpty(r.Payload) ? EmptyObject : JsonDocument.Parse(crypto.Unprotect(r.Id, "payload", r.Payload)).RootElement.Clone();
+        form = await SalaryGate(r, form, isInitiator, ct);
         var personNames = await PersonNames(form, ct);
 
         // Запит веде кадрова подія: «Виконано» ставить подія, поки тогли ввімкнено.
@@ -86,6 +87,26 @@ internal sealed class RequestViews(
             commentRows.Select(c => new HrRequestCommentDto(c.Id, c.AuthorUserId, Name(c.AuthorUserId), c.Kind, c.Internal, crypto.UnprotectComment(c.Id, c.Body), c.CreatedAt)).ToList(),
             actions, hrEvent);
     }
+
+    /// <summary>
+    /// Новий оклад у формі (<c>newSalary</c>) бачить ініціатор або власник <c>hradmin.hr-event.pay</c>, область якого містить підрозділ запиту (як у пакетах
+    /// для 1С); кожен такий показ не ініціатору пишеться в журнал доступу. Іншим поле прибирається з JSON повністю (Q-210, проміжне рішення).
+    /// </summary>
+    private async Task<JsonElement> SalaryGate(HrRequest r, JsonElement form, bool isInitiator, CancellationToken ct)
+    {
+        if (isInitiator || form.ValueKind != JsonValueKind.Object || !form.TryGetProperty(SalaryField, out _)) return form;
+        if ((await hrEventAccess.PayScope(ct)).Allows(r.DepartmentId))
+        {
+            await accessLog.RecordMany("hr_request", [r.Id], AccessActions.View, "salary", ct);
+            return form;
+        }
+        var copy = new Dictionary<string, JsonElement>();
+        foreach (var p in form.EnumerateObject())
+            if (p.Name != SalaryField) copy[p.Name] = p.Value;
+        return JsonSerializer.SerializeToElement(copy);
+    }
+
+    private const string SalaryField = "newSalary";
 
     /// <summary>Імена працівників, обраних у полях форми (наставник): лише для показу в картці, не зберігаються й не логуються.</summary>
     private async Task<IReadOnlyDictionary<string, string>> PersonNames(JsonElement form, CancellationToken ct)
