@@ -7,7 +7,9 @@ import { Observable } from 'rxjs';
 import { UiButton, UiDrawer, UiEmptyState, UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { InboxRoutes, InboxTarget } from './inbox-routes';
+import { CompleteDialog } from '../onboarding/dialogs/complete-dialog';
 import { DecisionAction } from './decision-action';
+import { MeetingAction } from './meeting-action';
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
 export interface HomeRow {
@@ -20,6 +22,8 @@ export interface HomeRow {
   link?: string | null;
   kind?: string | null;
   module?: string | null;
+  /** Дані джерела для дії в панелі. */
+  extra?: Record<string, unknown>;
 }
 
 /** Відповідь джерела. `total`/`overdueTotal` — серверні підсумки всього джерела (лише для його області). */
@@ -28,6 +32,8 @@ export interface HomePage {
   total?: number | null;
   overdueTotal?: number | null;
   truncated?: boolean;
+  /** Ключ підпису межі вибірки без серверного порядку (F-301), напр. «Показано останні отримані анкети». */
+  note?: string | null;
 }
 
 /**
@@ -53,9 +59,14 @@ export interface HomeQueueConfig {
   off?: () => boolean;
   /** Ліміт прев'ю на головній. */
   limit?: number;
-  /** Рядки, які можна вирішити прямо в панелі (F-006). */
-  decide?: (r: HomeRow) => string | null;
+  /** Дія, яку можна виконати прямо в панелі: рішення по фіналісту (F-006), «Виконано» задачі, «Зустріч відбулась» (F-104). */
+  action?: (r: HomeRow) => HomeAction | null;
 }
+
+export type HomeAction =
+  | { kind: 'decision'; applicationId: string }
+  | { kind: 'complete'; taskId: string; title: string; category: string; workEmail: string | null }
+  | { kind: 'meeting'; checkpointId: string };
 
 type Failure = 'error' | 'forbidden' | 'off';
 
@@ -65,13 +76,14 @@ type Failure = 'error' | 'forbidden' | 'off';
  */
 @Component({
   selector: 'app-home-queue',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog],
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
     <section class="hq card" [attr.data-test]="'home-queue-' + c.role" [attr.aria-label]="t + '.title' | transloco">
       <header class="hd">
         <h2>{{ t + '.title' | transloco }}</h2>
+        @if (page()?.note; as n) { <span class="ui-mute small" data-test="hq-note">{{ n | transloco }}</span> }
         @if (page()?.truncated && page(); as p) {
           <span class="ui-mute small" data-test="hq-truncated">{{ 'home.queue.common.truncated' | transloco: { shown: p.rows.length, total: p.total ?? p.rows.length } }}</span>
         }
@@ -157,18 +169,31 @@ type Failure = 'error' | 'forbidden' | 'off';
           @if (r.dueOn) { <dt>{{ 'home.queue.common.due' | transloco }}</dt><dd>{{ r.dueOn | kyivDate }}
             @if (r.overdue) { <ui-status-badge tone="bad">{{ 'home.queue.common.overdue' | transloco }}</ui-status-badge> }</dd> }
         </dl>
-        @if (decideId(r); as appId) {
-          <app-decision-action [applicationId]="appId" [fullLink]="target(r).state === 'open' ? r.link! : null" (done)="onDone()" />
-        } @else {
-          @switch (target(r).state) {
-            @case ('open') {
-              <a uiButton variant="primary" [routerLink]="r.link!" data-test="hq-open">{{ 'home.queue.common.open' | transloco }}</a>
+        @switch (actionOf(r)?.kind) {
+          @case ('decision') {
+            <app-decision-action [applicationId]="$any(actionOf(r)).applicationId" [fullLink]="target(r).state === 'open' ? r.link! : null" (done)="onDone()" />
+          }
+          @case ('complete') {
+            <button uiButton variant="primary" type="button" (click)="completing.set($any(actionOf(r)))" data-test="hq-complete">{{ 'home.queue.common.complete' | transloco }}</button>
+          }
+          @case ('meeting') {
+            <app-meeting-action [checkpointId]="$any(actionOf(r)).checkpointId" (done)="onDone()" />
+          }
+          @default {
+            @switch (target(r).state) {
+              @case ('open') {
+                <a uiButton variant="primary" [routerLink]="r.link!" data-test="hq-open">{{ 'home.queue.common.open' | transloco }}</a>
+              }
+              @case ('off') { <p class="ui-mute" data-test="hq-section-off">{{ 'home.queue.common.sectionOff' | transloco }}</p> }
+              @default { <p class="ui-mute" data-test="hq-section-closed">{{ 'home.queue.common.sectionClosed' | transloco }}</p> }
             }
-            @case ('off') { <p class="ui-mute" data-test="hq-section-off">{{ 'home.queue.common.sectionOff' | transloco }}</p> }
-            @default { <p class="ui-mute" data-test="hq-section-closed">{{ 'home.queue.common.sectionClosed' | transloco }}</p> }
           }
         }
       </ui-drawer>
+    }
+    @if (completing(); as t) {
+      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" [workEmail]="t.workEmail"
+                           (done)="completing.set(null); onDone()" (closed)="completing.set(null)" />
     }
   `,
   styles: `
@@ -250,7 +275,9 @@ export class HomeQueue {
   }
 
   protected target(r: HomeRow): InboxTarget { return this.routes.resolve(r.link); }
-  protected decideId(r: HomeRow): string | null { return this.config().decide?.(r) ?? null; }
+  protected actionOf(r: HomeRow): HomeAction | null { return this.config().action?.(r) ?? null; }
+  /** Відкритий діалог «Виконано» (чинний діалог задачі адаптації з обов'язковими полями). */
+  protected readonly completing = signal<Extract<HomeAction, { kind: 'complete' }> | null>(null);
 
   protected tileCount(tile: HomeTile): { value: number; shown: boolean } | null {
     const p = this.page();

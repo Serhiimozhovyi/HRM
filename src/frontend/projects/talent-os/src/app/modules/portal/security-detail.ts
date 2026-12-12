@@ -57,8 +57,9 @@ export const CONCLUSIONS = ['recommended', 'conditional', 'not_recommended'] as 
         <section class="card wide" *hasPermission="perms.securityCheckWrite">
           <h2>{{ 'questionnaire.security.newConclusion' | transloco }}</h2>
           <form [formGroup]="checkForm" (ngSubmit)="record(c.applicationId)" class="stack" novalidate>
-            <ui-form-field #cf [label]="'questionnaire.security.conclusion' | transloco" [required]="true">
+            <ui-form-field #cf [label]="'questionnaire.security.conclusion' | transloco" [required]="true" [error]="conclusionMissing() ? ('questionnaire.security.chooseConclusion' | transloco) : ''">
               <select [id]="cf.controlId" formControlName="conclusion" data-test="conclusion">
+                <option value="" disabled>{{ 'questionnaire.security.chooseConclusion' | transloco }}</option>
                 @for (k of conclusions; track k) { <option [value]="k">{{ 'questionnaire.security.conclusions.' + k | transloco }}</option> }
               </select>
             </ui-form-field>
@@ -99,7 +100,7 @@ export class SecurityDetail implements OnInit {
   protected readonly busy = signal(false);
   protected readonly serverError = signal('');
   protected readonly checkForm = new FormGroup({
-    conclusion: new FormControl<string>('recommended', { nonNullable: true }),
+    conclusion: new FormControl<string>('', { nonNullable: true }),
     comment: new FormControl('', { nonNullable: true }),
   });
   /** Для «не рекомендовано» й «умовно» коментар обов'язковий (так само перевіряє бекенд). */
@@ -119,7 +120,9 @@ export class SecurityDetail implements OnInit {
     };
   });
 
-  protected needsComment(): boolean { return this.checkForm.controls.conclusion.value !== 'recommended'; }
+  /** Стартове рішення порожнє (F-103): висновок обирається явно, без попереднього «рекомендовано». */
+  protected needsComment(): boolean { const c = this.checkForm.controls.conclusion.value; return c !== '' && c !== 'recommended'; }
+  protected conclusionMissing(): boolean { return this.showCommentError() && !this.checkForm.controls.conclusion.value; }
   protected commentError(): string {
     if (this.serverError()) return this.serverError();
     return this.showCommentError() && this.needsComment() && !this.checkForm.controls.comment.value.trim()
@@ -143,6 +146,7 @@ export class SecurityDetail implements OnInit {
     this.serverError.set('');
     const v = this.checkForm.getRawValue();
     const comment = v.comment.trim();
+    if (!v.conclusion) return;
     if (v.conclusion !== 'recommended' && !comment) return;
     if (this.busy()) return;
     this.busy.set(true);
@@ -150,7 +154,7 @@ export class SecurityDetail implements OnInit {
       next: () => {
         this.busy.set(false);
         this.showCommentError.set(false);
-        this.checkForm.reset({ conclusion: 'recommended', comment: '' });
+        this.checkForm.reset({ conclusion: '', comment: '' });
         this.toast.success(this.i18n.translate('questionnaire.security.recorded'));
         this.loadHistory(applicationId);
       },

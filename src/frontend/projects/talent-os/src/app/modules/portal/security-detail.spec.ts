@@ -55,4 +55,19 @@ describe('SecurityDetail', () => {
     const { el } = await setup(['portal.questionnaire.security']);
     expect(el.querySelector('[data-test="record"]')).toBeNull();
   });
+
+  it('F-103/1: стартове рішення порожнє — без вибору висновку запиту немає; коментар із пробілів для «не рекомендовано» блокує запис', async () => {
+    const { f, el } = await setup();
+    expect((el.querySelector('[data-test="conclusion"]') as HTMLSelectElement).value).toBe('');
+    (el.querySelector('[data-test="record"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    expect(recruiting.recordSecurityCheck).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Оберіть висновок');
+    set(el, '[data-test="conclusion"]', 'not_recommended');
+    set(el, '[data-test="comment"]', '   ');
+    (el.querySelector('[data-test="record"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    expect(recruiting.recordSecurityCheck).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Вкажіть коментар');
+  });
 });

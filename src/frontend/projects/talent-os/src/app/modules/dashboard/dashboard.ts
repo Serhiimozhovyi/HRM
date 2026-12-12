@@ -21,6 +21,9 @@ import { HomeSources } from '../home/home-sources';
     @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
     @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
     @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
+    @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
+    @if (showTasks()) { <app-home-queue [config]="tasksQueue" /> }
+    @if (features.hasMentees()) { <app-home-queue [config]="mentorQueue" /> }
     @if (showCabinet()) {
       <section class="my-plan" data-test="home-manager">
         <div>
@@ -44,7 +47,7 @@ import { HomeSources } from '../home/home-sources';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb()) {
+    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -71,6 +74,12 @@ export class Dashboard {
   protected readonly psychQueue = this.sources.psychToday();
   protected readonly militaryQueue = this.sources.militaryDeadlines();
   protected readonly cnbQueue = this.sources.cnbAlerts();
+  protected readonly securityQueue = this.sources.securityQueue();
+  protected readonly tasksQueue = { ...this.sources.myTasks(), off: () => !this.features.moduleOn() };
+  protected readonly mentorQueue = this.sources.mentorCheckpoints();
+  /** Операційні головні (PR 3): СБ, виконавці адаптації (ІТ, АГВ), наставник. */
+  protected readonly showSecurity = computed(() => this.auth.hasPermission(PERMISSIONS.questionnaireSecurity));
+  protected readonly showTasks = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingTaskExecute));
   /** Власні черги ролей без окремої головної (F-007): розклад психолога, строки бронювання, алерти HR-метрик. */
   protected readonly showPsych = computed(() => this.auth.hasPermission(PERMISSIONS.psychWorkspace));
   protected readonly showMilitary = computed(() => this.auth.hasPermission(PERMISSIONS.militaryRead));
