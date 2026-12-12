@@ -24,12 +24,26 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         return fx.ClientFor(await fx.CreateUser(role, ScopeKind.Subtree, w.Dept.Id));
     }
 
+    /// <summary>Погоджувач області запиту з явним <c>hradmin.hr-event.pay</c> в області <paramref name="payDept"/>.</summary>
+    private async Task<ApiClient> DeciderWithPay(World w, Guid payDept)
+    {
+        var role = await fx.CreateRole(HrAdminPermissionCodes.RequestRead, HrAdminPermissionCodes.RequestHandle, HrAdminPermissionCodes.RequestDecide,
+            HrAdminPermissionCodes.RequestDecidePay);
+        var user = await fx.CreateUser(role, ScopeKind.Subtree, w.Dept.Id);
+        await fx.AddRole(user, await fx.CreateRole(HrEventPermissionCodes.Pay), ScopeKind.Subtree, payDept);
+        return fx.ClientFor(user);
+    }
+
+    private static object TransferForm(World w) =>
+        new { targetDepartmentId = w.Other.Id, targetPositionId = w.Pos.Id, effectiveDate = Today().AddDays(10), newSalary = 42000.5m, justification = "Вигадане обґрунтування" };
+
     [Fact]
     public async Task Salary_in_card_only_for_initiator_or_pay_scope_with_access_log()
     {
         await using var w = await NewWorld();
         var e = await NewEmployee(w);
         var plain = await DeciderWithoutPay(w);
+        var pay = await DeciderWithPay(w, w.Dept.Id);
         var draft = await Create(w.Manager, "salary_change", SalaryForm(), e.Employment.Id);
         HasSalary(draft).ShouldBeTrue();
         var id = IdOf(draft);
@@ -47,12 +61,12 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         hidden["form"]!["justification"]!.GetValue<string>().ShouldBe("Вигадано");
         hidden.ToJsonString().ShouldNotContain("32000");
 
-        // hr_admin має hradmin.hr-event.pay в області: оклад є й рядок журналу доступу.
-        (await Card(w.Hr, id))["form"]!["newSalary"]!.GetValue<decimal>().ShouldBe(32000m);
+        // Явний hradmin.hr-event.pay в області підрозділу запиту: оклад є й рядок журналу доступу.
+        (await Card(pay, id))["form"]!["newSalary"]!.GetValue<decimal>().ShouldBe(32000m);
         (await SalaryViews(id)).ShouldBe(1);
 
         // Список і «Вхідні» окладу не містять.
-        foreach (var client in new[] { w.Manager, w.Hr, plain })
+        foreach (var client in new[] { w.Manager, w.Hr, plain, pay })
         {
             (await (await client.Get($"{Api}?view=all")).Content.ReadAsStringAsync()).ShouldNotContain("32000");
             (await (await client.Get("/api/v1/manager/inbox?limit=200")).Content.ReadAsStringAsync()).ShouldNotContain("32000");
@@ -63,7 +77,7 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         var closed = await Card(plain, id);
         StatusOf(closed).ShouldBe("cancelled");
         HasSalary(closed).ShouldBeFalse();
-        HasSalary(await Card(w.Hr, id)).ShouldBeTrue();
+        HasSalary(await Card(pay, id)).ShouldBeTrue();
         (await SalaryViews(id)).ShouldBe(2);
     }
 
@@ -80,6 +94,53 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         var card = await plain.Read<JsonNode>(decision);
         HasSalary(card).ShouldBeFalse();
         card.ToJsonString().ShouldNotContain("31000");
+        (await SalaryViews(id)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Pay_in_another_department_does_not_reveal_salary()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var foreignPay = await DeciderWithPay(w, w.Other.Id);
+        var id = IdOf(await Sent(w.Manager, "salary_change", SalaryForm(), e.Employment.Id));
+        var card = await Card(foreignPay, id);
+        HasSalary(card).ShouldBeFalse();
+        card.ToJsonString().ShouldNotContain("31000");
+        (await SalaryViews(id)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Transfer_salary_follows_the_same_rule()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var plain = await DeciderWithoutPay(w);
+        var pay = await DeciderWithPay(w, w.Dept.Id);
+        var id = IdOf(await Sent(w.Manager, "transfer", TransferForm(w), e.Employment.Id));
+        (await Card(w.Manager, id))["form"]!["newSalary"]!.GetValue<decimal>().ShouldBe(42000.5m);
+        var hidden = await Card(plain, id);
+        HasSalary(hidden).ShouldBeFalse();
+        hidden["form"]!["targetDepartmentId"]!.GetValue<Guid>().ShouldBe(w.Other.Id);
+        (await SalaryViews(id)).ShouldBe(0);
+        (await Card(pay, id))["form"]!["newSalary"]!.GetValue<decimal>().ShouldBe(42000.5m);
+        (await SalaryViews(id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Subject_who_is_not_initiator_gets_no_salary()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        // Суб'єкт — кадровик області з pay: обліковий запис прив'язано до особи до першого запиту.
+        var subjectUser = await fx.CreateUser("hr_admin", ScopeKind.Subtree, w.Dept.Id);
+        await fx.Exec($"update access.\"user\" set employee_id = '{e.Person.Id}' where id = '{subjectUser.Id}'");
+        var subject = fx.ClientFor(subjectUser);
+        var id = IdOf(await Sent(w.Manager, "salary_change", SalaryForm(), e.Employment.Id));
+        var response = await subject.Get($"{Api}/{id}");
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("31000");
+        (await (await subject.Get($"{Api}?view=all")).Content.ReadAsStringAsync()).ShouldNotContain("31000");
         (await SalaryViews(id)).ShouldBe(0);
     }
 }
