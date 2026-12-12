@@ -7844,6 +7844,15 @@
         ],
         "description": "Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами completeHrEventStep; результат по кожному: status ok (нова version) чи error з кодом (hr_event_not_found, version_conflict, invalid_step, reference_required, note_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, повтор події. Idempotency-Key — необов'язковий (повтор з тим самим ключем повертає ту саму відповідь).",
         "operationId": "completeHrEventSteps",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -26256,7 +26265,8 @@
           "checks",
           "mismatchCode",
           "backfilled",
-          "createdAt"
+          "createdAt",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -26394,6 +26404,14 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },

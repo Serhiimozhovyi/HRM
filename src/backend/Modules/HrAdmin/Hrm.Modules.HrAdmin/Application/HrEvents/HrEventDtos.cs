@@ -6,7 +6,7 @@ public sealed record HrEventItemDto(
     Guid Id, string Number, string Kind, string KindName, string Origin, string Status, string? CurrentStep, string? CurrentStepName, DateOnly? CurrentStepDueOn,
     bool Overdue, Guid? PersonId, string? PersonName, string? PositionName, Guid DepartmentId, string? DepartmentName, Guid? TargetDepartmentId,
     string? TargetDepartmentName, Guid? TargetPositionId, string? TargetPositionName, DateOnly EffectiveDate, Guid? HandlerUserId, string? HandlerName, bool Mine,
-    IReadOnlyList<string> Checks, string? MismatchCode, bool Backfilled, DateTimeOffset CreatedAt);
+    IReadOnlyList<string> Checks, string? MismatchCode, bool Backfilled, DateTimeOffset CreatedAt, uint Version);
 
 public sealed record HrEventPage(IReadOnlyList<HrEventItemDto> Items, string? NextCursor);
 

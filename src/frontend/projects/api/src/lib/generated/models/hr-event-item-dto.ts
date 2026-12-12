@@ -29,4 +29,5 @@ export interface HrEventItemDto {
   targetDepartmentName: (string | null);
   targetPositionId: (string | null);
   targetPositionName: (string | null);
+  version: (number | string);
 }

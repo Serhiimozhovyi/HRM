@@ -351,8 +351,12 @@ internal sealed class HrEventService(
         }
     }
 
-    private async Task<IReadOnlyList<HrEventItemDto>> Items(IReadOnlyList<HrEvent> events, Guid me, DateOnly today, CancellationToken ct)
+    private async Task<IReadOnlyList<HrEventItemDto>> Items(IReadOnlyList<HrEvent> events, Guid me, DateOnly today, CancellationToken ct, bool tracked = false)
     {
+        // Список читається без відстеження: xmin беремо окремим запитом (той самий, що дає версію картки).
+        var ids = events.Select(e => e.Id).ToList();
+        var versions = tracked ? new Dictionary<Guid, uint>()
+            : await db.HrEvents.AsNoTracking().Where(e => ids.Contains(e.Id)).Select(e => new { e.Id, V = EF.Property<uint>(e, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.V, ct);
         var cards = (await people.GetCards(events.Where(e => e.PersonId != null).Select(e => e.PersonId!.Value).Distinct().ToList(), ct)).ToDictionary(c => c.PersonId);
         var departments = await facts.GetDepartmentNames(events.SelectMany(e => new[] { e.DepartmentId, e.TargetDepartmentId ?? e.DepartmentId }).Distinct().ToList(), ct);
         var positions = await facts.GetPositionNames(events.Where(e => e.TargetPositionId != null).Select(e => e.TargetPositionId!.Value).Distinct().ToList(), ct);
@@ -369,7 +373,8 @@ internal sealed class HrEventService(
                 e.DepartmentId, departments.GetValueOrDefault(e.DepartmentId), e.TargetDepartmentId,
                 e.TargetDepartmentId is { } td ? departments.GetValueOrDefault(td) : null, e.TargetPositionId,
                 e.TargetPositionId is { } tp ? positions.GetValueOrDefault(tp) : null, e.EffectiveDate, e.HandlerUserId,
-                e.HandlerUserId is { } h && users.TryGetValue(h, out var u) ? u.Name : null, e.HandlerUserId == me, e.Checks, e.MismatchCode, e.Backfilled, e.CreatedAt);
+                e.HandlerUserId is { } h && users.TryGetValue(h, out var u) ? u.Name : null, e.HandlerUserId == me, e.Checks, e.MismatchCode, e.Backfilled, e.CreatedAt,
+                tracked ? db.Entry(e).Property<uint>("xmin").CurrentValue : versions.GetValueOrDefault(e.Id));
         }).ToList();
     }
 
@@ -386,7 +391,7 @@ internal sealed class HrEventService(
     private async Task<HrEventCardDto> ToCard(HrEvent e, HrEventScopes s, CancellationToken ct)
     {
         var today = Kyiv.Today(time);
-        var item = (await Items([e], s.Me, today, ct))[0];
+        var item = (await Items([e], s.Me, today, ct, tracked: true))[0];
         var log = await db.HrEventLogs.AsNoTracking().Where(l => l.EventId == e.Id).OrderBy(l => l.At).ThenBy(l => l.Id).ToListAsync(ct);
         var steps = e.Steps.OrderBy(x => x.Seq).ToList();
         var live = e.IsLive;

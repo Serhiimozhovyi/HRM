@@ -299,6 +299,39 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         (await (await w.Hr.Get($"{Events}/packages?system=onec&format=pdf")).Code()).ShouldBe("validation");
     }
 
+    [Fact]
+    public async Task List_version_equals_card_version_changes_after_a_step_and_drives_the_batch_with_a_stale_row_reported_by_version_conflict()
+    {
+        await using var w = await NewWorld();
+        var fresh = await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec");
+        var stale = await At(w.Hr, SalaryChange(await NewEmployee(w), Today()), "onec");
+
+        async Task<JsonNode> Row(Guid id) =>
+            (await w.Hr.GetJson($"{Events}?step=onec&status=live&limit=100"))["items"]!.AsArray().Single(i => i!["id"]!.GetValue<Guid>() == id)!;
+
+        var listed = (await Row(Id(fresh)))["version"]!.GetValue<uint>();
+        listed.ShouldBe(Version(fresh));
+        listed.ShouldBe(Version(await w.Hr.GetJson($"{Events}/{Id(fresh)}")));
+
+        var staleListed = (await Row(Id(stale)))["version"]!.GetValue<uint>();
+        await Act(w.Hr, Id(stale), "claim", new { version = staleListed });
+        (await Row(Id(stale)))["version"]!.GetValue<uint>().ShouldNotBe(staleListed);
+
+        var response = await w.Hr.Post($"{Events}/steps/complete-batch", new
+        {
+            code = "onec",
+            items = new object[]
+            {
+                new { id = Id(fresh), version = listed, reference = "31-ос", referenceDate = Today() },
+                new { id = Id(stale), version = staleListed, reference = "32-ос", referenceDate = Today() }
+            }
+        });
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var items = (await w.Hr.Read<JsonNode>(response))["items"]!.AsArray();
+        items[0]!["status"]!.GetValue<string>().ShouldBe("ok");
+        items[1]!["code"]!.GetValue<string>().ShouldBe("version_conflict");
+    }
+
     // 20
     [Fact]
     public async Task Batch_onec_marking_completes_valid_items_and_reports_errors_per_item()

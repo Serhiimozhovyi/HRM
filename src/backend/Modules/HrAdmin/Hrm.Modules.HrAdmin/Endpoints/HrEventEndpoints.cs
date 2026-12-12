@@ -97,7 +97,8 @@ internal static class HrEventEndpoints
                              "його адаптеру ще раз. Закрити крок вручну можна й без повтору. " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
-        g.MapPost("/steps/complete-batch", (HrEventBatchCompleteBody body, HrEventService s, CancellationToken ct) => s.CompleteBatch(body, ct))
+        g.MapPost("/steps/complete-batch", (HrEventBatchCompleteBody body, [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, HrEventService s,
+                    CancellationToken ct) => s.CompleteBatch(body, ct))
             .WithName("completeHrEventSteps")
             .WithDescription("Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до " +
                              "hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами " +
