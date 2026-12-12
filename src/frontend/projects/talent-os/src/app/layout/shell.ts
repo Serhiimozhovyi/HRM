@@ -131,6 +131,9 @@ export class Shell {
       ]),
       g('analytics', [
         off('chart', 'reports'),
+        // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).
+        ...([PERMISSIONS.hrMetricAlertRead, PERMISSIONS.hrMetricAlertPay, PERMISSIONS.salaryRead].some((p) => this.auth.hasPermission(p))
+          ? [{ label: t('nav.items.hrAlerts'), icon: 'bell' as const, link: '/reports/hr-metrics/alerts' }] : []),
         ...(this.offboarding.moduleOn() ? slice('chart', 'exitAnalytics', '/offboarding/analytics', PERMISSIONS.offboardingAnalyticsRead) : []),
         ...(this.psych.statsOn() ? slice('chart', 'psychStats', '/reports/psych-stats', PERMISSIONS.psychStatsRead) : []),
         ...slice('settings', 'processes', '/admin/processes', PERMISSIONS.processRunManage),

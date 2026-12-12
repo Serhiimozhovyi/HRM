@@ -12,6 +12,7 @@ import { DecisionAction } from './decision-action';
 import { MeetingAction } from './meeting-action';
 import { LearningAssignAction, LearningReviewAction, LearningRunAction } from '../development/learning-actions';
 import { LearningTriggerRunDto, VeteranSuggestionDto } from 'api';
+import { HrAlertAction } from '../reports/hr-alert-action';
 import { VeteranAcceptAction, VeteranApproveAction, VeteranHandOverAction, VeteranNextAction } from '../veterans/veteran-actions';
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
@@ -76,7 +77,8 @@ export type HomeAction =
   | { kind: 'veteranAccept'; suggestion: VeteranSuggestionDto }
   | { kind: 'veteranNextAction'; caseId: string }
   | { kind: 'veteranHandOver'; caseId: string }
-  | { kind: 'veteranApprove'; postId: string };
+  | { kind: 'veteranApprove'; postId: string }
+  | { kind: 'hrAlert'; alertId: string };
 
 type Failure = 'error' | 'forbidden' | 'off';
 
@@ -87,13 +89,13 @@ type Failure = 'error' | 'forbidden' | 'off';
 @Component({
   selector: 'app-home-queue',
   imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog, LearningAssignAction, LearningRunAction, LearningReviewAction,
-    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction],
+    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction, HrAlertAction],
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
     <section class="hq card" [attr.data-test]="'home-queue-' + c.role" [attr.aria-label]="t + '.title' | transloco">
       <header class="hd">
-        <h2>{{ t + '.title' | transloco }}</h2>
+        <h2 tabindex="-1" data-test="hq-title">{{ t + '.title' | transloco }}</h2>
         @if (page()?.note; as n) { <span class="ui-mute small" data-test="hq-note">{{ n | transloco }}</span> }
         @if (page()?.truncated && page(); as p) {
           <span class="ui-mute small" data-test="hq-truncated">{{ 'home.queue.common.truncated' | transloco: { shown: p.rows.length, total: p.total ?? p.rows.length } }}</span>
@@ -201,6 +203,7 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
           @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" /> }
           @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" /> }
+          @case ('hrAlert') { <app-hr-alert [alertId]="$any(actionOf(r)).alertId" (done)="onDone()" /> }
           @default {
             @switch (target(r).state) {
               @case ('open') {
@@ -380,7 +383,8 @@ export class HomeQueue {
     const neighbour = before[i + 1] ?? before[i - 1] ?? null;
     this.reload();
     if (neighbour) this.open(neighbour); else this.closePeek(false);
-    setTimeout(() => (neighbour ? this.rowEl(neighbour.key) : null)?.focus());
+    // Фокус — на наступному рядку або на заголовку черги, якщо вона спорожніла (F-304/1).
+    setTimeout(() => (neighbour ? this.rowEl(neighbour.key) : (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>('[data-test="hq-title"]'))?.focus());
   }
 
   /** Дію виконано, але панель лишається на результаті (повернута справа, нова позиція звернення): лише перечитати чергу. */
