@@ -277,7 +277,8 @@ public sealed class HrmFixture : IAsyncLifetime
             // Автонадсилання анкети на етапі security_check тести зрізу 1 не очікують: portal-тести вмикають його самі.
             // Так само psych.names-on-demand: тогл змінює відповіді Psychology (імена зникають зі списків); тести цього зрізу вмикають його самі.
             // hr-events.requests змінює виконання погоджених переведень і змін окладу (подія замість ручного «Виконано»): тести кадрових подій вмикають його самі.
-            var enabled = f.Key is not ("portal.auto-send" or "psych.names-on-demand" or "hr-events.requests");
+            // hr-events.onboarding змінює справи Onboarding (наказ, пункти кроків 4/5, вхідні): тести стрічки вмикають його самі.
+            var enabled = f.Key is not ("portal.auto-send" or "psych.names-on-demand" or "hr-events.requests" or "hr-events.onboarding");
             var row = rows.FirstOrDefault(r => r.Key == f.Key);
             if (row is null) db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enabled));
             else row.SetEnabled(enabled);
