@@ -132,6 +132,59 @@ describe('EventBatch (пакетне закриття)', () => {
     expect(api.getHrEvent).not.toHaveBeenCalled();
   });
 
+  it('зміна тіла запиту після збою — новий Idempotency-Key', async () => {
+    const { fixture, el } = setup();
+    await fixture.whenStable();
+    pick(el);
+    type(rows(el)[0], '[data-test="batch-ref"]', '1-к');
+    await fixture.whenStable();
+    api.completeHrEventSteps.mockReturnValue(throwError(() => new Error('offline')));
+    (q(el, '[data-test="batch-run"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    type(rows(el)[0], '[data-test="batch-ref"]', '2-к');
+    (q(el, '[data-test="batch-run"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const [first, second] = api.completeHrEventSteps.mock.calls;
+    expect(first[0]['Idempotency-Key']).toBeTruthy();
+    expect(second[0]['Idempotency-Key']).not.toBe(first[0]['Idempotency-Key']);
+  });
+
+  it('збій перечитування списку після пакета нічого не ламає: результат і рядки на місці, кнопка повтору доступна', async () => {
+    const { fixture, el } = setup();
+    await fixture.whenStable();
+    pick(el);
+    rows(el).forEach((r) => type(r, '[data-test="batch-ref"]', '7-к'));
+    await fixture.whenStable();
+    api.listHrEvents.mockReturnValue(throwError(() => new Error('offline')));
+    api.completeHrEventSteps.mockReturnValue(of({
+      completed: 2, failed: 1,
+      items: [{ id: 'a', status: 'ok', code: null, version: 4 }, { id: 'b', status: 'error', code: 'version_conflict', version: null }, { id: 'c', status: 'ok', code: null, version: 10 }],
+    }));
+    (q(el, '[data-test="batch-run"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(rows(el).length).toBe(3);
+    expect(q(el, '[data-test="batch-summary"]')?.textContent).toContain('Закрито: 2, не вдалося: 1.');
+    expect(q(el, '[data-test="batch-load-error"]')).toBeNull();
+    expect((q(el, '[data-test="batch-retry"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('рядка вже немає серед показаних — повтор дає зрозумілий результат «не знайдено», а не тишу', async () => {
+    const { fixture, el } = setup();
+    await fixture.whenStable();
+    pick(el);
+    rows(el).forEach((r) => type(r, '[data-test="batch-ref"]', '7-к'));
+    await fixture.whenStable();
+    api.completeHrEventSteps.mockReturnValue(of({ completed: 0, failed: 3, items: ['a', 'b', 'c'].map((id) => ({ id, status: 'error', code: 'version_conflict', version: null })) }));
+    (q(el, '[data-test="batch-run"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.componentInstance['rows'].set([]);
+    api.completeHrEventSteps.mockClear();
+    (q(el, '[data-test="batch-retry"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(api.completeHrEventSteps).not.toHaveBeenCalled();
+    expect(q(el, '[data-test="batch-summary"]')?.textContent).toContain('не вдалося: 3');
+  });
+
   it('без номера дата наказу для 1С обов\'язкова: порожня дата блокує відправку', async () => {
     const { fixture, el } = setup();
     await fixture.whenStable();

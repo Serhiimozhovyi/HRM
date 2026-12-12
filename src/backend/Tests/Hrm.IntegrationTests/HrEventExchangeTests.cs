@@ -332,6 +332,39 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         items[1]!["code"]!.GetValue<string>().ShouldBe("version_conflict");
     }
 
+    [Fact]
+    public async Task Batch_with_idempotency_key_replays_for_the_same_body_and_is_422_idempotency_key_reused_for_another()
+    {
+        await using var w = await NewWorld();
+        var a = await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec");
+        var b = await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec");
+        var key = Guid.NewGuid().ToString("N");
+
+        async Task<HttpResponseMessage> Send(object body)
+        {
+            await w.Hr.EnsureAntiforgery();
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{Events}/steps/complete-batch") { Content = System.Net.Http.Json.JsonContent.Create(body, options: ApiClient.Json) };
+            request.Headers.Add("Idempotency-Key", key);
+            return await w.Hr.Http.SendAsync(request);
+        }
+
+        var body1 = new { code = "onec", items = new[] { new { id = Id(a), version = Version(a), reference = "41-ос", referenceDate = Today() } } };
+        var first = await Send(body1);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        var firstText = await first.Content.ReadAsStringAsync();
+
+        var replay = await Send(body1);
+        replay.StatusCode.ShouldBe(HttpStatusCode.OK);
+        replay.Headers.GetValues("Idempotency-Replayed").Single().ShouldBe("true");
+        (await replay.Content.ReadAsStringAsync()).ShouldBe(firstText);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_event_exchange where operation = 'mark' and system = 'onec' and event_ids = array['{Id(a)}']::uuid[]")).ShouldBe(1);
+
+        var other = await Send(new { code = "onec", items = new[] { new { id = Id(b), version = Version(b), reference = "42-ос", referenceDate = Today() } } });
+        other.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await other.Code()).ShouldBe("idempotency_key_reused");
+        (await w.Hr.GetJson($"{Events}/{Id(b)}"))["event"]!["currentStep"]!.GetValue<string>().ShouldBe("onec");
+    }
+
     // 20
     [Fact]
     public async Task Batch_onec_marking_completes_valid_items_and_reports_errors_per_item()

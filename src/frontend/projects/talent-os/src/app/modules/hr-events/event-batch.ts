@@ -217,18 +217,20 @@ export class EventBatch {
     this.busy.set(true);
     this.error.set('');
     const byId = new Map(this.rows().map((r) => [r.id, r]));
+    const missing: Record<string, RowResult> = {};
     const items = ids.flatMap((id) => {
       const row = byId.get(id);
+      if (!row) missing[id] = { status: 'error', code: 'hr_event_not_found' };
       return row ? [{ id, version: row.version, reference: (this.refs()[id] ?? '').trim() || null, referenceDate: this.code() === 'onec' ? this.date() : null, note: (this.notes()[id] ?? '').trim() || null }] : [];
     });
-    if (!items.length) { this.busy.set(false); return; }
+    if (!items.length) { this.finish(prev, missing); return; }
     const body = { code: this.code(), items };
     const fingerprint = JSON.stringify(body);
     if (this.attempt?.fingerprint !== fingerprint) this.attempt = { key: newKey(), fingerprint };
     this.api.completeHrEventSteps({ 'Idempotency-Key': this.attempt.key, body }, quiet()).subscribe({
       next: (res) => {
         this.attempt = null;
-        const merged: Record<string, RowResult> = {};
+        const merged: Record<string, RowResult> = { ...missing };
         for (const r of res.items as HrEventBatchItemResultDto[]) if (r.id) merged[r.id] = { status: r.status === 'ok' ? 'ok' : 'error', code: r.code ?? null };
         this.finish(prev, merged);
       },
