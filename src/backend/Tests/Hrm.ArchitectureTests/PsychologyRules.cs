@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Hrm.Modules.Psychology;
 using Hrm.Modules.Psychology.Domain;
+using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Hrm.Platform.Web;
@@ -131,6 +132,71 @@ public class PsychologyRules
             }
         }
         endpoints.Count(e => e.RoutePattern.RawText!.StartsWith("/api/v1/psych/assessments", StringComparison.OrdinalIgnoreCase)).ShouldBe(12);
+        // Групові заняття (зріз 3, PR 1): кабінет психолога, тогли psych і psych.groups.
+        var groups = endpoints.Where(e => e.RoutePattern.RawText!.StartsWith("/api/v1/psych/groups", StringComparison.OrdinalIgnoreCase)).ToList();
+        groups.Count.ShouldBe(10);
+        foreach (var endpoint in groups)
+        {
+            endpoint.Metadata.GetMetadata<RequirePermissionMetadata>()!.Permission.ShouldBe(PsychologyPermissions.Workspace, endpoint.RoutePattern.RawText);
+            endpoint.Metadata.GetOrderedMetadata<RequireFeatureMetadata>().Select(f => f.Key).ShouldContain(PsychologyModule.Groups.Key, endpoint.RoutePattern.RawText);
+        }
+    }
+
+    /// <summary>
+    /// Лічильники місць групового заняття змінюються лише умовним ExecuteUpdate у GroupSeats (TDD зрізу 3, «Конкурентність»): жоден інший метод
+    /// Psychology (з лямбдами й async-машинами) не викликає ExecuteUpdate*, а ExecuteDelete* не викликає ніхто.
+    /// </summary>
+    [Fact]
+    public void Only_group_seats_calls_ExecuteUpdate_in_psychology()
+    {
+        var assembly = typeof(PsychologyModule).Assembly;
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var calls = assembly.GetTypes()
+            .SelectMany(t => t.GetMethods(all).Cast<MethodBase>().Concat(t.GetConstructors(all)))
+            .SelectMany(m => DependencyRules.Callees(m)
+                .Where(c => c.Name.StartsWith("ExecuteUpdate", StringComparison.Ordinal) || c.Name.StartsWith("ExecuteDelete", StringComparison.Ordinal))
+                .Select(c => (Type: Outer(m.DeclaringType!).Name, Callee: c.Name)))
+            .Distinct().ToList();
+        calls.ShouldNotBeEmpty("аналіз має бачити виклики в GroupSeats");
+        calls.Select(c => c.Type).Distinct().ShouldBe(["GroupSeats"]);
+        calls.ShouldAllBe(c => c.Callee.StartsWith("ExecuteUpdate"));
+
+        static System.Type Outer(System.Type type)
+        {
+            while (type.DeclaringType is { } outer) type = outer;
+            return type;
+        }
+    }
+
+    /// <summary>Лічильники й стан заняття не мають публічних сетерів: змінюються лише через GroupSeats і методи сутності.</summary>
+    [Fact]
+    public void Group_counters_have_no_public_setters()
+    {
+        foreach (var property in new[] { nameof(GroupSession.SeatsTaken), nameof(GroupSession.Waitlisted), nameof(GroupSession.Status), nameof(GroupSession.Capacity) })
+            typeof(GroupSession).GetProperty(property)!.SetMethod!.IsPublic.ShouldBeFalse(property);
+        typeof(GroupRegistration).GetProperty(nameof(GroupRegistration.Status))!.SetMethod!.IsPublic.ShouldBeFalse();
+    }
+
+    /// <summary>Нові текстові поля з ПД і посиланнями — [Sensitive] (зріз 3): посилання на зустріч, підсумок ведучого, ім'я зовнішнього ведучого.</summary>
+    [Fact]
+    public void Group_session_personal_and_secret_fields_are_sensitive()
+    {
+        foreach (var property in new[] { nameof(GroupSession.MeetingLinkProtected), nameof(GroupSession.SummaryProtected), nameof(GroupSession.HostName) })
+            typeof(GroupSession).GetProperty(property)!.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull(property);
+        // DTO і запити з ПІБ, посиланням і підсумком: поля [Sensitive], ToString їх не друкує.
+        var application = typeof(PsychologyModule).Assembly;
+        foreach (var (type, property) in new[]
+                 {
+                     ("PsychGroupSessionDto", "MeetingLink"), ("PsychGroupSessionDto", "Summary"), ("PsychGroupSessionDto", "HostName"),
+                     ("PsychGroupParticipantDto", "FullName"), ("CreatePsychGroupSessionRequest", "MeetingLink"), ("UpdatePsychGroupSessionRequest", "MeetingLink"),
+                     ("CreatePsychGroupSessionRequest", "HostName"), ("PsychGroupSessionListItemDto", "HostName")
+                 })
+        {
+            var t = application.GetTypes().Single(x => x.Name == type);
+            t.GetProperty(property)!.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull($"{type}.{property}");
+            t.GetMethod("PrintMembers", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetCustomAttribute<System.Runtime.CompilerServices.CompilerGeneratedAttribute>().ShouldBeNull($"{type}: PrintMembers не перевизначено");
+        }
     }
 
     [Fact]

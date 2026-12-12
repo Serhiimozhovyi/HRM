@@ -4201,7 +4201,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом є запис чи консультація, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.",
+        "description": "Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом є запис чи консультація або клієнт — учасник групового заняття, яке психолог веде чи за яке відповідає, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.",
         "operationId": "readPsychClientName",
         "parameters": [
           {
@@ -5124,6 +5124,424 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Заняття служби за початком (from включно, to — ні), сторінками по 50 (nextCursor). staffId — відповідальний чи ведучий. Без імен учасників, посилань і підсумків — лише лічильники; журнал доступу не пишеться.",
+        "operationId": "listPsychGroupSessions",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "staffId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupSessionPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Нова чернетка заняття; автор стає відповідальним. Назва, опис і мета — анонс для працівників аудиторії: без персональних даних (для чутливих заходів — inviteOnly). 422 validation (вид, час у майбутньому, тривалість 15 хв…8 год, місткість 1…200, підприємство), location_required (очне без місця).",
+        "operationId": "createPsychGroupSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePsychGroupSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/{id}": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Заняття (будь-який психолог служби). Якщо є посилання на зустріч чи підсумок, рядок view зберігається до розшифрування: збій журналу — 503 access_log_unavailable.",
+        "operationId": "getPsychGroupSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupSessionDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Часткова зміна (відповідальний, ведучий-психолог, головний; іншим — 404). 409 concurrency — стара версія (лічильники місць теж змінюють версію: перечитайте заняття), kind_locked, capacity_below_taken, session_cancelled, session_held; 422 validation, location_required. Зміна часу чи місця опублікованого заняття з учасниками — повідомлення про перенесення.",
+        "operationId": "updatePsychGroupSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePsychGroupSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupSessionDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Видалити чернетку, version — xmin у query. 409 session_not_draft, session_has_participants (спершу скасуйте участь), concurrency.",
+        "operationId": "deletePsychGroupSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/{id}/publish": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Опублікувати чернетку (409 session_not_draft). Заняття inviteOnly в каталог працівника не потрапляє.",
+        "operationId": "publishPsychGroupSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PsychGroupVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Скасувати чернетку чи опубліковане заняття до його кінця (422 too_late_to_change): усі учасники й лист очікування — session_cancelled, лічильники — 0.",
+        "operationId": "cancelPsychGroupSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PsychGroupVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/{id}/participants": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Учасники й лист очікування (будь-який психолог служби). Рядок list з id реєстрацій і клієнтів зберігається до відповіді: збій журналу — 503 access_log_unavailable. Із тоглом psych.names-on-demand fullName — null (ім'я — readPsychClientName).",
+        "operationId": "listPsychGroupParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PsychGroupParticipantDto"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Додати учасника (відповідальний, ведучий-психолог, головний): рівно одне з clientId, personId, manualClient; згоду фіксує психолог. 409 session_full (без allowOverCapacity), already_registered, session_cancelled, session_held; 422 too_late_to_change (заняття закінчилося), validation. Аудиторія й inviteOnly не перевіряються.",
+        "operationId": "addPsychGroupParticipant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPsychGroupParticipantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychGroupParticipantDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/{id}/participants/{registrationId}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Скасувати участь (відповідальний, ведучий-психолог, головний) до кінця заняття: місце звільняється. 409 registration_not_active, concurrency; 422 too_late_to_change.",
+        "operationId": "cancelPsychGroupParticipant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "registrationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -17223,6 +17641,44 @@
           }
         }
       },
+      "AddPsychGroupParticipantRequest": {
+        "required": [
+          "clientId",
+          "personId",
+          "manualClient"
+        ],
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "manualClient": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManualClientRequest"
+              }
+            ]
+          },
+          "allowOverCapacity": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "AddRolePermissionRequest": {
         "required": [
           "permission"
@@ -20731,6 +21187,143 @@
               {
                 "$ref": "#/components/schemas/PsychCandidateConsentRequest"
               }
+            ]
+          }
+        }
+      },
+      "CreatePsychGroupSessionRequest": {
+        "required": [
+          "kind",
+          "title",
+          "description",
+          "goal",
+          "hostStaffId",
+          "hostName",
+          "startsAt",
+          "endsAt",
+          "format",
+          "location",
+          "meetingLink",
+          "capacity",
+          "waitlistEnabled",
+          "audienceEnterpriseIds",
+          "inviteOnly",
+          "enterpriseId",
+          "feedbackEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "goal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hostStaffId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hostName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitlistEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "audienceEnterpriseIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "inviteOnly": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "feedbackEnabled": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }
@@ -33835,6 +34428,454 @@
           }
         }
       },
+      "PsychGroupParticipantDto": {
+        "required": [
+          "registrationId",
+          "clientId",
+          "clientCode",
+          "fullName",
+          "status",
+          "source",
+          "waitlistPosition",
+          "hasAccount",
+          "registeredAt",
+          "promotedAt",
+          "cancelledAt"
+        ],
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "fullName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "waitlistPosition": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasAccount": {
+            "type": "boolean"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "promotedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PsychGroupSessionDto": {
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "title",
+          "description",
+          "goal",
+          "staffId",
+          "staffName",
+          "hostStaffId",
+          "hostStaffName",
+          "hostName",
+          "startsAt",
+          "endsAt",
+          "format",
+          "location",
+          "meetingLink",
+          "mode",
+          "capacity",
+          "seatsTaken",
+          "waitlisted",
+          "waitlistEnabled",
+          "audienceEnterpriseIds",
+          "inviteOnly",
+          "enterpriseId",
+          "feedbackEnabled",
+          "status",
+          "publishedAt",
+          "cancelledAt",
+          "heldAt",
+          "extraParticipants",
+          "summary",
+          "canEdit",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "goal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "hostStaffId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hostStaffName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hostName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mode": {
+            "type": "string"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "seatsTaken": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitlisted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitlistEnabled": {
+            "type": "boolean"
+          },
+          "audienceEnterpriseIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "inviteOnly": {
+            "type": "boolean"
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "feedbackEnabled": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "heldAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "extraParticipants": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "PsychGroupSessionListItemDto": {
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "title",
+          "staffId",
+          "staffName",
+          "hostStaffId",
+          "hostStaffName",
+          "hostName",
+          "startsAt",
+          "endsAt",
+          "format",
+          "mode",
+          "capacity",
+          "seatsTaken",
+          "waitlisted",
+          "status",
+          "inviteOnly",
+          "canEdit"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "hostStaffId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hostStaffName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hostName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "seatsTaken": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitlisted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "inviteOnly": {
+            "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PsychGroupSessionPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychGroupSessionListItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PsychGroupVersionRequest": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "PublicationDto": {
         "required": [
           "id",
@@ -39110,6 +40151,156 @@
             "format": "uint32"
           },
           "clearConclusion": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "UpdatePsychGroupSessionRequest": {
+        "required": [
+          "kind",
+          "title",
+          "description",
+          "goal",
+          "hostStaffId",
+          "hostName",
+          "startsAt",
+          "endsAt",
+          "format",
+          "location",
+          "meetingLink",
+          "capacity",
+          "waitlistEnabled",
+          "audienceEnterpriseIds",
+          "inviteOnly",
+          "enterpriseId",
+          "feedbackEnabled",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "goal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hostStaffId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hostName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitlistEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "audienceEnterpriseIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "inviteOnly": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "feedbackEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "clearEnterprise": {
             "type": "boolean",
             "default": false
           }

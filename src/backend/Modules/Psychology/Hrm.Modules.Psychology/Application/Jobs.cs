@@ -273,7 +273,10 @@ public sealed class PsychReadService(
             .OrderBy(r => r.HeldOn).ToList();
     }
 
-    /// <summary>Журнал доступу: головний психолог бачить усе, психолог — записи про власні картки.</summary>
+    /// <summary>
+    /// Журнал доступу: головний психолог бачить усе, психолог — записи про власні картки й власні групові заняття (відповідальний чи ведучий) та
+    /// реєстрації на них; <c>entityIds</c> обрізаються до «своїх».
+    /// </summary>
     public async Task<IReadOnlyList<AccessLogDto>> AccessLog(DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, string? entityType, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
@@ -284,9 +287,14 @@ public sealed class PsychReadService(
             // Психолог бачить записи про власні консультації й власні картки кандидатів.
             var consultations = await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
             var cards = await db.Assessments.AsNoTracking().Where(a => a.StaffId == me.Id).Select(a => a.Id).ToListAsync(ct);
+            // Групові заняття (зріз 3): ті, де психолог відповідальний чи ведучий, і реєстрації на них.
+            var sessions = await db.GroupSessions.AsNoTracking().Where(s => s.StaffId == me.Id || s.HostStaffId == me.Id).Select(s => s.Id).ToListAsync(ct);
+            var registrations = await db.GroupRegistrations.AsNoTracking().Where(r => sessions.Contains(r.SessionId)).Select(r => r.Id).ToListAsync(ct);
             query = query.Where(a => (a.EntityType == AccessEntityTypes.Consultation && a.EntityIds.Any(id => consultations.Contains(id)))
-                                     || (a.EntityType == AccessEntityTypes.Assessment && a.EntityIds.Any(id => cards.Contains(id))));
-            mineIds = [.. consultations, .. cards];
+                                     || (a.EntityType == AccessEntityTypes.Assessment && a.EntityIds.Any(id => cards.Contains(id)))
+                                     || (a.EntityType == AccessEntityTypes.GroupSession && a.EntityIds.Any(id => sessions.Contains(id)))
+                                     || (a.EntityType == AccessEntityTypes.GroupRegistration && a.EntityIds.Any(id => registrations.Contains(id))));
+            mineIds = [.. consultations, .. cards, .. sessions, .. registrations];
         }
         if (from is { } f) query = query.Where(a => a.OccurredAt >= f);
         if (to is { } t) query = query.Where(a => a.OccurredAt < t);

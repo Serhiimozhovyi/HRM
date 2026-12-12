@@ -37,6 +37,7 @@ internal static class PsychEndpoints
         MapWorkspace(g);
         MapStaff(g);
         MapAssessments(g.MapGroup("/assessments"));
+        MapGroups(g.MapGroup("/groups"));
 
         g.MapGet("/stats", (string? period, DateOnly? from, StatsService s, CancellationToken ct) => s.Get(period, from, ct))
             .WithName("getPsychStats")
@@ -151,7 +152,8 @@ internal static class PsychEndpoints
             .WithName("readPsychClientName")
             .WithDescription("Ім'я клієнта й знімок Org окремим запитом (тогл psych.names-on-demand; вимкнено — 404). Рядок view_name у журналі доступу " +
                              "зберігається до розшифрування: збій журналу — 503 access_log_unavailable без імені. Відкрити може психолог, у якого з клієнтом " +
-                             "є запис чи консультація, і головний психолог; іншим і для неіснуючого клієнта — однаковий 404.")
+                             "є запис чи консультація або клієнт — учасник групового заняття, яке психолог веде чи за яке відповідає, і головний психолог; " +
+                             "іншим і для неіснуючого клієнта — однаковий 404.")
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequirePermission(perm).RequirePsych(PsychologyModule.NamesOnDemand.Key);
         g.MapGet("/clients/{id:guid}/history", (Guid id, ConsultationService s, CancellationToken ct) => s.ClientHistory(id, ct))
@@ -274,6 +276,87 @@ internal static class PsychEndpoints
             .WithName("listPsychCandidateAssessments")
             .WithDescription("Інші картки того самого кандидата (дата, вид, висновок, стан; без коментарів). Рядок list до відповіді.")
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+    }
+
+    /// <summary>
+    /// Групові заняття служби (TDD «Психологія, зріз 3», PR 1): дозвіл psych.workspace, тогли psych і psych.groups, <see cref="PsychGate"/>.
+    /// Без ідемпотентності (IdempotencyRules): дублі відсікають унікальний індекс, умовні оновлення лічильників, стани й xmin.
+    /// </summary>
+    private static void MapGroups(RouteGroupBuilder g)
+    {
+        const string perm = PsychologyPermissions.Workspace;
+        var feature = PsychologyModule.Groups.Key;
+
+        g.MapGet("", (DateTimeOffset? from, DateTimeOffset? to, string? kind, string? status, Guid? staffId, string? cursor, GroupSessionService s,
+                CancellationToken ct) => s.List(from, to, kind, status, staffId, cursor, ct))
+            .WithName("listPsychGroupSessions")
+            .WithDescription("Заняття служби за початком (from включно, to — ні), сторінками по 50 (nextCursor). staffId — відповідальний чи ведучий. " +
+                             "Без імен учасників, посилань і підсумків — лише лічильники; журнал доступу не пишеться.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("", async (CreatePsychGroupSessionRequest r, GroupSessionService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/groups/{created.Id}", created);
+            })
+            .WithName("createPsychGroupSession")
+            .WithDescription("Нова чернетка заняття; автор стає відповідальним. Назва, опис і мета — анонс для працівників аудиторії: без персональних даних " +
+                             "(для чутливих заходів — inviteOnly). 422 validation (вид, час у майбутньому, тривалість 15 хв…8 год, місткість 1…200, " +
+                             "підприємство), location_required (очне без місця).")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/{id:guid}", (Guid id, GroupSessionService s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getPsychGroupSession")
+            .WithDescription("Заняття (будь-який психолог служби). Якщо є посилання на зустріч чи підсумок, рядок view зберігається до розшифрування: " +
+                             "збій журналу — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPut("/{id:guid}", (Guid id, UpdatePsychGroupSessionRequest r, GroupSessionService s, CancellationToken ct) => s.Update(id, r, ct))
+            .WithName("updatePsychGroupSession")
+            .WithDescription("Часткова зміна (відповідальний, ведучий-психолог, головний; іншим — 404). 409 concurrency — стара версія (лічильники місць " +
+                             "теж змінюють версію: перечитайте заняття), kind_locked, capacity_below_taken, session_cancelled, session_held; " +
+                             "422 validation, location_required. Зміна часу чи місця опублікованого заняття з учасниками — повідомлення про перенесення.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/publish", (Guid id, PsychGroupVersionRequest r, GroupSessionService s, CancellationToken ct) => s.Publish(id, r.Version, ct))
+            .WithName("publishPsychGroupSession")
+            .WithDescription("Опублікувати чернетку (409 session_not_draft). Заняття inviteOnly в каталог працівника не потрапляє.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/cancel", (Guid id, PsychGroupVersionRequest r, GroupSessionService s, CancellationToken ct) => s.Cancel(id, r.Version, ct))
+            .WithName("cancelPsychGroupSession")
+            .WithDescription("Скасувати чернетку чи опубліковане заняття до його кінця (422 too_late_to_change): усі учасники й лист очікування — " +
+                             "session_cancelled, лічильники — 0.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapDelete("/{id:guid}", async (Guid id, uint version, GroupSessionService s, CancellationToken ct) =>
+            {
+                await s.Delete(id, version, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("deletePsychGroupSession")
+            .WithDescription("Видалити чернетку, version — xmin у query. 409 session_not_draft, session_has_participants (спершу скасуйте участь), concurrency.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/{id:guid}/participants", (Guid id, GroupSessionService s, CancellationToken ct) => s.Participants(id, ct))
+            .WithName("listPsychGroupParticipants")
+            .WithDescription("Учасники й лист очікування (будь-який психолог служби). Рядок list з id реєстрацій і клієнтів зберігається до відповіді: " +
+                             "збій журналу — 503 access_log_unavailable. Із тоглом psych.names-on-demand fullName — null (ім'я — readPsychClientName).")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/participants", async (Guid id, AddPsychGroupParticipantRequest r, GroupSessionService s, CancellationToken ct) =>
+            {
+                var created = await s.AddParticipant(id, r, ct);
+                return TypedResults.Created($"/api/v1/psych/groups/{id}/participants/{created.RegistrationId}", created);
+            })
+            .WithName("addPsychGroupParticipant")
+            .WithDescription("Додати учасника (відповідальний, ведучий-психолог, головний): рівно одне з clientId, personId, manualClient; згоду фіксує " +
+                             "психолог. 409 session_full (без allowOverCapacity), already_registered, session_cancelled, session_held; " +
+                             "422 too_late_to_change (заняття закінчилося), validation. Аудиторія й inviteOnly не перевіряються.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/participants/{registrationId:guid}/cancel", async (Guid id, Guid registrationId, GroupSessionService s, CancellationToken ct) =>
+            {
+                await s.CancelParticipant(id, registrationId, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("cancelPsychGroupParticipant")
+            .WithDescription("Скасувати участь (відповідальний, ведучий-психолог, головний) до кінця заняття: місце звільняється. " +
+                             "409 registration_not_active, concurrency; 422 too_late_to_change.")
             .RequirePermission(perm).RequirePsych(feature);
     }
 }

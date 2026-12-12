@@ -62,10 +62,14 @@ public sealed class PsychologyModule : ModuleBase
         "psych.assessments.adaptation-notes", "—", "Рекомендації для адаптації в карті найму",
         "Рекомендації психолога для адаптації кандидата виходять у карту найму рекрутеру й керівнику разом із висновком (Q-40). Вимкнено — карта найму показує лише висновок, картка психолога — adaptationNotesShared: false. Вмикати лише після відповіді на Q-40.");
 
+    public static readonly FeatureDefinition Groups = new(
+        "psych.groups", "—", "Групові заняття служби (сеанси БСТ, тренінги, вебінари)",
+        "Заняття в робочому просторі психолога: створення, публікація, скасування, учасники від психолога (потребує psych). Вимкнено — ендпоінти /api/v1/psych/groups відповідають 404. У PredProd/Prod не вмикати до PR 2 зрізу 3 (виправлення ретенції клієнтів) і до погодження видів занять (Q-211, Q-213).");
+
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -98,6 +102,7 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<StaffService>();
         services.AddScoped<StatsService>();
         services.AddScoped<AssessmentService>();
+        services.AddScoped<GroupSessionService>();
         // Порт висновку для карти найму (ADR-0024): єдиний вихід даних карток кандидатів зі схеми psych.
         services.AddScoped<Hrm.Modules.Recruiting.Contracts.IPsychAssessmentStatusSource, PsychConclusionSource>();
         services.AddScoped<PsychNotifier>();
