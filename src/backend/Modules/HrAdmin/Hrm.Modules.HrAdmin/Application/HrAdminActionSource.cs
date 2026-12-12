@@ -35,6 +35,12 @@ public static class HrAdminActionKinds
 
     /// <summary>Активний крок кадрової події: мій (я виконавець) або подія без виконавця в моїй області <c>hradmin.hr-event.handle</c>.</summary>
     public const string HrEventStep = "hr-events.step";
+
+    /// <summary>Адаптер 1С чи DocNet не впорався з кроком (<c>failed</c>): повторити чи закрити вручну.</summary>
+    public const string HrEventAdapterFailed = "hr-events.adapter-failed";
+
+    /// <summary>Звірка з копією 1С знайшла розбіжність (дата чи посада): виправити наказ або закрити крок вручну з приміткою.</summary>
+    public const string HrEventMismatch = "hr-events.mismatch";
 }
 
 /// <summary>
@@ -142,25 +148,36 @@ internal sealed class HrAdminActionSource(
     }
 
     /// <summary>
-    /// Кадрові події (TDD «Вхідні»): активні кроки, де я виконавець, і кроки подій без виконавця в моїй області. Лише номер, вид, крок і підрозділ — без ПІБ.
+    /// Кадрові події (TDD «Вхідні»): активні кроки, де я виконавець, і кроки подій без виконавця в моїй області, зокрема кроки, з якими не впорався адаптер
+    /// (<c>hr-events.adapter-failed</c>), і розбіжності з копією 1С (<c>hr-events.mismatch</c>). Лише номер, вид, крок і підрозділ — без ПІБ.
     /// Подія з запиту HR дає вхідну, лише поки ввімкнено <c>hr-events.requests</c>: вимкнено — той самий процес веде вхідна запиту <c>hr-requests.fulfil</c>
     /// (ніколи обидві).
     /// </summary>
     private async Task<(IEnumerable<PendingAction>, int, int)> HrEventPart(Guid me, DateOnly today, int max, bool requestsOn, CancellationToken ct)
     {
         var s = await hrEvents.Scopes(ct);
-        var current = HrEventStepStatuses.Current.ToList();
+        // Крок, що чекає відповіді адаптера (waiting_adapter), дії кадровика не потребує.
+        var current = new[] { HrEventStepStatuses.Active, HrEventStepStatuses.Failed };
         var query = hrEvents.Visible(s.Handle).AsNoTracking()
             .Where(e => (e.Status == HrEventStatuses.Open || e.Status == HrEventStatuses.InProgress || e.Status == HrEventStatuses.AwaitingConfirmation)
                         && (e.HandlerUserId == me || e.HandlerUserId == null) && (requestsOn || e.Origin != HrEventOrigins.Request))
-            .SelectMany(e => e.Steps.Where(x => current.Contains(x.Status)), (e, x) => new { e.Id, e.Number, e.Kind, e.DepartmentId, x.Code, x.DueOn });
+            .SelectMany(e => e.Steps.Where(x => current.Contains(x.Status)),
+                (e, x) => new { e.Id, e.Number, e.Kind, e.DepartmentId, e.MismatchCode, x.Code, x.Status, x.DueOn });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(r => r.DueOn < today, ct);
         var rows = await query.OrderBy(r => r.DueOn).ThenBy(r => r.Number).Take(max).ToListAsync(ct);
         var departments = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
-        var items = rows.Select(r => new PendingAction($"{HrAdminActionKinds.HrEventStep}:{r.Id}", "HrAdmin", HrAdminActionKinds.HrEventStep,
-            $"{HrEventCatalog.StepName(r.Code)}: {HrEventNumber.Format(r.Number)}", HrEventCatalog.KindName(r.Kind), departments.GetValueOrDefault(r.DepartmentId), r.DueOn,
-            r.DueOn is { } d && d < today, $"/hr-events/{r.Id}"));
+        // Одна дія на подію; вид — за станом кроку: адаптер не впорався, розбіжність з копією 1С чи звичайний активний крок.
+        var items = rows.Select(r =>
+        {
+            var (kind, title) = r.Status == HrEventStepStatuses.Failed
+                ? (HrAdminActionKinds.HrEventAdapterFailed, $"Адаптер не впорався: {HrEventCatalog.StepName(r.Code)}: {HrEventNumber.Format(r.Number)}")
+                : r.Code == HrEventSteps.Confirm && r.MismatchCode is HrEventMismatchCodes.DateDiffers or HrEventMismatchCodes.PositionDiffers
+                    ? (HrAdminActionKinds.HrEventMismatch, $"Розбіжність з копією 1С: {HrEventNumber.Format(r.Number)}")
+                    : (HrAdminActionKinds.HrEventStep, $"{HrEventCatalog.StepName(r.Code)}: {HrEventNumber.Format(r.Number)}");
+            return new PendingAction($"{kind}:{r.Id}", "HrAdmin", kind, title, HrEventCatalog.KindName(r.Kind), departments.GetValueOrDefault(r.DepartmentId), r.DueOn,
+                r.DueOn is { } d && d < today, $"/hr-events/{r.Id}");
+        });
         return (items, total, overdue);
     }
 

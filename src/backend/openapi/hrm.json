@@ -7228,6 +7228,272 @@
         }
       }
     },
+    "/api/v1/hr-events/{id}/steps/{code}/retry": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "operationId": "retryHrEventStep",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/steps/complete-batch": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами completeHrEventStep; результат по кожному: status ok (нова version) чи error з кодом (hr_event_not_found, version_conflict, invalid_step, reference_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, повтор події. Idempotency-Key — необов'язковий (повтор з тим самим ключем повертає ту саму відповідь).",
+        "operationId": "completeHrEventSteps",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventBatchCompleteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventBatchResultDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/package": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пакет наказу однієї події для 1С (system = onec) чи картки DocNet (system = docnet), format = xlsx (за замовчуванням) або json. ПІБ і ключ фізособи з Org; новий оклад (переведення, зміна окладу з запиту HR) — лише з hradmin.hr-event.pay в області події, інакше колонки немає (salary_hidden). Рядок журналу доступу пишеться до видачі: збій — 503 access_log_unavailable без даних. Файл не зберігається (Cache-Control: no-store). Коди: 404 hr_event_not_found, 422 validation, 503 access_log_unavailable.",
+        "operationId": "exportHrEventPackage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "system",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/packages": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пакетне вивантаження: живі події в області handle з активним кроком системи (onec — «Наказ у 1С», docnet — «Підписання в DocNet»), фільтри kind і departmentId, до hr-events.batch-max подій за датою події. Заголовок X-Total-Count — скільки подій підходить усього. Оклад — як в exportHrEventPackage. Коди: 409 hr_event_package_empty, 422 validation, 503 access_log_unavailable.",
+        "operationId": "exportHrEventPackages",
+        "parameters": [
+          {
+            "name": "system",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/exchanges": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Журнал обмінів події з 1С і DocNet (ADR-0011): експорти пакетів, виклики адаптера (submit, poll), позначки, від найновіших, до 200. Лише коди, кількість подій і зовнішній id. 404 hr_event_not_found.",
+        "operationId": "listHrEventExchanges",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventExchangeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hr-events/{id}/cancel": {
       "post": {
         "tags": [
@@ -24223,7 +24489,8 @@
           "canCancel",
           "referenceRequired",
           "referenceDateRequired",
-          "noteRequired"
+          "noteRequired",
+          "canRetry"
         ],
         "type": "object",
         "properties": {
@@ -24253,6 +24520,148 @@
           },
           "noteRequired": {
             "type": "boolean"
+          },
+          "canRetry": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HrEventBatchCompleteBody": {
+        "required": [
+          "code",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/HrEventBatchItemBody"
+            }
+          }
+        }
+      },
+      "HrEventBatchItemBody": {
+        "required": [
+          "id",
+          "version",
+          "reference",
+          "referenceDate",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "referenceDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventBatchItemResultDto": {
+        "required": [
+          "id",
+          "status",
+          "code",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "HrEventBatchResultDto": {
+        "required": [
+          "completed",
+          "failed",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "completed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrEventBatchItemResultDto"
+            }
           }
         }
       },
@@ -24477,6 +24886,84 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "HrEventExchangeDto": {
+        "required": [
+          "id",
+          "system",
+          "adapter",
+          "operation",
+          "format",
+          "status",
+          "errorCode",
+          "externalRef",
+          "eventCount",
+          "byUserId",
+          "byName",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -24828,7 +25315,8 @@
           "reference",
           "referenceDate",
           "note",
-          "skipReason"
+          "skipReason",
+          "externalRef"
         ],
         "type": "object",
         "properties": {
@@ -24910,6 +25398,12 @@
           },
           "skipReason": {
             "type": "string"
+          },
+          "externalRef": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

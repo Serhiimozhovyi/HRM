@@ -48,8 +48,10 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<HrDeadlinesDailyJob>("hr-deadlines-daily", j => j.Run(CancellationToken.None), "30 6 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Кадрові події: прострочені кроки о 07:20 за Києвом (07:00 зайнято hr-requests-daily, onboarding-daily, development-triggers).
         jobs.AddOrUpdate<HrEventsDailyJob>("hr-events-daily", j => j.Run(CancellationToken.None), "20 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
-        // Кадрові події: синхронізація кожні 15 хв (фаза requests — події для погоджених раніше запитів HR).
+        // Кадрові події: синхронізація кожні 15 хв (фази requests — події для погоджених раніше запитів HR, adapters — адаптери 1С і DocNet).
         jobs.AddOrUpdate<HrEventsSyncJob>("hr-events-sync", j => j.Run(CancellationToken.None), "*/15 * * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Кадрові події: нічна звірка з копією 1С о 03:25 (вільне вікно між hr-data-check-nightly о 03:15 і ai-retention о 03:30).
+        jobs.AddOrUpdate<HrEventsNightlyJob>("hr-events-nightly", j => j.Run(CancellationToken.None), "25 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Розвиток персоналу (за Києвом): нагадування й звірка о 07:30, синхронізація кожні 15 хв, знімок LMS щогодини о :20, дайджест у понеділок о 08:00, ретенція о 04:30.
         jobs.AddOrUpdate<DevelopmentTriggersJob>("development-triggers", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<DevelopmentDailyJob>("development-daily", j => j.Run(CancellationToken.None), "30 7 * * *", new RecurringJobOptions { TimeZone = kyiv });

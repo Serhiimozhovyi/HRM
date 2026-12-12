@@ -378,7 +378,7 @@ public sealed class HrEventsDailyJob(IHrEventJobs jobs, ILogger<HrEventsDailyJob
     }
 }
 
-/// <summary>Кожні 15 хвилин: синхронізація кадрових подій — фаза requests (наздоганяння запитів HR); тогли перевіряє сама джоба.</summary>
+/// <summary>Кожні 15 хвилин: синхронізація кадрових подій — фази requests (наздоганяння запитів HR) і adapters (адаптери 1С і DocNet); тогли перевіряє сама джоба.</summary>
 public sealed class HrEventsSyncJob(IHrEventJobs jobs, ILogger<HrEventsSyncJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 1800)]
@@ -386,6 +386,17 @@ public sealed class HrEventsSyncJob(IHrEventJobs jobs, ILogger<HrEventsSyncJob> 
     {
         var count = await jobs.Sync(ct);
         if (count > 0) log.LogInformation("Кадрові події: відкрито з запитів HR {Count}", count);
+    }
+}
+
+/// <summary>Щодня о 03:25 за Києвом: кадрові події — фаза reconcile (звірка кроку confirm з копією 1С); тогли перевіряє сама джоба. Ретенцію додасть PR 4.</summary>
+public sealed class HrEventsNightlyJob(IHrEventJobs jobs, ILogger<HrEventsNightlyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunNightly(ct);
+        if (count > 0) log.LogInformation("Кадрові події: закрито звіркою з копією 1С {Count}", count);
     }
 }
 
