@@ -211,4 +211,41 @@ public class PsychBookingTests(HrmFixture fx)
         await _psych.Jobs(j => j.RunReminders(CancellationToken.None));
         (await fx.Sql<bool>($"select reminded_day_at is null as \"Value\" from psych.booking where id = '{cancelled}'")).ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task Skipped_bookings_beyond_the_batch_do_not_starve_a_later_reminder()
+    {
+        var p = await _psych.NewPsychologist();
+        var (user, e) = await _psych.NewEmployee();
+        var skipped = await _psych.BookOk(e, await _psych.Slot(p, 30));
+        var later = await _psych.BookOk(e, await _psych.Slot(p, 40));
+        // Запис зроблено вже у вікні нагадування (5 хв тому), початок через ~година: ні «за день», ні «за 2 год» не йдуть.
+        await fx.Exec($"update psych.booking set created_at = now() - interval '5 minutes', starts_at = now() + interval '1 hour' where id = '{skipped}'");
+        await fx.Exec($"update psych.booking set created_at = now() - interval '2 days', starts_at = now() + interval '23 hours' where id = '{later}'");
+        // Понад Batch (200) «пропущених» записів із раннім початком: кожен у власному слоті (один активний запис на слот).
+        await fx.Exec($"""
+            do $$
+            declare s uuid; b uuid;
+            begin
+              for i in 1..205 loop
+                s := gen_random_uuid(); b := gen_random_uuid();
+                create temp table if not exists tmp_slot as select * from psych.slot limit 0;
+                create temp table if not exists tmp_booking as select * from psych.booking limit 0;
+                truncate tmp_slot, tmp_booking;
+                insert into tmp_booking select * from psych.booking where id = '{skipped}';
+                insert into tmp_slot select sl.* from psych.slot sl join psych.booking bk on bk.slot_id = sl.id where bk.id = '{skipped}';
+                update tmp_slot set id = s, starts_at = now() + interval '3 days' + make_interval(hours => i), ends_at = now() + interval '3 days' + make_interval(hours => i, mins => 50);
+                update tmp_booking set id = b, slot_id = s, starts_at = now() + interval '1 hour' - make_interval(secs => i);
+                insert into psych.slot select * from tmp_slot;
+                insert into psych.booking select * from tmp_booking;
+              end loop;
+            end $$;
+            """);
+
+        await _psych.Jobs(j => j.RunReminders(CancellationToken.None));
+        await _psych.DispatchPsych();
+
+        (await _psych.Inbox(user.Id, later, "reminder-day")).ShouldBe(1);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from psych.booking where status = 'booked' and starts_at < now() + interval '2 hours' and (reminded_day_at is not null or reminded2h_at is not null)")).ShouldBe(0);
+    }
 }
