@@ -3,7 +3,6 @@
 
 export interface PsychAssessmentListItemDto {
   activityType: string;
-  candidateFullName: (string | null);
   code: (number | string);
   conclusion: (string | null);
   departmentName: (string | null);

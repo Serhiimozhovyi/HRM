@@ -62,16 +62,13 @@ public sealed record ReadPsychAssessmentCommentRequest([property: Sensitive] str
 public sealed record PsychAssessmentRefDto(Guid? Id, long? Code, string ActivityType, string Status);
 
 /// <summary>
-/// Рядок черги (заявка на етапі <c>psych_check</c>): дані Recruiting, які рекрутер і так бачить, наживо, без копії в <c>psych</c>.
+/// Рядок черги (заявка на етапі <c>psych_check</c>) наживо з Recruiting, без копії в <c>psych</c>. Без ПІБ кандидата й рекрутера (F-701):
+/// рядок до створення картки ідентифікує умовний код <c>QueueCode</c> (<c>PD-XXXXXX</c>, похідний від HMAC заявки, стабільний).
 /// <c>Assessments</c> — картки служби за цією заявкою (щонайбільше діагностика й співбесіда).
 /// </summary>
 public sealed record PsychAssessmentQueueItemDto(
-    Guid ApplicationId, [property: Sensitive] string CandidateFullName, string VacancyTitle, string DepartmentName, [property: Sensitive] string? RecruiterName,
-    DateTimeOffset StageEnteredAt, int DaysOnStage, DateTimeOffset? SlaDueAt, bool IsOverdue, IReadOnlyList<PsychAssessmentRefDto> Assessments)
-{
-    // ToString записів не друкує ПІБ і тексти (логи, винятки).
-    private bool PrintMembers(StringBuilder builder) => false;
-}
+    Guid ApplicationId, string QueueCode, string VacancyTitle, string DepartmentName,
+    DateTimeOffset StageEnteredAt, int DaysOnStage, DateTimeOffset? SlaDueAt, bool IsOverdue, IReadOnlyList<PsychAssessmentRefDto> Assessments);
 
 /// <summary>ПІБ кандидата й знімок картки (окремий запит із тоглом <c>psych.names-on-demand</c>).</summary>
 public sealed record PsychAssessmentCandidateDto([property: Sensitive] string FullName, [property: Sensitive] string? Enterprise, [property: Sensitive] string? Department, [property: Sensitive] string? Vacancy, [property: Sensitive] string? Recruiter, string Source)
@@ -83,7 +80,8 @@ public sealed record PsychAssessmentCandidateDto([property: Sensitive] string Fu
 public sealed record PsychAssessmentConsentDto(int Version, DateTimeOffset At, string Source);
 
 /// <summary>
-/// Картка кандидата без коментаря й рекомендацій. <c>Candidate</c> — null із тоглом <c>psych.names-on-demand</c> (є <c>Code</c>).
+/// Картка кандидата без коментаря й рекомендацій. <c>Candidate</c> — лише автору й головному (F-701) і null із тоглом
+/// <c>psych.names-on-demand</c> (є <c>Code</c>).
 /// <c>FromRecruiting</c> — картку створено із заявки (висновок може вийти в карту найму), інакше ручна. <c>AdaptationNotesShared</c> — рекомендації
 /// для адаптації виходять у карту найму разом із висновком (тогл <c>psych.assessments.adaptation-notes</c> і картка із заявки).
 /// </summary>
@@ -97,13 +95,13 @@ public sealed record PsychAssessmentDto(
     private bool PrintMembers(StringBuilder builder) => false;
 }
 
+/// <summary>
+/// Рядок переліку карток служби без ПІБ кандидата (F-701): кандидата ідентифікує <c>Code</c>. Вакансія й підрозділ — із знімка картки,
+/// лише коли тогл <c>psych.names-on-demand</c> вимкнено.
+/// </summary>
 public sealed record PsychAssessmentListItemDto(
     Guid Id, long Code, string ActivityType, DateOnly HeldOn, Guid StaffId, string StaffName, bool IsMine, string? Conclusion, string Status,
-    int Revision, [property: Sensitive] string? CandidateFullName, string? VacancyTitle, string? DepartmentName)
-{
-    // ToString записів не друкує ПІБ і тексти (логи, винятки).
-    private bool PrintMembers(StringBuilder builder) => false;
-}
+    int Revision, string? VacancyTitle, string? DepartmentName);
 
 public sealed record PsychAssessmentPageDto(IReadOnlyList<PsychAssessmentListItemDto> Items, string? NextCursor);
 
@@ -146,12 +144,10 @@ public sealed class AssessmentService(
         var hide = await NamesOnDemand(ct);
         // Fail-closed: до відповіді — рядок list з id показаних карток (id заявок у журнал не пишуться: це дані Recruiting).
         await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.AssessmentQueue, cards.Values.SelectMany(c => c).Select(c => c.Id), ct);
-        var recruiters = await UserNames(rows.Where(r => r.RecruiterId is not null).Select(r => r.RecruiterId!.Value), ct);
         var now = time.GetUtcNow();
         var today = BookingRules.KyivDate(now);
         return rows.Select(r => new PsychAssessmentQueueItemDto(
-            r.ApplicationId, r.CandidateFullName, r.VacancyTitle, r.DepartmentName,
-            r.RecruiterId is { } rid ? recruiters.GetValueOrDefault(rid) : null,
+            r.ApplicationId, QueueCode(hashes[r.ApplicationId]), r.VacancyTitle, r.DepartmentName,
             r.StageEnteredAt, today.DayNumber - BookingRules.KyivDate(r.StageEnteredAt).DayNumber, r.SlaDueAt, r.SlaDueAt is { } due && due < now,
             cards.TryGetValue(hashes[r.ApplicationId], out var mine)
                 ? mine.OrderBy(c => c.ActivityType).Select(c => !hide || c.StaffId == me.Id || me.IsLead
@@ -159,6 +155,10 @@ public sealed class AssessmentService(
                     : new PsychAssessmentRefDto(null, null, c.ActivityType, c.Status)).ToList()
                 : [])).ToList();
     }
+
+    /// <summary>Умовний код рядка черги: 6 символів HMAC заявки (не зворотний до id чи ПІБ), напр. <c>PD-3FA9C1</c>.</summary>
+    internal static string QueueCode(string applicationHash) =>
+        "PD-" + new string(applicationHash.Where(char.IsLetterOrDigit).Take(6).ToArray()).ToUpperInvariant();
 
     private sealed record CardRef(Guid Id, long Code, string ActivityType, string Status, Guid StaffId, string ApplicationHash);
 
@@ -314,7 +314,7 @@ public sealed class AssessmentService(
         {
             var candidate = hide ? null : Candidate(r);
             return new PsychAssessmentListItemDto(r.Id, r.Code, r.ActivityType, r.HeldOn, r.StaffId, staffNames.GetValueOrDefault(r.StaffId, ""),
-                r.StaffId == me.Id, r.Conclusion, r.Status, r.Revision, candidate?.FullName, candidate?.Vacancy, candidate?.Department);
+                r.StaffId == me.Id, r.Conclusion, r.Status, r.Revision, candidate?.Vacancy, candidate?.Department);
         }).ToList(), next);
     }
 
@@ -495,7 +495,9 @@ public sealed class AssessmentService(
     private async Task<PsychAssessmentDto> ToDto(Assessment a, Staff me, CancellationToken ct)
     {
         var staffName = await db.Staff.AsNoTracking().Where(s => s.Id == a.StaffId).Select(s => s.DisplayName).FirstAsync(ct);
-        return new PsychAssessmentDto(a.Id, a.Code, !a.IsManual, await NamesOnDemand(ct) ? null : Candidate(a), a.EnterpriseId, a.ActivityType, a.HeldOn,
+        // F-701: ПІБ і знімок (з рекрутером) — лише автору й головному; колегам служби картка без кандидата (є Code).
+        var showCandidate = (a.StaffId == me.Id || me.IsLead) && !await NamesOnDemand(ct);
+        return new PsychAssessmentDto(a.Id, a.Code, !a.IsManual, showCandidate ? Candidate(a) : null, a.EnterpriseId, a.ActivityType, a.HeldOn,
             a.StaffId, staffName, a.StaffId == me.Id, new PsychAssessmentConsentDto(a.ConsentVersion, a.ConsentAt, a.ConsentSource), a.Conclusion,
             a.Status, a.FinalizedAt, a.Revision, a.AmendedAt, a.CommentProtected is not null, a.AdaptationNotesProtected is not null,
             a.ResponsibilityAt, a.ResponsibilityRevision, a.ResponsibilityCurrent, db.Entry(a).Property<uint>("xmin").CurrentValue,

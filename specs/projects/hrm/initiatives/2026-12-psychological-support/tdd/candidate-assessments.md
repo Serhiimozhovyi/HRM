@@ -822,3 +822,13 @@ DTO: `PsychAssessmentQueueItemDto`, `PsychAssessmentDto`, `PsychAssessmentListIt
    межі рахуються від годинника до й після пачки: `next_attempt_at` ∈ [до + 20 с; після + 20 с] — перевірка точніша й не
    залежить від тривалості доставки.
 
+
+## Рішення F-701: відповіді психслужби без ПІБ (2026-12-12)
+
+Джерело: беклог `design/flows/ROLE-FLOWS.md` (F-701, §3.13.3, J-7). Рамку ADR-0014 не змінено — це звуження проєкцій.
+
+- `listPsychAssessmentQueue` (`PsychAssessmentQueueItemDto`): поля `candidateFullName` і `recruiterName` прибрано зі схеми (не маска). Рядок без картки ідентифікує умовний код `queueCode` (`PD-XXXXXX`): шість символів HMAC заявки (`ApplicationHash`), стабільний між читачами й запитами, незворотний до id заявки чи ПІБ. Вакансія, підрозділ, дати, SLA і стан карток лишаються. Ім'я рекрутера більше не читається з Access для черги.
+- `listPsychAssessments` (`PsychAssessmentListItemDto`): `candidateFullName` прибрано; кандидата ідентифікує `code` картки. `staffName` лишається: перелік читають лише співробітники служби (дозвіл `psych.workspace` і `PsychGate`). `vacancyTitle`/`departmentName` лишаються (без тоглу `psych.names-on-demand`): у поєднанні з датою можуть звузити коло кандидатів у малому підрозділі — сумнів зафіксовано, рішення за власником BRD.
+- `getPsychAssessment` і відповіді змін картки (`PsychAssessmentDto.candidate`): ПІБ і знімок (з ім'ям рекрутера) — лише автору картки й головному (те саме правило, що й `readPsychAssessmentCandidate`); колегам служби — `null`, є `code`. Із тоглом `psych.names-on-demand` — `null` усім, як і раніше. Перегляд картки й далі пишеться в `psych.access_log` до відповіді.
+- Лічильники (`dashboard.assessments`) і сповіщення служби імен не містили; без змін. Ендпоінти Recruiting, карти найму й HR не змінено.
+- Тест: `PsychAssessmentTests.Queue_has_no_candidate_or_recruiter_names_for_any_reader_while_recruiter_still_sees_them` (психолог, колега, головний; рядково за тестовими іменами й за відсутністю полів).

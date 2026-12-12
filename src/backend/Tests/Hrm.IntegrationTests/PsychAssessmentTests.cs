@@ -118,8 +118,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var withCard = mine.Single(r => r!["applicationId"]!.GetValue<Guid>() == applicants[0].Application)!;
         withCard["assessments"]!.AsArray().Single()!["id"]!.GetValue<Guid>().ShouldBe(draftId);
         withCard["assessments"]!.AsArray().Single()!["status"]!.GetValue<string>().ShouldBe("draft");
-        withCard["candidateFullName"]!.GetValue<string>().ShouldBe(applicants[0].Name);
-        withCard["recruiterName"]!.GetValue<string>().ShouldBe(s.RecruiterEastUser.Name);
+        withCard["queueCode"]!.GetValue<string>().ShouldMatch("^PD-[A-Z0-9]{6}$");
         withCard["daysOnStage"]!.GetValue<int>().ShouldBeInRange(3649, 3651);
         withCard["isOverdue"]!.GetValue<bool>().ShouldBeFalse();
         mine.Count(r => r!["assessments"]!.AsArray().Count == 0).ShouldBe(2);
@@ -146,6 +145,56 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var interview = await CreateOk(other.Client, applicants[0].Application, "interview");
         interview["activityType"]!.GetValue<string>().ShouldBe("interview");
         (await LogRows("create", draftId, p.User.Id)).ShouldBe(1);
+    }
+
+    // ---- F-701: черга психслужби без ПІБ кандидата й рекрутера ----
+
+    [Fact]
+    public async Task Queue_has_no_candidate_or_recruiter_names_for_any_reader_while_recruiter_still_sees_them()
+    {
+        var (s, applicants) = await AtPsychCheck(2);
+        var p = await _psych.NewPsychologist();
+        await CreateOk(p.Client, applicants[0].Application);
+        await MakeOldest(applicants);
+        var readers = new[] { ("психолог", p.Client), ("головний психолог", await _psych.Lead()) };
+        var colleague = await _psych.NewPsychologist();
+        readers = [.. readers, ("колега-психолог", colleague.Client)];
+        var cardId = (await Ok(await p.Client.Get($"{B}?staffId={p.StaffId}")))["items"]!.AsArray()[0]!["id"]!.GetValue<Guid>();
+        var codes = new List<string>();
+        foreach (var (who, client) in readers)
+        {
+            var response = await client.Get($"{B}/queue");
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, who);
+            foreach (var a in applicants) text.ShouldNotContain(a.Name, customMessage: who);
+            text.ShouldNotContain(s.RecruiterEastUser.Name, customMessage: who);
+            var rows = JsonNode.Parse(text)!.AsArray().Where(r => applicants.Any(a => a.Application == r!["applicationId"]!.GetValue<Guid>())).ToList();
+            rows.Count.ShouldBe(2, who);
+            foreach (var row in rows)
+            {
+                var obj = row!.AsObject();
+                foreach (var field in new[] { "candidateFullName", "recruiterName", "candidateName", "fullName", "recruiter" })
+                    obj.ContainsKey(field).ShouldBeFalse($"{who}: {field}");
+                codes.Add(obj["queueCode"]!.GetValue<string>());
+            }
+            var dashboard = await (await client.Get($"{PsychHarness.Base}/dashboard")).Content.ReadAsStringAsync();
+            foreach (var a in applicants) dashboard.ShouldNotContain(a.Name, customMessage: who);
+            var list = await (await client.Get($"{B}?staffId={p.StaffId}")).Content.ReadAsStringAsync();
+            list.ShouldNotContain(applicants[0].Name, customMessage: who);
+            list.ShouldNotContain("candidateFullName", customMessage: who);
+        }
+        // Картка: колезі — без кандидата; автору й головному — ПІБ (картку вже створено, перегляд у журналі).
+        var seenByColleague = await (await colleague.Client.Get($"{B}/{cardId}")).Content.ReadAsStringAsync();
+        seenByColleague.ShouldNotContain(applicants[0].Name);
+        seenByColleague.ShouldNotContain(s.RecruiterEastUser.Name);
+        (await Ok(await (await _psych.Lead()).Get($"{B}/{cardId}")))["candidate"]!["fullName"]!.GetValue<string>().ShouldBe(applicants[0].Name);
+        // Код стабільний між читачами й різний для різних заявок.
+        codes.Take(2).ShouldBe(codes.Skip(2).Take(2), ignoreOrder: true);
+        codes.Take(2).Distinct().Count().ShouldBe(2);
+
+        // Рекрутинг не змінено: рекрутер і далі бачить ПІБ кандидата.
+        var candidates = await (await s.RecruiterEast.Get("/api/v1/recruiting/candidates")).Content.ReadAsStringAsync();
+        candidates.ShouldContain(applicants[0].Name);
     }
 
     [Fact]
@@ -495,7 +544,8 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
 
         var page = await Ok(await p.Client.Get($"{B}?staffId={p.StaffId}"));
         page["items"]!.AsArray().Count.ShouldBe(3);
-        page["items"]!.AsArray().ShouldContain(i => i!["candidateFullName"]!.GetValue<string>() == name);
+        page["items"]!.ToJsonString().ShouldNotContain(name);
+        page["items"]!.AsArray().ShouldAllBe(i => !i!.AsObject().ContainsKey("candidateFullName") && i["code"]!.GetValue<long>() > 0);
 
         await fx.Exec("update settings.feature_toggle set enabled = true where key = 'psych.names-on-demand'");
         try
@@ -504,7 +554,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
             var text = await hidden.Content.ReadAsStringAsync();
             hidden.StatusCode.ShouldBe(HttpStatusCode.OK, text);
             text.ShouldNotContain(name);
-            JsonNode.Parse(text)!["items"]!.AsArray().ShouldAllBe(i => i!["candidateFullName"] == null && i["code"]!.GetValue<long>() > 0);
+            JsonNode.Parse(text)!["items"]!.AsArray().ShouldAllBe(i => i!["code"]!.GetValue<long>() > 0);
             (await Ok(await p.Client.Get($"{B}/{first}")))["candidate"].ShouldBeNull();
 
             var read = await Ok(await p.Client.Post($"{B}/{first}/candidate/read"));
