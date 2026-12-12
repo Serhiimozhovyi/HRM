@@ -146,4 +146,112 @@ public class HrEventExchangeTests
         e.Status.ShouldBe(HrEventStatuses.Done);
         e.Steps.Single(s => s.Code == HrEventSteps.Confirm).DoneOrigin.ShouldBe(HrEventDoneOrigins.Reconcile);
     }
+
+    // ---- Рев'ю PR 3 ----
+
+    [Fact]
+    public void Transfer_reconcile_ignores_the_placement_held_before_the_event()
+    {
+        var date = Monday.AddDays(10);
+        var source = Guid.CreateVersion7();
+        var otherPos = Guid.CreateVersion7();
+        HrEventPlacementFact Placement(Guid dept, Guid? pos, DateOnly start, DateOnly? end = null, Guid? employment = null) => new(dept, pos, start, end, employment);
+
+        // Переведення в межах того самого підрозділу: старе місце (відносини-джерело, почались 20 днів тому) — не розбіжність ні дати, ні посади.
+        HrEventReconcile.Transfer(date, Dept, Pos, [Placement(Dept, otherPos, date.AddDays(-20), null, source)], source).ShouldBe(HrEventReconcileResult.NotFound);
+        HrEventReconcile.Transfer(date, Dept, null, [Placement(Dept, Pos, date.AddDays(-20), null, source)], source).ShouldBe(HrEventReconcileResult.NotFound);
+        // Те саме місце, що закінчилось до дати події, — теж стан до події.
+        HrEventReconcile.Transfer(date, Dept, Pos, [Placement(Dept, Pos, date.AddDays(-30), date.AddDays(-1))]).ShouldBe(HrEventReconcileResult.NotFound);
+        // Нове місце, яке створило переведення: збіг; та сама дата на іншій посаді — position_differs; та сама посада з іншою датою — date_differs.
+        HrEventReconcile.Transfer(date, Dept, Pos, [Placement(Dept, otherPos, date.AddDays(-20), date.AddDays(-1), source), Placement(Dept, Pos, date)], source)
+            .ShouldBe(HrEventReconcileResult.Match);
+        HrEventReconcile.Transfer(date, Dept, Pos, [Placement(Dept, otherPos, date.AddDays(-20), null, source), Placement(Dept, otherPos, date)], source)
+            .MismatchCode.ShouldBe(HrEventMismatchCodes.PositionDiffers);
+        HrEventReconcile.Transfer(date, Target, Pos, [Placement(Target, Pos, date.AddDays(3))]).MismatchCode.ShouldBe(HrEventMismatchCodes.DateDiffers);
+        // І посада, і дата інші — не результат цієї події: чекаємо.
+        HrEventReconcile.Transfer(date, Target, Pos, [Placement(Target, otherPos, date.AddDays(3))]).ShouldBe(HrEventReconcileResult.NotFound);
+    }
+
+    [Fact]
+    public void Reconcile_window_is_sixty_days_inclusive()
+    {
+        var date = Monday.AddDays(100);
+        HrEventReconcile.Hire(date, Dept, [At(Dept, Pos, date.AddDays(HrEventReconcile.WindowDays))]).MismatchCode.ShouldBe(HrEventMismatchCodes.DateDiffers);
+        HrEventReconcile.Hire(date, Dept, [At(Dept, Pos, date.AddDays(-HrEventReconcile.WindowDays))]).MismatchCode.ShouldBe(HrEventMismatchCodes.DateDiffers);
+        HrEventReconcile.Hire(date, Dept, [At(Dept, Pos, date.AddDays(HrEventReconcile.WindowDays + 1))]).ShouldBe(HrEventReconcileResult.NotFound);
+        HrEventReconcile.Transfer(date, Target, Pos, [At(Target, Pos, date.AddDays(-HrEventReconcile.WindowDays))]).MismatchCode.ShouldBe(HrEventMismatchCodes.DateDiffers);
+        HrEventReconcile.Transfer(date, Target, Pos, [At(Target, Pos, date.AddDays(-HrEventReconcile.WindowDays - 1))]).ShouldBe(HrEventReconcileResult.NotFound);
+    }
+
+    [Theory]
+    [InlineData("=HYPERLINK(\"http://example.invalid\",\"x\")")]
+    [InlineData("=1+1")]
+    [InlineData("@SUM(A1:A2)")]
+    [InlineData("+380000000000")]
+    [InlineData("-2+3")]
+    public void Xlsx_stores_formula_like_text_as_text(string text)
+    {
+        var item = Item(null, true) with { PersonName = text, DepartmentName = text, OrderNumber = text };
+        using var book = new XLWorkbook(new MemoryStream(HrOrderPackageFiles.ToXlsx(new HrOrderPackage(HrEventSystems.OneC, Now, true, [item]))));
+        var sheet = book.Worksheets.First();
+        var headers = HrOrderPackageFiles.Headers(true);
+        foreach (var column in new[] { "ПІБ", "Поточний підрозділ", "Номер наказу" })
+        {
+            var cell = sheet.Cell(2, headers.ToList().IndexOf(column) + 1);
+            cell.HasFormula.ShouldBeFalse(column);
+            cell.FormulaA1.ShouldBeNullOrEmpty();
+            cell.DataType.ShouldBe(XLDataType.Text);
+            cell.GetString().ShouldBe(text);
+        }
+    }
+
+    [Fact]
+    public void Xlsx_has_salary_hidden_column()
+    {
+        HrOrderPackageFiles.Headers(true).ShouldContain("Оклад приховано");
+        HrOrderPackageFiles.Headers(false).ShouldContain("Оклад приховано");
+        var headers = HrOrderPackageFiles.Headers(true).ToList();
+        using var book = new XLWorkbook(new MemoryStream(HrOrderPackageFiles.ToXlsx(new HrOrderPackage(HrEventSystems.OneC, Now, true, [Item(null, true), Item(null, false)]))));
+        var sheet = book.Worksheets.First();
+        var column = headers.IndexOf("Оклад приховано") + 1;
+        sheet.Cell(2, column).GetString().ShouldBe("так");
+        sheet.Cell(3, column).GetString().ShouldBe("ні");
+    }
+
+    [Fact]
+    public void Stub_ledger_dedupes_submissions_by_idempotency_key()
+    {
+        var ledger = new HrEventStubLedger();
+        var calls = 0;
+        ExchangeResult Create() => new(ExchangeStatuses.Accepted, $"STUB-{++calls}", null, null, null);
+        var id = Guid.CreateVersion7();
+        var key = HrEventAdapterRules.SubmitKey(id, HrEventSteps.OneC, Now, 0);
+        ledger.Submit(key, Create).ExternalRef.ShouldBe("STUB-1");
+        ledger.Submit(HrEventAdapterRules.SubmitKey(id, HrEventSteps.OneC, Now, 0), Create).ExternalRef.ShouldBe("STUB-1");
+        ledger.Created.ShouldBe(1);
+        // Повернення кроку (retry) чи нова активація — новий ключ, нова передача.
+        ledger.Submit(HrEventAdapterRules.SubmitKey(id, HrEventSteps.OneC, Now, 1), Create).ExternalRef.ShouldBe("STUB-2");
+        ledger.Submit(HrEventAdapterRules.SubmitKey(id, HrEventSteps.OneC, Now.AddMinutes(1), 0), Create).ExternalRef.ShouldBe("STUB-3");
+        ledger.Submit(HrEventAdapterRules.SubmitKey(id, HrEventSteps.DocNet, Now, 0), Create).ExternalRef.ShouldBe("STUB-4");
+        ledger.Created.ShouldBe(4);
+    }
+
+    [Fact]
+    public void Adapter_rules_fail_accepted_without_ref_and_cap_waiting()
+    {
+        var accepted = new ExchangeResult(ExchangeStatuses.Accepted, "EXT-1", null, null, null);
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Submit, accepted, null, Now, 5).ShouldBe(HrEventAdapterVerdict.Accept);
+        // Прийнято без id: опитувати нічого — кінцевий збій.
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Submit, accepted with { ExternalRef = " " }, null, Now, 5)
+            .ShouldBe(HrEventAdapterVerdict.Fail(HrEventAdapterRules.NoRef, true));
+        // «Ще обробляється»: чекаємо до межі, далі — кінцевий збій.
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Poll, accepted, Now.AddDays(-5), Now, 5).ShouldBe(HrEventAdapterVerdict.Wait);
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Poll, accepted, Now.AddDays(-5).AddMinutes(-1), Now, 5)
+            .ShouldBe(HrEventAdapterVerdict.Fail(HrEventAdapterRules.WaitTimeout, true));
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Poll, ExchangeResult.ManualRequired, null, Now, 5).ShouldBe(HrEventAdapterVerdict.None);
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Poll, new ExchangeResult(ExchangeStatuses.Rejected, "EXT-1", null, null, null), null, Now, 5)
+            .ShouldBe(HrEventAdapterVerdict.Fail("rejected", true));
+        HrEventAdapterRules.Classify(HrEventExchangeOperations.Poll, new ExchangeResult(ExchangeStatuses.Failed, "EXT-1", null, null, "timeout"), null, Now, 5)
+            .ShouldBe(HrEventAdapterVerdict.Fail("timeout", false));
+    }
 }

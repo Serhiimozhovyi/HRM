@@ -45,7 +45,7 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
             await fx.Exec($"delete from hradmin.hr_request_event where kind = 'handed_to_hr_event' and at >= '{_since}'::timestamptz");
             await fx.Exec($"delete from notify.inbox_item where dedupe_key like 'hr-events.%' and created_at >= '{_since}'::timestamptz");
             await fx.Exec($"delete from notify.email_outbox where dedupe_key like 'hr-events.%' and created_at >= '{_since}'::timestamptz");
-            await fx.Exec($"delete from hradmin.hr_event_exchange where at >= '{_since}'::timestamptz");
+            await fx.Exec($"delete from hradmin.hr_event_exchange where at >= '{_since}'::timestamptz or event_ids && array({events})");
             await fx.Exec($"delete from hradmin.hr_event_log where event_id in ({events}); delete from hradmin.hr_event_step where event_id in ({events}); delete from hradmin.hr_event where id in ({events});");
             await fx.Exec($"delete from hradmin.check_run where job in ('hr-events-sync', 'hr-events-nightly') and started_at >= '{_since}'::timestamptz");
         }
@@ -164,6 +164,10 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         var form = new { targetDepartmentId = w.Other.Id, targetPositionId = w.Pos.Id, effectiveDate = Today(), newSalary = 42000.5m, justification = "Вигадане обґрунтування" };
         var request = await Approved(w, "transfer", form, e.Employment.Id, w.Manager, w.Hr);
         var eventId = request["hrEvent"]!["id"]!.GetValue<Guid>();
+        // Пакет — лише для події на кроці системи: на prepare — 409; після підготовки — onec.
+        (await (await Package(w.Hr, eventId)).Code()).ShouldBe("hr_event_package_not_applicable");
+        await Act(w.Hr, eventId, "steps/prepare/complete", new { version = Version(await w.Hr.GetJson($"{Events}/{eventId}")) });
+        (await (await Package(w.Hr, eventId, system: "docnet")).Code()).ShouldBe("hr_event_package_not_applicable");
 
         // hr_admin має pay: оклад у пакеті, рядок журналу доступу й журналу обмінів.
         var response = await Package(w.Hr, eventId);
@@ -204,6 +208,7 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         (await w.Hr.GetJson($"{Events}/{eventId}")).ToJsonString().ShouldNotContain("42000");
         var exchanges = await w.Hr.GetJson($"{Events}/{eventId}/exchanges");
         exchanges.AsArray().Count.ShouldBe(3);
+        exchanges.AsArray().ShouldAllBe(x => x!["eventCount"]!.GetValue<int>() == 1);
         exchanges.ToJsonString().ShouldNotContain(e.Person.LastName);
         // Поза областю — 404; HRBP (лише read) — 403; невідома система — 422.
         // Ціль переведення — w.Other, тож кадровик того підрозділу подію бачить; «чужий» — з третього підрозділу.
@@ -502,9 +507,9 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         Status(await w.Hr.GetJson($"{Events}/{Id(transfer)}")).ShouldBe("done");
         Status(await w.Hr.GetJson($"{Events}/{Id(dismissal)}")).ShouldBe("awaiting_confirmation");
 
-        // Дата закінчення з'явилась у копії — нічна джоба закриває звільнення.
+        // Дата закінчення з'явилась у копії — нічна джоба закриває звільнення (результат джоби не перевіряємо: у БД можуть бути події інших тестів).
         await fx.Exec($"update org.employment set end_date = '{Iso(date)}' where id = '{leaver.Employment.Id}'");
-        (await Nightly()).ShouldBeGreaterThanOrEqualTo(1);
+        await Nightly();
         Status(await w.Hr.GetJson($"{Events}/{Id(dismissal)}")).ShouldBe("done");
         (await fx.Sql<int>($"select count(*)::int from hradmin.check_run where job = 'hr-events-nightly' and started_at >= '{_since}'::timestamptz")).ShouldBeGreaterThanOrEqualTo(2);
 
@@ -513,7 +518,7 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         var lateCard = await At(w.Hr, Dismissal(late, date), "confirm");
         await fx.Exec($"update org.employment set end_date = '{Iso(date)}' where id = '{late.Employment.Id}'");
         await SetToggle("hr-events.reconcile", false);
-        (await Nightly()).ShouldBe(0);
+        (await Nightly()).ShouldBe(0); // тогл вимкнено — джоба не працює взагалі, тож 0 не залежить від інших подій
         await Imported(w.Org.Source);
         Status(await w.Hr.GetJson($"{Events}/{Id(lateCard)}")).ShouldBe("awaiting_confirmation");
     }
@@ -552,5 +557,174 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         card = await w.Hr.GetJson($"{Events}/{id}");
         Status(card).ShouldBe("done");
         card["event"]!["mismatchCode"].ShouldBeNull();
+    }
+
+    // ---- Рев'ю PR 3 ----
+
+    private Task<string?> StepStatus(Guid id, string code = "onec") =>
+        fx.Sql<string?>($"select status as \"Value\" from hradmin.hr_event_step where event_id = '{id}' and code = '{code}'");
+
+    private Task<string?> StepRef(Guid id, string code = "onec") =>
+        fx.Sql<string?>($"select external_ref as \"Value\" from hradmin.hr_event_step where event_id = '{id}' and code = '{code}'");
+
+    /// <summary>Тимчасовий тригер БД лише для однієї події (знімається у finally): імітує паралельну зміну чи збій збереження в момент обробки.</summary>
+    private async Task WithTrigger(string name, string table, string when, string body, Func<Task> action)
+    {
+        await fx.Exec($"create function hradmin.{name}() returns trigger language plpgsql as $f$ begin {body} end $f$; " +
+                      $"create trigger {name} after insert or update on hradmin.{table} for each row when ({when}) execute function hradmin.{name}();");
+        try { await action(); }
+        finally { await fx.Exec($"drop trigger if exists {name} on hradmin.{table}; drop function if exists hradmin.{name}();"); }
+    }
+
+    [Fact]
+    public async Task Adapter_submit_is_idempotent_and_survives_failed_or_concurrent_save()
+    {
+        await using var w = await NewWorld();
+        await using var stub = WithStub();
+        var ledger = stub.Services.GetRequiredService<Hrm.Modules.HrAdmin.Application.HrEventStubLedger>();
+
+        // 1. Передача пройшла, а зберегти подію не вдалося: рядок обміну лишився, крок — активний; наступний запуск передає з тим самим ключем,
+        //    і заглушка (як має справжній адаптер) повертає першу передачу, а не створює другий наказ.
+        var failing = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec"));
+        var name = $"t_hr_event_fail_{failing:N}"[..40];
+        var created = ledger.Created;
+        await WithTrigger(name, "hr_event", $"new.id = '{failing}'", "raise exception 'test: збій збереження події';", () => EventSync(stub));
+        (await StepStatus(failing)).ShouldBe("active");
+        (await Exchanges(failing, "submit")).ShouldBe(1);
+        ledger.Created.ShouldBe(created + 1);
+        await EventSync(stub);
+        (await StepStatus(failing)).ShouldBe("waiting_adapter");
+        (await Exchanges(failing, "submit")).ShouldBe(2);
+        ledger.Created.ShouldBe(created + 1);
+
+        // 2. Подію змінили паралельно (xmin інший) між передачею й збереженням: подія перечитується, відповідь застосовується до свіжого стану.
+        var racing = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec"));
+        var bump = $"t_hr_event_bump_{racing:N}"[..40];
+        await WithTrigger(bump, "hr_event_exchange", $"new.event_id = '{racing}' and new.operation = 'submit'",
+            $"update hradmin.hr_event set updated_at = now() where id = '{racing}'; return new;", () => EventSync(stub));
+        (await StepStatus(racing)).ShouldBe("waiting_adapter");
+        (await StepRef(racing)).ShouldStartWith("STUB-");
+        (await Exchanges(racing, "submit")).ShouldBe(1);
+        var card = await w.Hr.GetJson($"{Events}/{racing}");
+        card["history"]!.AsArray().Count(h => h!["kind"]!.GetValue<string>() == "adapter_submitted").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Adapter_step_without_external_ref_or_waiting_too_long_becomes_failed()
+    {
+        await SetSetting("hr-events.adapter-wait-days", "2");
+        await using var w = await NewWorld();
+        await using var stub = WithStub();
+
+        // Крок чекає без id у зовнішній системі (прийнято без id): опитувати нічого — failed з adapter_no_ref і вхідна дія.
+        var noRef = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec"));
+        await fx.Exec($"update hradmin.hr_event_step set status = 'waiting_adapter', external_ref = null where event_id = '{noRef}' and code = 'onec'");
+        await EventSync(stub);
+        (await StepStatus(noRef)).ShouldBe("failed");
+        (await fx.Sql<string>($"select error_code as \"Value\" from hradmin.hr_event_exchange where event_id = '{noRef}' and status = 'failed'")).ShouldBe("adapter_no_ref");
+        (await InboxKeys(w.Hr)).ShouldContain($"hr-events.adapter-failed:{noRef}");
+
+        // Система довго відповідає «ще обробляється» (STUB-WAIT): до межі крок чекає, після — failed з adapter_wait_timeout.
+        var slow = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec"));
+        await EventSync(stub);
+        await fx.Exec($"update hradmin.hr_event_step set external_ref = 'STUB-WAIT-1' where event_id = '{slow}' and code = 'onec'");
+        await EventSync(stub);
+        (await StepStatus(slow)).ShouldBe("waiting_adapter");
+        (await Exchanges(slow, "poll")).ShouldBe(1);
+        // Передача й активація кроку — «три дні тому» (межа — 2 дні).
+        await fx.Exec($"update hradmin.hr_event_log set at = at - interval '3 days' where event_id = '{slow}' and kind = 'adapter_submitted'; " +
+                      $"update hradmin.hr_event_step set activated_at = activated_at - interval '3 days' where event_id = '{slow}' and code = 'onec'");
+        await EventSync(stub);
+        (await StepStatus(slow)).ShouldBe("failed");
+        (await Exchanges(slow, "poll", "failed")).ShouldBe(1);
+        (await fx.Sql<string>($"select error_code as \"Value\" from hradmin.hr_event_exchange where event_id = '{slow}' and status = 'failed'")).ShouldBe("adapter_wait_timeout");
+        (await InboxKeys(w.Hr)).ShouldContain($"hr-events.adapter-failed:{slow}");
+    }
+
+    [Fact]
+    public async Task Manual_completion_of_step_waiting_for_adapter_requires_note()
+    {
+        await using var w = await NewWorld();
+        var id = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec"));
+        await using (var stub = WithStub()) await EventSync(stub);
+        (await StepStatus(id)).ShouldBe("waiting_adapter");
+        var card = await w.Hr.GetJson($"{Events}/{id}");
+        var noNote = await w.Hr.Post($"{Events}/{id}/steps/onec/complete", new { version = Version(card), reference = "41-ос", referenceDate = Today() });
+        noNote.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await noNote.Code()).ShouldBe("note_required");
+        // Пакетна позначка — те саме правило.
+        var batch = await w.Hr.Read<JsonNode>(await w.Hr.Post($"{Events}/steps/complete-batch",
+            new { code = "onec", items = new[] { new { id, version = Version(card), reference = "41-ос", referenceDate = Today() } } }));
+        batch["items"]![0]!["code"]!.GetValue<string>().ShouldBe("note_required");
+        card = await Act(w.Hr, id, "steps/onec/complete", new { version = Version(card), reference = "41-ос", referenceDate = Today(), note = "Внесено вручну, у 1С перевірено" });
+        Step(card, "onec")["doneOrigin"]!.GetValue<string>().ShouldBe("manual");
+    }
+
+    [Fact]
+    public async Task Exchange_log_shows_batch_event_count_only_to_batch_author()
+    {
+        await using var w = await NewWorld();
+        var a = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec"));
+        var b = Id(await At(w.Hr, Dismissal(await NewEmployee(w), Today().AddDays(-1)), "onec"));
+        (await w.Hr.Get($"{Events}/packages?system=onec&format=json&departmentId={w.Dept.Id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await w.Hr.Get($"{Events}/{a}/package?system=onec&format=json")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var mine = await w.Hr.GetJson($"{Events}/{a}/exchanges");
+        mine.AsArray().Count.ShouldBe(2);
+        mine.AsArray().Select(r => r!["eventCount"]!.GetValue<int>()).Order().ShouldBe([1, 2]);
+        mine.AsArray().Single(r => r!["eventCount"]!.GetValue<int>() == 2)!["byUserId"]!.GetValue<Guid>().ShouldBe(w.HrUser.Id);
+
+        // Інший кадровик з доступом до події: рядок пакета видно, кількість подій — ні; рядок однієї події — 1.
+        var colleague = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, w.Dept.Id));
+        var theirs = await colleague.GetJson($"{Events}/{b}/exchanges");
+        theirs.AsArray().Count.ShouldBe(1);
+        theirs[0]!["eventCount"].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Reconcile_skips_salary_change_flags_position_and_repeated_org_import_is_idempotent()
+    {
+        await using var w = await NewWorld();
+        var date = Today().AddDays(-5);
+        // Зміна окладу (додана в confirm-kinds) копією 1С не звіряється: лише ручне confirm.
+        await SetSetting("hr-events.confirm-kinds", """["hire","transfer","salary_change","dismissal"]""");
+        var salary = Id(await At(w.Hr, SalaryChange(await NewEmployee(w), date), "confirm"));
+        // Переведення в межах свого підрозділу на іншу посаду: старе місце не дає розбіжностей; нове місце з датою події на третій посаді — position_differs.
+        var mover = await NewEmployee(w);
+        var target = await w.Org.Position($"Ціль{Guid.NewGuid():N}"[..12]);
+        var transfer = Id(await At(w.Hr, new
+        {
+            kind = "transfer", personId = mover.Person.Id, employmentId = mover.Employment.Id, effectiveDate = Iso(date), targetDepartmentId = w.Dept.Id,
+            targetPositionId = target.Id
+        }, "confirm"));
+        await fx.Exec($"update org.employment set start_date = '{Iso(date.AddDays(-20))}' where id = '{mover.Employment.Id}'");
+        await Imported(w.Org.Source);
+        (await w.Hr.GetJson($"{Events}/{transfer}"))["event"]!["mismatchCode"].ShouldBeNull();
+
+        var third = await w.Org.Position($"Третя{Guid.NewGuid():N}"[..12]);
+        await w.Org.Employ(mover.Person, await w.Org.Unit(w.Dept, third, 1m), date);
+        await Imported(w.Org.Source);
+        await Imported(w.Org.Source);
+        var card = await w.Hr.GetJson($"{Events}/{transfer}");
+        Status(card).ShouldBe("awaiting_confirmation");
+        card["event"]!["mismatchCode"]!.GetValue<string>().ShouldBe("position_differs");
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where type = 'hr-events.mismatch' and payload->>'EventId' = '{transfer}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_event_log where event_id = '{transfer}' and kind = 'mismatch'")).ShouldBeLessThanOrEqualTo(1);
+
+        // Нове місце на цільовій посаді з датою події: збіг; повторний імпорт нічого не змінює (подія вже закрита).
+        await w.Org.Employ(mover.Person, await w.Org.Unit(w.Dept, target, 1m), date);
+        await Imported(w.Org.Source);
+        var closed = await w.Hr.GetJson($"{Events}/{transfer}");
+        Status(closed).ShouldBe("done");
+        var version = Version(closed);
+        var history = closed["history"]!.AsArray().Count;
+        await Imported(w.Org.Source);
+        var again = await w.Hr.GetJson($"{Events}/{transfer}");
+        Version(again).ShouldBe(version);
+        again["history"]!.AsArray().Count.ShouldBe(history);
+
+        var salaryCard = await w.Hr.GetJson($"{Events}/{salary}");
+        Status(salaryCard).ShouldBe("awaiting_confirmation");
+        salaryCard["event"]!["mismatchCode"].ShouldBeNull();
     }
 }
