@@ -4,6 +4,7 @@ using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Realtime;
+using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Notifications.Application;
 
@@ -98,5 +99,17 @@ internal sealed class HrEventMismatchHandler(NotificationsDbContext db, HrEventN
             await notifier.Send(recipients, HrEventNoticeCodes.Mismatch, model, $"{HrEventNoticeCodes.Mismatch}:{n.EventId}:{evt.Code}", ct, email: true);
         }
         await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Ретенція знеособила кадрову подію: повідомлення й листи про неї видаляються (ключі містять id події).</summary>
+internal sealed class HrEventPurgedHandler(NotificationsDbContext db) : IIntegrationEventHandler<HrEventPurged>
+{
+    public async Task Handle(HrEventPurged evt, CancellationToken ct)
+    {
+        var id = evt.EventId.ToString();
+        db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith("hr-events.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+        db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith("hr-events.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+        await db.SaveChangesAsync(ct);
     }
 }

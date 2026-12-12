@@ -225,6 +225,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.Property(x => x.CurrentStep).HasMaxLength(16);
             b.Property(x => x.Checks).HasColumnType("text[]");
             b.Property(x => x.MismatchCode).HasMaxLength(32);
+            b.Property(x => x.SourceStatus).HasMaxLength(16);
             // Примітка й причина скасування — шифротекст (SDR-0001): колонки без обмеження.
             b.HasMany(x => x.Steps).WithOne().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
             b.Navigation(x => x.Steps).UsePropertyAccessMode(PropertyAccessMode.Field);

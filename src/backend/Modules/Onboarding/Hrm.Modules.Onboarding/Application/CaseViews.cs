@@ -13,7 +13,7 @@ namespace Hrm.Modules.Onboarding.Application;
 /// <summary>Збирає картку справи, задачі й точки для DTO (імена виконавців — через Access).</summary>
 internal sealed class CaseViews(
     OnboardingDbContext db, IAccessDirectory access, CaseAccess caseAccess, ISettings settings, TimeProvider time,
-    IEnumerable<IQuestionnaireStatusSource> questionnaires)
+    IEnumerable<IQuestionnaireStatusSource> questionnaires, IEnumerable<Hrm.Modules.HrAdmin.Contracts.IHrEventLinks> hrEvents)
 {
     public static bool IsOverdue(ChecklistTask t, DateOnly today) => t.Status == TaskStatuses.Open && t.DueDate is { } due && due < today;
 
@@ -73,7 +73,15 @@ internal sealed class CaseViews(
             c.WelcomeDataComplete, day, probationDays, counted.Count(t => t.Status == TaskStatuses.Done), counted.Count, c.CancelReason,
             await Steps(c, tasks, ct), tasks.Select(t => ToDto(t, today, users)).ToList(), await Checkpoints(c.Id, ct),
             decision, canFeedback, VersionOf(db, c), c.ManagerMissing, canManage, caseAccess.IsManager(c) || canManage,
-            await caseAccess.CanApprove(c, ct));
+            await caseAccess.CanApprove(c, ct)) { HrEvent = await HrEventOf(hrEvents, c.HrEventId, ct) };
+    }
+
+    /// <summary>Номер і стан кадрової події справи (HR Admin, <c>hr_event_id</c>); немає події чи HR Admin — null.</summary>
+    public static async Task<OnboardingHrEventDto?> HrEventOf(
+        IEnumerable<Hrm.Modules.HrAdmin.Contracts.IHrEventLinks> links, Guid? eventId, CancellationToken ct)
+    {
+        if (eventId is not { } id || links.FirstOrDefault() is not { } source) return null;
+        return (await source.Get([id], ct)).GetValueOrDefault(id) is { } e ? new OnboardingHrEventDto(e.EventId, e.Number, e.Status) : null;
     }
 
     /// <summary>8 кроків прийому (екран 01 прототипу): кроки 2–3 — статус анкети, 4–7 — задачі за <c>process_step</c>, 8 — адаптація.</summary>

@@ -814,6 +814,9 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
     {
         await using var w = await NewWorld();
         var m = await NewMoves(w);
+        // Гарантує хоча б одну особу з меншим id, ніж у двох нижче (id зростають): перша сторінка (одна особа) — не skipped і не mover, хай би скільки
+        // працівників лишили інші тести.
+        await NewEmployee(w);
         var skipped = await NewEmployee(w);
         var mover = await NewEmployee(w);
         Guid? first = null;

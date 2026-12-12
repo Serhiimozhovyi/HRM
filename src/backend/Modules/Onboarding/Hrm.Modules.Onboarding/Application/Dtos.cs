@@ -30,7 +30,11 @@ public sealed record CaseCardDto(
     Guid? MentorUserId, string? MentorName, Guid TemplateId, string? TemplateName, DateTimeOffset? WelcomeSentAt, int WelcomeVersion,
     bool WelcomeOutdated, bool WelcomeReady, int? DayNumber, int ProbationDays, int TasksDone, int TasksTotal, string? CancelReason,
     IReadOnlyList<ProcessStepDto> Steps, IReadOnlyList<TaskDto> Tasks, IReadOnlyList<CheckpointDto> Checkpoints,
-    DecisionSummaryDto? Decision, bool CanSeeFeedback, uint Version, bool ManagerMissing, bool CanManage, bool CanEditPlan, bool CanApprove);
+    DecisionSummaryDto? Decision, bool CanSeeFeedback, uint Version, bool ManagerMissing, bool CanManage, bool CanEditPlan, bool CanApprove)
+{
+    /// <summary>Кадрова подія прийому (HR Admin), що веде наказ справи; null — немає (TDD «hr-events-orders», PR 4).</summary>
+    public OnboardingHrEventDto? HrEvent { get; init; }
+}
 
 public sealed record HistoryItemDto(Guid Id, string Kind, Guid? ActorUserId, string? ActorName, DateTimeOffset At, JsonElement Data);
 

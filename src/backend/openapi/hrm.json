@@ -7041,7 +7041,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "description": "Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "claimHrEvent",
         "parameters": [
           {
@@ -7083,7 +7083,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "description": "Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "completeHrEventStep",
         "parameters": [
           {
@@ -7133,7 +7133,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "description": "Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "skipHrEventStep",
         "parameters": [
           {
@@ -7183,7 +7183,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "description": "Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "reopenHrEventStep",
         "parameters": [
           {
@@ -7233,7 +7233,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "description": "Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "retryHrEventStep",
         "parameters": [
           {
@@ -7509,7 +7509,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Скасувати ручну подію без джерела з причиною. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "description": "Скасувати з причиною ручну подію без джерела або подію, джерело якої скасовано чи не знайдено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "cancelHrEvent",
         "parameters": [
           {
@@ -19741,6 +19741,16 @@
           },
           "canApprove": {
             "type": "boolean"
+          },
+          "hrEvent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OnboardingHrEventDto"
+              }
+            ]
           }
         }
       },
@@ -22678,6 +22688,22 @@
               "null",
               "string"
             ]
+          },
+          "hrEvent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OnboardingHrEventDto"
+              }
+            ]
+          },
+          "orderAckFromHrEventNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -24690,7 +24716,10 @@
           "steps",
           "history",
           "actions",
-          "version"
+          "version",
+          "sourceStatus",
+          "sourceSyncedAt",
+          "sourceAttachedAt"
         ],
         "type": "object",
         "properties": {
@@ -24773,6 +24802,26 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "sourceStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceSyncedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "sourceAttachedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -32184,6 +32233,26 @@
             "items": {
               "$ref": "#/components/schemas/NotificationDto"
             }
+          }
+        }
+      },
+      "OnboardingHrEventDto": {
+        "required": [
+          "id",
+          "number",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },

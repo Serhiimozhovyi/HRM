@@ -559,6 +559,10 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasColumnName("number")
                         .HasDefaultValueSql("nextval('hradmin.hr_event_number_seq')");
 
+                    b.Property<DateTimeOffset?>("OrderPropagatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("order_propagated_at");
+
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -577,10 +581,31 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
 
+                    b.Property<DateTimeOffset?>("SignedPropagatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_propagated_at");
+
+                    b.Property<DateTimeOffset?>("SourceAttachedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("source_attached_at");
+
+                    b.Property<DateTimeOffset?>("SourceOrderAckSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("source_order_ack_seen_at");
+
                     b.Property<string>("SourceRef")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("source_ref");
+
+                    b.Property<string>("SourceStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source_status");
+
+                    b.Property<DateTimeOffset?>("SourceSyncedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("source_synced_at");
 
                     b.Property<Guid?>("StaffingUnitId")
                         .HasColumnType("uuid")

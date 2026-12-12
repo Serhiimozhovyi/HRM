@@ -41,6 +41,12 @@ public static class HrAdminActionKinds
 
     /// <summary>Звірка з копією 1С знайшла розбіжність (дата чи посада): виправити наказ або закрити крок вручну з приміткою.</summary>
     public const string HrEventMismatch = "hr-events.mismatch";
+
+    /// <summary>Справу Onboarding скасовано після внесення наказу в 1С: скасуйте наказ у 1С і подію (PR 4).</summary>
+    public const string HrEventSourceCancelled = "hr-events.source-cancelled";
+
+    /// <summary>Справу Onboarding — джерело події не знайдено (видалено, знеособлено): кадровик вирішує сам (PR 4).</summary>
+    public const string HrEventSourceMissing = "hr-events.source-missing";
 }
 
 /// <summary>
@@ -64,7 +70,11 @@ internal sealed class HrAdminActionSource(
         if (await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) await RequestParts(parts, me, today, max, ct);
         await ControlParts(parts, me, today, max, ct);
         if (user.Has(HrEventPermissionCodes.Handle) && await toggles.IsEnabled(HrEventFeatureKeys.Module, ct))
+        {
             parts.Add(await HrEventPart(me, today, max, await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct), ct));
+            // «Скасуйте наказ у 1С» і «джерело не знайдено» дає лише стрічка Onboarding: вимкнули hr-events.onboarding — таких дій немає (ревʼю PR 4).
+            if (await toggles.IsEnabled(HrEventFeatureKeys.Onboarding, ct)) parts.Add(await HrEventSourcePart(me, today, max, ct));
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 
@@ -179,6 +189,32 @@ internal sealed class HrAdminActionSource(
                 r.DueOn is { } d && d < today, $"/hr-events/{r.Id}");
         });
         return (items, total, overdue);
+    }
+
+    /// <summary>
+    /// Кадрові події, джерело яких у Onboarding скасовано після наказу в 1С («скасуйте наказ у 1С») чи не знайдено («джерело події не знайдено»): живі події
+    /// моєї області <c>handle</c>, де я виконавець або виконавця немає. Окрема дія поряд з дією кроку (ключ з видом). Лише номер, вид і підрозділ.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction>, int, int)> HrEventSourcePart(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        var s = await hrEvents.Scopes(ct);
+        var query = hrEvents.Visible(s.Handle).AsNoTracking()
+            .Where(e => (e.Status == HrEventStatuses.Open || e.Status == HrEventStatuses.InProgress || e.Status == HrEventStatuses.AwaitingConfirmation)
+                        && (e.HandlerUserId == me || e.HandlerUserId == null)
+                        && (e.SourceStatus == HrEventSourceStatuses.Cancelled || e.SourceStatus == HrEventSourceStatuses.Missing))
+            .Select(e => new { e.Id, e.Number, e.Kind, e.DepartmentId, e.SourceStatus });
+        var total = await query.CountAsync(ct);
+        var rows = await query.OrderBy(r => r.Number).Take(max).ToListAsync(ct);
+        var departments = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
+        var items = rows.Select(r =>
+        {
+            var (kind, title) = r.SourceStatus == HrEventSourceStatuses.Cancelled
+                ? (HrAdminActionKinds.HrEventSourceCancelled, $"Справу скасовано — скасуйте наказ у 1С: {HrEventNumber.Format(r.Number)}")
+                : (HrAdminActionKinds.HrEventSourceMissing, $"Джерело події не знайдено: {HrEventNumber.Format(r.Number)}");
+            return new PendingAction($"{kind}:{r.Id}", "HrAdmin", kind, title, HrEventCatalog.KindName(r.Kind), departments.GetValueOrDefault(r.DepartmentId), null, false,
+                $"/hr-events/{r.Id}");
+        });
+        return (items, total, 0);
     }
 
     private static string DeadlineTitle(string kindName, DateOnly due, DateOnly today)

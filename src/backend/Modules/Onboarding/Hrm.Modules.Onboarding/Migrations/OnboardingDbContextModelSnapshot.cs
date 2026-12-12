@@ -633,6 +633,14 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employment_id");
 
+                    b.Property<DateTimeOffset?>("HrEventDoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hr_event_done_at");
+
+                    b.Property<Guid?>("HrEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hr_event_id");
+
                     b.Property<DateOnly>("LastDay")
                         .HasColumnType("date")
                         .HasColumnName("last_day");
@@ -696,6 +704,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<Guid?>("OrderAckBy")
                         .HasColumnType("uuid")
                         .HasColumnName("order_ack_by");
+
+                    b.Property<Guid?>("OrderAckHrEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_ack_hr_event_id");
 
                     b.Property<DateOnly?>("OrgEndDate")
                         .HasColumnType("date")
@@ -1356,6 +1368,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<TimeOnly?>("FirstDayTime")
                         .HasColumnType("time without time zone")
                         .HasColumnName("first_day_time");
+
+                    b.Property<Guid?>("HrEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hr_event_id");
 
                     b.Property<Guid?>("ManagerUserId")
                         .HasColumnType("uuid")

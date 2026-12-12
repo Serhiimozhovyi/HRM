@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Platform.Domain;
 
@@ -136,6 +137,28 @@ public sealed class ExitCase : Entity, ITaskCase
     /// <summary>Знімок <c>org.employment.end_date</c> для звірки; HRM в Org не пише (ADR-0008).</summary>
     public DateOnly? OrgEndDate { get; private set; }
 
+    /// <summary>
+    /// Кадрова подія звільнення (HR Admin), що веде наказ і звірку дати з Org для цієї справи: ставить обробник <c>hr-events.opened</c>, знімає
+    /// <c>hr-events.closed</c> зі статусом <c>cancelled</c>. Поки посилання є (і ввімкнено тогли подій), вхідні «Оформити наказ…» і «Дата звільнення в Org
+    /// розходиться…» веде подія.
+    /// </summary>
+    public Guid? HrEventId { get; private set; }
+
+    /// <summary>
+    /// Коли подія <see cref="HrEventId"/> завершилась (<c>hr-events.closed</c> зі статусом <c>done</c>): посилання для картки лишається, але вхідні справи
+    /// подія більше не приглушує (ревʼю PR 4: приглушення — лише поки подія жива).
+    /// </summary>
+    public DateTimeOffset? HrEventDoneAt { get; private set; }
+
+    /// <summary>Подія справи жива: «Оформити наказ…» і «Дата в Org розходиться…» веде вона (за ввімкнених тоглів).</summary>
+    public bool HrEventLive => HrEventId is not null && HrEventDoneAt is null;
+
+    /// <summary>
+    /// Подія, з якої прийшов «наказ оформлено» (<c>hr-events.order-registered</c>). Без <see cref="OrderAckAt"/> — наказ зареєстровано, але в справі немає
+    /// категорії звільнення: позначка ставиться, щойно кадровик її вкаже.
+    /// </summary>
+    public Guid? OrderAckHrEventId { get; private set; }
+
     /// <summary>За яким останнім днем уже надіслано «завтра останній день» (змінили день — нагадування знову).</summary>
     public DateOnly? LastDayRemindedFor { get; private set; }
 
@@ -242,6 +265,57 @@ public sealed class ExitCase : Entity, ITaskCase
         if (OrderAckAt is not null) throw new AppException("exit_order_acked", "Наказ уже оформлено.", 409);
         OrderAckBy = by;
         OrderAckAt = now;
+    }
+
+    /// <summary>
+    /// «Наказ оформлено» з кадрової події (<c>hr-events.order-registered</c>): ідемпотентно (позначка вже є — нічого), без виконавця. Закрита справа — нічого
+    /// (не 409). Немає категорії звільнення — позначка чекає її (<see cref="OrderAckHrEventId"/> без <see cref="OrderAckAt"/>).
+    /// </summary>
+    public HrEventAckResult AckOrderFromHrEvent(Guid eventId, DateTimeOffset now)
+    {
+        if (!IsActive) return HrEventAckResult.CaseClosed;
+        if (OrderAckAt is not null) return HrEventAckResult.AlreadyAcked;
+        OrderAckHrEventId = eventId;
+        if (string.IsNullOrWhiteSpace(ReasonCategory)) return HrEventAckResult.CategoryMissing;
+        OrderAckBy = null;
+        OrderAckAt = now;
+        return HrEventAckResult.Acked;
+    }
+
+    /// <summary>Категорію вказано, а наказ з події вже зареєстровано: позначка «наказ оформлено» ставиться зараз (true).</summary>
+    public bool ApplyPendingHrEventAck(DateTimeOffset now)
+    {
+        if (OrderAckHrEventId is null || OrderAckAt is not null || string.IsNullOrWhiteSpace(ReasonCategory) || !IsActive) return false;
+        OrderAckBy = null;
+        OrderAckAt = now;
+        return true;
+    }
+
+    /// <summary>Наказ оформлено саме з кадрової події (а не вручну кадровиком).</summary>
+    public bool OrderAckedByHrEvent => OrderAckAt is not null && OrderAckBy is null && OrderAckHrEventId is not null;
+
+    public bool LinkHrEvent(Guid eventId)
+    {
+        if (HrEventId == eventId) return false;
+        HrEventId = eventId;
+        HrEventDoneAt = null;
+        return true;
+    }
+
+    public bool UnlinkHrEvent(Guid eventId)
+    {
+        if (HrEventId != eventId) return false;
+        HrEventId = null;
+        HrEventDoneAt = null;
+        return true;
+    }
+
+    /// <summary>Подію справи завершено (<c>done</c>): посилання лишається, приглушення вхідних знімається. Інша подія чи вже позначено — false.</summary>
+    public bool MarkHrEventDone(Guid eventId, DateTimeOffset now)
+    {
+        if (HrEventId != eventId || HrEventDoneAt is not null) return false;
+        HrEventDoneAt = now;
+        return true;
     }
 
     public void AckSettlement(Guid by, DateTimeOffset now)
@@ -414,6 +488,37 @@ public sealed class ExitCaseEvent : Entity
         At = at;
         DataJson = data is null ? "{}" : JsonSerializer.Serialize(data, JsonSerializerOptions.Web);
     }
+}
+
+public enum HrEventAckResult
+{
+    Acked,
+    AlreadyAcked,
+    CategoryMissing,
+    CaseClosed
+}
+
+/// <summary>
+/// Стан справи для стрічки кадрових подій (TDD «hr-events-orders», «Статус джерела»): <c>extended</c> — активна, <c>completed</c>/<c>terminated</c> —
+/// завершена (наказ лишається потрібним), лише <c>cancelled</c> — скасована.
+/// </summary>
+public static class HrEventSourceStatusMap
+{
+    public static string OfOnboarding(string status) => status switch
+    {
+        CaseStatuses.Preboarding or CaseStatuses.Probation or CaseStatuses.Extended => HrEventSourceStatuses.Active,
+        CaseStatuses.Completed or CaseStatuses.Terminated => HrEventSourceStatuses.Finished,
+        CaseStatuses.Cancelled => HrEventSourceStatuses.Cancelled,
+        _ => HrEventSourceStatuses.Missing
+    };
+
+    public static string OfExit(string status) => status switch
+    {
+        ExitStatuses.InProgress or ExitStatuses.Separated => HrEventSourceStatuses.Active,
+        ExitStatuses.Closed => HrEventSourceStatuses.Finished,
+        ExitStatuses.Cancelled => HrEventSourceStatuses.Cancelled,
+        _ => HrEventSourceStatuses.Missing
+    };
 }
 
 /// <summary>Правила переходів за календарем Києва (чисті функції, перевіряються юніт-тестами).</summary>

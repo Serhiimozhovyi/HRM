@@ -29,9 +29,9 @@ public class HrEventRules
     public void Hr_event_integration_events_carry_only_ids_codes_and_dates()
     {
         var contracts = Modules.All.Single(m => m.Name == "HrAdmin").Contracts;
-        var codes = new HashSet<string> { "Kind", "Step", "SourceRef", "Code" };
+        var codes = new HashSet<string> { "Kind", "Step", "SourceRef", "Code", "Status" };
         var events = contracts.GetExportedTypes().Where(t => t.Name.StartsWith("HrEvent", StringComparison.Ordinal) && typeof(Hrm.Platform.Messaging.IIntegrationEvent).IsAssignableFrom(t)).ToList();
-        events.Select(t => t.Name).Order().ShouldBe(["HrEventMismatch", "HrEventOpened", "HrEventStepOverdue"]);
+        events.Select(t => t.Name).Order().ShouldBe(["HrEventClosed", "HrEventMismatch", "HrEventOpened", "HrEventOrderRegistered", "HrEventOrderSigned", "HrEventPurged", "HrEventStepOverdue"]);
         foreach (var type in events)
             type.GetProperties().Where(p => p.PropertyType == typeof(string) && !codes.Contains(p.Name)).Select(p => $"{type.Name}.{p.Name}").ShouldBeEmpty();
     }

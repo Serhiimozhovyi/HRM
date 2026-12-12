@@ -21,10 +21,14 @@ public sealed record HrEventActionsDto(
     bool CanClaim, bool CanComplete, bool CanSkip, string? ReopenStep, bool CanCancel, bool ReferenceRequired, bool ReferenceDateRequired, bool NoteRequired,
     bool CanRetry);
 
+/// <summary>
+/// Картка події. <see cref="SourceStatus"/> — стан справи Onboarding (<c>active</c>, <c>finished</c>, <c>cancelled</c>, <c>missing</c>; null — джерело не
+/// Onboarding); <see cref="SourceSyncedAt"/> — коли стрічка востаннє змінила подію; <see cref="SourceAttachedAt"/> — коли справу приєднано до ручної події.
+/// </summary>
 public sealed record HrEventCardDto(
     HrEventItemDto Event, string? SourceRef, Guid? RequestId, Guid? EmploymentId, Guid? StaffingUnitId, DateOnly? TemporaryUntil, string Note, string CancelReason,
     DateTimeOffset? DoneAt, DateTimeOffset? CancelledAt, IReadOnlyList<HrEventStepDto> Steps, IReadOnlyList<HrEventLogDto> History, HrEventActionsDto Actions,
-    uint Version);
+    uint Version, string? SourceStatus, DateTimeOffset? SourceSyncedAt, DateTimeOffset? SourceAttachedAt);
 
 /// <summary>Плитки БВ-6 в області користувача (лише живі події).</summary>
 public sealed record HrEventsSummaryDto(int Unfinished, int OverdueSteps, int MissingDocuments, int AwaitingOneC, int Mismatches);
@@ -37,7 +41,7 @@ public sealed record HrEventVersionBody(uint? Version);
 public sealed record HrEventCompleteBody(uint? Version, string? Reference, DateOnly? ReferenceDate, string? Note);
 public sealed record HrEventReasonBody(uint? Version, string? Reason);
 
-/// <summary>«Оновити зараз»: скільки подій відкрито запуском (фаза <c>requests</c>) і коли.</summary>
+/// <summary>«Оновити зараз»: скільки подій відкрито запуском (фази <c>requests</c> і <c>feed</c>) і коли.</summary>
 public sealed record HrEventsSyncResultDto(int Opened, DateTimeOffset At);
 
 /// <summary>Пакетна позначка «внесено в 1С» чи «підписано в DocNet»: <c>code</c> — <c>onec</c> або <c>docnet</c>, до <c>hr-events.batch-max</c> подій.</summary>
