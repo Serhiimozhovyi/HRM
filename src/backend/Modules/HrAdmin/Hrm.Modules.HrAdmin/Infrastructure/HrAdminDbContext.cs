@@ -8,6 +8,7 @@ namespace Hrm.Modules.HrAdmin.Infrastructure;
 public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options) : HrmDbContext(options, "hradmin")
 {
     public const string NumberSequence = "hr_request_number_seq";
+    public const string HrEventNumberSequence = "hr_event_number_seq";
 
     public DbSet<RequestType> Types => Set<RequestType>();
     public DbSet<HrRequest> Requests => Set<HrRequest>();
@@ -22,6 +23,9 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     public DbSet<ControlTask> ControlTasks => Set<ControlTask>();
     public DbSet<ControlTaskEvent> ControlTaskEvents => Set<ControlTaskEvent>();
     public DbSet<CheckRun> CheckRuns => Set<CheckRun>();
+    public DbSet<HrEvent> HrEvents => Set<HrEvent>();
+    public DbSet<HrEventStep> HrEventSteps => Set<HrEventStep>();
+    public DbSet<HrEventLog> HrEventLogs => Set<HrEventLog>();
 
     /// <summary>
     /// Військовий облік у <c>audit.change_log</c> не потрапляє, окрім назв полів запису: журнал змін, імпорти, кроки строків і задачі військових
@@ -29,7 +33,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity switch
     {
-        MilitaryChange or DeadlineStep or ControlTaskEvent or CheckRun => false,
+        MilitaryChange or DeadlineStep or ControlTaskEvent or CheckRun or HrEventLog => false,
         MilitaryImport => false,
         Deadline d => !d.IsMilitary,
         ControlTask t => !t.IsMilitary,
@@ -39,6 +43,16 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
         Entry(entity).Property(nameof(Hrm.Platform.Domain.Entity.UpdatedAt)).IsModified = true;
+
+    /// <summary>
+    /// Нові рядки історії події, додані доменними методами до вже відстежуваної події: id задано заздалегідь, тож EF без підказки вважав би їх
+    /// наявними рядками. Історія лише доповнюється, тому кожен рядок у <see cref="HrEvent.Log"/> — новий.
+    /// </summary>
+    public void TrackNewLog(HrEvent e)
+    {
+        foreach (var log in e.Log)
+            if (Entry(log).State != EntityState.Added) Entry(log).State = EntityState.Added;
+    }
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -96,6 +110,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.HasIndex(x => x.RequestId);
         });
         ConfigureControl(modelBuilder);
+        ConfigureHrEvents(modelBuilder);
         modelBuilder.Entity<HrRequestFile>(b =>
         {
             b.ToTable("hr_request_file");
@@ -191,6 +206,62 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.Property(x => x.Job).HasMaxLength(24);
             b.Property(x => x.ErrorCode).HasMaxLength(32);
             b.HasIndex(x => new { x.Job, x.StartedAt });
+        });
+    }
+
+    /// <summary>Кадрові події (TDD «hr-events-orders», ADR-0025): подія, кроки й історія. Інваріанти кроків — check-обмеження.</summary>
+    private static void ConfigureHrEvents(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasSequence<long>(HrEventNumberSequence);
+        modelBuilder.Entity<HrEvent>(b =>
+        {
+            b.ToTable("hr_event");
+            b.Property(x => x.Number).HasDefaultValueSql($"nextval('hradmin.{HrEventNumberSequence}')").ValueGeneratedOnAdd();
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Origin).HasMaxLength(16);
+            b.Property(x => x.SourceRef).HasMaxLength(200);
+            b.Property(x => x.Status).HasMaxLength(24);
+            b.Property(x => x.CurrentStep).HasMaxLength(16);
+            b.Property(x => x.Checks).HasColumnType("text[]");
+            b.Property(x => x.MismatchCode).HasMaxLength(32);
+            // Примітка й причина скасування — шифротекст (SDR-0001): колонки без обмеження.
+            b.HasMany(x => x.Steps).WithOne().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(x => x.Steps).UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(x => x.Log).WithOne().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(x => x.Log).UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasIndex(x => x.Number).IsUnique();
+            b.HasIndex(x => x.SourceRef).IsUnique().HasFilter("source_ref is not null");
+            b.HasIndex(x => new { x.Status, x.DepartmentId });
+            b.HasIndex(x => new { x.HandlerUserId, x.Status });
+            b.HasIndex(x => new { x.Kind, x.EffectiveDate });
+            b.HasIndex(x => new { x.PersonId, x.Kind }).HasFilter("status in ('open', 'in_progress', 'awaiting_confirmation')");
+            b.HasIndex(x => x.TargetDepartmentId);
+        });
+        modelBuilder.Entity<HrEventStep>(b =>
+        {
+            b.ToTable("hr_event_step", t =>
+            {
+                t.HasCheckConstraint("ck_hr_event_step_done_origin", "status <> 'done' or (done_origin is not null and done_at is not null)");
+                t.HasCheckConstraint("ck_hr_event_step_onec_reference",
+                    "not (code = 'onec' and status = 'done') or (reference_date is not null and (reference is not null or done_origin = 'source'))");
+                t.HasCheckConstraint("ck_hr_event_step_source",
+                    "done_origin is distinct from 'source' or (code = 'prepare' and status = 'skipped') or (code = 'onec' and status = 'done')");
+            });
+            b.Property(x => x.Code).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.DoneOrigin).HasMaxLength(16);
+            b.Property(x => x.Reference).HasMaxLength(HrEventReference.MaxLength);
+            b.Property(x => x.ExternalRef).HasMaxLength(100);
+            b.HasIndex(x => new { x.EventId, x.Code }).IsUnique();
+            b.HasIndex(x => new { x.Status, x.DueOn });
+        });
+        modelBuilder.Entity<HrEventLog>(b =>
+        {
+            b.ToTable("hr_event_log");
+            b.Property(x => x.Kind).HasMaxLength(24);
+            b.Property(x => x.Step).HasMaxLength(16);
+            b.Property(x => x.DataJson).HasColumnName("data").HasColumnType("jsonb");
+            b.HasIndex(x => new { x.EventId, x.At });
         });
     }
 }

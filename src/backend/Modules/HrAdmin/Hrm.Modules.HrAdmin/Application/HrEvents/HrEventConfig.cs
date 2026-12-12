@@ -1,0 +1,81 @@
+using System.Text.Json;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.HrAdmin.Domain;
+using Hrm.Platform.Features;
+
+namespace Hrm.Modules.HrAdmin.Application;
+
+/// <summary>
+/// Налаштування кадрових подій (Settings, ADR-0006; «припущення — підтвердити», Q-205). Значення за замовчуванням у коді дублюються міграцією Settings;
+/// відсутній чи зіпсований ключ — значення з коду.
+/// </summary>
+public static class HrEventSettings
+{
+    public const string SlaDays = "hr-events.sla-days";
+    public const string DefaultSlaDays = """{"prepare":2,"onec":3,"docnet":3,"confirm":14}""";
+    public const string LeadDays = "hr-events.lead-days";
+    public const string DefaultLeadDays = """{"prepare":5,"onec":3,"docnet":1}""";
+    public const string DocNetKinds = "hr-events.docnet-kinds";
+    public const string DefaultDocNetKinds = """["hire","transfer","salary_change","dismissal"]""";
+    public const string ConfirmKinds = "hr-events.confirm-kinds";
+    public const string DefaultConfirmKinds = """["hire","transfer","dismissal"]""";
+    public const string BatchMax = "hr-events.batch-max";
+    public const int DefaultBatchMax = 200;
+
+    /// <summary>Вікно дубля ручної події: та сама особа й вид з датою ±30 днів.</summary>
+    public const int DuplicateWindowDays = 30;
+
+    /// <summary>Верхня межа днів у <c>sla-days</c> і <c>lead-days</c> (більші значення ігноруються як зіпсовані).</summary>
+    public const int MaxDays = 120;
+
+    /// <summary>Усі налаштування PR 1: ключ → значення за замовчуванням (для міграції Settings і тестів сіду).</summary>
+    public static IReadOnlyDictionary<string, string> Defaults() => new Dictionary<string, string>
+    {
+        [SlaDays] = DefaultSlaDays, [LeadDays] = DefaultLeadDays, [DocNetKinds] = DefaultDocNetKinds, [ConfirmKinds] = DefaultConfirmKinds,
+        [BatchMax] = DefaultBatchMax.ToString(System.Globalization.CultureInfo.InvariantCulture)
+    };
+
+    /// <summary>JSON «крок → робочі дні»: невідомі кроки й значення поза 0..<see cref="MaxDays"/> ігноруються, бракує ключа — значення з коду.</summary>
+    public static IReadOnlyDictionary<string, int> ParseDays(string? json, IReadOnlyDictionary<string, int> fallback)
+    {
+        var result = new Dictionary<string, int>(fallback);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(json) || JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) is not { } parsed) return result;
+            foreach (var (key, value) in parsed)
+                if (fallback.ContainsKey(key) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var days) && days is >= 0 and <= MaxDays)
+                    result[key] = days;
+        }
+        catch (JsonException) { /* зіпсований ключ — значення з коду */ }
+        return result;
+    }
+
+    /// <summary>JSON-масив видів: лише відомі види; зіпсований — значення з коду.</summary>
+    public static IReadOnlyList<string> ParseKinds(string? json, IReadOnlyList<string> fallback)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(json) || JsonSerializer.Deserialize<List<string>>(json) is not { } parsed) return fallback;
+            return parsed.Where(HrEventKinds.All.Contains).Distinct().ToList();
+        }
+        catch (JsonException) { return fallback; }
+    }
+}
+
+/// <summary>Знімок налаштувань на дію чи запуск джоби.</summary>
+public sealed record HrEventConfig(HrEventTerms Terms, IReadOnlyList<string> DocNetKinds, IReadOnlyList<string> ConfirmKinds, int BatchMax)
+{
+    public static readonly HrEventConfig Default = new(HrEventTerms.Default, HrEventCatalog.DefaultDocNetKinds, HrEventCatalog.DefaultConfirmKinds, HrEventSettings.DefaultBatchMax);
+
+    public IReadOnlyList<string> StepsFor(string kind) => HrEventCatalog.StepsFor(kind, DocNetKinds, ConfirmKinds);
+
+    public static async Task<HrEventConfig> Load(ISettings settings, CancellationToken ct)
+    {
+        var sla = HrEventSettings.ParseDays(await settings.Get(HrEventSettings.SlaDays, HrEventSettings.DefaultSlaDays, ct), HrEventTerms.DefaultSla);
+        var lead = HrEventSettings.ParseDays(await settings.Get(HrEventSettings.LeadDays, HrEventSettings.DefaultLeadDays, ct), HrEventTerms.DefaultLead);
+        var docnet = HrEventSettings.ParseKinds(await settings.Get(HrEventSettings.DocNetKinds, HrEventSettings.DefaultDocNetKinds, ct), HrEventCatalog.DefaultDocNetKinds);
+        var confirm = HrEventSettings.ParseKinds(await settings.Get(HrEventSettings.ConfirmKinds, HrEventSettings.DefaultConfirmKinds, ct), HrEventCatalog.DefaultConfirmKinds);
+        var batch = Math.Clamp(await settings.Get(HrEventSettings.BatchMax, HrEventSettings.DefaultBatchMax, ct), 1, 1000);
+        return new HrEventConfig(new HrEventTerms(sla, lead), docnet, confirm, batch);
+    }
+}

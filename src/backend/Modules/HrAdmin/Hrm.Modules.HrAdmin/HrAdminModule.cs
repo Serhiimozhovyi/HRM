@@ -50,12 +50,16 @@ public sealed class HrAdminModule : ModuleBase
         HrControlFeatureKeys.MilitaryManagerNotice, "—", "Повідомлення керівнику про бронювання",
         "Вмикає повідомлення керівнику за 14 днів до кінця строку бронювання й картку повідомлення (лише ПІБ, посада, підрозділ і дата). Потребує тоглу hr-military. Вимкнено — керівник нічого не отримує, ланцюжок для військово-облікового столу триває.");
 
+    public static readonly FeatureDefinition HrEventsFeature = new(
+        HrEventFeatureKeys.Module, "—", "Кадрові події",
+        "Вмикає журнал кадрових подій (прийом, переведення, зміна окладу, звільнення) з кроками обробки наказу «дані → 1С → DocNet → копія 1С»: ендпоінти /hr-events, ручні події, позначки кроків, вхідні дії, повідомлення й джобу hr-events-daily. Вимкнено — ендпоінти повертають 404, джоба нічого не робить, запити й справи працюють як раніше.");
+
     public override string Name => "HrAdmin";
     public override string Schema => "hradmin";
     public override Type DbContextType => typeof(HrAdminDbContext);
 
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature];
+        [ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, HrEventsFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -73,7 +77,10 @@ public sealed class HrAdminModule : ModuleBase
         new(HrControlPermissionCodes.MilitaryRead, "Військовий облік: реєстр, картки, журнал змін і плитки в області підрозділу (кожен перегляд пишеться в журнал доступу)"),
         new(HrControlPermissionCodes.MilitaryHandle, "Військовий облік: задачі військово-облікового столу, етапи й резолюції"),
         new(HrControlPermissionCodes.MilitaryImport, "Військовий облік: імпорт знімка з файлу й журнал обмінів з 1С (повний знімок джерела)"),
-        new(HrControlPermissionCodes.MilitaryEscalation, "Військовий облік: повідомлення відповідальному за 7 днів до кінця строку й після нього")
+        new(HrControlPermissionCodes.MilitaryEscalation, "Військовий облік: повідомлення відповідальному за 7 днів до кінця строку й після нього"),
+        new(HrEventPermissionCodes.Read, "Кадрові події: журнал, картка, історія й плитки в області підрозділу"),
+        new(HrEventPermissionCodes.Handle, "Кадрові події: створення вручну, взяти, позначки кроків (наказ у 1С, DocNet, підтвердження), пропуск, повернення й скасування"),
+        new(HrEventPermissionCodes.Pay, "Кадрові події: новий оклад у пакеті наказу для 1С (кожне вивантаження з окладом пишеться в журнал доступу)")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -95,6 +102,7 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<IHrTrainingRequests, HrTrainingRequests>();
         services.AddScoped<IHrRequestJobs, HrRequestJobs>();
         AddControl(services, configuration);
+        AddHrEvents(services);
         services.AddScoped<IPendingActionSource, HrAdminActionSource>();
         services.AddHandlersFrom(typeof(HrAdminModule).Assembly);
     }
@@ -103,6 +111,18 @@ public sealed class HrAdminModule : ModuleBase
     {
         HrRequestEndpoints.Map(endpoints);
         ControlEndpoints.Map(endpoints);
+        HrEventEndpoints.Map(endpoints);
+    }
+
+    /// <summary>Кадрові події: журнал обробки наказу (TDD «hr-events-orders», ADR-0025).</summary>
+    private static void AddHrEvents(IServiceCollection services)
+    {
+        services.AddScoped<HrEventAccess>();
+        services.AddScoped<HrEventCrypto>();
+        services.AddScoped<HrEventService>();
+        services.AddScoped<HrEventWorker>();
+        services.AddScoped<IHrEventJobs, HrEventJobs>();
+        services.AddScoped<IHrEventNoticeDirectory, HrEventNoticeDirectory>();
     }
 
     /// <summary>Кадрові строки, військовий облік і нічна перевірка даних (TDD «hr-deadlines-military», ADR-0017).</summary>

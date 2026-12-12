@@ -6780,6 +6780,453 @@
         }
       }
     },
+    "/api/v1/hr-events/summary": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Плитки БВ-6 в області hradmin.hr-event.read: незавершені події, прострочені кроки, бракує документів (прострочений prepare), чекає передачі в 1С (активний onec), розбіжності з 1С.",
+        "operationId": "getHrEventsSummary",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventsSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.",
+        "operationId": "listHrEvents",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "overdue",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "mismatch",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Ручна кадрова подія для особи з Org (Idempotency-Key обов'язковий, ADR-0019). employmentId — для переведення, зміни окладу й звільнення; для прийому й переведення — цільовий підрозділ чи штатна одиниця (посада необов'язкова). Область — підрозділ трудових відносин (для прийому — цільовий). Коди: 404 hr_event_person_not_found (особа поза областю чи немає), 409 hr_event_duplicate (відкрита подія тієї самої особи й виду з датою ±30 днів серед подій, видимих користувачу; force = true створює), 422 validation.",
+        "operationId": "createHrEvent",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Картка: кроки з термінами, номерами наказів і примітками, попередження (checks), історія й доступні дії. Сум немає. 404 hr_event_not_found.",
+        "operationId": "getHrEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/claim": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "operationId": "claimHrEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/steps/{code}/complete": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "operationId": "completeHrEventStep",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventCompleteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/steps/{code}/skip": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "operationId": "skipHrEventStep",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/steps/{code}/reopen": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "operationId": "reopenHrEventStep",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/{id}/cancel": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Скасувати ручну подію без джерела з причиною. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
+        "operationId": "cancelHrEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding/cases": {
       "get": {
         "tags": [
@@ -23706,6 +24153,701 @@
           }
         }
       },
+      "HrEventActionsDto": {
+        "required": [
+          "canClaim",
+          "canComplete",
+          "canSkip",
+          "reopenStep",
+          "canCancel",
+          "referenceRequired",
+          "referenceDateRequired",
+          "noteRequired"
+        ],
+        "type": "object",
+        "properties": {
+          "canClaim": {
+            "type": "boolean"
+          },
+          "canComplete": {
+            "type": "boolean"
+          },
+          "canSkip": {
+            "type": "boolean"
+          },
+          "reopenStep": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canCancel": {
+            "type": "boolean"
+          },
+          "referenceRequired": {
+            "type": "boolean"
+          },
+          "referenceDateRequired": {
+            "type": "boolean"
+          },
+          "noteRequired": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HrEventCardDto": {
+        "required": [
+          "event",
+          "sourceRef",
+          "requestId",
+          "employmentId",
+          "staffingUnitId",
+          "temporaryUntil",
+          "note",
+          "cancelReason",
+          "doneAt",
+          "cancelledAt",
+          "steps",
+          "history",
+          "actions",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/HrEventItemDto"
+          },
+          "sourceRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "employmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "staffingUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "temporaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "note": {
+            "type": "string"
+          },
+          "cancelReason": {
+            "type": "string"
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrEventStepDto"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrEventLogDto"
+            }
+          },
+          "actions": {
+            "$ref": "#/components/schemas/HrEventActionsDto"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "HrEventCompleteBody": {
+        "required": [
+          "version",
+          "reference",
+          "referenceDate",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "referenceDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventCreateBody": {
+        "required": [
+          "kind",
+          "personId",
+          "employmentId",
+          "effectiveDate",
+          "targetDepartmentId",
+          "targetPositionId",
+          "staffingUnitId",
+          "temporaryUntil",
+          "note",
+          "force"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "employmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "effectiveDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "targetDepartmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetPositionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "staffingUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "temporaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "force": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "HrEventItemDto": {
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "kindName",
+          "origin",
+          "status",
+          "currentStep",
+          "currentStepName",
+          "currentStepDueOn",
+          "overdue",
+          "personId",
+          "personName",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "targetDepartmentId",
+          "targetDepartmentName",
+          "targetPositionId",
+          "targetPositionName",
+          "effectiveDate",
+          "handlerUserId",
+          "handlerName",
+          "mine",
+          "checks",
+          "mismatchCode",
+          "backfilled",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "kindName": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currentStep": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentStepName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentStepDueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "personName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetDepartmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetDepartmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetPositionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetPositionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "handlerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "handlerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mismatchCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "backfilled": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HrEventLogDto": {
+        "required": [
+          "kind",
+          "step",
+          "byUserId",
+          "byName",
+          "at",
+          "data"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "step": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "HrEventPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HrEventItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventReasonBody": {
+        "required": [
+          "version",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventsSummaryDto": {
+        "required": [
+          "unfinished",
+          "overdueSteps",
+          "missingDocuments",
+          "awaitingOneC",
+          "mismatches"
+        ],
+        "type": "object",
+        "properties": {
+          "unfinished": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdueSteps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missingDocuments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "awaitingOneC": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mismatches": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "HrEventStepDto": {
+        "required": [
+          "code",
+          "name",
+          "seq",
+          "status",
+          "activatedAt",
+          "dueOn",
+          "overdue",
+          "doneAt",
+          "doneByUserId",
+          "doneByName",
+          "doneOrigin",
+          "reference",
+          "referenceDate",
+          "note",
+          "skipReason"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "activatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "doneByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "doneByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "doneOrigin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "referenceDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "note": {
+            "type": "string"
+          },
+          "skipReason": {
+            "type": "string"
+          }
+        }
+      },
+      "HrEventVersionBody": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "HrMetricAlertAcknowledgeRequest": {
         "required": [
           "version"
@@ -39921,6 +41063,9 @@
     },
     {
       "name": "Military"
+    },
+    {
+      "name": "HrEvents"
     },
     {
       "name": "Offboarding"

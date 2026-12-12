@@ -1,0 +1,536 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Platform.Domain;
+
+namespace Hrm.Modules.HrAdmin.Domain;
+
+// ---- Кадрові події: журнал обробки наказу (TDD «hr-events-orders», ADR-0025) ----
+
+public static class HrEventStatuses
+{
+    public const string Open = "open";
+    public const string InProgress = "in_progress";
+    public const string AwaitingConfirmation = "awaiting_confirmation";
+    public const string Done = "done";
+    public const string Cancelled = "cancelled";
+
+    public static readonly IReadOnlyList<string> Live = [Open, InProgress, AwaitingConfirmation];
+    public static readonly IReadOnlyList<string> All = [Open, InProgress, AwaitingConfirmation, Done, Cancelled];
+}
+
+public static class HrEventOrigins
+{
+    public const string Request = "request";
+    public const string Onboarding = "onboarding";
+    public const string Offboarding = "offboarding";
+    public const string Manual = "manual";
+}
+
+public static class HrEventStepStatuses
+{
+    public const string Pending = "pending";
+    public const string Active = "active";
+    public const string Done = "done";
+    public const string Skipped = "skipped";
+    public const string WaitingAdapter = "waiting_adapter";
+    public const string Failed = "failed";
+
+    /// <summary>Крок, що зараз виконується (активний, чекає адаптер чи адаптер не впорався).</summary>
+    public static readonly IReadOnlyList<string> Current = [Active, WaitingAdapter, Failed];
+
+    public static bool IsClosed(string status) => status is Done or Skipped;
+}
+
+public static class HrEventDoneOrigins
+{
+    public const string Manual = "manual";
+    public const string Adapter = "adapter";
+    public const string Reconcile = "reconcile";
+    public const string Source = "source";
+}
+
+public static class HrEventLogKinds
+{
+    public const string Created = "created";
+    public const string Claimed = "claimed";
+    public const string StepDone = "step_done";
+    public const string StepSkipped = "step_skipped";
+    public const string StepReopened = "step_reopened";
+    public const string Mismatch = "mismatch";
+    public const string Cancelled = "cancelled";
+    public const string Done = "done";
+}
+
+public static class HrEventMismatchCodes
+{
+    public const string DateDiffers = "date_differs";
+    public const string PositionDiffers = "position_differs";
+    public const string NotFoundAfterDays = "not_found_after_days";
+}
+
+/// <summary>Коди попереджень (<c>checks</c>): нічого не блокують, показуються в картці й списку.</summary>
+public static class HrEventCheckCodes
+{
+    public const string StaffingUnitMissing = "staffing_unit_missing";
+    public const string StaffingUnitOccupied = "staffing_unit_occupied";
+    public const string PositionNotInDepartment = "position_not_in_department";
+    public const string PersonNotRegistered = "person_not_registered";
+    public const string EmploymentEnded = "employment_ended";
+    public const string EffectiveDatePast = "effective_date_past";
+}
+
+/// <summary>Каталог видів і кроків: назви для екранів і повідомлень, набір кроків за видом (з Settings <c>docnet-kinds</c> і <c>confirm-kinds</c>).</summary>
+public static class HrEventCatalog
+{
+    public static readonly IReadOnlyList<string> DefaultDocNetKinds = [HrEventKinds.Hire, HrEventKinds.Transfer, HrEventKinds.SalaryChange, HrEventKinds.Dismissal];
+    public static readonly IReadOnlyList<string> DefaultConfirmKinds = [HrEventKinds.Hire, HrEventKinds.Transfer, HrEventKinds.Dismissal];
+
+    public static string KindName(string kind) => kind switch
+    {
+        HrEventKinds.Hire => "Прийом",
+        HrEventKinds.Transfer => "Переведення",
+        HrEventKinds.SalaryChange => "Зміна окладу",
+        HrEventKinds.Dismissal => "Звільнення",
+        _ => kind
+    };
+
+    public static string StepName(string step) => step switch
+    {
+        HrEventSteps.Prepare => "Дані й документи",
+        HrEventSteps.OneC => "Наказ у 1С",
+        HrEventSteps.DocNet => "Підписання в DocNet",
+        HrEventSteps.Confirm => "Зміна в копії 1С",
+        _ => step
+    };
+
+    /// <summary>Кроки виду в порядку виконання: <c>prepare</c> і <c>onec</c> завжди, <c>docnet</c> і <c>confirm</c> — за налаштуваннями.</summary>
+    public static IReadOnlyList<string> StepsFor(string kind, IReadOnlyCollection<string> docNetKinds, IReadOnlyCollection<string> confirmKinds)
+    {
+        var steps = new List<string> { HrEventSteps.Prepare, HrEventSteps.OneC };
+        if (docNetKinds.Contains(kind)) steps.Add(HrEventSteps.DocNet);
+        if (confirmKinds.Contains(kind)) steps.Add(HrEventSteps.Confirm);
+        return steps;
+    }
+
+    /// <summary>Чи потрібні цільові підрозділ і посада (переведення) чи цільовий підрозділ як область (прийом).</summary>
+    public static bool NeedsEmployment(string kind) => kind != HrEventKinds.Hire;
+}
+
+/// <summary>Робочі дні: понеділок–п'ятниця (календаря свят у платформі немає — припущення, Q-205).</summary>
+public static class WorkingDays
+{
+    public static bool IsWorking(DateOnly day) => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+
+    public static DateOnly Add(DateOnly from, int days)
+    {
+        var step = days >= 0 ? 1 : -1;
+        var left = Math.Abs(days);
+        var d = from;
+        while (left > 0)
+        {
+            d = d.AddDays(step);
+            if (IsWorking(d)) left--;
+        }
+        return d;
+    }
+}
+
+/// <summary>Строки кроків (Settings <c>hr-events.sla-days</c> = N і <c>hr-events.lead-days</c> = M, робочі дні).</summary>
+public sealed record HrEventTerms(IReadOnlyDictionary<string, int> Sla, IReadOnlyDictionary<string, int> Lead)
+{
+    public static readonly IReadOnlyDictionary<string, int> DefaultSla =
+        new Dictionary<string, int> { [HrEventSteps.Prepare] = 2, [HrEventSteps.OneC] = 3, [HrEventSteps.DocNet] = 3, [HrEventSteps.Confirm] = 14 };
+
+    public static readonly IReadOnlyDictionary<string, int> DefaultLead =
+        new Dictionary<string, int> { [HrEventSteps.Prepare] = 5, [HrEventSteps.OneC] = 3, [HrEventSteps.DocNet] = 1 };
+
+    public static readonly HrEventTerms Default = new(DefaultSla, DefaultLead);
+
+    /// <summary>
+    /// <c>due_on = max(A, min(A + N, дата − M))</c> у робочих днях. Для <c>confirm</c> M немає, а A — <c>max(активація, дата події)</c>.
+    /// Нижня межа A: подія з датою в минулому не народжується простроченою.
+    /// </summary>
+    public DateOnly DueOn(string step, DateOnly activatedOn, DateOnly effectiveDate)
+    {
+        var n = Sla.TryGetValue(step, out var sla) ? sla : DefaultSla.GetValueOrDefault(step, 0);
+        if (step == HrEventSteps.Confirm)
+        {
+            var start = activatedOn > effectiveDate ? activatedOn : effectiveDate;
+            return WorkingDays.Add(start, n);
+        }
+        var due = WorkingDays.Add(activatedOn, n);
+        if (Lead.TryGetValue(step, out var m))
+        {
+            var byDate = WorkingDays.Add(effectiveDate, -m);
+            if (byDate < due) due = byDate;
+        }
+        return due < activatedOn ? activatedOn : due;
+    }
+}
+
+/// <summary>
+/// Номер наказу чи документа DocNet: 1–64 символи — латиниця, кирилиця (з «ї», «є», «ґ», «і»), цифри, пробіл, «№», «/», «-», «.», і хоча б
+/// одна цифра (так ПІБ у поле не потрапить).
+/// </summary>
+public static partial class HrEventReference
+{
+    public const int MaxLength = 64;
+
+    [GeneratedRegex(@"^[A-Za-zА-Яа-яЇїЄєҐґІі0-9 №/.\-]{1,64}$")]
+    private static partial Regex Allowed();
+
+    public static bool IsValid(string? value) =>
+        value is { Length: > 0 and <= MaxLength } && Allowed().IsMatch(value) && value.Any(char.IsAsciiDigit) && value.Trim().Length > 0;
+
+    /// <summary>Межа правдоподібності дати наказу (роки): не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік.</summary>
+    public const int MaxDateYears = 1;
+
+    /// <summary>Дата наказу в межах <c>[дата події − 1 рік, сьогодні + 1 рік]</c>: ловить описки в році, не забороняючи наказів «заднім числом».</summary>
+    public static bool DateIsPlausible(DateOnly referenceDate, DateOnly effectiveDate, DateOnly today) =>
+        referenceDate >= effectiveDate.AddYears(-MaxDateYears) && referenceDate <= today.AddYears(MaxDateYears);
+}
+
+/// <summary>Факти для попереджень (рахує сервіс застосунку з Org): правила — чисті.</summary>
+public sealed record HrEventCheckFacts(
+    string Kind, bool PersonRegistered, Guid? StaffingUnitId, bool StaffingUnitOccupied, Guid? TargetPositionId, bool PositionInTargetDepartment,
+    DateOnly? EmploymentEndDate, DateOnly EffectiveDate, DateOnly Today, int BackdateDays);
+
+public static class HrEventChecks
+{
+    public static string[] Evaluate(HrEventCheckFacts f)
+    {
+        var codes = new List<string>();
+        var placement = f.Kind is HrEventKinds.Hire or HrEventKinds.Transfer;
+        if (placement && f.StaffingUnitId is null) codes.Add(HrEventCheckCodes.StaffingUnitMissing);
+        if (placement && f.StaffingUnitId is not null && f.StaffingUnitOccupied) codes.Add(HrEventCheckCodes.StaffingUnitOccupied);
+        if (placement && f.TargetPositionId is not null && !f.PositionInTargetDepartment) codes.Add(HrEventCheckCodes.PositionNotInDepartment);
+        if (f.Kind == HrEventKinds.Hire && !f.PersonRegistered) codes.Add(HrEventCheckCodes.PersonNotRegistered);
+        if (f.EmploymentEndDate is { } end && end < f.Today && end < f.EffectiveDate) codes.Add(HrEventCheckCodes.EmploymentEnded);
+        if (f.EffectiveDate < f.Today.AddDays(-Math.Max(0, f.BackdateDays))) codes.Add(HrEventCheckCodes.EffectiveDatePast);
+        return [.. codes];
+    }
+}
+
+/// <summary>
+/// Кадрова подія — журнал обробки одного наказу (прийом, переведення, зміна окладу, звільнення) з кроками <c>prepare → onec → docnet → confirm</c>.
+/// Погоджень немає (ADR-0025). ПІБ і сум тут немає; примітка й причина скасування — шифр (<c>hradmin.hr_event:{id}:…</c>, SDR-0001).
+/// </summary>
+public sealed class HrEvent : Entity
+{
+    private readonly List<HrEventStep> _steps = [];
+    private readonly List<HrEventLog> _log = [];
+
+    /// <summary>Номер з послідовності БД (показ <c>HE-000123</c>).</summary>
+    public long Number { get; private set; }
+
+    public string Kind { get; private set; } = "";
+    public string Origin { get; private set; } = HrEventOrigins.Manual;
+    public string? SourceRef { get; private set; }
+    public Guid? RequestId { get; private set; }
+    public Guid? PersonId { get; private set; }
+    public Guid? EmploymentId { get; private set; }
+
+    /// <summary>Область: поточний підрозділ (для прийому — цільовий).</summary>
+    public Guid DepartmentId { get; private set; }
+
+    public Guid? TargetDepartmentId { get; private set; }
+    public Guid? TargetPositionId { get; private set; }
+    public Guid? StaffingUnitId { get; private set; }
+    public DateOnly EffectiveDate { get; private set; }
+    public DateOnly? TemporaryUntil { get; private set; }
+    public string Status { get; private set; } = HrEventStatuses.Open;
+    public string? CurrentStep { get; private set; }
+    public Guid? HandlerUserId { get; private set; }
+    public string[] Checks { get; private set; } = [];
+    public string? MismatchCode { get; private set; }
+
+    /// <summary>Відкрито наздоганянням (джерело старше за добу): прострочення видно, але <c>step-overdue</c> не публікується.</summary>
+    public bool Backfilled { get; private set; }
+
+    public DateTimeOffset? DoneAt { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
+    public DateTimeOffset? PurgedAt { get; private set; }
+    [Sensitive] public string Note { get; private set; } = "";
+    [Sensitive] public string CancelReason { get; private set; } = "";
+
+    public IReadOnlyList<HrEventStep> Steps => _steps;
+    public IReadOnlyList<HrEventLog> Log => _log;
+
+    private HrEvent() { }
+
+    public bool IsLive => HrEventStatuses.Live.Contains(Status);
+
+    public HrEventStep? Active => _steps.FirstOrDefault(s => HrEventStepStatuses.Current.Contains(s.Status));
+
+    /// <summary>
+    /// Відкриває подію: кроки за каталогом, перший крок активний з терміном, лог <c>created</c> і подія <c>hr-events.opened</c>. Шифри примітки
+    /// сервіс створює заздалегідь (id відомий до збереження).
+    /// </summary>
+    public static HrEvent Open(
+        string kind, string origin, string? sourceRef, Guid? requestId, Guid? personId, Guid? employmentId, Guid departmentId, Guid? targetDepartmentId,
+        Guid? targetPositionId, Guid? staffingUnitId, DateOnly effectiveDate, DateOnly? temporaryUntil, IReadOnlyList<string> steps, string[] checks, bool backfilled,
+        Guid? by, DateTimeOffset now, DateOnly today, HrEventTerms terms, Func<HrEvent, string>? noteCipher = null)
+    {
+        if (!HrEventKinds.All.Contains(kind)) throw new AppException("validation", "Невідомий вид кадрової події.");
+        if (steps.Count == 0) throw new AppException("validation", "Подія без кроків.");
+        var e = new HrEvent
+        {
+            Kind = kind, Origin = origin, SourceRef = sourceRef, RequestId = requestId, PersonId = personId, EmploymentId = employmentId, DepartmentId = departmentId,
+            TargetDepartmentId = targetDepartmentId, TargetPositionId = targetPositionId, StaffingUnitId = staffingUnitId, EffectiveDate = effectiveDate,
+            TemporaryUntil = temporaryUntil, Checks = checks, Backfilled = backfilled
+        };
+        e.CreatedBy = by;
+        if (noteCipher is not null) e.Note = noteCipher(e);
+        for (var i = 0; i < steps.Count; i++) e._steps.Add(new HrEventStep(e.Id, steps[i], i + 1));
+        e._steps[0].Activate(now, today, terms.DueOn(steps[0], today, effectiveDate));
+        e.Recalc(now);
+        e.AddLog(now, by, HrEventLogKinds.Created, null, new { kind, origin });
+        e.Raise(new HrEventOpened(e.Id, kind, departmentId, sourceRef));
+        return e;
+    }
+
+    public void EnsureLive()
+    {
+        if (!IsLive) throw new AppException("hr_event_closed", "Подію вже закрито.", 409);
+    }
+
+    /// <summary>Стати виконавцем. Повторне взяття своєю ж подією нічого не змінює (без запису в історії): повертає <c>false</c>.</summary>
+    public bool Claim(Guid userId, DateTimeOffset now)
+    {
+        EnsureLive();
+        if (HandlerUserId == userId) return false;
+        HandlerUserId = userId;
+        AddLog(now, userId, HrEventLogKinds.Claimed, null, null);
+        return true;
+    }
+
+    private HrEventStep CurrentOf(string code)
+    {
+        EnsureLive();
+        var active = Active;
+        if (active is null || active.Code != code) throw new AppException("invalid_step", "Цей крок зараз не активний.", 409);
+        return active;
+    }
+
+    /// <summary>Закриває активний крок <paramref name="code"/> і активує наступний (або завершує подію).</summary>
+    public void CompleteStep(
+        string code, string origin, Guid? by, DateTimeOffset now, DateOnly today, HrEventTerms terms, string? reference, DateOnly? referenceDate, string noteCipher)
+    {
+        var step = CurrentOf(code);
+        if (code == HrEventSteps.OneC && origin != HrEventDoneOrigins.Source && (string.IsNullOrWhiteSpace(reference) || referenceDate is null))
+            throw new AppException("reference_required", "Вкажіть номер і дату наказу.", 422);
+        if (code == HrEventSteps.DocNet && string.IsNullOrWhiteSpace(reference))
+            throw new AppException("reference_required", "Вкажіть номер документа DocNet.", 422);
+        if (reference is not null && !HrEventReference.IsValid(reference))
+            throw new AppException("validation", "Номер: до 64 символів — літери, цифри, пробіл, «№», «/», «-», «.» і хоча б одна цифра.", 422);
+        if (referenceDate is { } rd && origin != HrEventDoneOrigins.Source && !HrEventReference.DateIsPlausible(rd, EffectiveDate, today))
+            throw new AppException("validation",
+                $"Дата наказу має бути не раніше ніж за {HrEventReference.MaxDateYears} рік до дати події й не пізніше ніж через {HrEventReference.MaxDateYears} рік від сьогодні.", 422);
+        step.Complete(origin, by, now, reference, referenceDate, noteCipher);
+        if (code == HrEventSteps.Confirm) MismatchCode = null;
+        AddLog(now, by, HrEventLogKinds.StepDone, code, new { origin, referenceDate });
+        Advance(now, today, terms, by);
+    }
+
+    /// <summary>Пропуск активного кроку з причиною (лише <c>docnet</c>).</summary>
+    public void SkipStep(string code, Guid? by, DateTimeOffset now, DateOnly today, HrEventTerms terms, string reasonCipher)
+    {
+        if (code != HrEventSteps.DocNet) throw new AppException("invalid_step", "Пропустити можна лише крок DocNet.", 409);
+        var step = CurrentOf(code);
+        if (string.IsNullOrEmpty(reasonCipher)) throw new AppException("reason_required", "Вкажіть причину пропуску.", 422);
+        step.Skip(HrEventDoneOrigins.Manual, by, now, reasonCipher);
+        AddLog(now, by, HrEventLogKinds.StepSkipped, code, null);
+        Advance(now, today, terms, by);
+    }
+
+    /// <summary>Повертає останній виконаний крок, поки подія не завершена.</summary>
+    public void ReopenStep(string code, Guid? by, DateTimeOffset now, DateOnly today, HrEventTerms terms)
+    {
+        EnsureLive();
+        var last = _steps.Where(s => HrEventStepStatuses.IsClosed(s.Status)).OrderBy(s => s.Seq).LastOrDefault();
+        if (last is null || last.Code != code) throw new AppException("invalid_step", "Повернути можна лише останній виконаний крок.", 409);
+        if (last.Code == HrEventSteps.OneC && last.DoneOrigin == HrEventDoneOrigins.Source)
+            throw new AppException("step_closed_by_source", "Наказ оформлено в джерелі: виправте його там.", 409);
+        if (Active is { } current)
+        {
+            // Розбіжність стосується саме кроку confirm: повернули попередній — звірка почнеться заново.
+            if (current.Code == HrEventSteps.Confirm) MismatchCode = null;
+            current.Deactivate();
+        }
+        last.Reopen(now, today, terms.DueOn(last.Code, today, EffectiveDate));
+        AddLog(now, by, HrEventLogKinds.StepReopened, code, null);
+        Recalc(now);
+    }
+
+    public void Cancel(Guid? by, DateTimeOffset now, string reasonCipher)
+    {
+        EnsureLive();
+        if (Origin != HrEventOrigins.Manual || SourceRef is not null)
+            throw new AppException("not_manual_origin", "Скасувати вручну можна лише ручну подію без джерела.", 409);
+        if (string.IsNullOrEmpty(reasonCipher)) throw new AppException("reason_required", "Вкажіть причину скасування.", 422);
+        // Поточний крок більше не виконується: термін і прострочення для закритої події не діють.
+        Active?.Deactivate();
+        Status = HrEventStatuses.Cancelled;
+        CancelledAt = now;
+        CancelReason = reasonCipher;
+        CurrentStep = null;
+        AddLog(now, by, HrEventLogKinds.Cancelled, null, null);
+    }
+
+    /// <summary>Прострочений <c>confirm</c>: зміну в копії 1С не знайдено (раз на код).</summary>
+    public bool FlagMismatch(string code, DateTimeOffset now)
+    {
+        if (MismatchCode == code) return false;
+        MismatchCode = code;
+        AddLog(now, null, HrEventLogKinds.Mismatch, CurrentStep, new { code });
+        return true;
+    }
+
+    public void RaiseOverdue(HrEventStep step) => Raise(new HrEventStepOverdue(Id, step.Code, DepartmentId, HandlerUserId, step.ActivatedAt));
+
+    private void Advance(DateTimeOffset now, DateOnly today, HrEventTerms terms, Guid? by)
+    {
+        var next = _steps.Where(s => s.Status == HrEventStepStatuses.Pending).OrderBy(s => s.Seq).FirstOrDefault();
+        next?.Activate(now, today, terms.DueOn(next.Code, today, EffectiveDate));
+        Recalc(now);
+        if (Status == HrEventStatuses.Done) AddLog(now, by, HrEventLogKinds.Done, null, null);
+    }
+
+    /// <summary>Статус з кроків: до виконаного <c>onec</c> — <c>open</c>, далі <c>in_progress</c>, активний <c>confirm</c> — <c>awaiting_confirmation</c>.</summary>
+    private void Recalc(DateTimeOffset now)
+    {
+        var active = Active;
+        if (active is null)
+        {
+            if (_steps.All(s => HrEventStepStatuses.IsClosed(s.Status)))
+            {
+                Status = HrEventStatuses.Done;
+                DoneAt = now;
+            }
+            CurrentStep = null;
+            return;
+        }
+        CurrentStep = active.Code;
+        DoneAt = null;
+        var onecDone = _steps.Any(s => s.Code == HrEventSteps.OneC && HrEventStepStatuses.IsClosed(s.Status));
+        Status = active.Code == HrEventSteps.Confirm ? HrEventStatuses.AwaitingConfirmation : onecDone ? HrEventStatuses.InProgress : HrEventStatuses.Open;
+    }
+
+    /// <summary>Записи однієї дії отримують строго зростаючий час (крок 1 мкс — точність timestamptz), бо історію сортуємо
+    /// за <c>at</c>, а UUIDv7 в межах однієї мілісекунди не впорядкований.</summary>
+    private void AddLog(DateTimeOffset at, Guid? by, string kind, string? step, object? data)
+    {
+        if (_log.Count > 0 && at <= _log[^1].At) at = _log[^1].At.AddTicks(10);
+        _log.Add(new HrEventLog(Id, at, by, kind, step, data is null ? "{}" : JsonSerializer.Serialize(data, LogJson)));
+    }
+
+    private static readonly JsonSerializerOptions LogJson = new(JsonSerializerDefaults.Web);
+}
+
+/// <summary>Крок події: унікальний <c>(event_id, code)</c>. Примітка й причина пропуску — шифр.</summary>
+public sealed class HrEventStep : Entity
+{
+    public Guid EventId { get; private set; }
+    public string Code { get; private set; } = "";
+    public int Seq { get; private set; }
+    public string Status { get; private set; } = HrEventStepStatuses.Pending;
+    public DateTimeOffset? ActivatedAt { get; private set; }
+    public DateOnly? DueOn { get; private set; }
+    public DateTimeOffset? DoneAt { get; private set; }
+    public Guid? DoneBy { get; private set; }
+    public string? DoneOrigin { get; private set; }
+    public string? Reference { get; private set; }
+    public DateOnly? ReferenceDate { get; private set; }
+    public string? ExternalRef { get; private set; }
+    [Sensitive] public string Note { get; private set; } = "";
+    [Sensitive] public string SkipReason { get; private set; } = "";
+
+    /// <summary>Коли повідомили про прострочення (раз на активацію; повернення кроку скидає).</summary>
+    public DateOnly? OverdueNotifiedOn { get; private set; }
+
+    private HrEventStep() { }
+
+    public HrEventStep(Guid eventId, string code, int seq)
+    {
+        EventId = eventId;
+        Code = code;
+        Seq = seq;
+    }
+
+    public bool IsCurrent => HrEventStepStatuses.Current.Contains(Status);
+    public bool IsOverdue(DateOnly today) => IsCurrent && DueOn is { } due && due < today;
+
+    public void Activate(DateTimeOffset now, DateOnly today, DateOnly dueOn)
+    {
+        Status = HrEventStepStatuses.Active;
+        ActivatedAt = now;
+        DueOn = dueOn;
+        OverdueNotifiedOn = null;
+    }
+
+    public void Deactivate()
+    {
+        Status = HrEventStepStatuses.Pending;
+        ActivatedAt = null;
+        DueOn = null;
+        OverdueNotifiedOn = null;
+    }
+
+    public void Complete(string origin, Guid? by, DateTimeOffset now, string? reference, DateOnly? referenceDate, string noteCipher)
+    {
+        Status = HrEventStepStatuses.Done;
+        DoneOrigin = origin;
+        DoneBy = by;
+        DoneAt = now;
+        Reference = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
+        ReferenceDate = referenceDate;
+        Note = noteCipher;
+    }
+
+    public void Skip(string origin, Guid? by, DateTimeOffset now, string reasonCipher)
+    {
+        Status = HrEventStepStatuses.Skipped;
+        DoneOrigin = origin;
+        DoneBy = by;
+        DoneAt = now;
+        SkipReason = reasonCipher;
+    }
+
+    public void Reopen(DateTimeOffset now, DateOnly today, DateOnly dueOn)
+    {
+        DoneOrigin = null;
+        DoneBy = null;
+        DoneAt = null;
+        SkipReason = "";
+        Reference = null;
+        ReferenceDate = null;
+        Note = "";
+        Activate(now, today, dueOn);
+    }
+
+    public void MarkOverdueNotified(DateOnly today) => OverdueNotifiedOn = today;
+}
+
+/// <summary>Історія події: лише коди, дати й id (<c>data</c>). Сама історія в change_log не пишеться.</summary>
+public sealed class HrEventLog : Entity
+{
+    public Guid EventId { get; private set; }
+    public DateTimeOffset At { get; private set; }
+    public Guid? ByUserId { get; private set; }
+    public string Kind { get; private set; } = "";
+    public string? Step { get; private set; }
+    public string DataJson { get; private set; } = "{}";
+
+    private HrEventLog() { }
+
+    public HrEventLog(Guid eventId, DateTimeOffset at, Guid? by, string kind, string? step, string dataJson)
+    {
+        EventId = eventId;
+        At = at;
+        ByUserId = by;
+        Kind = kind;
+        Step = step;
+        DataJson = dataJson;
+    }
+}

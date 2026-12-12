@@ -32,6 +32,9 @@ public static class HrAdminActionKinds
 
     /// <summary>Задача військового обліку: назва нейтральна, без статусу, ПІБ і реквізитів.</summary>
     public const string MilitaryTask = "hr-military.task";
+
+    /// <summary>Активний крок кадрової події: мій (я виконавець) або подія без виконавця в моїй області <c>hradmin.hr-event.handle</c>.</summary>
+    public const string HrEventStep = "hr-events.step";
 }
 
 /// <summary>
@@ -40,7 +43,7 @@ public static class HrAdminActionKinds
 /// </summary>
 internal sealed class HrAdminActionSource(
     HrAdminDbContext db, RequestAccess access, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IAccessDirectory directory, TimeProvider time,
-    ControlAccess control, Hrm.Modules.Org.Contracts.IEmploymentFacts facts)
+    ControlAccess control, Hrm.Modules.Org.Contracts.IEmploymentFacts facts, HrEventAccess hrEvents)
     : IPendingActionSource
 {
     private const int UnroutedCheckLimit = 50;
@@ -54,6 +57,7 @@ internal sealed class HrAdminActionSource(
         var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
         if (await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) await RequestParts(parts, me, today, max, ct);
         await ControlParts(parts, me, today, max, ct);
+        if (user.Has(HrEventPermissionCodes.Handle) && await toggles.IsEnabled(HrEventFeatureKeys.Module, ct)) parts.Add(await HrEventPart(me, today, max, ct));
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 
@@ -131,6 +135,27 @@ internal sealed class HrAdminActionSource(
             var link = kind == HrAdminActionKinds.MilitaryTask ? $"/military/tasks/{r.Id}" : $"/hr-control/tasks/{r.Id}";
             return new PendingAction($"{kind}:{r.Id}", "HrAdmin", kind, title, subject, r.DepartmentId is { } d ? departments.GetValueOrDefault(d) : null, due, due < today, link);
         });
+        return (items, total, overdue);
+    }
+
+    /// <summary>
+    /// Кадрові події (TDD «Вхідні»): активні кроки, де я виконавець, і кроки подій без виконавця в моїй області. Лише номер, вид, крок і підрозділ — без ПІБ.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction>, int, int)> HrEventPart(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        var s = await hrEvents.Scopes(ct);
+        var current = HrEventStepStatuses.Current.ToList();
+        var query = hrEvents.Visible(s.Handle).AsNoTracking()
+            .Where(e => (e.Status == HrEventStatuses.Open || e.Status == HrEventStatuses.InProgress || e.Status == HrEventStatuses.AwaitingConfirmation)
+                        && (e.HandlerUserId == me || e.HandlerUserId == null))
+            .SelectMany(e => e.Steps.Where(x => current.Contains(x.Status)), (e, x) => new { e.Id, e.Number, e.Kind, e.DepartmentId, x.Code, x.DueOn });
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(r => r.DueOn < today, ct);
+        var rows = await query.OrderBy(r => r.DueOn).ThenBy(r => r.Number).Take(max).ToListAsync(ct);
+        var departments = await facts.GetDepartmentNames(rows.Select(r => r.DepartmentId).Distinct().ToList(), ct);
+        var items = rows.Select(r => new PendingAction($"{HrAdminActionKinds.HrEventStep}:{r.Id}", "HrAdmin", HrAdminActionKinds.HrEventStep,
+            $"{HrEventCatalog.StepName(r.Code)}: {HrEventNumber.Format(r.Number)}", HrEventCatalog.KindName(r.Kind), departments.GetValueOrDefault(r.DepartmentId), r.DueOn,
+            r.DueOn is { } d && d < today, $"/hr-events/{r.Id}"));
         return (items, total, overdue);
     }
 

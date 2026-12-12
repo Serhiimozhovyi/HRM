@@ -275,7 +275,7 @@ public class VeteransTests(HrmFixture fx) : IAsyncLifetime
         var outsider = await NewStaff(w, w.OtherUnit);
         (await w.Coordinator.Post($"{Api}/cases", CaseBody(outsider.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        (await w.Lead.GetJson($"{Api}/cases?view=all"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldContain(id);
+        (await w.Lead.GetJson($"{Api}/cases?view=all&coordinatorId={w.CoordinatorUser.Id}"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldContain(id);
         (await w.Lead.Get($"{Api}/cases/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

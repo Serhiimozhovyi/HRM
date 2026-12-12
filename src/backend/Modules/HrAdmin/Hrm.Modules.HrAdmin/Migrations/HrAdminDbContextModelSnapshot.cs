@@ -23,6 +23,8 @@ namespace Hrm.Modules.HrAdmin.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("hr_event_number_seq");
+
             modelBuilder.HasSequence("hr_request_number_seq");
 
             modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.CheckRun", b =>
@@ -475,6 +477,360 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasDatabaseName("ix_deadline_step_deadline_id_threshold_days");
 
                     b.ToTable("deadline_step", "hradmin");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Backfilled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("backfilled");
+
+                    b.Property<string>("CancelReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.PrimitiveCollection<string[]>("Checks")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("checks");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CurrentStep")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("current_step");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<DateTimeOffset?>("DoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("done_at");
+
+                    b.Property<DateOnly>("EffectiveDate")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_date");
+
+                    b.Property<Guid?>("EmploymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employment_id");
+
+                    b.Property<Guid?>("HandlerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handler_user_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("MismatchCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mismatch_code");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<long>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("number")
+                        .HasDefaultValueSql("nextval('hradmin.hr_event_number_seq')");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origin");
+
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset?>("PurgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("purged_at");
+
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("SourceRef")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_ref");
+
+                    b.Property<Guid?>("StaffingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staffing_unit_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetDepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_department_id");
+
+                    b.Property<Guid?>("TargetPositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_position_id");
+
+                    b.Property<DateOnly?>("TemporaryUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("temporary_until");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_hr_event");
+
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_hr_event_number");
+
+                    b.HasIndex("SourceRef")
+                        .IsUnique()
+                        .HasDatabaseName("ix_hr_event_source_ref")
+                        .HasFilter("source_ref is not null");
+
+                    b.HasIndex("TargetDepartmentId")
+                        .HasDatabaseName("ix_hr_event_target_department_id");
+
+                    b.HasIndex("HandlerUserId", "Status")
+                        .HasDatabaseName("ix_hr_event_handler_user_id_status");
+
+                    b.HasIndex("Kind", "EffectiveDate")
+                        .HasDatabaseName("ix_hr_event_kind_effective_date");
+
+                    b.HasIndex("PersonId", "Kind")
+                        .HasDatabaseName("ix_hr_event_person_id_kind")
+                        .HasFilter("status in ('open', 'in_progress', 'awaiting_confirmation')");
+
+                    b.HasIndex("Status", "DepartmentId")
+                        .HasDatabaseName("ix_hr_event_status_department_id");
+
+                    b.ToTable("hr_event", "hradmin");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrEventLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid?>("ByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Step")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("step");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_hr_event_log");
+
+                    b.HasIndex("EventId", "At")
+                        .HasDatabaseName("ix_hr_event_log_event_id_at");
+
+                    b.ToTable("hr_event_log", "hradmin");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrEventStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("done_at");
+
+                    b.Property<Guid?>("DoneBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("done_by");
+
+                    b.Property<string>("DoneOrigin")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("done_origin");
+
+                    b.Property<DateOnly?>("DueOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_on");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<string>("ExternalRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("external_ref");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly?>("OverdueNotifiedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("overdue_notified_on");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reference");
+
+                    b.Property<DateOnly?>("ReferenceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("reference_date");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer")
+                        .HasColumnName("seq");
+
+                    b.Property<string>("SkipReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("skip_reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_hr_event_step");
+
+                    b.HasIndex("EventId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_hr_event_step_event_id_code");
+
+                    b.HasIndex("Status", "DueOn")
+                        .HasDatabaseName("ix_hr_event_step_status_due_on");
+
+                    b.ToTable("hr_event_step", "hradmin", t =>
+                        {
+                            t.HasCheckConstraint("ck_hr_event_step_done_origin", "status <> 'done' or (done_origin is not null and done_at is not null)");
+
+                            t.HasCheckConstraint("ck_hr_event_step_onec_reference", "not (code = 'onec' and status = 'done') or (reference_date is not null and (reference is not null or done_origin = 'source'))");
+
+                            t.HasCheckConstraint("ck_hr_event_step_source", "done_origin is distinct from 'source' or (code = 'prepare' and status = 'skipped') or (code = 'onec' and status = 'done')");
+                        });
                 });
 
             modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrRequest", b =>
@@ -1404,6 +1760,26 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasConstraintName("fk_deadline_step_deadline_deadline_id");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrEventLog", b =>
+                {
+                    b.HasOne("Hrm.Modules.HrAdmin.Domain.HrEvent", null)
+                        .WithMany("Log")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_hr_event_log_hr_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrEventStep", b =>
+                {
+                    b.HasOne("Hrm.Modules.HrAdmin.Domain.HrEvent", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_hr_event_step_hr_event_event_id");
+                });
+
             modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrRequest", b =>
                 {
                     b.HasOne("Hrm.Modules.HrAdmin.Domain.RequestType", null)
@@ -1452,6 +1828,13 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_military_change_military_record_record_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.HrEvent", b =>
+                {
+                    b.Navigation("Log");
+
+                    b.Navigation("Steps");
                 });
 #pragma warning restore 612, 618
         }

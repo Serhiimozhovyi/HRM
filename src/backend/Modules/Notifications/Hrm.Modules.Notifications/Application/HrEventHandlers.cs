@@ -1,0 +1,73 @@
+using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Modules.Notifications.Infrastructure;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Hrm.Platform.Realtime;
+
+namespace Hrm.Modules.Notifications.Application;
+
+public static class HrEventNoticeCodes
+{
+    public const string Opened = "hr-events.opened";
+    public const string StepOverdue = "hr-events.step-overdue";
+}
+
+/// <summary>
+/// Повідомлення кадрових подій (TDD «hr-events-orders»). Події несуть лише id і коди; номер, вид, крок, термін, підрозділ і адресатів дає
+/// <see cref="IHrEventNoticeDirectory"/>. Тексти без ПІБ працівника, сум і приміток. Тогл <c>hr-events</c> вимкнено — нічого не надсилається.
+/// </summary>
+internal sealed class HrEventNotifier(OnboardingNotifier notifier, IAccessDirectory access, IHrEventNoticeDirectory directory, IFeatureToggles toggles)
+{
+    public Task<bool> Enabled(CancellationToken ct) => toggles.IsEnabled(HrEventFeatureKeys.Module, ct);
+
+    public Task<HrEventNotice?> Notice(Guid eventId, CancellationToken ct) => directory.Get(eventId, ct);
+
+    public static Dictionary<string, string> Model(HrEventNotice n, HrEventNoticeStep? step) => new()
+    {
+        ["number"] = n.Number, ["kind"] = n.KindName, ["department"] = n.DepartmentName, ["step"] = step?.Name ?? "—",
+        ["date"] = step?.DueOn?.ToString("dd.MM.yyyy") ?? "—", ["link"] = n.Link
+    };
+
+    public async Task Send(IEnumerable<Guid> userIds, string code, IReadOnlyDictionary<string, string> model, string dedupe, CancellationToken ct, bool email)
+    {
+        var users = await access.GetActiveUsers(userIds.Distinct().ToList(), ct);
+        await notifier.Send(users, code, model, dedupe, ct, email);
+    }
+}
+
+/// <summary>Нова подія — кадровикам області в застосунку (крім того, хто її відкрив, і подій наздоганяння).</summary>
+internal sealed class HrEventOpenedHandler(NotificationsDbContext db, HrEventNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<HrEventOpened>
+{
+    public async Task Handle(HrEventOpened evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Notice(evt.EventId, ct) is { Backfilled: false } n)
+        {
+            var first = n.Steps.FirstOrDefault();
+            var recipients = n.Handlers.Where(u => u != n.CreatedBy);
+            await notifier.Send(recipients, HrEventNoticeCodes.Opened, HrEventNotifier.Model(n, first), $"{HrEventNoticeCodes.Opened}:{n.EventId}", ct, email: false);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>
+/// Прострочений крок — виконавцю, якщо він досі має <c>hradmin.hr-event.handle</c> в області події, інакше кадровикам області: лист і в застосунку.
+/// Ключ — подія, крок, момент активації й термін (раз на активацію: повернутий крок з тим самим терміном повідомить знову).
+/// </summary>
+internal sealed class HrEventStepOverdueHandler(NotificationsDbContext db, HrEventNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<HrEventStepOverdue>
+{
+    public async Task Handle(HrEventStepOverdue evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Notice(evt.EventId, ct) is { } n && n.Steps.FirstOrDefault(s => s.Code == evt.Step) is { } step)
+        {
+            var handler = n.HandlerUserId ?? evt.HandlerUserId;
+            IReadOnlyList<Guid> recipients = handler is { } h && n.Handlers.Contains(h) ? [h] : n.Handlers;
+            var activation = evt.ActivatedAt is { } at ? at.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
+            await notifier.Send(recipients, HrEventNoticeCodes.StepOverdue, HrEventNotifier.Model(n, step),
+                $"{HrEventNoticeCodes.StepOverdue}:{n.EventId}:{step.Code}:{activation}:{step.DueOn:yyyy-MM-dd}", ct, email: true);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}

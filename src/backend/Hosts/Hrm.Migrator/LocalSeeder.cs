@@ -117,6 +117,7 @@ internal static class LocalSeeder
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
+        if (sales is { } eventsRoot) await SeedHrEvents(sp, eventsRoot, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
         await SeedCompensation(sp, ct);
         await SeedReports(sp, ct);
@@ -155,6 +156,39 @@ internal static class LocalSeeder
         if (!await db.MilitaryImports.AnyAsync(ct)) await jobs.RunMilitarySync(ct);
         await jobs.RunDataCheck(false, ct);
         await jobs.RunDeadlines(ct);
+    }
+
+    /// <summary>
+    /// Кадрові події (TDD hr-events-orders, PR 1): три ручні події для працівників зразка (вигадані дані) від «Кадровик Тестовий» — переведення на кроці
+    /// «Дані й документи», зміна окладу з наказом у 1С і звільнення. Ідемпотентно: якщо подій ще немає. Тогл hr-events вимкнено — нічого.
+    /// </summary>
+    private static async Task SeedHrEvents(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        if (!await sp.GetRequiredService<IFeatureToggles>().IsEnabled(HrEventFeatureKeys.Module, ct)) return;
+        var db = sp.GetRequiredService<HrAdminDbContext>();
+        if (await db.HrEvents.AnyAsync(ct)) return;
+        var access = sp.GetRequiredService<AccessDbContext>();
+        if (await access.Users.AsNoTracking().Where(u => u.KeycloakId == HrSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct) is not { } hr) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        var employments = await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(subtree, null, null, 3, ct);
+        if (employments.Count < 3) return;
+        var time = sp.GetRequiredService<TimeProvider>();
+        var now = time.GetUtcNow();
+        var today = Hrm.Modules.HrAdmin.Application.Kyiv.Today(time);
+        var terms = HrEventTerms.Default;
+        var target = subtree.FirstOrDefault(d => d != employments[0].DepartmentId);
+        HrEvent Open(string kind, ActiveEmployment e, DateOnly date, Guid? targetDepartment) =>
+            HrEvent.Open(kind, HrEventOrigins.Manual, null, null, e.PersonId, e.EmploymentId, e.DepartmentId, targetDepartment, null, null, date, null,
+                HrEventCatalog.StepsFor(kind, HrEventCatalog.DefaultDocNetKinds, HrEventCatalog.DefaultConfirmKinds),
+                kind == HrEventKinds.Transfer ? [HrEventCheckCodes.StaffingUnitMissing] : [],
+                false, hr, now, today, terms);
+        var transfer = Open(HrEventKinds.Transfer, employments[0], today.AddDays(14), target == Guid.Empty ? employments[0].DepartmentId : target);
+        var salary = Open(HrEventKinds.SalaryChange, employments[1], today.AddDays(10), null);
+        salary.CompleteStep(HrEventSteps.Prepare, HrEventDoneOrigins.Manual, hr, now, today, terms, null, null, "");
+        salary.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, hr, now, today, terms, "15-ос", today, "");
+        var dismissal = Open(HrEventKinds.Dismissal, employments[2], today.AddDays(21), null);
+        db.HrEvents.AddRange(transfer, salary, dismissal);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
