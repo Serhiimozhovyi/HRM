@@ -41,6 +41,12 @@ internal sealed class AgentToolbox(AgentWorkflow workflow, ToolCallRecorder reco
     public Task<string> SubmitResult(JsonElement result, string model, string? agentRunId, CancellationToken ct) =>
         Call("submit_result", async () =>
         {
+            // Клієнти MCP (зокрема claude -p) інколи передають об'єкт результату рядком із JSON — розгортаємо його.
+            if (result.ValueKind == JsonValueKind.String && result.GetString() is { } raw && raw.TrimStart().StartsWith('{'))
+            {
+                try { using var doc = JsonDocument.Parse(raw); result = doc.RootElement.Clone(); }
+                catch (JsonException) { }
+            }
             var outcome = await workflow.Submit(result, model, agentRunId, ct);
             if (outcome is SubmitInvalid invalid)
                 throw new McpException("Результат не пройшов перевірку"

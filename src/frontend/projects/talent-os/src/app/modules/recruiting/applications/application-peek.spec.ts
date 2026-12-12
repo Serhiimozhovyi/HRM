@@ -1,14 +1,16 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { HiringCardDto, RecruitingService, ShortlistDto, StageDto } from 'api';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ApplicationDto, HiringCardDto, RecruitingService, ShortlistDto, StageDto } from 'api';
+import { UiToastService } from 'ui';
 import { of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { ApplicationPeek } from './application-peek';
-import { scoreTone } from '../ai-score';
+import { scoreTone, scoreView } from '../ai-score';
 
 const stage = (code: string, sortOrder: number, isTerminal = false): StageDto =>
   ({ code, name: `Етап ${code}`, sortOrder, slaDays: 2, hasLetter: false, isTerminal, notifyManager: false });
-const STAGES = [stage('received', 1), stage('screening', 2), stage('hired', 3, true), stage('rejected', 4, true)];
+const STAGES = [stage('received', 1), stage('screening', 2), stage('hired', 3, true), { ...stage('rejected', 4, true), hasLetter: true }];
 
 function cardFx(over: Partial<HiringCardDto['application']> = {}): HiringCardDto {
   return {
@@ -31,14 +33,17 @@ const shortlist: ShortlistDto = {
 
 describe('ApplicationPeek', () => {
   const getApplication = vi.fn(); const getShortlist = vi.fn(); const setShortlist = vi.fn();
+  const moveApplication = vi.fn(); const previewLetter = vi.fn();
 
   function setup(opts: { perms?: string[]; rank?: 'own' | null; fail?: boolean; status?: string } = {}) {
     getApplication.mockReset().mockReturnValue(opts.fail ? throwError(() => new Error('x')) : of(cardFx({ status: opts.status ?? 'active' })));
     getShortlist.mockReset().mockReturnValue(of(shortlist));
     setShortlist.mockReset().mockReturnValue(of({}));
+    moveApplication.mockReset();
+    previewLetter.mockReset().mockReturnValue(of({ stage: 'rejected', stageName: 'Відмова', hasTemplate: true, candidateHasEmail: true, subject: 'Тема', body: 'Текст відмови' }));
     TestBed.configureTestingModule({ providers: [
       provideRouter([]), provideTestI18n(), provideFakeAuth(opts.perms ?? ['recruiting.application.move', 'recruiting.shortlist.write']),
-      { provide: RecruitingService, useValue: { getApplication, getShortlist, setApplicationShortlist: setShortlist, previewMove: vi.fn() } },
+      { provide: RecruitingService, useValue: { getApplication, getShortlist, setApplicationShortlist: setShortlist, moveApplication, previewLetter } },
     ] });
     const f = TestBed.createComponent(ApplicationPeek);
     f.componentRef.setInput('applicationId', 'a1');
@@ -93,6 +98,84 @@ describe('ApplicationPeek', () => {
     await r.f.whenStable();
     expect(r.el.querySelector('[data-test="peek-error"]')).not.toBeNull();
   });
+
+  const click = (el: HTMLElement, sel: string) => el.querySelector<HTMLElement>(sel)!.click();
+  async function openReject(f: ReturnType<typeof setup>['f'], el: HTMLElement, reason: string | null) {
+    click(el, '[data-test="peek-reject"]');
+    await f.whenStable();
+    if (reason !== null) {
+      const t = el.querySelector<HTMLTextAreaElement>('[data-test="reject-reason"]')!;
+      t.value = reason;
+      t.dispatchEvent(new Event('input'));
+    }
+  }
+
+  it('F-009: «Відмова» відкриває діалог відмови з причиною, листом і переглядом; без причини запитів нуль', async () => {
+    const { f, el } = setup();
+    await f.whenStable();
+    await openReject(f, el, null);
+    expect(el.querySelector<HTMLSelectElement>('select')!.value).toBe('rejected');
+    expect(el.querySelector('[data-test="reject-reason"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="send-letter"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="letter-preview"]')!.textContent).toContain('Текст відмови');
+    click(el, '[data-test="move-confirm"]');
+    await f.whenStable();
+    expect(moveApplication).not.toHaveBeenCalled();
+  });
+
+  it('F-009: після успіху черга оновлюється, а лист названо «Лист поставлено в чергу»', async () => {
+    const { f, el } = setup();
+    await f.whenStable();
+    const toasts = TestBed.inject(UiToastService);
+    let changed = 0;
+    f.componentInstance.changed.subscribe(() => changed++);
+    moveApplication.mockReturnValue(of({ id: 'a1', letter: { requested: true, status: 'queued' } } as unknown as ApplicationDto));
+    await openReject(f, el, 'Не підійшов досвід');
+    click(el, '[data-test="move-confirm"]');
+    await f.whenStable();
+    expect(moveApplication).toHaveBeenCalledTimes(1);
+    expect(moveApplication.mock.calls[0][0].body).toMatchObject({ stage: 'rejected', rejectReason: 'Не підійшов досвід', sendLetter: true });
+    expect(changed).toBe(1);
+    expect(toasts.toasts().map((t) => t.title)).toContain('Лист поставлено в чергу');
+    expect(el.querySelector('[data-test="reject-reason"]')).toBeNull();
+  });
+
+  it('F-009: конфлікт версії — введене збережено, етап не змінено, стан перечитано', async () => {
+    const { f, el } = setup();
+    await f.whenStable();
+    let changed = 0;
+    f.componentInstance.changed.subscribe(() => changed++);
+    moveApplication.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'application_version_conflict' } })));
+    await openReject(f, el, 'Не підійшов досвід');
+    click(el, '[data-test="move-confirm"]');
+    await f.whenStable();
+    expect(getApplication).toHaveBeenCalledTimes(2);
+    expect(changed).toBe(0);
+    expect(el.querySelector<HTMLTextAreaElement>('[data-test="reject-reason"]')!.value).toBe('Не підійшов досвід');
+    expect(el.querySelector('[data-test="peek-stage"]')!.textContent).toContain('Етап received');
+  });
+
+  it('F-101: збій джерела оцінки — «оцінка недоступна»; рейтингу немає (404) — «ще не оцінено»', async () => {
+    const { f, el } = setup();
+    getShortlist.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    f.componentInstance.load();
+    await f.whenStable();
+    expect(el.querySelector('[data-test="peek-ai-error"]')!.textContent).toContain('оцінка недоступна');
+    getShortlist.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    f.componentInstance.load();
+    await f.whenStable();
+    expect(el.querySelector('[data-test="peek-ai-error"]')).toBeNull();
+    expect(el.querySelector('[data-test="peek-no-ai"]')).not.toBeNull();
+  });
+
+  it('403/404 картки — «Запис недоступний» без повтору', async () => {
+    const { f, el } = setup();
+    getApplication.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    f.componentInstance.load();
+    await f.whenStable();
+    expect(el.querySelector('[data-test="peek-unavailable"]')!.textContent).toContain('Запис недоступний');
+    expect(el.querySelector('[data-test="peek-retry"]')).toBeNull();
+  });
 });
 
 describe('scoreTone', () => {
@@ -102,5 +185,13 @@ describe('scoreTone', () => {
     expect(scoreTone(55)).toBe('warn');
     expect(scoreTone(10)).toBe('bad');
     expect(scoreTone(null)).toBe('neutral');
+  });
+
+  it('scoreView: 0 — бал, порожньо — «ще не оцінено», збій джерела — «оцінка недоступна»', () => {
+    expect(scoreView(0)).toEqual({ kind: 'score', score: 0 });
+    expect(scoreView('0')).toEqual({ kind: 'score', score: 0 });
+    expect(scoreView(null)).toEqual({ kind: 'none' });
+    expect(scoreView(undefined, true)).toEqual({ kind: 'error' });
+    expect(scoreView(42, true)).toEqual({ kind: 'score', score: 42 });
   });
 });

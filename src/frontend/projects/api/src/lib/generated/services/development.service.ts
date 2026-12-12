@@ -10,6 +10,10 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { acknowledgeMyDevelopmentPlan } from '../fn/development/acknowledge-my-development-plan';
+import { AcknowledgeMyDevelopmentPlan$Params } from '../fn/development/acknowledge-my-development-plan';
+import { activateDevelopmentPlan } from '../fn/development/activate-development-plan';
+import { ActivateDevelopmentPlan$Params } from '../fn/development/activate-development-plan';
 import { activateLearningRule } from '../fn/development/activate-learning-rule';
 import { ActivateLearningRule$Params } from '../fn/development/activate-learning-rule';
 import { AnonymousTypeOfint } from '../models/anonymous-type-ofint';
@@ -23,18 +27,26 @@ import { archiveReserveKeyPosition } from '../fn/development/archive-reserve-key
 import { ArchiveReserveKeyPosition$Params } from '../fn/development/archive-reserve-key-position';
 import { assignLearningRequest } from '../fn/development/assign-learning-request';
 import { AssignLearningRequest$Params } from '../fn/development/assign-learning-request';
+import { cancelDevelopmentPlan } from '../fn/development/cancel-development-plan';
+import { CancelDevelopmentPlan$Params } from '../fn/development/cancel-development-plan';
 import { cancelLearningAssignment } from '../fn/development/cancel-learning-assignment';
 import { CancelLearningAssignment$Params } from '../fn/development/cancel-learning-assignment';
 import { cancelLearningProgramEnrolment } from '../fn/development/cancel-learning-program-enrolment';
 import { CancelLearningProgramEnrolment$Params } from '../fn/development/cancel-learning-program-enrolment';
 import { cancelLearningRecommendation } from '../fn/development/cancel-learning-recommendation';
 import { CancelLearningRecommendation$Params } from '../fn/development/cancel-learning-recommendation';
+import { closeDevelopmentPlan } from '../fn/development/close-development-plan';
+import { CloseDevelopmentPlan$Params } from '../fn/development/close-development-plan';
 import { closeReserveNomination } from '../fn/development/close-reserve-nomination';
 import { CloseReserveNomination$Params } from '../fn/development/close-reserve-nomination';
+import { completeDevelopmentAction } from '../fn/development/complete-development-action';
+import { CompleteDevelopmentAction$Params } from '../fn/development/complete-development-action';
 import { completeLearningAssignment } from '../fn/development/complete-learning-assignment';
 import { CompleteLearningAssignment$Params } from '../fn/development/complete-learning-assignment';
 import { confirmLearningTriggerRun } from '../fn/development/confirm-learning-trigger-run';
 import { ConfirmLearningTriggerRun$Params } from '../fn/development/confirm-learning-trigger-run';
+import { createDevelopmentPlan } from '../fn/development/create-development-plan';
+import { CreateDevelopmentPlan$Params } from '../fn/development/create-development-plan';
 import { createLearningAssignment } from '../fn/development/create-learning-assignment';
 import { CreateLearningAssignment$Params } from '../fn/development/create-learning-assignment';
 import { createLearningBulk } from '../fn/development/create-learning-bulk';
@@ -49,6 +61,8 @@ import { createReserveKeyPosition } from '../fn/development/create-reserve-key-p
 import { CreateReserveKeyPosition$Params } from '../fn/development/create-reserve-key-position';
 import { createReserveNomination } from '../fn/development/create-reserve-nomination';
 import { CreateReserveNomination$Params } from '../fn/development/create-reserve-nomination';
+import { DevelopmentPlanDto } from '../models/development-plan-dto';
+import { DevelopmentPlanPageDto } from '../models/development-plan-page-dto';
 import { discardLearningTriggerRun } from '../fn/development/discard-learning-trigger-run';
 import { DiscardLearningTriggerRun$Params } from '../fn/development/discard-learning-trigger-run';
 import { enrolLearningProgram } from '../fn/development/enrol-learning-program';
@@ -57,6 +71,8 @@ import { exportLearningAssignments } from '../fn/development/export-learning-ass
 import { ExportLearningAssignments$Params } from '../fn/development/export-learning-assignments';
 import { exportLmsPendingEnrolments } from '../fn/development/export-lms-pending-enrolments';
 import { ExportLmsPendingEnrolments$Params } from '../fn/development/export-lms-pending-enrolments';
+import { getDevelopmentPlan } from '../fn/development/get-development-plan';
+import { GetDevelopmentPlan$Params } from '../fn/development/get-development-plan';
 import { getLearningPerson } from '../fn/development/get-learning-person';
 import { GetLearningPerson$Params } from '../fn/development/get-learning-person';
 import { getLearningProgram } from '../fn/development/get-learning-program';
@@ -69,6 +85,8 @@ import { getLearningTeamSummary } from '../fn/development/get-learning-team-summ
 import { GetLearningTeamSummary$Params } from '../fn/development/get-learning-team-summary';
 import { getLmsStatus } from '../fn/development/get-lms-status';
 import { GetLmsStatus$Params } from '../fn/development/get-lms-status';
+import { getMyDevelopmentPlan } from '../fn/development/get-my-development-plan';
+import { GetMyDevelopmentPlan$Params } from '../fn/development/get-my-development-plan';
 import { getMyLearning } from '../fn/development/get-my-learning';
 import { GetMyLearning$Params } from '../fn/development/get-my-learning';
 import { getReserveKeyPosition } from '../fn/development/get-reserve-key-position';
@@ -109,6 +127,8 @@ import { LearningTeamSummaryDto } from '../models/learning-team-summary-dto';
 import { LearningTriggerEventPageDto } from '../models/learning-trigger-event-page-dto';
 import { LearningTriggerRunDto } from '../models/learning-trigger-run-dto';
 import { LearningTriggerRunPageDto } from '../models/learning-trigger-run-page-dto';
+import { listDevelopmentPlans } from '../fn/development/list-development-plans';
+import { ListDevelopmentPlans$Params } from '../fn/development/list-development-plans';
 import { listLearningAssignments } from '../fn/development/list-learning-assignments';
 import { ListLearningAssignments$Params } from '../fn/development/list-learning-assignments';
 import { listLearningCourses } from '../fn/development/list-learning-courses';
@@ -141,6 +161,7 @@ import { listReserveNominations } from '../fn/development/list-reserve-nominatio
 import { ListReserveNominations$Params } from '../fn/development/list-reserve-nominations';
 import { markLmsEnrolmentsDone } from '../fn/development/mark-lms-enrolments-done';
 import { MarkLmsEnrolmentsDone$Params } from '../fn/development/mark-lms-enrolments-done';
+import { MyDevelopmentPlansDto } from '../models/my-development-plans-dto';
 import { pauseLearningRule } from '../fn/development/pause-learning-rule';
 import { PauseLearningRule$Params } from '../fn/development/pause-learning-rule';
 import { previewLearningBulk } from '../fn/development/preview-learning-bulk';
@@ -151,6 +172,8 @@ import { recommendLearning } from '../fn/development/recommend-learning';
 import { RecommendLearning$Params } from '../fn/development/recommend-learning';
 import { recordLearningCompletion } from '../fn/development/record-learning-completion';
 import { RecordLearningCompletion$Params } from '../fn/development/record-learning-completion';
+import { reopenDevelopmentAction } from '../fn/development/reopen-development-action';
+import { ReopenDevelopmentAction$Params } from '../fn/development/reopen-development-action';
 import { ReserveKeyPositionDetailDto } from '../models/reserve-key-position-detail-dto';
 import { ReserveKeyPositionPageDto } from '../models/reserve-key-position-page-dto';
 import { ReserveNominationDto } from '../models/reserve-nomination-dto';
@@ -162,6 +185,8 @@ import { restoreLearningProgram } from '../fn/development/restore-learning-progr
 import { RestoreLearningProgram$Params } from '../fn/development/restore-learning-program';
 import { returnLearningRequest } from '../fn/development/return-learning-request';
 import { ReturnLearningRequest$Params } from '../fn/development/return-learning-request';
+import { reviewDevelopmentPlan } from '../fn/development/review-development-plan';
+import { ReviewDevelopmentPlan$Params } from '../fn/development/review-development-plan';
 import { reviewReserveNomination } from '../fn/development/review-reserve-nomination';
 import { ReviewReserveNomination$Params } from '../fn/development/review-reserve-nomination';
 import { setLearningAssignmentDue } from '../fn/development/set-learning-assignment-due';
@@ -170,6 +195,8 @@ import { setReserveNominationMentor } from '../fn/development/set-reserve-nomina
 import { SetReserveNominationMentor$Params } from '../fn/development/set-reserve-nomination-mentor';
 import { startMyLearning } from '../fn/development/start-my-learning';
 import { StartMyLearning$Params } from '../fn/development/start-my-learning';
+import { updateDevelopmentPlan } from '../fn/development/update-development-plan';
+import { UpdateDevelopmentPlan$Params } from '../fn/development/update-development-plan';
 import { updateLearningCourse } from '../fn/development/update-learning-course';
 import { UpdateLearningCourse$Params } from '../fn/development/update-learning-course';
 import { updateLearningProgram } from '../fn/development/update-learning-program';
@@ -1866,6 +1893,378 @@ export class DevelopmentService extends BaseService {
     const resp = this.closeReserveNomination$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ReserveNominationDto>): ReserveNominationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listDevelopmentPlans()` */
+  static readonly ListDevelopmentPlansPath = '/api/v1/development/idps';
+
+  /**
+   * ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — порожньо. Коди: department_not_found (404), validation (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listDevelopmentPlans()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listDevelopmentPlans$Response(params?: ListDevelopmentPlans$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanPageDto>> {
+    const obs = listDevelopmentPlans(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — порожньо. Коди: department_not_found (404), validation (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listDevelopmentPlans$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listDevelopmentPlans(params?: ListDevelopmentPlans$Params, context?: HttpContext): Observable<DevelopmentPlanPageDto> {
+    const resp = this.listDevelopmentPlans$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanPageDto>): DevelopmentPlanPageDto => r.body)
+    );
+  }
+
+  /** Path part for operation `createDevelopmentPlan()` */
+  static readonly CreateDevelopmentPlanPath = '/api/v1/development/idps';
+
+  /**
+   * Чернетка плану для працівника області (не для себе). Коди: person_not_found, nomination_not_found (404); person_link_required, idp_self_forbidden, idp_title_invalid, idp_period_invalid (422); idp_already_open (409, з idpId). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createDevelopmentPlan$Response(params: CreateDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = createDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чернетка плану для працівника області (не для себе). Коди: person_not_found, nomination_not_found (404); person_link_required, idp_self_forbidden, idp_title_invalid, idp_period_invalid (422); idp_already_open (409, з idpId). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createDevelopmentPlan(params: CreateDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.createDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getDevelopmentPlan()` */
+  static readonly GetDevelopmentPlanPath = '/api/v1/development/idps/{id}';
+
+  /**
+   * Картка з цілями, діями й переглядами (рядок журналу доступу idp_view до відповіді). nominationId — лише якщо користувач сам бачить номінацію в резерві. warnings: idp_text_mentions_reserve. Коди: idp_not_found (404), access_log_unavailable (503). Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getDevelopmentPlan()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getDevelopmentPlan$Response(params: GetDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = getDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Картка з цілями, діями й переглядами (рядок журналу доступу idp_view до відповіді). nominationId — лише якщо користувач сам бачить номінацію в резерві. warnings: idp_text_mentions_reserve. Коди: idp_not_found (404), access_log_unavailable (503). Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getDevelopmentPlan$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getDevelopmentPlan(params: GetDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.getDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateDevelopmentPlan()` */
+  static readonly UpdateDevelopmentPlanPath = '/api/v1/development/idps/{id}';
+
+  /**
+   * Уся структура одним PUT, version обов'язкова. Елемент без id створюється; відсутній — у чернетці видаляється, в активному плані стає dropped. Зміна змісту активного плану скидає ознайомлення працівника. Коди: idp_not_found (404); version_required, idp_title_invalid, idp_period_invalid, idp_too_many_goals, idp_too_many_actions, idp_goal_invalid, idp_action_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateDevelopmentPlan$Response(params: UpdateDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = updateDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Уся структура одним PUT, version обов'язкова. Елемент без id створюється; відсутній — у чернетці видаляється, в активному плані стає dropped. Зміна змісту активного плану скидає ознайомлення працівника. Коди: idp_not_found (404); version_required, idp_title_invalid, idp_period_invalid, idp_too_many_goals, idp_too_many_actions, idp_goal_invalid, idp_action_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateDevelopmentPlan(params: UpdateDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.updateDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `activateDevelopmentPlan()` */
+  static readonly ActivateDevelopmentPlanPath = '/api/v1/development/idps/{id}/activate';
+
+  /**
+   * Чернетка → активний: дії курсу й програми стають призначеннями й записами, працівнику — повідомлення. Коди: idp_not_found, person_not_found (404); idp_empty, idp_action_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `activateDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  activateDevelopmentPlan$Response(params: ActivateDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = activateDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чернетка → активний: дії курсу й програми стають призначеннями й записами, працівнику — повідомлення. Коди: idp_not_found, person_not_found (404); idp_empty, idp_action_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `activateDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  activateDevelopmentPlan(params: ActivateDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.activateDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelDevelopmentPlan()` */
+  static readonly CancelDevelopmentPlanPath = '/api/v1/development/idps/{id}/cancel';
+
+  /**
+   * Скасування чернетки або активного плану з коментарем; незавершене навчання, створене планом, скасовується. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelDevelopmentPlan$Response(params: CancelDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = cancelDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Скасування чернетки або активного плану з коментарем; незавершене навчання, створене планом, скасовується. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelDevelopmentPlan(params: CancelDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.cancelDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `completeDevelopmentAction()` */
+  static readonly CompleteDevelopmentActionPath = '/api/v1/development/idps/{id}/actions/{actionId}/complete';
+
+  /**
+   * Завдання, наставництво чи проєкт виконано (done_by = user). Коди: idp_not_found (404); idp_action_not_completable (курс, програма, уже виконана чи вилучена), idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `completeDevelopmentAction()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  completeDevelopmentAction$Response(params: CompleteDevelopmentAction$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = completeDevelopmentAction(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Завдання, наставництво чи проєкт виконано (done_by = user). Коди: idp_not_found (404); idp_action_not_completable (курс, програма, уже виконана чи вилучена), idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `completeDevelopmentAction$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  completeDevelopmentAction(params: CompleteDevelopmentAction$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.completeDevelopmentAction$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `reopenDevelopmentAction()` */
+  static readonly ReopenDevelopmentActionPath = '/api/v1/development/idps/{id}/actions/{actionId}/reopen';
+
+  /**
+   * Повернути помилково позначену вручну дію в активному плані. Коди: idp_not_found (404); idp_action_not_reopenable, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `reopenDevelopmentAction()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  reopenDevelopmentAction$Response(params: ReopenDevelopmentAction$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = reopenDevelopmentAction(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Повернути помилково позначену вручну дію в активному плані. Коди: idp_not_found (404); idp_action_not_reopenable, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `reopenDevelopmentAction$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  reopenDevelopmentAction(params: ReopenDevelopmentAction$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.reopenDevelopmentAction$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `reviewDevelopmentPlan()` */
+  static readonly ReviewDevelopmentPlanPath = '/api/v1/development/idps/{id}/reviews';
+
+  /**
+   * Перегляд активного плану: коментар (шифр), наступний перегляд (за замовчуванням +review-months), знімок прогресу; хто провів, стає власником. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid, next_review_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `reviewDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  reviewDevelopmentPlan$Response(params: ReviewDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = reviewDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Перегляд активного плану: коментар (шифр), наступний перегляд (за замовчуванням +review-months), знімок прогресу; хто провів, стає власником. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid, next_review_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found. Повтор з тим самим Idempotency-Key знову перевіряє видимість (404) і пише журнал доступу (503 access_log_unavailable).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `reviewDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  reviewDevelopmentPlan(params: ReviewDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.reviewDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `closeDevelopmentPlan()` */
+  static readonly CloseDevelopmentPlanPath = '/api/v1/development/idps/{id}/close';
+
+  /**
+   * Закриття активного плану з обов'язковим коментарем; підсумкової оцінки немає; навчання не скасовується. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `closeDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  closeDevelopmentPlan$Response(params: CloseDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<DevelopmentPlanDto>> {
+    const obs = closeDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Закриття активного плану з обов'язковим коментарем; підсумкової оцінки немає; навчання не скасовується. version обов'язкова. Коди: idp_not_found (404); version_required, comment_required, comment_invalid (422); idp_status_invalid, concurrency (409). Рядок idp_view — до збереження: access_log_unavailable (503) — нічого не збережено. Чужа область, власний план і відсутній план — однаковий 404 idp_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `closeDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  closeDevelopmentPlan(params: CloseDevelopmentPlan$Params, context?: HttpContext): Observable<DevelopmentPlanDto> {
+    const resp = this.closeDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<DevelopmentPlanDto>): DevelopmentPlanDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyDevelopmentPlan()` */
+  static readonly GetMyDevelopmentPlanPath = '/api/v1/development/me/idp';
+
+  /**
+   * Свій активний ІПР і закриті (без чернеток, скасованих, вилучених елементів і зв'язку з резервом). changedSinceAcknowledged — «План змінено». Без зв'язку з особою — linked = false.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyDevelopmentPlan()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyDevelopmentPlan$Response(params?: GetMyDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<MyDevelopmentPlansDto>> {
+    const obs = getMyDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Свій активний ІПР і закриті (без чернеток, скасованих, вилучених елементів і зв'язку з резервом). changedSinceAcknowledged — «План змінено». Без зв'язку з особою — linked = false.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyDevelopmentPlan$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyDevelopmentPlan(params?: GetMyDevelopmentPlan$Params, context?: HttpContext): Observable<MyDevelopmentPlansDto> {
+    const resp = this.getMyDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyDevelopmentPlansDto>): MyDevelopmentPlansDto => r.body)
+    );
+  }
+
+  /** Path part for operation `acknowledgeMyDevelopmentPlan()` */
+  static readonly AcknowledgeMyDevelopmentPlanPath = '/api/v1/development/me/idp/acknowledge';
+
+  /**
+   * Ознайомлення з активним планом; version обов'язкова — версія, яку бачив працівник. Коди: idp_not_found (404), version_required (422), concurrency (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `acknowledgeMyDevelopmentPlan()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acknowledgeMyDevelopmentPlan$Response(params?: AcknowledgeMyDevelopmentPlan$Params, context?: HttpContext): Observable<StrictHttpResponse<MyDevelopmentPlansDto>> {
+    const obs = acknowledgeMyDevelopmentPlan(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Ознайомлення з активним планом; version обов'язкова — версія, яку бачив працівник. Коди: idp_not_found (404), version_required (422), concurrency (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `acknowledgeMyDevelopmentPlan$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acknowledgeMyDevelopmentPlan(params?: AcknowledgeMyDevelopmentPlan$Params, context?: HttpContext): Observable<MyDevelopmentPlansDto> {
+    const resp = this.acknowledgeMyDevelopmentPlan$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyDevelopmentPlansDto>): MyDevelopmentPlansDto => r.body)
     );
   }
 

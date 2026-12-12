@@ -4,7 +4,7 @@ import { BoardCardDto, BoardColumnDto, ShortlistRankDto, StageDto } from 'api';
 import { UiAiBadge, UiButton, UiIcon, UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { SlaBadge, slaState } from '../sla';
-import { scoreTone } from '../ai-score';
+import { scoreTone, scoreView } from '../ai-score';
 
 export interface MoveRequest { card: BoardCardDto; stage: string | null; }
 export interface ShortlistRequest { card: BoardCardDto; shortlisted: boolean; }
@@ -49,10 +49,14 @@ export function nextStage(stages: readonly StageDto[], current: string): StageDt
               <div class="top">
                 <a class="nm" [attr.href]="'/recruiting/applications/' + card.applicationId" (click)="onOpen($event, card)"
                    [attr.data-app]="card.applicationId" [attr.aria-haspopup]="'dialog'" data-test="card-open">{{ card.candidateName }}</a>
-                @if (score(card); as sc) {
-                  <span class="sc ui-mono" [class]="'sc t-' + tone(sc)" [attr.title]="'board.aiScoreTitle' | transloco: { score: sc }" data-test="card-score">AI {{ sc }}</span>
-                } @else if (score(card) === 0) {
-                  <span class="sc ui-mono t-bad" data-test="card-score">AI 0</span>
+                @switch (view(card).kind) {
+                  @case ('score') {
+                    <span class="sc ui-mono" [class]="'sc t-' + tone(score(card)!)" [attr.title]="'board.aiScoreTitle' | transloco: { score: score(card) }" data-test="card-score">AI {{ score(card) }}</span>
+                  }
+                  @case ('error') { <span class="na ui-mute" data-test="card-score-error">{{ 'peek.aiUnavailable' | transloco }}</span> }
+                  @default {
+                    @if (ranks().size) { <span class="na ui-mute" data-test="card-score-none">{{ 'peek.notScored' | transloco }}</span> }
+                  }
                 }
               </div>
               <div class="meta">
@@ -100,6 +104,7 @@ export function nextStage(stages: readonly StageDto[], current: string): StageDt
     .top { display: flex; align-items: flex-start; gap: 6px; justify-content: space-between; }
     .nm { font-size: 13px; font-weight: 500; color: var(--ui-ink); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
     .sc { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--ui-bg-2); border: 1px solid var(--ui-line); }
+    .na { flex: none; font-size: 11px; }
     .t-ok { color: var(--ui-ok); border-color: var(--ui-ok); background: var(--ui-ok-2); }
     .t-warn { color: var(--ui-warn); border-color: var(--ui-warn); background: var(--ui-warn-2); }
     .t-bad { color: var(--ui-bad); border-color: var(--ui-bad); background: var(--ui-bad-2); }
@@ -122,6 +127,8 @@ export class Board {
   readonly ranks = input<ReadonlyMap<string, ShortlistRankDto>>(new Map());
   readonly minScore = input<number | null>(null);
   readonly sortByScore = input(false);
+  /** Рейтинг AI вакансії не завантажився (не 404): картки без балу підписані «оцінка недоступна». */
+  readonly rankError = input(false);
   /** Картка, відкрита в бічній панелі. */
   readonly activeId = input<string | null>(null);
   readonly move = output<MoveRequest>();
@@ -135,6 +142,7 @@ export class Board {
     return visibleCards(cards, this.ranks(), { onlyShortlist: this.onlyShortlist(), minScore: this.minScore(), sortByScore: this.sortByScore() });
   }
   protected score(c: BoardCardDto) { return cardScore(c, this.ranks()); }
+  protected view(c: BoardCardDto) { return scoreView(this.score(c), this.rankError()); }
   protected tone(s: number) { return scoreTone(s); }
   protected onOpen(e: MouseEvent, card: BoardCardDto): void {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;

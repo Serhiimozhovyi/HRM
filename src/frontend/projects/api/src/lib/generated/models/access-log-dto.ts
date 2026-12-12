@@ -10,4 +10,5 @@ export interface AccessLogDto {
   reason: (string | null);
   staffKind: string;
   userId: (string | null);
+  userName?: (string | null);
 }

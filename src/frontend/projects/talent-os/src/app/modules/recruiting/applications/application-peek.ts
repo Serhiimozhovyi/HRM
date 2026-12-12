@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { HttpContext } from '@angular/common/http';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 
-import { HiringCardDto, RecruitingService, ShortlistRankDto, StageDto } from 'api';
+import { ApplicationDto, HiringCardDto, RecruitingService, ShortlistRankDto, StageDto } from 'api';
 import { UiAiBadge, UiButton, UiDrawer, UiIcon, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
@@ -36,9 +36,11 @@ const FIT_TONE = { strong: 'ok', partial: 'warn', weak: 'bad' } as const;
         <ui-icon name="maximize" [size]="14" /> {{ 'peek.openFull' | transloco }}
       </a>
 
-      @if (failed()) {
+      @if (failed() === 'unavailable') {
+        <p class="ui-mute" data-test="peek-unavailable">{{ 'peek.unavailable' | transloco }}</p>
+      } @else if (failed() === 'error') {
         <p class="ui-mute" data-test="peek-error">{{ 'peek.error' | transloco }}</p>
-        <button uiButton size="sm" type="button" (click)="load()">{{ 'peek.retry' | transloco }}</button>
+        <button uiButton size="sm" type="button" (click)="load()" data-test="peek-retry">{{ 'peek.retry' | transloco }}</button>
       } @else if (card(); as c) {
         <div class="badges">
           <ui-status-badge [tone]="c.application.status === 'active' ? 'accent' : c.application.status === 'hired' ? 'ok' : 'neutral'" data-test="peek-stage">
@@ -73,6 +75,8 @@ const FIT_TONE = { strong: 'ok', partial: 'warn', weak: 'bad' } as const;
               <div><h4>{{ 'ai.shortlist.gaps' | transloco }}</h4>
                 <ul>@for (x of r.gaps; track $index) { <li>{{ x }}</li> } @empty { <li class="ui-mute">—</li> }</ul></div>
             </div>
+          } @else if (aiState() === 'error') {
+            <p class="ui-mute" data-test="peek-ai-error">{{ 'peek.aiUnavailable' | transloco }}</p>
           } @else if (c.application.status === 'active') {
             <p class="ui-mute" data-test="peek-no-ai">{{ 'peek.noAi' | transloco }}</p>
             <a uiButton size="sm" [routerLink]="['/recruiting/vacancies', c.vacancy.id]" [queryParams]="{ tab: 'shortlist' }" data-test="peek-run-ai">
@@ -129,6 +133,7 @@ const FIT_TONE = { strong: 'ok', partial: 'warn', weak: 'bad' } as const;
                 </button>
               }
               <button uiButton type="button" (click)="moveTo.set('')" data-test="peek-move">{{ 'board.toStage' | transloco }}</button>
+              <button uiButton variant="danger" type="button" (click)="moveTo.set('rejected')" data-test="peek-reject">{{ 'peek.reject' | transloco }}</button>
             }
             @if (canShortlist) {
               <button uiButton variant="ghost" type="button" [disabled]="busy()" (click)="toggleShortlist(c)" data-test="peek-shortlist">
@@ -141,7 +146,8 @@ const FIT_TONE = { strong: 'ok', partial: 'warn', weak: 'bad' } as const;
 
     @if (moveTo() !== null && card(); as c) {
       <app-move-dialog [applicationId]="c.application.id" [candidateName]="c.candidate.fullName" [currentStage]="c.application.stage"
-                       [stages]="stages()" [initialStage]="moveTo() || null" (closed)="moveTo.set(null)" (moved)="onMoved()" />
+                       [stages]="stages()" [initialStage]="moveTo() || null" [version]="c.application.version"
+                       (closed)="moveTo.set(null)" (moved)="onMoved($event)" (failed)="onMoveFailed($event)" />
     }
   `,
   styles: `
@@ -173,6 +179,8 @@ export class ApplicationPeek {
   /** Рядок рейтингу AI, якщо його вже завантажила сторінка вакансії; інакше панель сама читає останній short list вакансії. */
   readonly rank = input<ShortlistRankDto | null | undefined>(undefined);
   readonly stages = input<StageDto[]>([]);
+  /** Сторінка не змогла прочитати рейтинг (не 404): «оцінка недоступна» замість «ще не оцінено». */
+  readonly rankError = input(false);
   /** Ім'я зі списку — показуємо в заголовку, поки вантажиться картка. */
   readonly fallbackName = input<string | null>(null);
   readonly position = input<string | null>(null);
@@ -192,7 +200,10 @@ export class ApplicationPeek {
   protected readonly canShortlist = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
 
   protected readonly card = signal<HiringCardDto | null>(null);
-  protected readonly failed = signal(false);
+  /** null — усе гаразд; unavailable — 403/404 (немає доступу чи запис вибув); error — інший збій, можна повторити. */
+  protected readonly failed = signal<'unavailable' | 'error' | null>(null);
+  /** Стан джерела оцінки AI: ok — є рейтинг, none — ще не оцінено, error — джерело недоступне. */
+  protected readonly rankState = signal<'ok' | 'none' | 'error'>('none');
   protected readonly busy = signal(false);
   /** null — діалог закрито; '' — вибір етапу; код — одразу на цей етап. */
   protected readonly moveTo = signal<string | null>(null);
@@ -200,6 +211,8 @@ export class ApplicationPeek {
   private seq = 0;
 
   protected readonly activeCard = computed(() => (this.card()?.application.status === 'active' ? this.card() : null));
+  /** Стан оцінки з урахуванням рейтингу, який передала сторінка вакансії. */
+  protected readonly aiState = computed(() => (this.rank() !== undefined ? (this.rank() ? 'ok' : this.rankError() ? 'error' : 'none') : this.rankState()));
   protected readonly rankEntry = computed(() => (this.rank() !== undefined ? this.rank() : this.ownRank()) ?? null);
   protected readonly recent = computed(() => [...(this.card()?.stages ?? [])].slice(-4).reverse());
   protected readonly comments = computed(() => [...(this.card()?.comments ?? [])].slice(-2).reverse());
@@ -212,23 +225,29 @@ export class ApplicationPeek {
     const id = this.applicationId();
     const mine = ++this.seq;
     this.card.set(null);
-    this.failed.set(false);
+    this.failed.set(null);
     this.ownRank.set(null);
-    this.api.getApplication({ id }).subscribe({
+    this.rankState.set(this.rank() ? 'ok' : 'none');
+    this.api.getApplication({ id }, silent()).subscribe({
       next: (c) => {
         if (mine !== this.seq) return;
         this.card.set(c);
         if (this.rank() === undefined) this.loadRank(c.vacancy.id, id, mine);
       },
-      error: () => { if (mine === this.seq) this.failed.set(true); },
+      error: (e: HttpErrorResponse) => { if (mine === this.seq) this.failed.set(e.status === 403 || e.status === 404 ? 'unavailable' : 'error'); },
     });
   }
 
   private loadRank(vacancyId: string, applicationId: string, mine: number): void {
-    // Без доступу до AI чи без рейтингу (404) — просто показуємо «ще не оцінено».
+    // 404 — AI вимкнено або рейтингу ще немає («ще не оцінено»); інший збій — «оцінка недоступна».
     this.api.getShortlist({ id: vacancyId }, silent()).subscribe({
-      next: (s) => { if (mine === this.seq) this.ownRank.set(s.ranking.find((r) => r.applicationId === applicationId) ?? null); },
-      error: () => undefined,
+      next: (s) => {
+        if (mine !== this.seq) return;
+        const r = s.task.status === 'completed' ? s.ranking.find((x) => x.applicationId === applicationId) ?? null : null;
+        this.ownRank.set(r);
+        this.rankState.set(r ? 'ok' : 'none');
+      },
+      error: (e: HttpErrorResponse) => { if (mine === this.seq) this.rankState.set(e.status === 404 ? 'none' : 'error'); },
     });
   }
 
@@ -245,10 +264,22 @@ export class ApplicationPeek {
     });
   }
 
-  protected onMoved(): void {
+  protected onMoved(a: ApplicationDto): void {
     this.moveTo.set(null);
-    this.toast.success(this.i18n.translate('move.done'));
+    const queued = a.letter?.requested && a.letter.status === 'queued';
+    this.toast.success(this.i18n.translate(queued ? 'peek.letterQueued' : 'move.done'));
     this.changed.emit();
     this.load();
+  }
+
+  /** Конфлікт версії: діалог лишається з введеним, а картка перечитує фактичний етап. */
+  protected onMoveFailed(e: HttpErrorResponse): void {
+    if (e.status === 409) this.reloadQuietly();
+  }
+
+  private reloadQuietly(): void {
+    const id = this.applicationId();
+    const mine = this.seq;
+    this.api.getApplication({ id }, silent()).subscribe({ next: (c) => { if (mine === this.seq) this.card.set(c); }, error: () => undefined });
   }
 }

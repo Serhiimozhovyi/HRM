@@ -6,3 +6,10 @@ export function scoreTone(score: number | null | undefined): 'ok' | 'warn' | 'ba
 
 /** Пороги фільтра «бал AI від…» на дошці й у дашборді. */
 export const SCORE_THRESHOLDS = [50, 70, 85] as const;
+
+/** Що показати замість балу: число (і 0) — «AI N», немає оцінки — «ще не оцінено», збій джерела — «оцінка недоступна». */
+export type ScoreView = { kind: 'score'; score: number } | { kind: 'none' } | { kind: 'error' };
+export function scoreView(value: number | string | null | undefined, sourceFailed = false): ScoreView {
+  if (value !== null && value !== undefined && value !== '' && !Number.isNaN(Number(value))) return { kind: 'score', score: Number(value) };
+  return sourceFailed ? { kind: 'error' } : { kind: 'none' };
+}

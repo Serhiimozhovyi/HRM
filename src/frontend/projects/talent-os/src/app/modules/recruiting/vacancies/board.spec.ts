@@ -112,6 +112,22 @@ describe('Board', () => {
     expect(names()).toEqual(['Марко Гуменюк']);
   });
 
+  it('F-101: на картці «AI 0», «ще не оцінено» після рейтингу, «оцінка недоступна» при збої рейтингу', async () => {
+    const f = render();
+    const rank = { applicationId: 'a1', score: 0 } as ShortlistRankDto;
+    f.componentRef.setInput('ranks', new Map([['a1', rank]]));
+    await f.whenStable();
+    const el: HTMLElement = f.nativeElement;
+    const cards = el.querySelectorAll('[data-test="card"]');
+    expect(cards[0].querySelector('[data-test="card-score"]')!.textContent).toContain('AI 0');
+    expect(cards[1].querySelector('[data-test="card-score-none"]')!.textContent).toContain('ще не оцінено');
+    f.componentRef.setInput('ranks', new Map());
+    f.componentRef.setInput('rankError', true);
+    await f.whenStable();
+    expect(el.querySelectorAll('[data-test="card-score-error"]').length).toBe(2);
+    expect(el.querySelector('[data-test="card-score-error"]')!.textContent).toContain('оцінка недоступна');
+  });
+
   it('клік по імені відкриває швидку картку, Ctrl-клік лишає посилання', async () => {
     const f = render();
     await f.whenStable();

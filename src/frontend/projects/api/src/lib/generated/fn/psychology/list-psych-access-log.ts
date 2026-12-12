@@ -13,6 +13,7 @@ export interface ListPsychAccessLog$Params {
   from?: string;
   to?: string;
   entityId?: string;
+  entityType?: string;
 }
 
 export function listPsychAccessLog(http: HttpClient, rootUrl: string, params?: ListPsychAccessLog$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<AccessLogDto>>> {
@@ -21,6 +22,7 @@ export function listPsychAccessLog(http: HttpClient, rootUrl: string, params?: L
     rb.query('from', params.from, {});
     rb.query('to', params.to, {});
     rb.query('entityId', params.entityId, {});
+    rb.query('entityType', params.entityType, {});
   }
 
   return http.request(

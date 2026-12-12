@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, injec
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { HttpContext } from '@angular/common/http';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 
@@ -91,7 +91,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
         </div>
         @if (board(); as b) {
           <app-board [columns]="b.columns" [stages]="stages()" [canMove]="canMove" [canShortlist]="canShortlist" [onlyShortlist]="onlyShortlist()"
-                     [ranks]="rankMap()" [minScore]="minScore()" [sortByScore]="sortByScore()" [activeId]="peekId()"
+                     [ranks]="rankMap()" [minScore]="minScore()" [sortByScore]="sortByScore()" [rankError]="rankError()" [activeId]="peekId()"
                      (move)="startMove($event)" (shortlist)="toggleShortlist($event)" (open)="openPeek($event.applicationId)" />
         }
       } @else if (tab() === 'shortlist') {
@@ -141,7 +141,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
       }
 
       @if (peekId(); as pid) {
-        <app-application-peek [applicationId]="pid" [rank]="rankMap().get(pid) ?? null" [stages]="stages()"
+        <app-application-peek [applicationId]="pid" [rank]="rankMap().get(pid) ?? null" [rankError]="rankError()" [stages]="stages()"
                               [fallbackName]="peekCard()?.candidateName ?? null" [position]="peekPosition()"
                               [canPrev]="peekIndex() > 0" [canNext]="peekIndex() >= 0 && peekIndex() < order().length - 1"
                               (closed)="closePeek()" (prev)="stepPeek(-1)" (next)="stepPeek(1)" (changed)="loadBoard(); loadDetail()" />
@@ -201,6 +201,8 @@ export class VacancyPage implements OnInit {
   protected readonly sortByScore = signal(false);
   protected readonly thresholds = SCORE_THRESHOLDS;
   protected readonly shortlist = signal<ShortlistDto | null>(null);
+  /** Рейтинг не завантажився з причини, відмінної від «рейтингу немає» (404). */
+  protected readonly rankError = signal(false);
   /** Рейтинг AI з останнього завершеного short list вакансії, за applicationId. */
   protected readonly rankMap = computed(() => {
     const s = this.shortlist();
@@ -257,7 +259,10 @@ export class VacancyPage implements OnInit {
 
   /** Рейтинг потрібен лише для балів; без AI чи без рейтингу (404) дошка працює як раніше. */
   protected loadRanking(): void {
-    this.api.getShortlist({ id: this.id() }, silent()).subscribe({ next: (s) => this.shortlist.set(s), error: () => this.shortlist.set(null) });
+    this.api.getShortlist({ id: this.id() }, silent()).subscribe({
+      next: (s) => { this.shortlist.set(s); this.rankError.set(false); },
+      error: (e: HttpErrorResponse) => { this.shortlist.set(null); this.rankError.set(e.status !== 404); },
+    });
   }
 
   protected setMinScore(v: string): void { this.minScore.set(v === '' ? null : Number(v)); }
