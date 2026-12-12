@@ -76,7 +76,9 @@ internal sealed class HrAdminActionSource(
 
         var fulfilDays = await settings.Get(HrAdminSettings.FulfilDays, HrAdminSettings.DefaultFulfilDays, ct);
         var overdueBefore = Kyiv.StartOf(today.AddDays(-fulfilDays));
-        var fulfil = queue.Where(r => r.Status == HrRequestStatuses.Approved && r.Handover == null
+        // Запит, переданий у кадрову подію, веде подія (вхідна hr-events.step); вимкнули тогли — він знову в кадровика, як до зрізу.
+        var eventsOff = !(await toggles.IsEnabled(HrEventFeatureKeys.Module, ct) && await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct));
+        var fulfil = queue.Where(r => r.Status == HrRequestStatuses.Approved && (r.Handover == null || (eventsOff && r.Handover == RequestHandovers.HrEvent))
             && (r.HandlerUserId == me || (r.HandlerUserId == null && (handleAll || handleIds.Contains(r.DepartmentId)))));
         parts.Add(await Part(fulfil, HrAdminActionKinds.Fulfil, "Виконати запит", s, today, max, ct, fulfilDays, overdueBefore));
 

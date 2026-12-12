@@ -95,7 +95,7 @@ internal sealed class HrRequestJobs(
         var on = await availability.DevelopmentOn(ct);
         var lookup = trainingIntakes.FirstOrDefault();
         await foreach (var page in Pages((after, c) => db.Requests.AsNoTracking()
-                           .Where(r => r.Number > after && r.Status == HrRequestStatuses.Approved && r.Handover != null && r.PurgedAt == null)
+                           .Where(r => r.Number > after && r.Status == HrRequestStatuses.Approved && r.Handover == RequestHandovers.Development && r.PurgedAt == null)
                            .OrderBy(r => r.Number).Select(r => new Row(r.Id, r.Number)).Take(Batch).ToListAsync(c), ct))
         {
             var intakes = lookup is null ? new Dictionary<Guid, string>() : await lookup.Intakes(page.Select(r => r.Id).ToList(), ct);
@@ -305,7 +305,7 @@ internal sealed class RequestJobWorker(
     /// </summary>
     public async Task<bool> RetryTrainingHandover(Guid id, DateTimeOffset now, CancellationToken ct)
     {
-        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id && x.Status == HrRequestStatuses.Approved && x.Handover != null, ct);
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == id && x.Status == HrRequestStatuses.Approved && x.Handover == RequestHandovers.Development, ct);
         if (r is null) return false;
         if (now - (r.HandoverAt ?? r.DecidedAt ?? r.CreatedAt) < HandoverPause) return false;
         if (r.HandoverAttempts >= MaxHandoverRetries) return await ReturnTrainingHandover(id, "handover_failed", ct);

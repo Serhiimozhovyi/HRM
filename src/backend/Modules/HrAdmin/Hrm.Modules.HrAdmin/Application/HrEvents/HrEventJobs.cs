@@ -66,11 +66,97 @@ internal sealed class HrEventJobs(
         await db.SaveChangesAsync(ct);
         return done;
     }
+
+    private const string SyncLockKey = "hradmin.hr-events-sync";
+
+    public async Task<int> Sync(CancellationToken ct = default) => await TrySync(false, ct) ?? 0;
+
+    /// <summary>
+    /// <c>hr-events-sync</c> під session-level advisory lock (джоба й «Оновити зараз» взаємовиключні); <c>null</c> — блокування тримає інший запуск.
+    /// Фази: <c>requests</c> (PR 2, тогл <c>hr-events.requests</c>); <c>adapters</c> і <c>feed</c> додадуть PR 3–4. Підсумок — рядок <c>check_run</c>.
+    /// </summary>
+    public async Task<int?> TrySync(bool manual, CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(HrEventFeatureKeys.Module, ct)) return 0;
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            var locked = await db.Database.SqlQuery<bool>($"select pg_try_advisory_lock(hashtext({SyncLockKey})) as \"Value\"").SingleAsync(ct);
+            if (!locked) return null;
+            try { return await RunSync(manual, ct); }
+            finally { await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({SyncLockKey})) as \"Value\"").SingleAsync(CancellationToken.None); }
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }
+
+    private async Task<int> RunSync(bool manual, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var run = new CheckRun(CheckJobs.HrEventsSync, now, manual);
+        int found = 0, done = 0, failed = 0;
+        string? error = null;
+        try
+        {
+            if (await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct))
+            {
+                // Фаза requests: погоджені переведення й зміни окладу без передачі (погоджено, коли тогл був вимкнений).
+                var types = new[] { HrRequestTypes.Transfer, HrRequestTypes.SalaryChange };
+                var after = long.MinValue;
+                while (true)
+                {
+                    var page = await db.Requests.AsNoTracking()
+                        .Where(r => r.Number > after && types.Contains(r.TypeCode) && r.Status == HrRequestStatuses.Approved && r.Handover == null && r.PurgedAt == null)
+                        .OrderBy(r => r.Number).Select(r => new { r.Id, r.Number }).Take(Batch).ToListAsync(ct);
+                    foreach (var row in page)
+                    {
+                        found++;
+                        try
+                        {
+                            await using var scope = scopes.CreateAsyncScope();
+                            if (await scope.ServiceProvider.GetRequiredService<HrEventWorker>().OpenFromRequest(row.Id, ct)) done++;
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            failed++;
+                            logger.LogWarning("Запит {RequestId} не передано в кадрову подію ({ErrorType}); наступний запуск спробує знову", row.Id, ex.GetType().Name);
+                        }
+                    }
+                    if (page.Count < Batch) break;
+                    after = page[^1].Number;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            error = "job_failed";
+            logger.LogError("Джоба hr-events-sync не завершилась ({ErrorType})", ex.GetType().Name);
+        }
+        run.Finish(time.GetUtcNow(), found, done, 0, failed, error ?? (failed > 0 ? "item_failed" : null));
+        db.CheckRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        return done;
+    }
 }
 
 /// <summary>Обробка одного кроку джобою (власний scope = власний <see cref="HrAdminDbContext"/>).</summary>
-internal sealed class HrEventWorker(HrAdminDbContext db, TimeProvider time)
+internal sealed class HrEventWorker(HrAdminDbContext db, HrEventOpener opener, TimeProvider time)
 {
+    /// <summary>Подія наздоганяння для погодженого запиту без передачі; запит, погоджений понад добу тому, — <c>backfilled</c> (без повідомлень про прострочення).</summary>
+    public async Task<bool> OpenFromRequest(Guid requestId, CancellationToken ct)
+    {
+        var r = await db.Requests.FirstOrDefaultAsync(x => x.Id == requestId, ct);
+        if (r is null || r.Status != HrRequestStatuses.Approved || r.Handover is not null || HrEventOpener.KindOf(r.TypeCode) is not { } kind) return false;
+        var sourceRef = HrEvent.RequestSourceRef(r.Id);
+        if (await db.HrEvents.AnyAsync(e => e.SourceRef == sourceRef, ct)) return false;
+        var seed = await opener.Seed(r, kind, ct);
+        var now = time.GetUtcNow();
+        if (seed is null || !r.HandOverToHrEvent(now)) return false;
+        opener.Open(r, seed, now, (r.DecidedAt ?? r.CreatedAt) < now - HrEventSettings.BackfillAge);
+        db.Touch(r);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     public async Task<bool> Overdue(Guid stepId, DateOnly today, CancellationToken ct)
     {
         var eventId = await db.HrEventSteps.AsNoTracking().Where(s => s.Id == stepId).Select(s => s.EventId).FirstOrDefaultAsync(ct);

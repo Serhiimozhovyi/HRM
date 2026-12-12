@@ -35,3 +35,6 @@ public sealed record HrEventCreateBody(
 public sealed record HrEventVersionBody(uint? Version);
 public sealed record HrEventCompleteBody(uint? Version, string? Reference, DateOnly? ReferenceDate, string? Note);
 public sealed record HrEventReasonBody(uint? Version, string? Reason);
+
+/// <summary>«Оновити зараз»: скільки подій відкрито запуском (фаза <c>requests</c>) і коли.</summary>
+public sealed record HrEventsSyncResultDto(int Opened, DateTimeOffset At);

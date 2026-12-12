@@ -24,6 +24,16 @@ public static class RequestFulfilment
     public const string Development = "development";
 }
 
+/// <summary>
+/// Хто виконує погоджений запит (<see cref="HrRequest.Handover"/>): <c>development</c> — адміністратор навчання; <c>hr_event</c> — кадрова подія
+/// (переведення, зміна окладу, TDD «hr-events-orders»). Це не вид виконання в типі запиту: передача залежить від тоглів у момент рішення.
+/// </summary>
+public static class RequestHandovers
+{
+    public const string Development = RequestFulfilment.Development;
+    public const string HrEvent = "hr_event";
+}
+
 public static class RequestAwaiting
 {
     public const string None = "none";
@@ -73,6 +83,9 @@ public static class RequestEventKinds
 
     /// <summary>Погоджений запит на навчання передано в Development.</summary>
     public const string HandedToDevelopment = "handed_to_development";
+
+    /// <summary>Погоджений запит передано в кадрову подію (дані: id події).</summary>
+    public const string HandedToHrEvent = "handed_to_hr_event";
 
     /// <summary>Адміністратор навчання повернув запит кадровику (або передачу скасовано вимкненим тоглом).</summary>
     public const string HandoverReturned = "handover_returned";
@@ -155,7 +168,10 @@ public sealed class HrRequest : Entity
     public Guid? CopiedFromId { get; private set; }
     public DateTimeOffset? PurgedAt { get; private set; }
 
-    /// <summary>Хто виконує погоджений запит: <c>development</c> — адміністратор навчання (запит не показується кадровику); null — кадровик.</summary>
+    /// <summary>
+    /// Хто виконує погоджений запит (<see cref="RequestHandovers"/>): <c>development</c> — адміністратор навчання (запит не показується кадровику);
+    /// <c>hr_event</c> — кадрова подія (закриває запит, коли подія виконана); null — кадровик.
+    /// </summary>
     public string? Handover { get; private set; }
 
     public DateTimeOffset? HandoverAt { get; private set; }
@@ -260,7 +276,9 @@ public sealed class HrRequest : Entity
     /// Результат процесу (рішення ручного рушія чи подія BPMS). Ідемпотентно: повертає false, якщо результат уже застосовано.
     /// Для виду з <c>fulfilment = offboarding</c> погоджений запит одразу стає виконаним (передано у справу звільнення).
     /// </summary>
-    public bool ApplyOutcome(string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string cipherComment, bool dismissal, string cipherAutoNote, Guid? runId, bool toDevelopment = false)
+    public bool ApplyOutcome(
+        string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string cipherComment, bool dismissal, string cipherAutoNote, Guid? runId, bool toDevelopment = false,
+        bool toHrEvent = false)
     {
         if (Status is not (HrRequestStatuses.Submitted or HrRequestStatuses.InApproval)) return false;
         var approved = outcome == HrRequestOutcomes.Approved;
@@ -286,22 +304,56 @@ public sealed class HrRequest : Entity
             HandoverAt = decidedAt;
             Raise(new HrTrainingApproved(Id, DepartmentId));
         }
+        else if (approved && toHrEvent)
+        {
+            // Подію відкриває викликач у тій самій транзакції (RequestWorkflow.Apply → HrEventOpener); власної події інтеграції тут немає.
+            Handover = RequestHandovers.HrEvent;
+            HandoverAt = decidedAt;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Наздоганяння (фаза <c>requests</c> джоби <c>hr-events-sync</c>): погоджений запит без передачі, погоджений до ввімкнення тоглу, передається в кадрову
+    /// подію. Повертає false, якщо запит уже не погоджений чи вже переданий.
+    /// </summary>
+    public bool HandOverToHrEvent(DateTimeOffset now)
+    {
+        if (Status != HrRequestStatuses.Approved || Handover is not null || PurgedAt is not null) return false;
+        Handover = RequestHandovers.HrEvent;
+        HandoverAt = now;
+        return true;
+    }
+
+    /// <summary>
+    /// Кадрову подію виконано: запит стає виконаним від імені системи (<c>DoneBy = null</c>, примітки немає), ініціатор отримує звичайне
+    /// <c>hr-requests.done</c>. Лише для погодженого запиту, переданого в подію; уже виконаний чи скасований — false без змін.
+    /// </summary>
+    public bool CompleteByHrEvent(DateTimeOffset now)
+    {
+        if (Status != HrRequestStatuses.Approved || Handover != RequestHandovers.HrEvent) return false;
+        Transition(HrRequestStatuses.Done);
+        DoneAt = now;
+        DoneBy = null;
+        DoneNote = "";
+        Awaiting = RequestAwaiting.None;
+        Raise(new HrRequestDone(Id));
         return true;
     }
 
     /// <summary>Подія передачі не дійшла: повтор (HR Admin лічить спроби й паузу).</summary>
     public void RetryTrainingHandover(DateTimeOffset now)
     {
-        if (Status != HrRequestStatuses.Approved || Handover is null) return;
+        if (Status != HrRequestStatuses.Approved || Handover != RequestHandovers.Development) return;
         HandoverAttempts++;
         HandoverAt = now;
         Raise(new HrTrainingApproved(Id, DepartmentId));
     }
 
-    /// <summary>Повертає запит кадровику. Повертає false, якщо запит уже закрито чи не передано.</summary>
+    /// <summary>Повертає кадровику запит, переданий у розвиток. Повертає false, якщо запит уже закрито чи не передано в розвиток.</summary>
     public bool ReturnHandover()
     {
-        if (Status != HrRequestStatuses.Approved || Handover is null) return false;
+        if (Status != HrRequestStatuses.Approved || Handover != RequestHandovers.Development) return false;
         Handover = null;
         HandoverAt = null;
         HandoverAttempts = 0;
@@ -314,7 +366,7 @@ public sealed class HrRequest : Entity
     /// </summary>
     public bool CompleteByDevelopment(DateTimeOffset now, Guid by)
     {
-        if (Status != HrRequestStatuses.Approved || Handover != RequestFulfilment.Development) return false;
+        if (Status != HrRequestStatuses.Approved || Handover != RequestHandovers.Development) return false;
         Transition(HrRequestStatuses.Done);
         DoneAt = now;
         DoneBy = by;

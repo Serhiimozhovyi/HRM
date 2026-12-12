@@ -62,6 +62,12 @@ public static class HrEventLogKinds
     public const string Done = "done";
 }
 
+/// <summary>Коди системного скасування події (в історії; текст причини не копіюється з джерела).</summary>
+public static class HrEventCancelCodes
+{
+    public const string RequestCancelled = "request_cancelled";
+}
+
 public static class HrEventMismatchCodes
 {
     public const string DateDiffers = "date_differs";
@@ -376,6 +382,29 @@ public sealed class HrEvent : Entity
         CancelReason = reasonCipher;
         CurrentStep = null;
         AddLog(now, by, HrEventLogKinds.Cancelled, null, null);
+    }
+
+    /// <summary>Крок <c>onec</c> виконано (наказ внесено в 1С будь-яким шляхом).</summary>
+    public bool OrderRegistered => _steps.Any(s => s.Code == HrEventSteps.OneC && HrEventStepStatuses.IsClosed(s.Status));
+
+    /// <summary>Джерело події — запит HR (<c>hradmin.hr_request:{id}</c>).</summary>
+    public static string RequestSourceRef(Guid requestId) => $"hradmin.hr_request:{requestId}";
+
+    /// <summary>
+    /// Погоджений запит HR скасовано: подія з цього запиту скасовується, поки наказ не внесено в 1С; після — 409 <c>hr_event_registered</c>
+    /// (наказ треба скасувати в 1С, сама подія цього не робить). Причина — лише код в історії (текст причини лишається в запиті). Закрита подія — без змін (false).
+    /// </summary>
+    public bool CancelByRequest(Guid? by, DateTimeOffset now)
+    {
+        if (!IsLive) return false;
+        if (OrderRegistered)
+            throw new AppException("hr_event_registered", "Наказ за цим запитом уже внесено в 1С (кадрова подія): спершу скасуйте наказ.", 409);
+        Active?.Deactivate();
+        Status = HrEventStatuses.Cancelled;
+        CancelledAt = now;
+        CurrentStep = null;
+        AddLog(now, by, HrEventLogKinds.Cancelled, null, new { reason = HrEventCancelCodes.RequestCancelled });
+        return true;
     }
 
     /// <summary>Прострочений <c>confirm</c>: зміну в копії 1С не знайдено (раз на код).</summary>

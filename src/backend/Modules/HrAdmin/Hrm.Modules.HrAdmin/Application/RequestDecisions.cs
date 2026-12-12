@@ -98,7 +98,8 @@ internal sealed class DecideRequestHandler(
 
         var result = await manual.Decide(run.RunId, command.Approve, comment, ct);
         var outcome = result.Outcome ?? (command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected);
-        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId, await workflow.HandoverOn(type, ct)))
+        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId, await workflow.HandoverOn(type, ct),
+                await workflow.HrEventOn(r, type, outcome, ct)))
         {
             db.Touch(r);
             if (!await DecisionRules.TrySave(db, ct)) (r, s) = await access.Load(command.Id, ct);
@@ -111,7 +112,8 @@ internal sealed class DecideRequestHandler(
 
 public sealed record DoneRequestCommand(Guid Id, string? Note, IReadOnlyList<Guid>? FileIds) : ICommand<HrRequestCardDto>;
 
-internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, TimeProvider time)
+internal sealed class DoneRequestHandler(
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestAvailability availability, TimeProvider time)
     : ICommandHandler<DoneRequestCommand, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(DoneRequestCommand command, CancellationToken ct)
@@ -119,6 +121,9 @@ internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess acce
         var (r, s) = await access.Load(command.Id, ct);
         if (!s.IsHr(r) || !s.CanHandle(r)) throw new ForbiddenException();
         if (r.Status != HrRequestStatuses.Approved) throw new AppException("invalid_status", "Виконаним можна позначити лише погоджений запит.", 409);
+        // Запит веде кадрова подія: «Виконано» поставить подія. Вимкнули тогли — ручне «Виконано» знову працює (TDD «Розгортання і відкат»).
+        if (r.Handover == RequestHandovers.HrEvent && await availability.HrEventsOn(ct))
+            throw new AppException("use_hr_event", "Запит виконує кадрова подія: він стане виконаним, коли подію буде завершено.", 409);
         var note = command.Note?.Trim();
         if (note is { Length: > 2000 }) throw new AppException("note_too_long", "Примітка не довша за 2000 символів.", 400);
         var now = time.GetUtcNow();
@@ -151,7 +156,7 @@ public sealed record CancelRequestCommand(Guid Id, string? Reason) : ICommand<Hr
 /// (збій довершує <c>hr-requests-sync</c>).
 /// </summary>
 internal sealed class CancelRequestHandler(
-    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestWorkflow workflow, TimeProvider time)
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestWorkflow workflow, HrEventRequestLink hrEvents, TimeProvider time)
     : ICommandHandler<CancelRequestCommand, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(CancelRequestCommand command, CancellationToken ct)
@@ -173,6 +178,8 @@ internal sealed class CancelRequestHandler(
         }
         var from = r.Status;
         var now = time.GetUtcNow();
+        // Подія з цього запиту скасовується в тій самій транзакції; наказ уже в 1С — 409 hr_event_registered (до змін запиту).
+        await hrEvents.OnRequestCancelled(r, s.Me, ct);
         r.Cancel(s.Me, now, byInitiator, crypto.Protect(r.Id, "cancel_reason", reason));
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Cancelled, from, HrRequestStatuses.Cancelled, s.Me, now, new { byInitiator }));
         db.Touch(r);

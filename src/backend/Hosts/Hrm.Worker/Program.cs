@@ -43,6 +43,7 @@ builder.Services.AddScoped<HrDataCheckNightlyJob>();
 builder.Services.AddScoped<HrDeadlinesDailyJob>();
 builder.Services.AddScoped<HrControlRetentionJob>();
 builder.Services.AddScoped<HrEventsDailyJob>();
+builder.Services.AddScoped<HrEventsSyncJob>();
 builder.Services.AddScoped<ProcessSyncJob>();
 builder.Services.AddScoped<ReportsSnapshotJob>();
 builder.Services.AddScoped<ReportsRetentionJob>();

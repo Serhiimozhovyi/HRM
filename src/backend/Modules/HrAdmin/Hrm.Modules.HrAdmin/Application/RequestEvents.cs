@@ -26,7 +26,8 @@ internal sealed class ProcessCompletedHandler(HrAdminDbContext db, RequestWorkfl
         // Звільнення без процесу звільнення не погоджуємо: результат чекає на запуску, hr-requests-sync застосує його, коли тогли повернуть.
         if (await workflow.ApprovalBlocked(type, evt.Outcome, ct)) return;
         var info = (await engine.Get([evt.RunId], ct)).FirstOrDefault();
-        if (!workflow.Apply(r, type, evt.Outcome, evt.DecidedByUserId, evt.CompletedAt, info?.DecisionComment, evt.RunId, await workflow.HandoverOn(type, ct))) return;
+        if (!workflow.Apply(r, type, evt.Outcome, evt.DecidedByUserId, evt.CompletedAt, info?.DecisionComment, evt.RunId, await workflow.HandoverOn(type, ct),
+                await workflow.HrEventOn(r, type, evt.Outcome, ct))) return;
         db.Touch(r);
         await db.SaveChangesAsync(ct);
     }
@@ -60,7 +61,7 @@ internal sealed class HrTrainingRequests(HrAdminDbContext db, RequestCrypto cryp
         if (form is null) return null;
         return new HrTrainingRequestInfo(r.Id, HrRequestNumber.Format(r.Number), r.SubjectPersonId, r.SubjectEmploymentId, r.DepartmentId, r.InitiatorUserId,
             (form.Program ?? "").Trim(), string.IsNullOrWhiteSpace(form.Provider) ? null : form.Provider.Trim(), form.Format ?? "external", form.DateFrom, form.DateTo, r.Status,
-            r.Status == HrRequestStatuses.Approved && r.Handover == RequestFulfilment.Development);
+            r.Status == HrRequestStatuses.Approved && r.Handover == RequestHandovers.Development);
     }
 
     public async Task Complete(Guid requestId, Guid assignmentId, Guid byUserId, CancellationToken ct = default)

@@ -505,6 +505,9 @@ public static class CheckJobs
 
     /// <summary>Кадрові події: прострочені кроки (TDD «hr-events-orders»).</summary>
     public const string HrEventsDaily = "hr-events-daily";
+
+    /// <summary>Кадрові події: синхронізація (фаза <c>requests</c> — наздоганяння запитів HR; далі PR 3–4).</summary>
+    public const string HrEventsSync = "hr-events-sync";
 }
 
 /// <summary>Запуск джоби (шапка «нічна перевірка · дата, час» і моніторинг): кількості й код помилки, без даних.</summary>

@@ -61,6 +61,15 @@ internal static class HrEventEndpoints
             .RequirePermission(HrEventPermissionCodes.Handle)
             .WithIdempotency(required: true);
 
+        g.MapPost("/sync", (HrEventService s, CancellationToken ct) => s.RunSync(ct))
+            .WithName("runHrEventsSync")
+            .WithDescription("«Оновити зараз»: синхронізація кадрових подій (фаза requests — події для погоджених запитів HR на переведення чи зміну окладу без " +
+                             "передачі, тогл hr-events.requests). Не частіше ніж раз на 60 с: 429 hr_events_sync_too_soon; поки триває інший запуск — 409 " +
+                             "hr_events_sync_running. Відповідь: кількість відкритих подій і час.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
         g.MapPost("/{id:guid}/claim", (Guid id, HrEventVersionBody body, HrEventService s, CancellationToken ct) => s.Claim(id, body.Version, ct))
             .WithName("claimHrEvent").WithDescription("Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). " + Codes).RequirePermission(HrEventPermissionCodes.Handle);
 
