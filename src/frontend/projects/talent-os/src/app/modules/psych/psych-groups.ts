@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { EmployeeHitDto, GroupEventDto, GroupEventRequest, GroupParticipantDto, PsychologyService, TeamMemberDto } from 'api';
+import { EmployeeHitDto, GroupEventDto, PsychEnterpriseDto, GroupEventRequest, GroupParticipantDto, PsychologyService, TeamMemberDto } from 'api';
 import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
@@ -19,6 +19,8 @@ const STATUS_TONE: Record<string, 'neutral' | 'accent' | 'ok' | 'warn'> = { draf
 interface GroupForm {
   kind: string; title: string; description: string; goal: string; hostMode: 'staff' | 'external'; hostStaffId: string; hostExternal: string;
   date: string; start: string; end: string; format: string; location: string; meetingLink: string; capacity: string;
+  /** Самозапис працівників (PR 3): аудиторія — порожньо = усі; закриття реєстрації — дата й час за Києвом, порожньо = до початку. */
+  selfRegistration: boolean; audience: string[]; closesDate: string; closesTime: string;
 }
 
 /**
@@ -215,6 +217,26 @@ interface GroupForm {
               <input [id]="lo.controlId" maxlength="300" [value]="f.location" (input)="patch('location', $any($event.target).value)" data-test="form-location" />
             </ui-form-field>
           }
+          <label class="row"><input type="checkbox" [checked]="f.selfRegistration" (change)="patch('selfRegistration', $any($event.target).checked)" data-test="form-self" />
+            {{ 'psych.groups.field.selfRegistration' | transloco }}</label>
+          @if (f.selfRegistration) {
+            <div class="grid2">
+              <ui-form-field #cd [label]="'psych.groups.field.closesDate' | transloco" [hint]="'psych.groups.field.closesHint' | transloco">
+                <input [id]="cd.controlId" type="date" [value]="f.closesDate" (input)="patch('closesDate', $any($event.target).value)" data-test="form-closes-date" />
+              </ui-form-field>
+              <ui-form-field #ct [label]="'psych.groups.field.closesTime' | transloco">
+                <input [id]="ct.controlId" type="time" [value]="f.closesTime" (input)="patch('closesTime', $any($event.target).value)" data-test="form-closes-time" />
+              </ui-form-field>
+            </div>
+          }
+          <fieldset class="audience" data-test="form-audience">
+            <legend>{{ 'psych.groups.field.audience' | transloco }}</legend>
+            <div class="ui-mute small">{{ 'psych.groups.field.audienceHint' | transloco }}</div>
+            @for (e of enterprises(); track e.id) {
+              <label class="row"><input type="checkbox" [checked]="f.audience.includes(e.id)" (change)="toggleAudience(e.id, $any($event.target).checked)"
+                [attr.data-test]="'form-audience-' + e.id" /> {{ e.name }}</label>
+            }
+          </fieldset>
           <ui-form-field #g [label]="'psych.groups.field.goal' | transloco">
             <input [id]="g.controlId" maxlength="1000" [value]="f.goal" (input)="patch('goal', $any($event.target).value)" />
           </ui-form-field>
@@ -243,6 +265,7 @@ interface GroupForm {
     }
   `,
   styles: PSYCH_STYLES + `
+    .audience { border: 1px solid var(--ui-line, #ddd); border-radius: 6px; padding: 8px 12px; max-height: 180px; overflow: auto; }
     .tabs { margin-bottom: 12px; }
     .link { background: none; border: 0; padding: 0; font: inherit; color: var(--ui-acc); cursor: pointer; text-align: left; }
     .hit { display: flex; gap: 8px; align-items: baseline; text-align: left; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 6px 10px; cursor: pointer; font: inherit; }
@@ -260,6 +283,7 @@ export class PsychGroups implements OnInit, OnDestroy {
   protected readonly tabs: Tab[] = ['upcoming', 'past', 'cancelled'];
   protected readonly rows = signal<GroupEventDto[]>([]);
   protected readonly team = signal<TeamMemberDto[]>([]);
+  protected readonly enterprises = signal<PsychEnterpriseDto[]>([]);
   protected readonly unavailable = signal(false);
   protected readonly off = signal(false);
   protected readonly tab = signal<Tab>('upcoming');
@@ -312,6 +336,7 @@ export class PsychGroups implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.load();
     this.api.listPsychTeam().subscribe({ next: (t) => this.team.set(t), error: () => undefined });
+    this.api.listPsychGroupEnterprises().subscribe({ next: (e) => this.enterprises.set(e), error: () => undefined });
   }
 
   ngOnDestroy(): void { this.sub.unsubscribe(); }
@@ -371,15 +396,25 @@ export class PsychGroups implements OnInit, OnDestroy {
       hostMode: g.hostStaffId ? 'staff' : 'external', hostStaffId: g.hostStaffId ?? firstHost, hostExternal: g.hostExternal ?? '',
       date: kyivYmd(g.startsAt), start: kyivHm(g.startsAt), end: kyivHm(g.endsAt), format: g.format, location: g.location ?? '',
       meetingLink: g.meetingLink ?? '', capacity: g.capacity == null ? '' : String(g.capacity),
+      selfRegistration: g.selfRegistration, audience: [...g.audienceEnterpriseIds],
+      closesDate: g.registrationClosesAt ? kyivYmd(g.registrationClosesAt) : '', closesTime: g.registrationClosesAt ? kyivHm(g.registrationClosesAt) : '',
     } : {
       kind: 'training', title: '', description: '', goal: '', hostMode: firstHost ? 'staff' : 'external', hostStaffId: firstHost, hostExternal: '',
       date: kyivToday(), start: '10:00', end: '11:30', format: 'in_person', location: '', meetingLink: '', capacity: '',
+      selfRegistration: false, audience: [], closesDate: '', closesTime: '',
     });
   }
 
   protected patch<K extends keyof GroupForm>(key: K, value: GroupForm[K]): void {
     const f = this.form();
     if (f) this.form.set({ ...f, [key]: value });
+  }
+
+  protected toggleAudience(id: string, on: boolean): void {
+    const f = this.form();
+    if (!f) return;
+    const audience = on ? [...new Set([...f.audience, id])] : f.audience.filter((x) => x !== id);
+    this.form.set({ ...f, audience });
   }
 
   protected pickHost(id: string): void {
@@ -392,13 +427,14 @@ export class PsychGroups implements OnInit, OnDestroy {
     if (!f || !this.valid()) return;
     const id = this.editingId();
     const current = this.current();
+    const closes = f.selfRegistration && f.closesDate ? kyivInstant(f.closesDate, f.closesTime || '00:00').toISOString() : null;
     const body: GroupEventRequest = {
       kind: f.kind, title: f.title.trim(), description: trimOrNull(f.description), goal: trimOrNull(f.goal),
       hostStaffId: f.hostMode === 'staff' ? f.hostStaffId : null, hostExternal: f.hostMode === 'external' ? f.hostExternal.trim() : null,
       startsAt: kyivInstant(f.date, f.start).toISOString(), endsAt: kyivInstant(f.date, f.end).toISOString(), format: f.format,
       location: f.format === 'in_person' ? trimOrNull(f.location) : null, meetingLink: f.format === 'online' ? trimOrNull(f.meetingLink) : null,
-      capacity: f.capacity === '' ? null : num(f.capacity), audienceEnterpriseIds: current && id ? current.audienceEnterpriseIds : [],
-      selfRegistration: current && id ? current.selfRegistration : false, registrationClosesAt: current && id ? current.registrationClosesAt : null,
+      capacity: f.capacity === '' ? null : num(f.capacity), audienceEnterpriseIds: f.audience,
+      selfRegistration: f.selfRegistration, registrationClosesAt: closes,
       version: current && id ? current.version : null,
     };
     const request = id ? this.api.updatePsychGroup({ id, body }) : this.api.createPsychGroup({ body });

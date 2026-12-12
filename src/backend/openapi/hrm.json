@@ -3623,6 +3623,107 @@
         }
       }
     },
+    "/api/v1/psych/my/groups": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Анонсовані заходи своєї аудиторії з вільними місцями й власна участь. Опис і посилання — лише зареєстрованому; рядок журналу (дія клієнта) зберігається до розшифрування: збій — 503 access_log_unavailable.",
+        "operationId": "listMyPsychGroups",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyGroupDto"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/register": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.",
+        "operationId": "registerMyPsychGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyGroupDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).",
+        "operationId": "cancelMyPsychGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/psych/dashboard": {
       "get": {
         "tags": [
@@ -5206,6 +5307,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GroupEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/enterprises": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Підприємства Org для поля «Аудиторія» (id і назва).",
+        "operationId": "listPsychGroupEnterprises",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PsychEnterpriseDto"
+                  }
                 }
               }
             }
@@ -32820,6 +32945,108 @@
           }
         }
       },
+      "MyGroupDto": {
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "startsAt",
+          "endsAt",
+          "format",
+          "location",
+          "capacity",
+          "freeSeats",
+          "registrationClosesAt",
+          "status",
+          "myStatus",
+          "description",
+          "meetingLink",
+          "canRegister",
+          "canCancel"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSeats": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "registrationClosesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "myStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRegister": {
+            "type": "boolean"
+          },
+          "canCancel": {
+            "type": "boolean"
+          }
+        }
+      },
       "MyLearningProgramCourseDto": {
         "required": [
           "courseId",
@@ -34911,6 +35138,22 @@
           }
         }
       },
+      "PsychEnterpriseDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "PublicationDto": {
         "required": [
           "id",
@@ -35700,6 +35943,22 @@
           },
           "welcomeAutoSend": {
             "type": "boolean"
+          }
+        }
+      },
+      "RegisterGroupRequest": {
+        "required": [
+          "consentVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "consentVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

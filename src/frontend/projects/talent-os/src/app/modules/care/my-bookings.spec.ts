@@ -16,12 +16,12 @@ const bookings = [
 
 describe('MyBookings', () => {
   const cancel = vi.fn(() => of(undefined));
-  async function setup(list: () => unknown = () => of(bookings)) {
+  async function setup(list: () => unknown = () => of(bookings), groups: () => unknown = () => of([])) {
     cancel.mockClear();
     TestBed.configureTestingModule({
       providers: [provideTestI18n(), provideFakeAuth(['psych.booking.self']), provideRouter([]),
         { provide: UiToastService, useValue: { success: vi.fn() } },
-        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel } }],
+        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel, listMyPsychGroups: groups } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(MyBookings);
@@ -48,6 +48,24 @@ describe('MyBookings', () => {
     fixture.detectChanges();
     (el.querySelector('[data-test="cancel-confirm"]') as HTMLElement).click();
     expect(cancel).toHaveBeenCalledWith({ id: 'b1' });
+  });
+
+  it('заходи з власною участю — окремим розділом; анонси без участі не показуються', async () => {
+    const g = { kind: 'training', title: 'Тестовий захід', endsAt: '2026-12-20T10:00:00Z', format: 'online', location: null, capacity: 10, freeSeats: 5,
+      registrationClosesAt: null, status: 'announced', description: null, meetingLink: null, canRegister: false, canCancel: true };
+    const { el } = await setup(() => of(bookings), () => of([
+      { ...g, id: 'g1', startsAt: '2026-12-20T08:00:00Z', myStatus: 'registered', meetingLink: 'https://meet.example.test/g' },
+      { ...g, id: 'g2', startsAt: '2026-12-21T08:00:00Z', myStatus: null, canRegister: true },
+    ]));
+    expect(el.querySelector('[data-test="groups-section"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-test="my-group"]').length).toBe(1);
+    expect(el.querySelector('[data-test="group-link"]')?.getAttribute('href')).toBe('https://meet.example.test/g');
+  });
+
+  it('вимкнений самозапис на заходи (404) — розділу заходів немає', async () => {
+    const { el } = await setup(() => of(bookings), () => throwError(() => new HttpErrorResponse({ status: 404 })));
+    expect(el.querySelector('[data-test="groups-section"]')).toBeNull();
+    expect(el.querySelectorAll('[data-test="booking"]').length).toBe(3);
   });
 
   it('503 від сервісу — зрозуміле повідомлення замість порожнього списку', async () => {

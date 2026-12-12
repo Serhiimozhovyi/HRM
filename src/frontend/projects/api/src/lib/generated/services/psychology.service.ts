@@ -21,6 +21,8 @@ import { announcePsychGroup } from '../fn/psychology/announce-psych-group';
 import { AnnouncePsychGroup$Params } from '../fn/psychology/announce-psych-group';
 import { cancelMyPsychBooking } from '../fn/psychology/cancel-my-psych-booking';
 import { CancelMyPsychBooking$Params } from '../fn/psychology/cancel-my-psych-booking';
+import { cancelMyPsychGroup } from '../fn/psychology/cancel-my-psych-group';
+import { CancelMyPsychGroup$Params } from '../fn/psychology/cancel-my-psych-group';
 import { cancelPsychBookingByStaff } from '../fn/psychology/cancel-psych-booking-by-staff';
 import { CancelPsychBookingByStaff$Params } from '../fn/psychology/cancel-psych-booking-by-staff';
 import { cancelPsychGroup } from '../fn/psychology/cancel-psych-group';
@@ -79,6 +81,8 @@ import { GroupEventDto } from '../models/group-event-dto';
 import { GroupParticipantDto } from '../models/group-participant-dto';
 import { listMyPsychBookings } from '../fn/psychology/list-my-psych-bookings';
 import { ListMyPsychBookings$Params } from '../fn/psychology/list-my-psych-bookings';
+import { listMyPsychGroups } from '../fn/psychology/list-my-psych-groups';
+import { ListMyPsychGroups$Params } from '../fn/psychology/list-my-psych-groups';
 import { listPsychAccessLog } from '../fn/psychology/list-psych-access-log';
 import { ListPsychAccessLog$Params } from '../fn/psychology/list-psych-access-log';
 import { listPsychAssessmentQueue } from '../fn/psychology/list-psych-assessment-queue';
@@ -91,6 +95,8 @@ import { listPsychConsultations } from '../fn/psychology/list-psych-consultation
 import { ListPsychConsultations$Params } from '../fn/psychology/list-psych-consultations';
 import { listPsychFreeSlots } from '../fn/psychology/list-psych-free-slots';
 import { ListPsychFreeSlots$Params } from '../fn/psychology/list-psych-free-slots';
+import { listPsychGroupEnterprises } from '../fn/psychology/list-psych-group-enterprises';
+import { ListPsychGroupEnterprises$Params } from '../fn/psychology/list-psych-group-enterprises';
 import { listPsychGroupParticipants } from '../fn/psychology/list-psych-group-participants';
 import { ListPsychGroupParticipants$Params } from '../fn/psychology/list-psych-group-participants';
 import { listPsychGroups } from '../fn/psychology/list-psych-groups';
@@ -108,6 +114,7 @@ import { ListPsychTopics$Params } from '../fn/psychology/list-psych-topics';
 import { markPsychBookingNoShow } from '../fn/psychology/mark-psych-booking-no-show';
 import { MarkPsychBookingNoShow$Params } from '../fn/psychology/mark-psych-booking-no-show';
 import { MyBookingDto } from '../models/my-booking-dto';
+import { MyGroupDto } from '../models/my-group-dto';
 import { NotesDto } from '../models/notes-dto';
 import { PatternResult } from '../models/pattern-result';
 import { PendingRetentionDto } from '../models/pending-retention-dto';
@@ -118,6 +125,7 @@ import { PsychAssessmentHistoryItemDto } from '../models/psych-assessment-histor
 import { PsychAssessmentPageDto } from '../models/psych-assessment-page-dto';
 import { PsychAssessmentQueueItemDto } from '../models/psych-assessment-queue-item-dto';
 import { PsychClientNameDto } from '../models/psych-client-name-dto';
+import { PsychEnterpriseDto } from '../models/psych-enterprise-dto';
 import { PublicStaffDto } from '../models/public-staff-dto';
 import { readPsychAssessmentCandidate } from '../fn/psychology/read-psych-assessment-candidate';
 import { ReadPsychAssessmentCandidate$Params } from '../fn/psychology/read-psych-assessment-candidate';
@@ -127,6 +135,8 @@ import { readPsychClientName } from '../fn/psychology/read-psych-client-name';
 import { ReadPsychClientName$Params } from '../fn/psychology/read-psych-client-name';
 import { readPsychConsultationNotes } from '../fn/psychology/read-psych-consultation-notes';
 import { ReadPsychConsultationNotes$Params } from '../fn/psychology/read-psych-consultation-notes';
+import { registerMyPsychGroup } from '../fn/psychology/register-my-psych-group';
+import { RegisterMyPsychGroup$Params } from '../fn/psychology/register-my-psych-group';
 import { removePsychGroupParticipant } from '../fn/psychology/remove-psych-group-participant';
 import { RemovePsychGroupParticipant$Params } from '../fn/psychology/remove-psych-group-participant';
 import { reschedulePsychBooking } from '../fn/psychology/reschedule-psych-booking';
@@ -351,6 +361,99 @@ export class PsychologyService extends BaseService {
    */
   cancelMyPsychBooking(params: CancelMyPsychBooking$Params, context?: HttpContext): Observable<void> {
     const resp = this.cancelMyPsychBooking$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listMyPsychGroups()` */
+  static readonly ListMyPsychGroupsPath = '/api/v1/psych/my/groups';
+
+  /**
+   * Анонсовані заходи своєї аудиторії з вільними місцями й власна участь. Опис і посилання — лише зареєстрованому; рядок журналу (дія клієнта) зберігається до розшифрування: збій — 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyPsychGroups()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyPsychGroups$Response(params?: ListMyPsychGroups$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<MyGroupDto>>> {
+    const obs = listMyPsychGroups(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Анонсовані заходи своєї аудиторії з вільними місцями й власна участь. Опис і посилання — лише зареєстрованому; рядок журналу (дія клієнта) зберігається до розшифрування: збій — 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyPsychGroups$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyPsychGroups(params?: ListMyPsychGroups$Params, context?: HttpContext): Observable<Array<MyGroupDto>> {
+    const resp = this.listMyPsychGroups$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<MyGroupDto>>): Array<MyGroupDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `registerMyPsychGroup()` */
+  static readonly RegisterMyPsychGroupPath = '/api/v1/psych/my/groups/{id}/register';
+
+  /**
+   * Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `registerMyPsychGroup()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  registerMyPsychGroup$Response(params: RegisterMyPsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<MyGroupDto>> {
+    const obs = registerMyPsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `registerMyPsychGroup$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  registerMyPsychGroup(params: RegisterMyPsychGroup$Params, context?: HttpContext): Observable<MyGroupDto> {
+    const resp = this.registerMyPsychGroup$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyGroupDto>): MyGroupDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelMyPsychGroup()` */
+  static readonly CancelMyPsychGroupPath = '/api/v1/psych/my/groups/{id}/cancel';
+
+  /**
+   * Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelMyPsychGroup()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  cancelMyPsychGroup$Response(params: CancelMyPsychGroup$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = cancelMyPsychGroup(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelMyPsychGroup$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  cancelMyPsychGroup(params: CancelMyPsychGroup$Params, context?: HttpContext): Observable<void> {
+    const resp = this.cancelMyPsychGroup$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
     );
@@ -1601,6 +1704,37 @@ export class PsychologyService extends BaseService {
     const resp = this.createPsychGroup$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychGroupEnterprises()` */
+  static readonly ListPsychGroupEnterprisesPath = '/api/v1/psych/groups/enterprises';
+
+  /**
+   * Підприємства Org для поля «Аудиторія» (id і назва).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychGroupEnterprises()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychGroupEnterprises$Response(params?: ListPsychGroupEnterprises$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<PsychEnterpriseDto>>> {
+    const obs = listPsychGroupEnterprises(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Підприємства Org для поля «Аудиторія» (id і назва).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychGroupEnterprises$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychGroupEnterprises(params?: ListPsychGroupEnterprises$Params, context?: HttpContext): Observable<Array<PsychEnterpriseDto>> {
+    const resp = this.listPsychGroupEnterprises$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<PsychEnterpriseDto>>): Array<PsychEnterpriseDto> => r.body)
     );
   }
 
