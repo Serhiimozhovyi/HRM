@@ -9,6 +9,14 @@ import { UiButton, UiDialog, UiFormField } from 'ui';
 
 export const REJECTED_STAGE = 'rejected';
 
+/** Ключ пояснення помилки переходу; null — пояснення дає загальний toast. */
+export function moveErrorKey(e: HttpErrorResponse): string | null {
+  if (e.status === 422 && (e.error as { code?: string } | null)?.code === 'psych_responsibility_required') return 'psych_responsibility_required';
+  if (e.status === 403) return 'forbidden';
+  if (e.status === 503) return 'unavailable';
+  return null;
+}
+
 /**
  * Діалог переходу заявки на інший етап: коментар, причина відмови (обов'язкова для `rejected`),
  * прапорець «надіслати лист кандидату» з переглядом тексту листа.
@@ -59,9 +67,12 @@ export const REJECTED_STAGE = 'rejected';
           </div>
         }
       </form>
+      @if (psychError(); as pe) {
+        <p id="move-psych-error" class="err" role="alert" data-test="move-psych-error">{{ 'move.psychError.' + pe | transloco }}</p>
+      }
       <ng-container uiDialogActions>
         <button uiButton variant="ghost" type="button" (click)="closed.emit()">{{ 'app.cancel' | transloco }}</button>
-        <button uiButton variant="primary" type="submit" form="move-form" [disabled]="busy()" data-test="move-confirm">
+        <button uiButton variant="primary" type="submit" form="move-form" [disabled]="busy()" [attr.aria-describedby]="psychError() ? 'move-psych-error' : null" data-test="move-confirm">
           {{ 'move.confirm' | transloco }}
         </button>
       </ng-container>
@@ -72,6 +83,7 @@ export const REJECTED_STAGE = 'rejected';
     .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
     .letter { border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 10px 12px; background: var(--ui-bg-2); display: flex; flex-direction: column; gap: 8px; }
     .preview { font-size: 12px; }
+    .err { margin: 0; padding: 8px 12px; border: 1px solid var(--ui-bad); border-radius: var(--ui-r); font-size: 13px; }
     pre { white-space: pre-wrap; font: 12px/1.5 var(--ui-sans); margin: 4px 0 0; color: var(--ui-ink-2); }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -102,6 +114,8 @@ export class MoveDialog implements OnInit {
   protected readonly busy = signal(false);
   protected readonly preview = signal<LetterPreviewDto | null>(null);
   protected readonly reasonInvalid = signal(false);
+  /** Пояснення помилки переходу (F-702): 422 відповідальність, 403, 503 — діалог лишається відкритим. */
+  protected readonly psychError = signal<string | null>(null);
 
   private readonly stageCode = toSignal(this.form.controls.stage.valueChanges, { initialValue: '' });
   protected readonly targets = computed(() => this.stages().filter((s) => s.code !== this.currentStage()));
@@ -133,6 +147,7 @@ export class MoveDialog implements OnInit {
     if (this.busy()) return;
     const v = this.form.getRawValue();
     if (!v.stage) return;
+    this.psychError.set(null);
     const reject = v.stage === REJECTED_STAGE;
     if (reject && !v.rejectReason.trim()) {
       this.reasonInvalid.set(true);
@@ -152,7 +167,7 @@ export class MoveDialog implements OnInit {
       },
     }).subscribe({
       next: (a) => { this.busy.set(false); this.moved.emit(a); },
-      error: (e: HttpErrorResponse) => { this.busy.set(false); this.failed.emit(e); },
+      error: (e: HttpErrorResponse) => { this.busy.set(false); this.psychError.set(moveErrorKey(e)); this.failed.emit(e); },
     });
   }
 }
