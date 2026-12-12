@@ -5,17 +5,17 @@
 
 > Виконай поточне коло дизайну з `prompts/design-round.md` за правилами `AGENTS.md`.
 
-## Зараз: коло 5 — завершальна перевірка флоу ролей і критерії PR 4–8, чекає ChatGPT
+## Зараз: коло 6 — закриття P1 флоу ролей (лише P1 до API і F-401), чекає ChatGPT
 
 | | |
 |---|---|
-| Промпт | [`prompts/chatgpt-role-flows-v3.md`](chatgpt-role-flows-v3.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
-| Що дивитися | «Рішення Claude» в кінці [`prompts/ui-ux/04-role-flows.md`](ui-ux/04-role-flows.md), спільний документ [`design/flows/ROLE-FLOWS.md`](../design/flows/ROLE-FLOWS.md) (цільові флоу 3.1–3.10, стани й тексти головних 3.11, беклог F-001…F-305, питання R3-1…R3-6, R4-1), Angular-застосунок `src/frontend/projects/talent-os/src/app/`, API `src/backend/openapi/hrm.json`, прототип `design/ui-v4/` |
-| Куди писати | `prompts/ui-ux/05-role-flows.md` + «Пропозиції GPT», рядки F-4xx і питання R5-n у `design/flows/ROLE-FLOWS.md`; гілка `docs/hrm-design-round-5`, PR у `main` |
-| Далі | Claude дописує «Рішення Claude» в `05-role-flows.md` і оновлює `ROLE-FLOWS.md`. Якщо P1 не лишилось — дизайн флоу закрито, далі верстка PR 1–8 і рев'ю готових PR на стенді; якщо лишились — коло 6 лише на ці P1 |
+| Промпт | [`prompts/chatgpt-role-flows-v4.md`](chatgpt-role-flows-v4.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
+| Що дивитися | «Рішення Claude» в кінці [`prompts/ui-ux/05-role-flows.md`](ui-ux/05-role-flows.md), спільний документ [`design/flows/ROLE-FLOWS.md`](../design/flows/ROLE-FLOWS.md) (виправлений 3.9, вердикти й проміжні флоу 3.12, колонка «Після PR 1–8» у розділі 4, беклог F-001…F-401, питання R3-1…R3-6, R4-1), код ланцюга бронювання й сповіщень (`src/backend/Modules/HrAdmin/…/Control/`, `src/backend/Modules/Notifications/`), API `src/backend/openapi/hrm.json` |
+| Куди писати | `prompts/ui-ux/06-role-flows.md` + «Пропозиції GPT», рядки F-5xx і питання R6-n у `design/flows/ROLE-FLOWS.md`; гілка `docs/hrm-design-round-6`, PR у `main` |
+| Далі | Claude дописує «Рішення Claude» в `06-role-flows.md` і оновлює `ROLE-FLOWS.md`. Якщо P1 дизайну не лишилось — дизайн флоу закрито: далі верстка PR 1–8, P1 до API — у тред бекенду, рев'ю готових PR на стенді |
 
-Паралельно з колом 5 Claude верстає PR 1–3 (`feat/hrm-recruiter-queue-fix`, `feat/hrm-home-widgets`, `feat/hrm-ops-homes`)
-за критеріями розділу 4 `04-role-flows.md`: вони не залежать від відповіді GPT і питань замовника.
+Паралельно з колом 6 Claude верстає PR 1–3 (`feat/hrm-recruiter-queue-fix`, `feat/hrm-home-widgets`, `feat/hrm-ops-homes`)
+за критеріями розділу 4 `04-role-flows.md`, далі PR 4–8 — за розділом 4 `05-role-flows.md`.
 
 ## Як іде коло
 
@@ -36,4 +36,5 @@
 | 2 | `design/ui-v3` | `prompts/ui-ux/02-design-v4.md` (PR 23) | `design/ui-v4`: повні дані кандидата, повний відкат, резерв з вибором (Q-117), однакові межі доступу, курсорний список, доказові звіти, шляхи розвитку/супроводу/профілю; рішення — у кінці файлу відповіді |
 | 3 | Angular-застосунок після PR 36, `design/flows/ROLE-FLOWS.md` | `prompts/ui-ux/03-role-flows.md` (PR 39) | Рішення в кінці `03-role-flows.md`: твердження GPT звірено з кодом (8 неточностей), усі F-0xx/F-1xx прийнято (частина чекає API чи відповіді), F-201…F-204 Claude, 2 пункти відхилено; у `ROLE-FLOWS.md` погоджені цільові флоу 13 ролей, розділ 4, питання R3-1…R3-6; порядок верстки PR 1–8; промпт кола 4 |
 | 4 | погоджені флоу `ROLE-FLOWS.md`, «Рішення Claude» кола 3 | `prompts/ui-ux/04-role-flows.md` (PR 42) | Рішення в кінці `04-role-flows.md`: ~25 тверджень звірено з кодом (4 неточності, 1 моя помилка кола 3 — джерело Reports), F-301…F-303 прийнято, F-304/F-305 Claude (джерела Reports і Processes у «Вхідних»); у `ROLE-FLOWS.md` розділ 3.11 «Стани й тексти головної»; критерії PR 1–3 прийнято з двома уточненнями; промпт кола 5 |
-| 5 | `ROLE-FLOWS.md` 3.1–3.11, «Рішення Claude» кола 4 | очікується `prompts/ui-ux/05-role-flows.md` | — |
+| 5 | `ROLE-FLOWS.md` 3.1–3.11, «Рішення Claude» кола 4 | `prompts/ui-ux/05-role-flows.md` (PR 46) | Рішення в кінці `05-role-flows.md`: ~20 тверджень звірено з кодом (3 неточності GPT, 1 моя помилка кола 3 — адресати порогів бронювання); P1 дизайну немає, лишились P1 до API / R3-n (F-004, F-010/F-013, F-301, F-014, F-104, F-401); у `ROLE-FLOWS.md` розділ 3.12, виправлено 3.9, колонка «Після PR 1–8»; критерії PR 4–8 і тексти прийнято з уточненнями; промпт кола 6 |
+| 6 | `ROLE-FLOWS.md` 3.9, 3.12, «Рішення Claude» кола 5 | очікується `prompts/ui-ux/06-role-flows.md` | — |
