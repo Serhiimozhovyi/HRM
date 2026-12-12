@@ -41,12 +41,13 @@ public sealed class PsychNotifier(PsychDbContext db, ClientService clients, Psyc
     /// Підтвердження реєстрації на захід — той самий шаблон, що й для консультації (<see cref="CareTemplateCodes.BookingConfirmed"/>):
     /// лише дата, час і формат, без виду, назви й теми заходу. Лише для учасника, що досі зареєстрований.
     /// </summary>
-    public async Task ToGroupClient(Guid participantId, string template, string kind, CancellationToken ct)
+    public async Task ToGroupClient(Guid participantId, string template, string kind, CancellationToken ct,
+        string? onlyStatus = GroupParticipantStatuses.Registered, bool onlyIfOpen = true)
     {
         var participant = await db.GroupParticipants.AsNoTracking().FirstOrDefaultAsync(p => p.Id == participantId, ct);
-        if (participant is null || participant.Status != GroupParticipantStatuses.Registered) return;
+        if (participant is null || (onlyStatus is not null && participant.Status != onlyStatus)) return;
         var e = await db.GroupEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == participant.EventId, ct);
-        if (e is null || !e.IsOpen) return;
+        if (e is null || (onlyIfOpen && !e.IsOpen)) return;
         var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == participant.ClientId, ct);
         if (client is null || clients.Identity(client).UserId is not { } userId) return;
         var model = new Dictionary<string, string>
@@ -55,6 +56,8 @@ public sealed class PsychNotifier(PsychDbContext db, ClientService clients, Psyc
             ["time"] = BookingRules.KyivTimeText(e.StartsAt),
             ["format"] = Formats.Label(e.Format)
         };
+        if (template == CareTemplateCodes.SeatOffered && participant.OfferExpiresAt is { } until)
+            model["until"] = $"{BookingRules.KyivDateText(until)} {BookingRules.KyivTimeText(until)}";
         await notifications.Send([userId], template, model, crypto.NotifyKey(participantId, kind, ClientRecipient), ct);
     }
 
@@ -110,6 +113,36 @@ internal sealed class GroupRegisteredHandler(PsychDbContext db, PsychNotifier no
     public async Task Handle(GroupRegistered evt, CancellationToken ct)
     {
         await notifier.ToGroupClient(evt.ParticipantId, CareTemplateCodes.BookingConfirmed, $"group-registered-{evt.Nonce:N}", ct);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>Пропозиція місця з листа очікування (PR 4): лише якщо учасник досі <c>offered</c>; ключ — з nonce пропозиції.</summary>
+internal sealed class GroupOfferedHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<GroupOffered>
+{
+    public async Task Handle(GroupOffered evt, CancellationToken ct)
+    {
+        await notifier.ToGroupClient(evt.ParticipantId, CareTemplateCodes.SeatOffered, $"group-offered-{evt.Nonce:N}", ct, GroupParticipantStatuses.Offered);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>Скасування заходу психологом (PR 4): повідомлення про скасування запису — завжди, як і для консультацій.</summary>
+internal sealed class GroupCancelledHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<GroupCancelled>
+{
+    public async Task Handle(GroupCancelled evt, CancellationToken ct)
+    {
+        await notifier.ToGroupClient(evt.ParticipantId, CareTemplateCodes.BookingCancelled, $"group-cancelled-{evt.By}", ct, onlyStatus: null, onlyIfOpen: false);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>Нагадування учасникові заходу (PR 4): той самий шаблон, що й для консультації; лише зареєстрованому на відкритий захід.</summary>
+internal sealed class GroupReminderDueHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<GroupReminderDue>
+{
+    public async Task Handle(GroupReminderDue evt, CancellationToken ct)
+    {
+        await notifier.ToGroupClient(evt.ParticipantId, CareTemplateCodes.Reminder, $"group-reminder-{evt.Kind}", ct);
         await db.SaveChangesAsync(ct);
     }
 }

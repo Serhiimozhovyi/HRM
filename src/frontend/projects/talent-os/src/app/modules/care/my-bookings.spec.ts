@@ -16,12 +16,13 @@ const bookings = [
 
 describe('MyBookings', () => {
   const cancel = vi.fn(() => of(undefined));
+  const accept = vi.fn(() => of({}));
   async function setup(list: () => unknown = () => of(bookings), groups: () => unknown = () => of([])) {
     cancel.mockClear();
     TestBed.configureTestingModule({
       providers: [provideTestI18n(), provideFakeAuth(['psych.booking.self']), provideRouter([]),
         { provide: UiToastService, useValue: { success: vi.fn() } },
-        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel, listMyPsychGroups: groups } }],
+        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel, listMyPsychGroups: groups, acceptMyPsychGroupOffer: accept } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(MyBookings);
@@ -60,6 +61,22 @@ describe('MyBookings', () => {
     expect(el.querySelector('[data-test="groups-section"]')).not.toBeNull();
     expect(el.querySelectorAll('[data-test="my-group"]').length).toBe(1);
     expect(el.querySelector('[data-test="group-link"]')?.getAttribute('href')).toBe('https://meet.example.test/g');
+  });
+
+  it('лист очікування — позиція в черзі; пропозиція — «Прийняти місце» зі строком', async () => {
+    const g = { kind: 'training', title: 'Тестовий захід', endsAt: '2026-12-20T10:00:00Z', format: 'online', location: null, capacity: 1, freeSeats: 0,
+      registrationClosesAt: null, status: 'announced', description: null, meetingLink: null, canRegister: false, canCancel: true };
+    const { el, fixture } = await setup(() => of([]), () => of([
+      { ...g, id: 'g1', startsAt: '2026-12-20T08:00:00Z', myStatus: 'waitlisted', waitlistPosition: 3 },
+      { ...g, id: 'g2', startsAt: '2026-12-21T08:00:00Z', myStatus: 'offered', offerExpiresAt: '2026-12-19T08:00:00Z', canAcceptOffer: true },
+    ]));
+    const rows = el.querySelectorAll('[data-test="my-group"]');
+    expect(rows[0].querySelector('[data-test="group-position"]')?.textContent).toContain('3');
+    expect(rows[0].querySelector('[data-test="group-accept"]')).toBeNull();
+    expect(rows[1].querySelector('[data-test="group-offer-until"]')?.textContent).toContain('19.12.2026');
+    (rows[1].querySelector('[data-test="group-accept"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(accept).toHaveBeenCalledWith({ id: 'g2' });
   });
 
   it('вимкнений самозапис на заходи (404) — розділу заходів немає', async () => {

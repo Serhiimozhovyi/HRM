@@ -8,6 +8,8 @@ export interface GroupParticipantDto {
   consentVersion: (number | string);
   createdAt: string;
   id: string;
+  offerExpiresAt?: (string | null);
   source: string;
   status: string;
+  waitlistPosition?: (number | string | null);
 }

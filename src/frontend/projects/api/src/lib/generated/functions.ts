@@ -277,6 +277,8 @@ export type { RegisterMyPsychGroup$Params as RegisterMyPsychGroup$Params } from 
 export { registerMyPsychGroup as registerMyPsychGroup } from './fn/psychology/register-my-psych-group';
 export type { CancelMyPsychGroup$Params as CancelMyPsychGroup$Params } from './fn/psychology/cancel-my-psych-group';
 export { cancelMyPsychGroup as cancelMyPsychGroup } from './fn/psychology/cancel-my-psych-group';
+export type { AcceptMyPsychGroupOffer$Params as AcceptMyPsychGroupOffer$Params } from './fn/psychology/accept-my-psych-group-offer';
+export { acceptMyPsychGroupOffer as acceptMyPsychGroupOffer } from './fn/psychology/accept-my-psych-group-offer';
 export type { GetPsychDashboard$Params as GetPsychDashboard$Params } from './fn/psychology/get-psych-dashboard';
 export { getPsychDashboard as getPsychDashboard } from './fn/psychology/get-psych-dashboard';
 export type { GetPsychSchedule$Params as GetPsychSchedule$Params } from './fn/psychology/get-psych-schedule';
