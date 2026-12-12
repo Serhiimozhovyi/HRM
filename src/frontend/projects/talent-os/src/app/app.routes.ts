@@ -102,6 +102,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/psych/psych.routes').then((m) => m.PSYCH_ROUTES),
       },
       {
+        path: 'development',
+        canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage)],
+        loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),
+      },
+      {
         path: 'reports/psych-stats',
         canActivate: [permissionGuard(PERMISSIONS.psychStatsRead)],
         loadComponent: () => import('./modules/psych/stats/psych-stats').then((m) => m.PsychStats),
