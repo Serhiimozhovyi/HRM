@@ -40,7 +40,7 @@ import { PsychUnavailable } from './psych-unavailable';
         <ui-data-table [columns]="retentionColumns" [rows]="pending()" [caption]="'psych.retention.title' | transloco" [emptyTitle]="'psych.retention.empty' | transloco">
           <ng-template uiCell="heldOn" let-r>{{ r.heldOn | kyivDate }}</ng-template>
           <ng-template uiCell="purgeOn" let-r>{{ r.purgeOn | kyivDate }}</ng-template>
-          <ng-template uiCell="status" let-r>{{ 'psych.consultationStatus.' + r.status | transloco }}</ng-template>
+          <ng-template uiCell="status" let-r>{{ (r.kind === 'group_event' ? 'psych.groups.status.' : 'psych.consultationStatus.') + r.status | transloco }}</ng-template>
         </ui-data-table>
       </section>
     }

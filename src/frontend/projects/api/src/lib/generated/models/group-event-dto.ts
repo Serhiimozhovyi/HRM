@@ -12,6 +12,7 @@ export interface GroupEventDto {
   endsAt: string;
   format: string;
   goal: (string | null);
+  heldCount?: (number | string | null);
   hostExternal: (string | null);
   hostName: (string | null);
   hostStaffId: (string | null);
@@ -23,6 +24,7 @@ export interface GroupEventDto {
   selfRegistration: boolean;
   startsAt: string;
   status: string;
+  summary?: (string | null);
   taken: (number | string);
   title: string;
   version: (number | string);

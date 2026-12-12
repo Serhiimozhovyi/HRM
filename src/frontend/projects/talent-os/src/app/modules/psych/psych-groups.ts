@@ -11,7 +11,7 @@ import { PsychUnavailable } from './psych-unavailable';
 export const GROUP_KINDS = ['bst_group', 'training', 'webinar', 'lecture', 'support_group'] as const;
 export const GROUP_FORMATS = ['in_person', 'online'] as const;
 type Tab = 'upcoming' | 'past' | 'cancelled';
-type PanelTab = 'card' | 'participants';
+type PanelTab = 'card' | 'participants' | 'summary';
 
 const STATUS_TONE: Record<string, 'neutral' | 'accent' | 'ok' | 'warn'> = { draft: 'warn', announced: 'accent', held: 'ok', cancelled: 'neutral' };
 
@@ -63,6 +63,10 @@ interface GroupForm {
           @if (g.canSeeParticipants) {
             <button uiButton size="sm" type="button" role="tab" [variant]="panelTab() === 'participants' ? 'primary' : 'secondary'" (click)="showParticipants(g)"
                     data-test="tab-participants">{{ 'psych.groups.panel.participants' | transloco }}</button>
+            @if (g.status !== 'cancelled') {
+              <button uiButton size="sm" type="button" role="tab" [variant]="panelTab() === 'summary' ? 'primary' : 'secondary'" (click)="showSummary(g)"
+                      data-test="tab-summary">{{ 'psych.groups.panel.summary' | transloco }}</button>
+            }
           }
         </div>
         @if (panelTab() === 'card') {
@@ -78,6 +82,36 @@ interface GroupForm {
             @if (g.description) { <dt>{{ 'psych.groups.field.description' | transloco }}</dt><dd>{{ g.description }}</dd> }
             @if (g.cancelledReason) { <dt>{{ 'psych.groups.field.cancelledReason' | transloco }}</dt><dd data-test="cancel-reason">{{ g.cancelledReason }}</dd> }
           </dl>
+        } @else if (panelTab() === 'summary') {
+          <section class="stack" data-test="summary">
+            @if (!started(g)) {
+              <p class="ui-mute" data-test="summary-not-started">{{ 'psych.groups.summary.notStarted' | transloco }}</p>
+            } @else {
+              <ul class="list">
+                @for (p of marked(); track p.id) {
+                  <li data-test="attendance-row">
+                    <span class="grow">{{ p.name }}</span>
+                    <label class="small"><input type="radio" [name]="'att-' + p.id" [checked]="p.attended === true" (change)="mark(p.id, true)" data-test="att-yes" />
+                      {{ 'psych.groups.summary.attended' | transloco }}</label>
+                    <label class="small"><input type="radio" [name]="'att-' + p.id" [checked]="p.attended === false" (change)="mark(p.id, false)" data-test="att-no" />
+                      {{ 'psych.groups.summary.noShow' | transloco }}</label>
+                  </li>
+                } @empty {
+                  <li class="ui-mute">{{ 'psych.groups.summary.noList' | transloco }}</li>
+                }
+              </ul>
+              <ui-form-field #hc [label]="'psych.groups.summary.heldCount' | transloco" [hint]="'psych.groups.summary.heldCountHint' | transloco">
+                <input [id]="hc.controlId" type="number" min="0" [value]="heldCount()" (input)="heldCount.set($any($event.target).value)" data-test="held-count" />
+              </ui-form-field>
+              <ui-form-field #sn [label]="'psych.groups.summary.note' | transloco" [hint]="'psych.groups.summary.noteHint' | transloco">
+                <textarea [id]="sn.controlId" maxlength="4000" [value]="summary()" (input)="summary.set($any($event.target).value)" data-test="summary-note"></textarea>
+              </ui-form-field>
+              <div class="row">
+                <button uiButton variant="primary" size="sm" type="button" (click)="saveAttendance(g)" data-test="attendance-save">
+                  {{ 'psych.groups.summary.save' | transloco }}</button>
+              </div>
+            }
+          </section>
         } @else {
           <section class="stack" data-test="participants">
             @if (open_(g)) {
@@ -239,6 +273,16 @@ export class PsychGroups implements OnInit, OnDestroy {
   protected readonly hits = signal<EmployeeHitDto[]>([]);
   protected readonly picked = signal<EmployeeHitDto | null>(null);
   protected readonly consent = signal(false);
+  protected readonly attendance = signal<Record<string, boolean>>({});
+  protected readonly heldCount = signal('');
+  protected readonly summary = signal('');
+  protected readonly marked = computed(() => {
+    const a = this.attendance();
+    return this.participants().filter((p) => p.status !== 'waitlisted' && p.status !== 'offered').map((p) => ({
+      id: p.id, name: p.client.fullName ?? this.i18n.translate('psych.groups.participants.code', { code: p.client.code }),
+      attended: p.id in a ? a[p.id] : p.status === 'attended' ? true : p.status === 'no_show' ? false : null,
+    }));
+  });
   protected readonly query = new Subject<string>();
   private readonly sub: Subscription = this.query.pipe(
     debounceTime(300), distinctUntilChanged(),
@@ -295,6 +339,28 @@ export class PsychGroups implements OnInit, OnDestroy {
   protected showParticipants(g: GroupEventDto): void {
     this.panelTab.set('participants');
     this.api.listPsychGroupParticipants({ id: g.id }).subscribe({ next: (p) => this.participants.set(p) });
+  }
+
+  protected started(g: GroupEventDto): boolean { return new Date(g.startsAt).getTime() <= Date.now(); }
+
+  protected showSummary(g: GroupEventDto): void {
+    this.panelTab.set('summary');
+    this.attendance.set({});
+    this.heldCount.set(g.heldCount == null ? '' : String(g.heldCount));
+    this.summary.set(g.summary ?? '');
+    this.api.listPsychGroupParticipants({ id: g.id }).subscribe({ next: (p) => this.participants.set(p) });
+  }
+
+  protected mark(id: string, attended: boolean): void { this.attendance.set({ ...this.attendance(), [id]: attended }); }
+
+  protected saveAttendance(g: GroupEventDto): void {
+    const items = Object.entries(this.attendance()).map(([participantId, attended]) => ({ participantId, attended }));
+    const held = this.heldCount().toString().trim();
+    this.api.savePsychGroupAttendance({ id: g.id, body: {
+      items, heldCount: held === '' ? null : num(held), summary: trimOrNull(this.summary()), version: g.status === 'held' ? g.version : null,
+    } }).subscribe({
+      next: (r) => { this.current.set(r); this.toast.success(this.i18n.translate('psych.groups.summary.saved')); this.showSummary(r); this.load(); },
+    });
   }
 
   protected openForm(g: GroupEventDto | null): void {

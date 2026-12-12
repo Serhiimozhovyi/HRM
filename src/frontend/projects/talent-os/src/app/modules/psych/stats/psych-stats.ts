@@ -6,6 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { FORMATS, PSYCH_STYLES, isUnavailable, num } from '../psych-common';
 import { PsychUnavailable } from '../psych-unavailable';
+import { GROUP_KINDS } from '../psych-groups';
 
 /**
  * «Психологічна служба — статистика» (HR, `psych.stats.read`): агрегати за підприємствами області без імен.
@@ -62,6 +63,32 @@ import { PsychUnavailable } from '../psych-unavailable';
             </section>
           }
         </div>
+        @if (s.groups?.length) {
+          <h2 style="margin-top: 16px">{{ 'psych.stats.groups.title' | transloco }}</h2>
+          <div class="stack" data-test="groups-stats">
+            @for (e of s.groups; track e.enterpriseId) {
+              <section class="card" data-test="group-enterprise">
+                <h3>{{ e.enterprise }}</h3>
+                @if (e.suppressed) {
+                  <p class="ui-mute" data-test="group-suppressed">{{ '< ' + num(s.minGroup) }} — {{ 'psych.stats.suppressed' | transloco }}</p>
+                } @else {
+                  <div class="row small">
+                    <span>{{ 'psych.stats.groups.events' | transloco }}: <strong data-test="group-events">{{ num(e.events) }}</strong></span>
+                    <span>{{ 'psych.stats.groups.participants' | transloco }}: <strong data-test="group-participants">{{ num(e.participants) }}</strong></span>
+                  </div>
+                  <ul class="list">
+                    @for (k of kinds; track k) {
+                      @if (e.byKind?.[k]; as c) {
+                        <li><span class="grow">{{ 'psych.groups.kind.' + k | transloco }}</span>
+                          <strong>{{ c.suppressed ? '< ' + num(s.minGroup) : num(c.events) + ' / ' + num(c.participants) }}</strong></li>
+                      }
+                    }
+                  </ul>
+                }
+              </section>
+            }
+          </div>
+        }
       }
     }
   `,
@@ -72,6 +99,7 @@ export class PsychStats implements OnInit {
   private readonly api = inject(PsychologyService);
   protected readonly periods = ['month', 'quarter', 'year'] as const;
   protected readonly formats = FORMATS;
+  protected readonly kinds = GROUP_KINDS;
   protected readonly period = signal<string>('quarter');
   protected readonly s = signal<StatsDto | null>(null);
   protected readonly off = signal(false);
