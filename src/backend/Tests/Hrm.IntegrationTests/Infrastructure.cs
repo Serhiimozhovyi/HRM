@@ -145,7 +145,9 @@ public sealed class HrmFixture : IAsyncLifetime
         ["Encryption:BlindIndexKey"] = BlindKey,
         ["Psychology:Encryption:FieldKey"] = PsychFieldKey,
         ["Psychology:Encryption:BlindIndexKey"] = PsychBlindKey,
-        ["Portal:PublicBaseUrl"] = PublicBaseUrl
+        ["Portal:PublicBaseUrl"] = PublicBaseUrl,
+        // Кадрові події: заглушку адаптерів 1С/DocNet зареєстровано (тест вмикає її власним хостом), за замовчуванням — manual.
+        ["HrAdmin:HrEvents:AllowStub"] = "true"
     };
 
     /// <summary>Hrm.Migrator у тестах: той самий код, що й консоль (рядок HrmMigrator, роль-власник); без hosted-сервісів.</summary>
