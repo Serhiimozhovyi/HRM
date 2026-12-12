@@ -187,6 +187,21 @@ public partial class AiTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Result_passed_as_json_string_is_unwrapped()
+    {
+        // claude -p інколи передає об'єкт результату рядком із JSON (у схемі інструмента result не має type: object).
+        var s = await Slice1Scenario.Create(fx);
+        var taskId = await StartQuestions(s, await s.OpenVacancy());
+        var agent = Bearer(await CreateAgent(s.Hr, Questions));
+        var (taskToken, _) = await Claim(agent, taskId);
+        await using var mcp = await Mcp(taskToken);
+        var args = new Dictionary<string, object?> { ["result"] = Questions5().GetRawText(), ["model"] = "m", ["agentRunId"] = null };
+
+        Ok(await mcp.CallToolAsync("submit_result", args)).ShouldContain("\"completed\"");
+        (await TaskStatus(taskId)).ShouldBe("completed");
+    }
+
+    [Fact]
     public async Task Invalid_results_are_rejected_and_the_third_one_fails_the_task()
     {
         var s = await Slice1Scenario.Create(fx);
