@@ -10,6 +10,8 @@ export interface GroupEventDto {
   capacity: (number | string | null);
   description: (string | null);
   endsAt: string;
+  feedbackClosedAt?: (string | null);
+  feedbackClosesAt?: (string | null);
   format: string;
   goal: (string | null);
   heldCount?: (number | string | null);

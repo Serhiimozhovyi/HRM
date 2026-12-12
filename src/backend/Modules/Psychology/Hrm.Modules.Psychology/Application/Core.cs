@@ -43,6 +43,13 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     public async Task<int> GroupsMaxCapacity(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsMaxCapacityKey, 200, ct), 1, 10000);
     public const int DraftRetentionDaysFloor = 30;
 
+    /// <summary>Тривалість вікна опитування після проведення: 1…60 днів, типово 7.</summary>
+    public async Task<int> GroupsFeedbackDays(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsFeedbackDaysKey, 7, ct), 1, 60);
+
+    /// <summary>Поріг показу коментарів опитування: типово 8, не менше за поріг результатів (<see cref="MinGroup"/>).</summary>
+    public async Task<int> GroupsFeedbackCommentsMin(CancellationToken ct) =>
+        Math.Max(await MinGroup(ct), await settings.Get(GroupsFeedbackCommentsMinKey, 8, ct));
+
     /// <summary>Строк зберігання учасників і змісту заходу після <c>ends_at</c> (нижня межа — <see cref="RetentionYearsFloor"/>).</summary>
     public async Task<int> GroupsRetentionYears(CancellationToken ct) => Math.Max(RetentionYearsFloor, await settings.Get(GroupsRetentionYearsKey, 3, ct));
 

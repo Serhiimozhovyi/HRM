@@ -21,7 +21,7 @@ describe('MyBookings', () => {
     TestBed.configureTestingModule({
       providers: [provideTestI18n(), provideFakeAuth(['psych.booking.self']), provideRouter([]),
         { provide: UiToastService, useValue: { success: vi.fn() } },
-        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel } }],
+        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel, listMyPsychGroupFeedback: () => of([]) } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(MyBookings);

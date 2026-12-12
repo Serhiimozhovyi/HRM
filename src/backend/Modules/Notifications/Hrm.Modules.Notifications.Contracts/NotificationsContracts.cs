@@ -54,6 +54,9 @@ public static class CareTemplateCodes
     public const string StaffNewBooking = "care.staff-new-booking";
     public const string StaffBookingCancelled = "care.staff-booking-cancelled";
 
+    /// <summary>Запрошення в анонімне опитування після заходу психслужби: лише дата заходу, без виду й назви.</summary>
+    public const string GroupFeedback = "care.group-feedback";
+
     /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат — ні імен, ні тематики, ні опису.</summary>
     public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format"];
 }

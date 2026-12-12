@@ -85,6 +85,12 @@ public sealed class GroupEvent : Entity
     public int FeedbackCount { get; private set; }
     public decimal? FeedbackAvg { get; private set; }
 
+    /// <summary>Кінець вікна опитування; null — вікно ще не відкривалось (PR 5).</summary>
+    public DateTimeOffset? FeedbackClosesAt { get; private set; }
+
+    /// <summary>Коли джоба закрила вікно й перенесла буфер; null — вікно не закрито.</summary>
+    public DateTimeOffset? FeedbackClosedAt { get; private set; }
+
     private GroupEvent() { }
 
     public GroupEvent(string kind, string title) => Update(kind, title);
@@ -174,6 +180,24 @@ public sealed class GroupEvent : Entity
         SummaryProtected = summaryProtected;
     }
 
+    public bool FeedbackOpen(DateTimeOffset now) => FeedbackClosesAt is { } closes && FeedbackClosedAt is null && now < closes;
+
+    /// <summary>Відкриває вікно опитування (джоба <c>psych-group-feedback</c>); подія — на рівні заходу, без адресатів.</summary>
+    public void OpenFeedback(DateTimeOffset closesAt)
+    {
+        if (Status != GroupStatuses.Held || FeedbackClosesAt is not null) return;
+        FeedbackClosesAt = closesAt;
+        Raise(new GroupFeedbackOpened(Id));
+    }
+
+    /// <summary>Закриває вікно: агрегати перераховуються з усіх перенесених відповідей.</summary>
+    public void CloseFeedback(int count, decimal? avg, DateTimeOffset now)
+    {
+        FeedbackCount = count;
+        FeedbackAvg = avg;
+        FeedbackClosedAt = now;
+    }
+
     /// <summary>
     /// Ретенція (<c>psych.groups.retention-years</c> після <c>ends_at</c>): лишаються вид, назва, дати, аудиторія, ведучий, <c>held_count</c>
     /// і агрегати опитування; нотатка, посилання, причина скасування, опис, мета, місце й ім'я зовнішнього ведучого — видаляються.
@@ -247,4 +271,33 @@ public sealed class GroupParticipant : Entity
 
     /// <summary>«Був» / «не був»; обидва статуси займають місце, тож <c>taken</c> не змінюється.</summary>
     public void MarkAttendance(bool attended) => Status = attended ? GroupParticipantStatuses.Attended : GroupParticipantStatuses.NoShow;
+}
+
+/// <summary>
+/// «Цей учасник уже відповів» (TDD «Психологія, зріз 3», PR 5; ADR-0026): лише HMAC <c>psych-feedback</c> від пари (клієнт, захід).
+/// Простий клас, не <see cref="Entity"/>: без часу, автора й аудиту. Id — v4 (без часу), видаляється при закритті вікна.
+/// </summary>
+public sealed class GroupFeedbackToken
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EventId { get; set; }
+    public string ClientHash { get; set; } = "";
+}
+
+/// <summary>Відповідь до закриття вікна: без людини, часу й аудиту; id — v4. Коментар — шифротекст із AAD рядка.</summary>
+public sealed class GroupFeedbackBufferRow
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EventId { get; set; }
+    public int Score { get; set; }
+    [Sensitive] public string? CommentProtected { get; set; }
+}
+
+/// <summary>Відповідь після закриття вікна: рядки вставляє лише джоба, разом і в випадковому порядку, з новими v4 id.</summary>
+public sealed class GroupFeedbackRow
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EventId { get; set; }
+    public int Score { get; set; }
+    [Sensitive] public string? CommentProtected { get; set; }
 }

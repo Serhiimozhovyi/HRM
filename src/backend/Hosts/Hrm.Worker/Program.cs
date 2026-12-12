@@ -56,6 +56,7 @@ builder.Services.AddScoped<PortalRetentionJob>();
 builder.Services.AddScoped<PsychOutboxJob>();
 builder.Services.AddScoped<PsychRemindersJob>();
 builder.Services.AddScoped<PsychRetentionJob>();
+builder.Services.AddScoped<PsychGroupFeedbackJob>();
 builder.Services.AddScoped<CareRetentionJob>();
 builder.Services.AddScoped<OnboardingDailyJob>();
 builder.Services.AddScoped<OnboardingRemindersJob>();

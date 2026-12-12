@@ -18,3 +18,7 @@ public sealed record BookingRescheduled(Guid BookingId, Guid FromBookingId) : IL
 /// <param name="Kind"><c>day</c> або <c>2h</c>.</param>
 [IntegrationEvent("psych.reminder-due")]
 public sealed record ReminderDue(Guid BookingId, string Kind) : ILocalIntegrationEvent;
+
+/// <summary>Вікно опитування заходу відкрито: адресатів (статус <c>attended</c>) обробник бере сам, без зв'язку з токенами.</summary>
+[IntegrationEvent("psych.group-feedback-open")]
+public sealed record GroupFeedbackOpened(Guid EventId) : ILocalIntegrationEvent;

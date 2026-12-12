@@ -73,6 +73,23 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelMyPsychBooking").RequirePermission(perm).RequirePsych(self);
+
+        // Анонімне опитування після заходу (TDD «Психологія, зріз 3», PR 5): тогли psych.groups і psych.groups.feedback.
+        var groups = PsychologyModule.Groups.Key;
+        var feedback = PsychologyModule.GroupFeedback.Key;
+        g.MapGet("/group-feedback", (GroupFeedbackService s, CancellationToken ct) => s.Pending(ct))
+            .WithName("listMyPsychGroupFeedback")
+            .WithDescription("Опитування, що чекають на відповідь: власні заходи зі статусом «був» і відкритим вікном, на які ще не відповіли.")
+            .RequirePermission(perm).RequirePsych(groups, feedback);
+        g.MapPost("/groups/{id:guid}/feedback", async (Guid id, GroupFeedbackRequest r, GroupFeedbackService s, CancellationToken ct) =>
+            {
+                await s.Submit(id, r, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("submitPsychGroupFeedback")
+            .WithDescription("Анонімна відповідь (1–5, коментар за тоглом psych.groups.feedback-comments): один раз, лише «був», у вікні. " +
+                             "404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.")
+            .RequirePermission(perm).RequirePsych(groups, feedback);
     }
 
     private static void MapWorkspace(RouteGroupBuilder g)
@@ -347,5 +364,11 @@ internal static class PsychEndpoints
             .WithDescription("Відвідування й підсумок: ведучий (для зовнішнього — автор) і головний; іншим — 404. Переводить у held. " +
                              "422 group_not_started (раніше starts_at), validation; 409 group_closed (скасовано), concurrency (застаріла чи відсутня version повторного збереження).")
             .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/{id:guid}/feedback", (Guid id, GroupFeedbackService s, CancellationToken ct) => s.Results(id, ct))
+            .WithName("getPsychGroupFeedback")
+            .WithDescription("Результати опитування: ведучий (для зовнішнього — автор) і головний; іншим — 404. До закриття вікна — 409 feedback_open " +
+                             "без кількості; менше psych.stats.min-group відповідей — state too_few. Рядок view до відповіді.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature, PsychologyModule.GroupFeedback.Key);
     }
 }

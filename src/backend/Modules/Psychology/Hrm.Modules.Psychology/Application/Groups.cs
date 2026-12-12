@@ -42,7 +42,7 @@ public sealed record GroupEventDto(
     DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, string? Location, string? MeetingLink, int? Capacity, int Taken,
     IReadOnlyList<Guid> AudienceEnterpriseIds, bool SelfRegistration, DateTimeOffset? RegistrationClosesAt, string Status,
     string? CancelledReason, DateTimeOffset? CancelledAt, bool CanEdit, bool CanSeeParticipants, uint Version,
-    int? HeldCount = null, string? Summary = null);
+    int? HeldCount = null, string? Summary = null, DateTimeOffset? FeedbackClosesAt = null, DateTimeOffset? FeedbackClosedAt = null);
 
 public sealed record GroupParticipantDto(
     Guid Id, ClientView Client, string Status, string Source, int ConsentVersion, string ConsentSource, DateTimeOffset CreatedAt);
@@ -381,7 +381,8 @@ public sealed class GroupService(
             secrets ? crypto.UnprotectOrNull("group_event", e.Id, "cancelled_reason", e.CancelledReasonProtected) : null,
             e.CancelledAt, e.CanEdit(me), e.ManagesParticipants(me), db.Entry(e).State == EntityState.Detached ? 0 : db.Entry(e).Property<uint>("xmin").CurrentValue,
             e.HeldCount,
-            withSecrets && e.ManagesParticipants(me) ? crypto.UnprotectOrNull("group_event", e.Id, "summary", e.SummaryProtected) : null);
+            withSecrets && e.ManagesParticipants(me) ? crypto.UnprotectOrNull("group_event", e.Id, "summary", e.SummaryProtected) : null,
+            e.FeedbackClosesAt, e.FeedbackClosedAt);
     }
 
     private static GroupParticipantDto ToDto(GroupParticipant p, ClientView client) =>

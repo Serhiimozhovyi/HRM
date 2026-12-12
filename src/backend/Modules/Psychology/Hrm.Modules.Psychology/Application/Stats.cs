@@ -33,8 +33,14 @@ public sealed record GroupKindStatDto(int? Events, int? Participants, bool Suppr
 public sealed record EnterpriseGroupStatsDto(
     Guid EnterpriseId, string Enterprise, bool Suppressed, string? Display, int? Events, int? Participants, IReadOnlyDictionary<string, GroupKindStatDto>? ByKind);
 
+/// <summary>
+/// Середня оцінка опитувань за видом заходу (PR 5): лише заходи з закритим вікном і щонайменше <c>MinGroup</c> відповідями кожен; клітинка
+/// з сумою відповідей менше порогу прихована. Відповіді не пов'язані з людиною, тож розрізу за підприємством немає.
+/// </summary>
+public sealed record GroupFeedbackStatDto(int? Events, int? Responses, decimal? Avg, bool Suppressed);
+
 public sealed record StatsDto(string Period, DateOnly From, DateOnly To, int MinGroup, IReadOnlyList<EnterpriseStatsDto> Enterprises,
-    IReadOnlyList<EnterpriseGroupStatsDto>? Groups = null);
+    IReadOnlyList<EnterpriseGroupStatsDto>? Groups = null, IReadOnlyDictionary<string, GroupFeedbackStatDto>? GroupFeedback = null);
 
 /// <summary>
 /// Агрегати для HR і керівництва (БВ-9, БВ-10): підприємства в області <see cref="IDataScope"/>; без імен, підрозділів і психологів;
@@ -87,7 +93,9 @@ public sealed class StatsService(
                     .Where(t => t.Share >= 0).OrderByDescending(t => t.Share).ToList()));
         }
         var groups = await toggles.IsEnabled(PsychologyModule.Groups.Key, ct) ? await GroupStats(visible, ids, period, start, end, min, ct) : null;
-        return new StatsDto(period, start, end, min, result, groups);
+        var feedback = groups is not null && await toggles.IsEnabled(PsychologyModule.GroupFeedback.Key, ct) && await Unrestricted(ct)
+            ? await FeedbackStats(start, end, min, ct) : null;
+        return new StatsDto(period, start, end, min, result, groups, feedback);
     }
 
     /// <summary>
@@ -127,6 +135,30 @@ public sealed class StatsService(
         }
         return result;
     }
+
+    /// <summary>
+    /// Середні оцінки за видом. Агрегат усієї служби (без підприємства), тому лише для області без обмежень. Кожен захід входить лише з
+    /// ≥ порогу відповідей: віднімання періодів чи видів дає суму заходів, кожен з яких уже не мала група.
+    /// </summary>
+    private async Task<Dictionary<string, GroupFeedbackStatDto>> FeedbackStats(DateOnly start, DateOnly end, int min, CancellationToken ct)
+    {
+        var lo = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddDays(-1);
+        var hi = new DateTimeOffset(end.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddDays(1);
+        var events = (await db.GroupEvents.AsNoTracking()
+                .Where(e => e.Status == GroupStatuses.Held && e.FeedbackClosedAt != null && e.FeedbackCount >= min && e.FeedbackAvg != null
+                            && e.StartsAt >= lo && e.StartsAt < hi)
+                .Select(e => new { e.Kind, e.StartsAt, e.FeedbackCount, Avg = e.FeedbackAvg!.Value }).ToListAsync(ct))
+            .Where(e => BookingRules.KyivDate(e.StartsAt) >= start && BookingRules.KyivDate(e.StartsAt) < end).ToList();
+        return events.GroupBy(e => e.Kind).ToDictionary(k => k.Key, k =>
+        {
+            var responses = k.Sum(e => e.FeedbackCount);
+            return responses < min
+                ? new GroupFeedbackStatDto(null, null, null, true)
+                : new GroupFeedbackStatDto(k.Count(), responses, Math.Round(k.Sum(e => e.Avg * e.FeedbackCount) / responses, 2), false);
+        });
+    }
+
+    private async Task<bool> Unrestricted(CancellationToken ct) => (await scope.DepartmentIds(PsychologyModule.StatsRead, ct)).Unrestricted;
 
     private static Dictionary<string, StatCell> Cells(SmallCellSuppression<StatRow> check, IReadOnlyCollection<StatRow> rows, Func<StatRow, string> key) =>
         check.Cells(rows, key).ToDictionary(c => c.Key, c => StatCell.From(c.Value));

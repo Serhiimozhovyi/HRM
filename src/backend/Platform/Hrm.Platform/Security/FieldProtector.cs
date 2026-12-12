@@ -68,6 +68,12 @@ public static class BlindIndexPurposes
     public const string PsychApplication = "psych-application";
 
     /// <summary>
+    /// Психологія: токен «вже відповів» анонімного опитування заходу (HMAC від client_id + event_id); власний ключ HKDF, тож токен не
+    /// зіставляється з <c>psych-user</c>/<c>psych-person</c> і без ключа модуля не відкривається (ADR-0026).
+    /// </summary>
+    public const string PsychFeedback = "psych-feedback";
+
+    /// <summary>
     /// Психологія: історія кандидата між вакансіями (HMAC від candidateId Recruiting або від нормалізованих ПІБ і дати народження ручної
     /// картки); ключ домену <c>psych</c>.
     /// </summary>
