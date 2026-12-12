@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import { DevelopmentService, InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService } from 'api';
+import { DevelopmentService, InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService, VeteranCaseRowDto, VeteransService } from 'api';
+import { veteranCode } from '../veterans/veteran-actions';
 import { map } from 'rxjs';
 import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
@@ -37,6 +38,9 @@ export function decisionApplicationId(r: HomeRow): string | null {
   return r.kind === 'recruiting.manager-decision' ? (r.link?.match(APP_LINK)?.[1] ?? null) : null;
 }
 
+/** `YYYY-MM-DD` → `DD.MM.YYYY` для підписів. */
+function dmy(d: string): string { const [y, m, day] = d.split('-'); return `${day}.${m}.${y}`; }
+
 /** Конфігурації черг головної за ролями (каркас PR 2, тексти — ROLE-FLOWS 3.11). */
 @Injectable({ providedIn: 'root' })
 export class HomeSources {
@@ -49,6 +53,7 @@ export class HomeSources {
   private readonly offboarding = inject(OffboardingService);
   private readonly offFeatures = inject(OffboardingFeatures);
   private readonly development = inject(DevelopmentService);
+  private readonly veterans = inject(VeteransService);
   private readonly auth = inject(AuthService);
   private readonly managerScope = inject(ManagerScope);
   private readonly i18n = inject(TranslocoService);
@@ -266,6 +271,103 @@ export class HomeSources {
       }))),
       action: (r) => (can ? { kind: 'learningReview', planId: r.key, version: r.extra?.['version'] as number | string } : null),
       all: { kind: 'registry', url: '/development' },
+      limit: 12,
+    };
+  }
+
+  /** Ветерани, координатор: пропозиції супроводу з військового обліку (F-109/1). Без ПІБ — лише вид, зміна й підрозділ. */
+  veteranSuggestions(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.veteransSuggestionHandle);
+    return {
+      role: 'veteranSuggestions',
+      tiles: [{ key: 'all' }],
+      load: () => this.veterans.listVeteranSuggestions({ status: 'open' }, quiet()).pipe(map((p): HomePage => ({
+        rows: p.items.map((x) => ({
+          key: x.id, title: this.i18n.translate(`veterans.work.suggestionKind.${x.kind}`),
+          // Дата зміни статусу — не строк, тож у підписі, а не в колонці строку.
+          subject: [this.i18n.translate(`veterans.work.change.${x.change}`, { on: dmy(x.changedOn) }), x.caseCode !== null ? veteranCode(x.caseCode) : null].filter(Boolean).join(' · '),
+          meta: x.departmentName, link: '/veterans/suggestions', extra: { suggestion: x },
+        })),
+        total: num(p.total),
+        note: p.nextCursor ? 'home.queue.veteranSuggestions.limitNote' : null,
+      }))),
+      action: (r) => (can && r.extra?.['suggestion'] ? { kind: 'veteranAccept', suggestion: r.extra['suggestion'] as never } : null),
+      all: { kind: 'registry', url: '/veterans' },
+      limit: 12,
+    };
+  }
+
+  private caseRow(c: VeteranCaseRowDto): HomeRow {
+    const due = c.nextAction?.dueOn ?? null;
+    return {
+      key: c.id, title: veteranCode(c.code),
+      subject: [this.i18n.translate(`veterans.work.categories.${c.category}`), this.i18n.translate(`veterans.work.stages.${c.stage}`),
+        this.i18n.translate('veterans.work.openRequests', { n: num(c.openRequests) })].join(' · '),
+      meta: c.departmentName, dueOn: due, overdue: num(c.overdueActions) > 0 || !!c.nextAction?.isOverdue, link: `/veterans/cases/${c.id}`,
+    };
+  }
+
+  /** Ветерани, координатор: «Наступні дії» за своїми справами (F-109/1), найближчий строк — першим. */
+  veteranActions(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.veteransCaseWrite);
+    return {
+      role: 'veteranActions',
+      tiles: [{ key: 'all' }, { key: 'overdue', local: (r) => !!r.overdue }],
+      load: () => this.veterans.listVeteranCases({ view: 'mine', limit: 50 }, quiet()).pipe(map((p): HomePage => ({
+        rows: p.items.map((c) => this.caseRow(c)).sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999')),
+        total: num(p.total),
+        note: p.nextCursor ? 'home.queue.veteranActions.limitNote' : null,
+      }))),
+      action: (r) => (can ? { kind: 'veteranNextAction', caseId: r.key } : null),
+      all: { kind: 'registry', url: '/veterans' },
+      limit: 12,
+    };
+  }
+
+  /**
+   * Ветерани, керівник напряму: «Справи до передачі» (F-109/2). «Потребують передачі» — пункти «Вхідних»
+   * `veterans.coordinator-out-of-scope` (серверна ознака), «Усі» — справи в області керівника.
+   */
+  veteranHandover(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.veteransCaseAssign);
+    const caseId = /^\/veterans\/cases\/([0-9a-f-]{36})$/i;
+    return {
+      role: 'veteranHandover',
+      tiles: [{ key: 'handover', param: 'handover' }, { key: 'all', param: 'all' }],
+      load: (tile) => tile.param === 'all'
+        ? this.veterans.listVeteranCases({ view: 'all', limit: 50 }, quiet()).pipe(map((p): HomePage => ({
+          rows: p.items.map((c) => this.caseRow(c)), total: num(p.total), note: p.nextCursor ? 'home.queue.veteranHandover.limitNote' : null,
+        })))
+        : this.inbox.getManagerInbox({ module: 'Veterans' }, quiet()).pipe(map((r): HomePage => ({
+          rows: r.items.filter((it) => it.kind === 'veterans.coordinator-out-of-scope').flatMap((it) => {
+            const id = it.link?.match(caseId)?.[1];
+            return id ? [{ key: id, title: it.title, subject: this.i18n.translate('veterans.work.outOfScope'), meta: it.departmentName, link: it.link }] : [];
+          }),
+        }))),
+      action: (r) => (can ? { kind: 'veteranHandOver', caseId: r.key } : null),
+      all: { kind: 'registry', url: '/veterans' },
+      limit: 12,
+    };
+  }
+
+  /** Ветерани: «Матеріали до погодження» — чернетки дописів (F-109/3), окремо від справ. */
+  veteranPosts(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.veteransPostReview);
+    return {
+      role: 'veteranPosts',
+      tiles: [{ key: 'all' }],
+      load: () => this.veterans.listVeteranPosts({ status: 'draft' }, quiet()).pipe(map((p): HomePage => ({
+        rows: p.items.map((x) => ({
+          key: x.id, title: x.title,
+          subject: [this.i18n.translate(`veterans.work.audiences.${x.audience}`), this.i18n.translate(`veterans.work.origins.${x.origin}`),
+            this.i18n.translate('veterans.work.createdOn', { on: dmy(x.createdAt.slice(0, 10)) })].join(' · '),
+          link: '/veterans/posts',
+        })),
+        total: num(p.total),
+        note: p.nextCursor ? 'home.queue.veteranPosts.limitNote' : null,
+      }))),
+      action: (r) => (can ? { kind: 'veteranApprove', postId: r.key } : null),
+      all: { kind: 'registry', url: '/veterans' },
       limit: 12,
     };
   }
