@@ -161,6 +161,36 @@ public sealed class GroupEvent : Entity
         if (Taken > 0) Taken--;
     }
 
+    /// <summary>
+    /// Відвідування збережено (PR 2): захід переходить у <c>held</c>. Повторне збереження — зміна підсумку того самого заходу; скасований
+    /// захід — 409. <paramref name="heldCount"/> — фактична кількість присутніх (у т. ч. без списку, напр. вебінар).
+    /// </summary>
+    public void MarkHeld(int heldCount, string? summaryProtected)
+    {
+        if (Status == GroupStatuses.Cancelled)
+            throw new AppException("group_closed", "Захід скасовано: підсумок не зберігається.", StatusCodes.Status409Conflict);
+        Status = GroupStatuses.Held;
+        HeldCount = heldCount;
+        SummaryProtected = summaryProtected;
+    }
+
+    /// <summary>
+    /// Ретенція (<c>psych.groups.retention-years</c> після <c>ends_at</c>): лишаються вид, назва, дати, аудиторія, ведучий, <c>held_count</c>
+    /// і агрегати опитування; нотатка, посилання, причина скасування, опис, мета й місце — видаляються.
+    /// </summary>
+    public bool HasRetainedContent => SummaryProtected is not null || MeetingLinkProtected is not null || CancelledReasonProtected is not null
+                                      || Description is not null || Goal is not null || Location is not null;
+
+    public void PurgeContent()
+    {
+        SummaryProtected = null;
+        MeetingLinkProtected = null;
+        CancelledReasonProtected = null;
+        Description = null;
+        Goal = null;
+        Location = null;
+    }
+
     /// <summary>Хто бачить і змінює учасників: ведучий, для зовнішнього ведучого — автор картки, і головний (ADR-0026).</summary>
     public bool ManagesParticipants(Staff staff) =>
         staff.IsLead || (HostStaffId is { } host ? host == staff.Id : CreatedBy == staff.Id);
@@ -210,4 +240,10 @@ public sealed class GroupParticipant : Entity
     }
 
     public void Cancel() => Status = GroupParticipantStatuses.Cancelled;
+
+    /// <summary>Відвідування можна позначити учасникові з місцем (зареєстрований чи вже позначений), не з листа очікування.</summary>
+    public bool CanMarkAttendance => Status is GroupParticipantStatuses.Registered or GroupParticipantStatuses.Attended or GroupParticipantStatuses.NoShow;
+
+    /// <summary>«Був» / «не був»; обидва статуси займають місце, тож <c>taken</c> не змінюється.</summary>
+    public void MarkAttendance(bool attended) => Status = attended ? GroupParticipantStatuses.Attended : GroupParticipantStatuses.NoShow;
 }

@@ -41,6 +41,24 @@ import { PsychUnavailable } from './psych-unavailable';
           <p class="ui-mute" data-test="today-empty">{{ 'psych.dashboard.todayEmpty' | transloco }}</p>
         }
       </div>
+      @if (d.groups; as g) {
+        <div class="grid2" style="margin-top: 16px">
+          <div class="card" data-test="groups-upcoming">
+            <h3>{{ 'psych.dashboard.groupsUpcoming' | transloco }}</h3>
+            @for (e of g.upcoming; track e.id) {
+              <div class="small" data-test="groups-upcoming-item"><strong>{{ e.startsAt | kyivDate: true }}</strong> · {{ e.title }}</div>
+            } @empty { <p class="ui-mute">{{ 'psych.dashboard.groupsUpcomingEmpty' | transloco }}</p> }
+          </div>
+          <div class="card" data-test="groups-pending">
+            <h3>{{ 'psych.dashboard.groupsPending' | transloco }} <span class="kpi small" data-test="groups-pending-count">{{ n(g.withoutSummaryCount) }}</span></h3>
+            @for (e of g.withoutSummary; track e.id) {
+              <div class="small" data-test="groups-pending-item"><strong>{{ e.startsAt | kyivDate }}</strong> · {{ e.title }}
+                @if (e.overdue) { <span class="chip" data-test="groups-overdue">{{ 'psych.dashboard.groupsOverdue' | transloco }}</span> }</div>
+            } @empty { <p class="ui-mute">{{ 'psych.dashboard.groupsPendingEmpty' | transloco }}</p> }
+            <a uiButton size="sm" routerLink="/psych/groups" data-test="to-groups">{{ 'psych.dashboard.toGroups' | transloco }}</a>
+          </div>
+        </div>
+      }
       <div class="card" style="margin-top: 16px">
         <h3>{{ 'psych.dashboard.next' | transloco }}</h3>
         <div data-test="next">{{ d.nextStartsAt ? (d.nextStartsAt | kyivDate: true) : ('psych.dashboard.noNext' | transloco) }}</div>

@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Hrm.Modules.Psychology.Application;
 
 public sealed record RetentionResult(
-    int Consultations, int Bookings, int Slots, int Clients, int Logs, int NoShows = 0, int Messages = 0, int Assessments = 0, int AssessmentDrafts = 0);
+    int Consultations, int Bookings, int Slots, int Clients, int Logs, int NoShows = 0, int Messages = 0, int Assessments = 0, int AssessmentDrafts = 0,
+    int GroupEvents = 0, int GroupParticipants = 0, int GroupDrafts = 0);
 
 /// <summary>
 /// Запис, який буде знищено протягом вікна попередження. <c>Kind</c> — <c>consultation</c> чи <c>assessment</c> (картка кандидата:
@@ -23,7 +24,7 @@ public sealed record TodayItemDto(Guid SlotId, DateTimeOffset StartsAt, DateTime
 /// <summary><c>Assessments</c> — лічильники карток кандидатів; null, коли тогл <c>psych.assessments</c> вимкнено.</summary>
 public sealed record DashboardDto(
     int TodayBookings, int UpcomingBookings, int DraftConsultations, int FreeSlots, DateTimeOffset? NextStartsAt, IReadOnlyList<TodayItemDto> Today,
-    PsychAssessmentCountsDto? Assessments = null);
+    PsychAssessmentCountsDto? Assessments = null, GroupDashboardDto? Groups = null);
 
 /// <summary>Рядок журналу доступу. <c>UserName</c> — ім'я зовнішнього читача (<c>staff_kind = recruiting</c>: рекрутер чи керівник), інакше null.</summary>
 public sealed record AccessLogDto(
@@ -113,10 +114,14 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
                         && ((b.CancelledAt != null && b.CancelledAt < cancelledBefore) || b.StartsAt < cutoffInstant))
             .Where(b => !db.Consultations.Any(c => c.BookingId == b.Id)), null, ct);
         var slots = await Purge(db.Slots.Where(s => s.StartsAt < cutoffInstant && !db.Bookings.Any(b => b.SlotId == s.Id)), null, ct);
+        // Групові заходи (TDD group-events, «Ретенція»): учасники й зміст — до клієнтів, щоб клієнт лише заходів теж став «без записів».
+        var (groupEvents, groupParticipants, groupDrafts, groupIds) = await PurgeGroups(now, ct);
+
         // Клієнт без консультацій і записів (перший день — на випадок запису, що саме створюється) більше не потрібен.
         var fresh = now.AddDays(-1);
         var clients = await Purge(db.Clients
-            .Where(c => c.CreatedAt < fresh && !db.Consultations.Any(x => x.ClientId == c.Id) && !db.Bookings.Any(b => b.ClientId == c.Id)), null, ct);
+            .Where(c => c.CreatedAt < fresh && !db.Consultations.Any(x => x.ClientId == c.Id) && !db.Bookings.Any(b => b.ClientId == c.Id)
+                        && !db.GroupParticipants.Any(p => p.ClientId == c.Id)), null, ct);
         // Картки кандидатів: 3 роки від дати проведення (разом із полями відповідальності керівника) і покинуті чернетки.
         var assessmentIds = new List<Guid>();
         var assessments = await Purge(db.Assessments.Where(a => a.HeldOn < cutoff), assessmentIds, ct);
@@ -138,10 +143,70 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
                 UserId = null, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Purge, EntityType = AccessEntityTypes.Assessment,
                 EntityIds = assessmentIds.Take(1000).ToArray(), Reason = $"retention: assessments={assessments}, drafts={drafts}", OccurredAt = now
             });
+        if (groupEvents + groupParticipants + groupDrafts > 0)
+            db.AccessLog.Add(new PsychAccessLogEntry
+            {
+                UserId = null, StaffKind = PsychAccessLogger.SystemKind, Action = AccessActions.Purge, EntityType = AccessEntityTypes.GroupEvent,
+                EntityIds = groupIds.Take(1000).ToArray(),
+                Reason = $"retention: group_events={groupEvents}, group_participants={groupParticipants}, group_drafts={groupDrafts}", OccurredAt = now
+            });
         await db.SaveChangesAsync(ct);
         log.LogInformation("Ретенція Psychology: консультацій {Consultations}, записів {Bookings}, слотів {Slots}, клієнтів {Clients}, рядків журналів {Logs}",
             consultations, bookings, slots, clients, logs);
-        return new RetentionResult(consultations, bookings, slots, clients, logs, noShows, messages, assessments, drafts);
+        return new RetentionResult(consultations, bookings, slots, clients, logs, noShows, messages, assessments, drafts,
+            groupEvents, groupParticipants, groupDrafts);
+    }
+
+    /// <summary>
+    /// Заходи: через <c>psych.groups.retention-years</c> після <c>ends_at</c> видаляються учасники й зміст картки (нотатка, посилання,
+    /// причина, опис, мета, місце); лишаються вид, назва, дати, аудиторія, <c>held_count</c> і агрегати опитування. Скасовані заходи й
+    /// непроведені чернетки — повністю через <c>psych.groups.draft-retention-days</c> (від скасування / кінця). Через відстеження EF:
+    /// кожна зміна потрапляє в psych.change_log (лише назви полів).
+    /// </summary>
+    private async Task<(int Events, int Participants, int Drafts, List<Guid> Ids)> PurgeGroups(DateTimeOffset now, CancellationToken ct)
+    {
+        var ids = new List<Guid>();
+        var cutoff = now.AddYears(-await settings.GroupsRetentionYears(ct));
+        var participants = 0;
+        var events = 0;
+        while (true)
+        {
+            var batch = await db.GroupEvents
+                .Where(e => e.EndsAt < cutoff && (e.SummaryProtected != null || e.MeetingLinkProtected != null || e.CancelledReasonProtected != null
+                    || e.Description != null || e.Goal != null || e.Location != null || db.GroupParticipants.Any(p => p.EventId == e.Id)))
+                .OrderBy(e => e.Id).Take(100).ToListAsync(ct);
+            if (batch.Count == 0) break;
+            var batchIds = batch.Select(e => e.Id).ToList();
+            var rows = await db.GroupParticipants.Where(p => batchIds.Contains(p.EventId)).ToListAsync(ct);
+            db.GroupParticipants.RemoveRange(rows);
+            foreach (var e in batch) e.PurgeContent();
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            participants += rows.Count;
+            events += batch.Count;
+            ids.AddRange(batchIds);
+        }
+
+        var draftsBefore = now.AddDays(-await settings.GroupsDraftRetentionDays(ct));
+        var drafts = 0;
+        while (true)
+        {
+            var batch = await db.GroupEvents
+                .Where(e => (e.Status == GroupStatuses.Cancelled && e.CancelledAt != null && e.CancelledAt < draftsBefore)
+                            || (e.Status == GroupStatuses.Draft && e.EndsAt < draftsBefore))
+                .OrderBy(e => e.Id).Take(100).ToListAsync(ct);
+            if (batch.Count == 0) break;
+            var batchIds = batch.Select(e => e.Id).ToList();
+            var rows = await db.GroupParticipants.Where(p => batchIds.Contains(p.EventId)).ToListAsync(ct);
+            db.GroupParticipants.RemoveRange(rows);
+            db.GroupEvents.RemoveRange(batch);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            participants += rows.Count;
+            drafts += batch.Count;
+            ids.AddRange(batchIds);
+        }
+        return (events, participants, drafts, ids);
     }
 
     private async Task<int> Purge<T>(IQueryable<T> query, List<Guid>? ids, CancellationToken ct) where T : Entity
@@ -220,7 +285,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
 /// <summary>Читання для кабінету: панель дня, перелік консультацій на знищення, журнал доступу.</summary>
 public sealed class PsychReadService(
     PsychDbContext db, PsychGate gate, PsychSettings settings, PsychAccessLogger log, AssessmentService assessments,
-    Hrm.Modules.Access.Contracts.IAccessDirectory access, TimeProvider time)
+    Hrm.Modules.Access.Contracts.IAccessDirectory access, GroupService groups, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
 {
     public async Task<DashboardDto> Dashboard(CancellationToken ct)
     {
@@ -250,7 +315,8 @@ public sealed class PsychReadService(
             var b = bookings.Where(x => x.SlotId == s.Id).OrderBy(x => x.Status == BookingStatuses.Booked ? 0 : 1).FirstOrDefault();
             return new TodayItemDto(s.Id, s.StartsAt, s.EndsAt, b?.Format ?? string.Join(",", s.Formats), b?.Status ?? "free");
         }).ToList();
-        return new DashboardDto(todayCount, upcoming, drafts, free, next, todayItems, await assessments.Counts(me, ct));
+        var groupTiles = await toggles.IsEnabled(PsychologyModule.Groups.Key, ct) ? await groups.Dashboard(me, ct) : null;
+        return new DashboardDto(todayCount, upcoming, drafts, free, next, todayItems, await assessments.Counts(me, ct), groupTiles);
     }
 
     /// <summary>Консультації, які буде знищено протягом вікна попередження (лише головний психолог).</summary>
