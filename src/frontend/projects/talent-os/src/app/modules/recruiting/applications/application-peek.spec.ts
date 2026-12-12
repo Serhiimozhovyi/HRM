@@ -34,6 +34,7 @@ const shortlist: ShortlistDto = {
 describe('ApplicationPeek', () => {
   const getApplication = vi.fn(); const getShortlist = vi.fn(); const setShortlist = vi.fn();
   const moveApplication = vi.fn(); const previewLetter = vi.fn();
+  const getInterviewQuestions = vi.fn(() => of({ set: null, task: { taskId: null, status: null, errorCode: null, finishedAt: null, model: null }, suggestion: null }));
 
   function setup(opts: { perms?: string[]; rank?: 'own' | null; fail?: boolean; status?: string } = {}) {
     getApplication.mockReset().mockReturnValue(opts.fail ? throwError(() => new Error('x')) : of(cardFx({ status: opts.status ?? 'active' })));
@@ -43,7 +44,7 @@ describe('ApplicationPeek', () => {
     previewLetter.mockReset().mockReturnValue(of({ stage: 'rejected', stageName: 'Відмова', hasTemplate: true, candidateHasEmail: true, subject: 'Тема', body: 'Текст відмови' }));
     TestBed.configureTestingModule({ providers: [
       provideRouter([]), provideTestI18n(), provideFakeAuth(opts.perms ?? ['recruiting.application.move', 'recruiting.shortlist.write']),
-      { provide: RecruitingService, useValue: { getApplication, getShortlist, setApplicationShortlist: setShortlist, moveApplication, previewLetter } },
+      { provide: RecruitingService, useValue: { getApplication, getShortlist, setApplicationShortlist: setShortlist, moveApplication, previewLetter, getInterviewQuestions } },
     ] });
     const f = TestBed.createComponent(ApplicationPeek);
     f.componentRef.setInput('applicationId', 'a1');
@@ -109,6 +110,19 @@ describe('ApplicationPeek', () => {
       t.dispatchEvent(new Event('input'));
     }
   }
+
+  it('F-012: «Питання до інтерв’ю» розгортаються в панелі й читають набір саме цього найму', async () => {
+    const { f, el } = setup();
+    await f.whenStable();
+    expect(el.querySelector('app-interview-questions')).toBeNull();
+    const toggle = el.querySelector<HTMLButtonElement>('[data-test="peek-questions-toggle"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    await f.whenStable();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(el.querySelector('app-interview-questions')).not.toBeNull();
+    expect(getInterviewQuestions).toHaveBeenCalledWith({ id: 'v1', applicationId: 'a1' }, expect.anything());
+  });
 
   it('F-009: «Відмова» відкриває діалог відмови з причиною, листом і переглядом; без причини запитів нуль', async () => {
     const { f, el } = setup();

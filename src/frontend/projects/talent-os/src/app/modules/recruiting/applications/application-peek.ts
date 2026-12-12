@@ -13,6 +13,7 @@ import { MoveDialog } from '../move-dialog';
 import { SlaBadge } from '../sla';
 import { nextStage } from '../vacancies/board';
 import { scoreTone } from '../ai-score';
+import { InterviewQuestions } from '../ai/interview-questions';
 
 const silent = () => new HttpContext().set(SILENT_ERRORS, true);
 
@@ -25,7 +26,7 @@ const FIT_TONE = { strong: 'ok', partial: 'warn', weak: 'bad' } as const;
  */
 @Component({
   selector: 'app-application-peek',
-  imports: [RouterLink, TranslocoPipe, UiDrawer, UiButton, UiIcon, UiStatusBadge, UiAiBadge, KyivDatePipe, SlaBadge, MoveDialog],
+  imports: [RouterLink, TranslocoPipe, UiDrawer, UiButton, UiIcon, UiStatusBadge, UiAiBadge, KyivDatePipe, SlaBadge, MoveDialog, InterviewQuestions],
   template: `
     <ui-drawer [title]="card()?.candidate?.fullName ?? fallbackName() ?? ('peek.loading' | transloco)"
                [subtitle]="card() ? card()!.vacancy.title + ' · ' + card()!.vacancy.departmentName : null"
@@ -120,11 +121,35 @@ const FIT_TONE = { strong: 'ok', partial: 'warn', weak: 'bad' } as const;
         @if (c.scorecards.length) {
           <p class="ui-mute" data-test="peek-scorecards">{{ 'peek.scorecards' | transloco: { n: c.scorecards.length } }}</p>
         }
+
+        <section data-test="peek-questions">
+            <button uiButton size="sm" variant="ghost" type="button" [attr.aria-expanded]="questionsOpen()"
+                    (click)="questionsOpen.set(!questionsOpen())" data-test="peek-questions-toggle">
+              <ui-icon [name]="questionsOpen() ? 'chevron-up' : 'chevron-down'" [size]="14" /> {{ 'peek.questions' | transloco }}
+            </button>
+            @if (questionsOpen()) {
+              <app-interview-questions [vacancyId]="c.vacancy.id" [applicationId]="c.application.id" />
+            }
+          </section>
       } @else {
         <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
       }
 
-      @if (activeCard(); as c) {
+      @if (review()) {
+        <ng-container uiDrawerActions>
+          @if (activeCard(); as c) {
+            @if (canMove) {
+              @if (nextOf(c.application.stage); as n) {
+                <button uiButton variant="primary" type="button" (click)="moveTo.set(n.code)" data-test="review-next">
+                  {{ 'peek.nextTo' | transloco: { stage: n.name } }}
+                </button>
+              }
+              <button uiButton variant="danger" type="button" (click)="moveTo.set('rejected')" data-test="review-reject">{{ 'peek.reject' | transloco }}</button>
+            }
+          }
+          <button uiButton variant="ghost" type="button" [disabled]="moveTo() !== null" (click)="skipped.emit()" data-test="review-skip">{{ 'review.skip' | transloco }}</button>
+        </ng-container>
+      } @else if (activeCard(); as c) {
           <ng-container uiDrawerActions>
             @if (canMove) {
               @if (nextOf(c.application.stage); as n) {
@@ -191,6 +216,10 @@ export class ApplicationPeek {
   readonly next = output<void>();
   /** Етап чи short list змінено — список під панеллю перечитується. */
   readonly changed = output<void>();
+  /** Сесія розбору (F-008): дії лише «Далі», «Відмова», «Пропустити»; після успіху панель не перечитує найм, а віддає результат сесії. */
+  readonly review = input(false);
+  readonly reviewed = output<{ applicationId: string; result: 'advanced' | 'rejected' }>();
+  readonly skipped = output<void>();
 
   private readonly api = inject(RecruitingService);
   private readonly toast = inject(UiToastService);
@@ -198,6 +227,8 @@ export class ApplicationPeek {
   private readonly auth = inject(AuthService);
   protected readonly canMove = this.auth.hasPermission(PERMISSIONS.applicationMove);
   protected readonly canShortlist = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
+  /** Питання до інтерв'ю розгорнуто; при переході J/K лишається розгорнутим і читає набір нового найму. */
+  protected readonly questionsOpen = signal(false);
 
   protected readonly card = signal<HiringCardDto | null>(null);
   /** null — усе гаразд; unavailable — 403/404 (немає доступу чи запис вибув); error — інший збій, можна повторити. */
@@ -268,6 +299,7 @@ export class ApplicationPeek {
     this.moveTo.set(null);
     const queued = a.letter?.requested && a.letter.status === 'queued';
     this.toast.success(this.i18n.translate(queued ? 'peek.letterQueued' : 'move.done'));
+    if (this.review()) { this.reviewed.emit({ applicationId: this.applicationId(), result: a.stage === 'rejected' ? 'rejected' : 'advanced' }); return; }
     this.changed.emit();
     this.load();
   }

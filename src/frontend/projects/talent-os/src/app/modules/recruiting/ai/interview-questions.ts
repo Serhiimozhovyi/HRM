@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -9,6 +10,7 @@ import { AiTaskStatus } from '../../../core/ai/ai-task-status';
 import { AiTaskWatcher, isActiveStatus } from '../../../core/ai/ai-task-watcher';
 import { AuthService } from '../../../core/auth/auth.service';
 import { PERMISSIONS } from '../../../core/permissions';
+import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 
 type Decision = 'accepted' | 'edited' | 'rejected';
 export const QUESTION_TYPES = ['behavioral', 'technical', 'situational'] as const;
@@ -40,6 +42,16 @@ const c = (x: Partial<CriterionItem>): DraftCriterion => ({ key: x.key ?? '', na
         }
       </header>
 
+      @if (failed() === 'unavailable') {
+        <p class="ui-mute" data-test="q-unavailable">{{ 'ai.questions.unavailable' | transloco }}</p>
+      } @else if (failed() === 'error') {
+        <div class="row" role="alert" data-test="q-error">
+          <span class="ui-mute">{{ 'ai.questions.loadError' | transloco }}</span>
+          <button uiButton size="sm" type="button" (click)="retry()" data-test="q-retry">{{ 'peek.retry' | transloco }}</button>
+        </div>
+      } @else if (!data()) {
+        <div class="skel" aria-hidden="true" data-test="q-loading"><span></span><span></span></div>
+      } @else {
       @if (canStart()) {
         <div class="row">
           <button uiButton type="button" class="ai-btn" [disabled]="starting() || active()" (click)="start()" data-test="generate-questions">
@@ -121,6 +133,7 @@ const c = (x: Partial<CriterionItem>): DraftCriterion => ({ key: x.key ?? '', na
         </div>
         @if (!valid()) { <p class="invalid" data-test="q-invalid">{{ 'ai.questions.invalid' | transloco }}</p> }
       }
+      }
     </section>
 
     <ng-template #acts let-kind="kind" let-key="key" let-item="item">
@@ -143,6 +156,7 @@ const c = (x: Partial<CriterionItem>): DraftCriterion => ({ key: x.key ?? '', na
     .q { border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; } .q p { margin: 0; }
     .grid { display: grid; grid-template-columns: 1fr 160px auto; gap: 8px; } .grid.c { grid-template-columns: 200px 1fr auto; }
     input, select, textarea { font: inherit; width: 100%; }
+    .skel { display: flex; flex-direction: column; gap: 8px; } .skel span { height: 40px; background: var(--ui-bg-2); border-radius: var(--ui-r); }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -177,7 +191,16 @@ export class InterviewQuestions implements OnInit {
   protected readonly starting = signal(false);
   protected readonly busy = signal(false);
   protected readonly active = computed(() => isActiveStatus(this.data()?.task.status));
+  /** unavailable — 403/404 (немає доступу або найм вибув): нічого з попереднього набору не показуємо; error — інший збій, можна повторити. */
+  protected readonly failed = signal<'unavailable' | 'error' | null>(null);
   private dirty = false;
+  /** Відповідь для попереднього найму (панель уже перейшла далі) ігнорується. */
+  private seq = 0;
+
+  constructor() {
+    // Панель найму перемикається J/K без перестворення компонента: новий найм — чистий стан і нове читання.
+    effect(() => { this.vacancyId(); this.applicationId(); untracked(() => this.reset()); });
+  }
 
   /** Те саме, що перевіряє бекенд: компетенція й текст питання; ключ критерію латиницею (до 50 символів) і назва. */
   protected readonly valid = computed(() =>
@@ -193,7 +216,6 @@ export class InterviewQuestions implements OnInit {
   private readonly aiEnabled = computed(() => this.ai.status(AI_TYPES.interviewQuestions, this.subject()) !== 'disabled');
 
   ngOnInit(): void {
-    this.load();
     this.watcher
       .watch((e) => e.type === 'recruiting.interview-questions' && e.subjectId === (this.applicationId() ?? this.vacancyId()), () => this.active())
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -203,10 +225,34 @@ export class InterviewQuestions implements OnInit {
   protected val(e: Event): string { return (e.target as HTMLInputElement).value; }
   protected decisionOf(kind: string, key: string): Decision | undefined { return this.decisions()[`${kind}:${key}`]; }
 
+  private reset(): void {
+    this.data.set(null);
+    this.questions.set([]);
+    this.criteria.set([]);
+    this.decisions.set({});
+    this.dirty = false;
+    this.load();
+  }
+
+  protected retry(): void { this.load(); }
+
   private load(): void {
-    this.recruiting.getInterviewQuestions({ id: this.vacancyId(), applicationId: this.applicationId() ?? undefined }).subscribe((d) => {
-      this.data.set(d);
-      if (!this.dirty) { this.questions.set((d.set?.questions ?? []).map(q)); this.criteria.set((d.set?.criteria ?? []).map(c)); }
+    const mine = ++this.seq;
+    this.failed.set(null);
+    this.recruiting.getInterviewQuestions({ id: this.vacancyId(), applicationId: this.applicationId() ?? undefined },
+      new HttpContext().set(SILENT_ERRORS, true)).subscribe({
+      next: (d) => {
+        if (mine !== this.seq) return;
+        this.data.set(d);
+        if (!this.dirty) { this.questions.set((d.set?.questions ?? []).map(q)); this.criteria.set((d.set?.criteria ?? []).map(c)); }
+      },
+      error: (e: HttpErrorResponse) => {
+        if (mine !== this.seq) return;
+        this.data.set(null);
+        this.questions.set([]);
+        this.criteria.set([]);
+        this.failed.set(e.status === 403 || e.status === 404 ? 'unavailable' : 'error');
+      },
     });
   }
 
@@ -267,6 +313,7 @@ export class InterviewQuestions implements OnInit {
       }
     }
     this.busy.set(true);
+    const at = this.seq;
     const strip = <T extends { from?: string }>(x: T): Omit<T, 'from'> => { const copy = { ...x }; delete copy.from; return copy; };
     this.recruiting.putInterviewQuestions({
       id: this.vacancyId(), applicationId: this.applicationId() ?? undefined,
@@ -277,9 +324,11 @@ export class InterviewQuestions implements OnInit {
     }).subscribe({
       next: (set) => {
         this.busy.set(false);
+        this.toast.success(this.i18n.translate('ai.questions.saved'));
+        // Панель уже перейшла до іншого найму: його набір не чіпаємо.
+        if (at !== this.seq) return;
         this.dirty = false;
         this.decisions.set({});
-        this.toast.success(this.i18n.translate('ai.questions.saved'));
         this.saved.emit(set.criteria);
         this.load();
       },

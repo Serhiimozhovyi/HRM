@@ -7,6 +7,7 @@ import { UiButton, UiEmptyState, UiIcon } from 'ui';
 import { ApplicationPeek } from '../recruiting/applications/application-peek';
 import { SlaBadge } from '../recruiting/sla';
 import { ScoreView, scoreTone, scoreView } from '../recruiting/ai-score';
+import { ReviewSession, ReviewSummary } from './review-session';
 
 /** Черги робочого дня: кожна плитка — фільтр списку під нею. */
 export type QueueKey = 'overdue' | 'received' | 'shortlist' | 'active';
@@ -47,7 +48,7 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
  */
 @Component({
   selector: 'app-recruiter-home',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiIcon, UiEmptyState, SlaBadge, ApplicationPeek],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiIcon, UiEmptyState, SlaBadge, ApplicationPeek, ReviewSession],
   template: `
     <section class="rh" data-test="home-recruiter" [attr.aria-label]="'recruiterHome.title' | transloco">
       <header class="hd">
@@ -74,6 +75,9 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
         <section class="card queue" data-test="queue">
           <h3>{{ 'recruiterHome.queue.' + queue() | transloco }}
             @if (rows().length) { <span class="ui-mute ui-mono">{{ rows().length }}@if (more()) {+}</span> }
+            @if (queue() === 'received' && withApp().length && !failure()) {
+              <button uiButton size="sm" variant="primary" type="button" class="push" (click)="startReview()" data-test="review-start">{{ 'review.start' | transloco }}</button>
+            }
           </h3>
           @if (loading() && !rows().length) {
             <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -153,7 +157,9 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
       </div>
     </section>
 
-    @if (peekId(); as pid) {
+    @if (reviewFilter(); as f) {
+      <app-review-session [filter]="f" [stages]="stages()" (exited)="endReview($event)" />
+    } @else if (peekId(); as pid) {
       <app-application-peek [applicationId]="pid" [stages]="stages()" [fallbackName]="peekRow()?.fullName ?? null" [position]="peekPosition()"
                             [canPrev]="peekIndex() > 0" [canNext]="peekIndex() >= 0 && (peekIndex() < withApp().length - 1 || more())"
                             (closed)="closePeek()" (prev)="step(-1)" (next)="step(1)" (changed)="reload()" />
@@ -225,6 +231,10 @@ export class RecruiterHome implements OnInit, OnDestroy {
   protected readonly failure = signal<'error' | 'forbidden' | null>(null);
   protected readonly stages = signal<StageDto[]>([]);
   protected readonly peekId = signal<string | null>(null);
+  /** Відбір активної сесії розбору (F-008); null — сесії немає. */
+  protected readonly reviewFilter = signal<CandidateFilter | null>(null);
+  /** Підсумок останньої сесії — для тесту й можливого показу. */
+  lastReview: ReviewSummary | null = null;
   /** Окремі лічильники запитів: відповідь для старої області чи старої черги ігнорується. */
   private scopeSeq = 0;
   private queueSeq = 0;
@@ -344,11 +354,13 @@ export class RecruiterHome implements OnInit, OnDestroy {
         this.cursor.set(r.nextCursor ?? null);
         this.loading.set(false);
         if (restore && (restore.scrollY !== null || restore.focusId)) this.restore(restore);
+        if (this.focusAfterLoad) this.focusQueueStart();
       },
       error: (e: HttpErrorResponse) => {
         if (seq !== this.queueSeq) return;
         this.loading.set(false);
         this.failure.set(e.status === 403 ? 'forbidden' : 'error');
+        if (this.focusAfterLoad) this.focusQueueStart();
       },
     });
   }
@@ -412,6 +424,28 @@ export class RecruiterHome implements OnInit, OnDestroy {
       const at = this.peekIndex();
       void this.showMore(false).then((ok) => { if (ok) { const n = this.withApp()[at + 1]; if (n) this.peekId.set(n.primaryApplication!.id); } });
     }
+  }
+
+  protected startReview(): void {
+    this.peekId.set(null);
+    this.reviewFilter.set(queueFilter('received', this.mine()));
+  }
+
+  /** Вихід із розбору: той самий відбір перечитується, фокус — на кнопці «Розібрати» або заголовку черги. */
+  protected endReview(s: ReviewSummary): void {
+    this.lastReview = s;
+    this.reviewFilter.set(null);
+    if (this.queue() !== 'received') this.queue.set('received');
+    this.loadSummary();
+    this.focusAfterLoad = true;
+    this.loadQueue();
+  }
+
+  private focusAfterLoad = false;
+  private focusQueueStart(): void {
+    this.focusAfterLoad = false;
+    const host = this.host.nativeElement as HTMLElement;
+    setTimeout(() => (host.querySelector<HTMLElement>('[data-test="review-start"]') ?? host.querySelector<HTMLElement>('[data-test="tile-received"]'))?.focus());
   }
 
   protected closePeek(): void {
