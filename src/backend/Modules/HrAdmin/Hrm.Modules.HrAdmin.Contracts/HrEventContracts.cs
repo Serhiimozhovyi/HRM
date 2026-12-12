@@ -173,11 +173,12 @@ public static class HrEventSourceRefs
 /// <summary>
 /// Стан справи Onboarding для кадрової події: без ПІБ, причин і оцінок. <see cref="EffectiveDate"/> — дата виходу чи останній день; <see cref="OrderAckAt"/> —
 /// «наказ оформлено» (справа звільнення; для справи з ВТ — оформлення наказу за рішенням «завершити достроково»; справа адаптації — найпізніше закриття пунктів
-/// кроку 4, якщо всі закрито); <see cref="OrgEndDate"/> — знімок дати закінчення відносин з Org (лише звільнення).
+/// кроку 4, якщо всі закрито); <see cref="OrgEndDate"/> — знімок дати закінчення відносин з Org (лише звільнення; запасний варіант звірки, коли Org не дає
+/// відносин); <see cref="SignPending"/> — у справі адаптації є відкриті пункти кроку 5 («Підписання в DocNet»).
 /// </summary>
 public sealed record HrEventSourceState(
     string SourceRef, string Kind, string Status, Guid? PersonId, Guid? EmploymentId, Guid DepartmentId, Guid? StaffingUnitId, Guid? PositionId,
-    DateOnly? EffectiveDate, Guid? RequestId, DateTimeOffset CreatedAt, DateTimeOffset? OrderAckAt, DateOnly? OrgEndDate);
+    DateOnly? EffectiveDate, Guid? RequestId, DateTimeOffset CreatedAt, DateTimeOffset? OrderAckAt, DateOnly? OrgEndDate, bool SignPending = false);
 
 /// <summary>Сторінка активних справ; <see cref="NextAfterCaseId"/> — курсор наступної сторінки (null — кінець).</summary>
 public sealed record HrEventSourcePage(IReadOnlyList<HrEventSourceState> Items, Guid? NextAfterCaseId);

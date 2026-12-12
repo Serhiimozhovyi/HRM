@@ -633,6 +633,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employment_id");
 
+                    b.Property<DateTimeOffset?>("HrEventDoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hr_event_done_at");
+
                     b.Property<Guid?>("HrEventId")
                         .HasColumnType("uuid")
                         .HasColumnName("hr_event_id");

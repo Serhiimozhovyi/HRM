@@ -145,6 +145,15 @@ public sealed class ExitCase : Entity, ITaskCase
     public Guid? HrEventId { get; private set; }
 
     /// <summary>
+    /// Коли подія <see cref="HrEventId"/> завершилась (<c>hr-events.closed</c> зі статусом <c>done</c>): посилання для картки лишається, але вхідні справи
+    /// подія більше не приглушує (ревʼю PR 4: приглушення — лише поки подія жива).
+    /// </summary>
+    public DateTimeOffset? HrEventDoneAt { get; private set; }
+
+    /// <summary>Подія справи жива: «Оформити наказ…» і «Дата в Org розходиться…» веде вона (за ввімкнених тоглів).</summary>
+    public bool HrEventLive => HrEventId is not null && HrEventDoneAt is null;
+
+    /// <summary>
     /// Подія, з якої прийшов «наказ оформлено» (<c>hr-events.order-registered</c>). Без <see cref="OrderAckAt"/> — наказ зареєстровано, але в справі немає
     /// категорії звільнення: позначка ставиться, щойно кадровик її вкаже.
     /// </summary>
@@ -289,6 +298,7 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         if (HrEventId == eventId) return false;
         HrEventId = eventId;
+        HrEventDoneAt = null;
         return true;
     }
 
@@ -296,6 +306,15 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         if (HrEventId != eventId) return false;
         HrEventId = null;
+        HrEventDoneAt = null;
+        return true;
+    }
+
+    /// <summary>Подію справи завершено (<c>done</c>): посилання лишається, приглушення вхідних знімається. Інша подія чи вже позначено — false.</summary>
+    public bool MarkHrEventDone(Guid eventId, DateTimeOffset now)
+    {
+        if (HrEventId != eventId || HrEventDoneAt is not null) return false;
+        HrEventDoneAt = now;
         return true;
     }
 

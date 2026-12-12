@@ -94,7 +94,8 @@ internal sealed class HrEventJobs(
     }
 
     /// <summary>
-    /// Рядок <c>check_run</c> пишеться, лише коли фаза працювала й є що записати: ручний запуск (на ньому тримається пауза 60 с), знайдені записи чи збій.
+    /// Рядок <c>check_run</c> пишеться, лише коли фаза працювала й є що записати: ручний запуск (на ньому тримається пауза 60 с), знайдені записи, збій чи
+    /// зміна доступності стрічки (<see cref="FeedStateChanged"/>; постійне <c>feed_unavailable</c> планових запусків рядків не множить).
     /// Вимкнені фази й порожні планові запуски (раз на 15 хв) рядків не пишуть. Фази: <c>requests</c> (тогл <c>hr-events.requests</c>) →
     /// <c>adapters</c> (лише системи з не ручним адаптером) → <c>feed</c> (тогл <c>hr-events.onboarding</c>; стрічка недоступна — код <c>feed_unavailable</c>).
     /// </summary>
@@ -118,17 +119,34 @@ internal sealed class HrEventJobs(
             t.Error = "job_failed";
             logger.LogError("Джоба hr-events-sync не завершилась ({ErrorType})", ex.GetType().Name);
         }
-        if (!manual && t.Found == 0 && t.Error is null) return t.Opened;
+        if (!manual && t.Found == 0 && t.Failed == 0 && !await FeedStateChanged(t, ct) && t.Error is null or FeedUnavailable) return t.Opened;
         run.Finish(time.GetUtcNow(), t.Found, t.Opened, t.Closed, t.Failed, t.Error ?? (t.Failed > 0 ? "item_failed" : null));
         db.CheckRuns.Add(run);
         await db.SaveChangesAsync(ct);
         return t.Opened;
     }
 
+    /// <summary>
+    /// Плановий запуск без знахідок пише рядок лише при зміні доступності стрічки (ревʼю PR 4): стала недоступною (попередній рядок <c>hr-events-sync</c> —
+    /// не <c>feed_unavailable</c>) чи знову працює (попередній — <c>feed_unavailable</c>). Інакше недоступна стрічка давала б рядок кожні 15 хвилин.
+    /// </summary>
+    private async Task<bool> FeedStateChanged(Tally t, CancellationToken ct)
+    {
+        if (!t.FeedUnavailable && !t.FeedRan) return false;
+        var last = await db.CheckRuns.AsNoTracking().Where(r => r.Job == CheckJobs.HrEventsSync).OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
+            .Select(r => r.ErrorCode).FirstOrDefaultAsync(ct);
+        return t.FeedUnavailable != (last == FeedUnavailable);
+    }
+
+    /// <summary>
+    /// Лічильники запуску. <see cref="Updated"/> — події, які стрічка лише оновила (дата, стан джерела, закриття <c>onec</c> з джерела, повторна передача):
+    /// у <c>check_run</c> вони входять лише в <c>found</c>, а <c>closed</c> — це закриті кроки (адаптери), не оновлення.
+    /// </summary>
     private sealed class Tally
     {
-        public int Found, Opened, Closed, Failed;
+        public int Found, Opened, Closed, Updated, Failed;
         public string? Error;
+        public bool FeedRan, FeedUnavailable;
     }
 
     /// <summary>Фаза <c>requests</c>: погоджені переведення й зміни окладу без передачі (погоджено, коли тогл був вимкнений).</summary>
@@ -211,9 +229,11 @@ internal sealed class HrEventJobs(
         var feed = feeds.FirstOrDefault();
         if (feed is null || !await feed.Enabled(ct))
         {
+            t.FeedUnavailable = true;
             t.Error ??= FeedUnavailable;
             return;
         }
+        t.FeedRan = true;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var kind in new[] { HrEventKinds.Hire, HrEventKinds.Dismissal })
         {
@@ -264,7 +284,7 @@ internal sealed class HrEventJobs(
             switch (await scope.ServiceProvider.GetRequiredService<HrEventFeedWorker>().Apply(state, allowNew, ct))
             {
                 case FeedOutcome.Opened: t.Found++; t.Opened++; break;
-                case FeedOutcome.Changed: t.Found++; t.Closed++; break;
+                case FeedOutcome.Changed: t.Found++; t.Updated++; break;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -286,6 +306,22 @@ internal sealed class HrEventJobs(
     }
 
     /// <summary>
+    /// Session-level advisory lock звірки (<see cref="ReconcileLockKey"/>): звірка й ретенція — по черзі (кілька екземплярів Worker, обробник
+    /// <c>org.imported</c>). Чекаємо, а не пропускаємо.
+    /// </summary>
+    private async Task<T> UnderReconcileLock<T>(Func<Task<T>> body, CancellationToken ct)
+    {
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"select pg_advisory_lock(hashtext({ReconcileLockKey}))", ct);
+            try { return await body(); }
+            finally { await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({ReconcileLockKey})) as \"Value\"").SingleAsync(CancellationToken.None); }
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }
+
+    /// <summary>
     /// Фаза <c>retention</c> (PR 4, Q-208): закриті події, старші за <c>hr-events.retention-days</c> (1095), знеособлюються (примітки й причини стираються,
     /// <c>hr-events.purged</c>); рядки журналу обмінів, старші за той самий строк, і успішні опитування адаптера, старші за 90 днів, видаляються, щоб таблиця й
     /// GIN-індекс <c>event_ids</c> не росли безмежно. Рядок <c>check_run</c> (<c>hr-events-retention</c>) — лише якщо щось зроблено чи збій. Тогл
@@ -294,6 +330,11 @@ internal sealed class HrEventJobs(
     public async Task<int> Retention(CancellationToken ct = default)
     {
         if (!await toggles.IsEnabled(HrEventFeatureKeys.Module, ct)) return 0;
+        return await UnderReconcileLock(() => RetentionLocked(ct), ct);
+    }
+
+    private async Task<int> RetentionLocked(CancellationToken ct)
+    {
         var now = time.GetUtcNow();
         var days = Math.Clamp(await settings.Get(HrEventSettings.RetentionDays, HrEventSettings.DefaultRetentionDays, ct), 30, 36500);
         var before = now.AddDays(-days);
@@ -327,10 +368,13 @@ internal sealed class HrEventJobs(
                 if (page.Count < Batch) break;
                 after = page[^1];
             }
+            var live = HrEventStatuses.Live.ToList();
             while (true)
             {
+                // Рядки живих подій не видаляються ніколи (журнал обмінів потрібен, поки подію ведуть), навіть якщо їм понад строк.
                 var rows = await db.HrEventExchanges
-                    .Where(x => x.At < before || (x.Operation == HrEventExchangeOperations.Poll && x.Status == HrEventExchangeStatuses.Ok && x.At < pollBefore))
+                    .Where(x => (x.At < before || (x.Operation == HrEventExchangeOperations.Poll && x.Status == HrEventExchangeStatuses.Ok && x.At < pollBefore))
+                                && !db.HrEvents.Any(e => x.EventIds.Contains(e.Id) && live.Contains(e.Status)))
                     .OrderBy(x => x.Id).Take(ExchangeBatch).ToListAsync(ct);
                 if (rows.Count == 0) break;
                 db.HrEventExchanges.RemoveRange(rows);
@@ -364,14 +408,7 @@ internal sealed class HrEventJobs(
         if (!await toggles.IsEnabled(HrEventFeatureKeys.Module, ct) || !await toggles.IsEnabled(HrEventFeatureKeys.Reconcile, ct)) return 0;
         // Нічна джоба й обробники org.imported (кілька імпортів поспіль, кілька екземплярів Worker) — по черзі: session-level advisory lock, як у
         // hr-events-sync. Тут чекаємо, а не пропускаємо: запуск після імпорту має побачити свіжу копію, навіть якщо щойно звіряв інший.
-        await db.Database.OpenConnectionAsync(ct);
-        try
-        {
-            await db.Database.ExecuteSqlAsync($"select pg_advisory_lock(hashtext({ReconcileLockKey}))", ct);
-            try { return await ReconcileLocked(nightly, ct); }
-            finally { await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({ReconcileLockKey})) as \"Value\"").SingleAsync(CancellationToken.None); }
-        }
-        finally { await db.Database.CloseConnectionAsync(); }
+        return await UnderReconcileLock(() => ReconcileLocked(nightly, ct), ct);
     }
 
     private const string ReconcileLockKey = "hradmin.hr-events-reconcile";
@@ -584,13 +621,18 @@ internal sealed class HrEventWorker(
                     .Select(h => new HrEventPlacementFact(h.DepartmentId, h.PositionId, h.StartDate, h.EndDate, h.EmploymentId)), e.EmploymentId);
                 break;
             case HrEventKinds.Dismissal when e.EmploymentId is not null || HrEventSourceRefs.ExitCaseId(e.SourceRef) is not null:
-                // Подія зі справи звільнення: дата з копії — знімок Onboarding (OrgEndDate зі стрічки), Org удруге не читаємо. Знімка немає (звірку дати в
-                // Onboarding вимкнено) чи подія ручна — прямий виклик Org.
+                // Відомі трудові відносини — дата з Org наживо (свіжа копія після org.imported). Знімок Onboarding (OrgEndDate зі стрічки) — лише запасний
+                // варіант, коли відносин у події немає чи Org їх не знайшов: знімок може відставати від імпорту (ревʼю PR 4).
                 DateOnly? end = null;
-                if (HrEventSourceRefs.ExitCaseId(e.SourceRef) is not null && feeds.FirstOrDefault() is { } feed
+                var fromOrg = false;
+                if (e.EmploymentId is { } employment && await people.GetEmployment(employment, ct) is { } current)
+                {
+                    end = current.EndDate;
+                    fromOrg = true;
+                }
+                if (!fromOrg && HrEventSourceRefs.ExitCaseId(e.SourceRef) is not null && feeds.FirstOrDefault() is { } feed
                     && (await feed.Get([e.SourceRef!], ct)).FirstOrDefault() is { Status: not HrEventSourceStatuses.Missing, OrgEndDate: { } orgEnd })
                     end = orgEnd;
-                if (end is null && e.EmploymentId is { } employment) end = (await people.GetEmployment(employment, ct))?.EndDate;
                 if (end is null && e.EmploymentId is null) return false;
                 result = HrEventReconcile.Dismissal(e.EffectiveDate, end);
                 break;

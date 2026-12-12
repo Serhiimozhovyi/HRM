@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hrm.Modules.HrAdmin.Migrations
 {
     [DbContext(typeof(HrAdminDbContext))]
-    [Migration("20261212062337_HrEventFeed")]
+    [Migration("20261212082010_HrEventFeed")]
     partial class HrEventFeed
     {
         /// <inheritdoc />
@@ -562,6 +562,10 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasColumnName("number")
                         .HasDefaultValueSql("nextval('hradmin.hr_event_number_seq')");
 
+                    b.Property<DateTimeOffset?>("OrderPropagatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("order_propagated_at");
+
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -579,6 +583,10 @@ namespace Hrm.Modules.HrAdmin.Migrations
                     b.Property<Guid?>("RequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
+
+                    b.Property<DateTimeOffset?>("SignedPropagatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_propagated_at");
 
                     b.Property<DateTimeOffset?>("SourceAttachedAt")
                         .HasColumnType("timestamp with time zone")

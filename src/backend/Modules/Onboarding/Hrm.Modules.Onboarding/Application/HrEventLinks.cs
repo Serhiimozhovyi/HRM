@@ -86,16 +86,18 @@ internal sealed class HrEventSourceFeed(OnboardingDbContext db, IFeatureToggles 
     private async Task<IReadOnlyList<HrEventSourceState>> HireStates(IReadOnlyList<OnboardingCase> cases, CancellationToken ct)
     {
         var ids = cases.Select(c => c.Id).ToList();
-        var steps = (await db.Tasks.AsNoTracking().Where(t => ids.Contains(t.CaseId) && t.ProcessStep == 4 && t.Status != TaskStatuses.Cancelled)
-                .Select(t => new { t.CaseId, t.Status, t.DoneAt }).ToListAsync(ct))
-            .GroupBy(t => t.CaseId).ToDictionary(g => g.Key, g => g.ToList());
+        var all = await db.Tasks.AsNoTracking().Where(t => ids.Contains(t.CaseId) && (t.ProcessStep == 4 || t.ProcessStep == 5) && t.Status != TaskStatuses.Cancelled)
+            .Select(t => new { t.CaseId, t.ProcessStep, t.Status, t.DoneAt }).ToListAsync(ct);
+        var steps = all.Where(t => t.ProcessStep == 4).GroupBy(t => t.CaseId).ToDictionary(g => g.Key, g => g.ToList());
+        // Відкриті пункти кроку 5 («Підписання в DocNet»): стрічка повторить «підписано», якщо подія його вже виконала (ревʼю PR 4).
+        var signPending = all.Where(t => t.ProcessStep == 5 && t.Status is TaskStatuses.Open or TaskStatuses.PendingApproval).Select(t => t.CaseId).ToHashSet();
         return cases.Select(c =>
         {
             DateTimeOffset? ack = null;
             if (steps.TryGetValue(c.Id, out var own) && own.All(t => t.Status is TaskStatuses.Done or TaskStatuses.NotNeeded) && own.Any(t => t.Status == TaskStatuses.Done))
                 ack = own.Max(t => t.DoneAt);
             return new HrEventSourceState(HrEventSourceRefs.OnboardingCase(c.Id), HrEventKinds.Hire, HrEventSourceStatusMap.OfOnboarding(c.Status), c.PersonId, null,
-                c.DepartmentId, c.StaffingUnitId, c.PositionId, c.StartDate, null, c.CreatedAt, ack, null);
+                c.DepartmentId, c.StaffingUnitId, c.PositionId, c.StartDate, null, c.CreatedAt, ack, null, signPending.Contains(c.Id));
         }).ToList();
     }
 
@@ -140,20 +142,21 @@ internal sealed class HrEventOpenedLinkHandler(OnboardingDbContext db) : IIntegr
     }
 }
 
-/// <summary>Подію скасовано: посилання в справі знімається (наказ і дату знову веде справа). Подія <c>done</c> посилання не знімає.</summary>
-internal sealed class HrEventClosedLinkHandler(OnboardingDbContext db) : IIntegrationEventHandler<HrEventClosed>
+/// <summary>
+/// Подію закрито: скасовану — посилання в справі знімається (наказ і дату знову веде справа); виконану — посилання в справі звільнення лишається для картки, але
+/// вхідні справи вона більше не приглушує (<see cref="ExitCase.HrEventDoneAt"/>). Справа адаптації вхідних не приглушує — для <c>done</c> нічого.
+/// </summary>
+internal sealed class HrEventClosedLinkHandler(OnboardingDbContext db, TimeProvider time) : IIntegrationEventHandler<HrEventClosed>
 {
     public async Task Handle(HrEventClosed evt, CancellationToken ct)
     {
-        if (evt.Status == "cancelled")
-        {
-            if (HrEventSourceRefs.OnboardingCaseId(evt.SourceRef) is { } caseId
-                && await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, ct) is { } c && c.UnlinkHrEvent(evt.EventId))
-                db.Touch(c);
-            else if (HrEventSourceRefs.ExitCaseId(evt.SourceRef) is { } exitId
-                     && await db.ExitCases.FirstOrDefaultAsync(c => c.Id == exitId, ct) is { } x && x.UnlinkHrEvent(evt.EventId))
-                db.Touch(x);
-        }
+        var cancelled = evt.Status == "cancelled";
+        if (cancelled && HrEventSourceRefs.OnboardingCaseId(evt.SourceRef) is { } caseId
+            && await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, ct) is { } c && c.UnlinkHrEvent(evt.EventId))
+            db.Touch(c);
+        else if (HrEventSourceRefs.ExitCaseId(evt.SourceRef) is { } exitId && await db.ExitCases.FirstOrDefaultAsync(c => c.Id == exitId, ct) is { } x
+                 && (cancelled ? x.UnlinkHrEvent(evt.EventId) : x.MarkHrEventDone(evt.EventId, time.GetUtcNow())))
+            db.Touch(x);
         await db.SaveChangesAsync(ct);
     }
 }
@@ -164,7 +167,7 @@ internal sealed class HrEventClosedLinkHandler(OnboardingDbContext db) : IIntegr
 /// (лог, не 409 і не повтор outbox). Тогли <c>hr-events</c> і <c>hr-events.onboarding</c> вимкнено — нічого.
 /// </summary>
 internal sealed class HrEventOrderRegisteredHandler(
-    OnboardingDbContext db, HrEventOwnership ownership, IHrEventLinks links, TimeProvider time, ILogger<HrEventOrderRegisteredHandler> logger)
+    OnboardingDbContext db, HrEventOwnership ownership, IEnumerable<IHrEventLinks> links, TimeProvider time, ILogger<HrEventOrderRegisteredHandler> logger)
     : IIntegrationEventHandler<HrEventOrderRegistered>
 {
     public async Task Handle(HrEventOrderRegistered evt, CancellationToken ct)
@@ -200,7 +203,7 @@ internal sealed class HrEventOrderRegisteredHandler(
 
 /// <summary>Підписано в DocNet (чи крок пропущено) у події прийому: пункти кроку 5 справи адаптації закриваються (пропуск — «не потрібно»).</summary>
 internal sealed class HrEventOrderSignedHandler(
-    OnboardingDbContext db, HrEventOwnership ownership, IHrEventLinks links, TimeProvider time, ILogger<HrEventOrderSignedHandler> logger)
+    OnboardingDbContext db, HrEventOwnership ownership, IEnumerable<IHrEventLinks> links, TimeProvider time, ILogger<HrEventOrderSignedHandler> logger)
     : IIntegrationEventHandler<HrEventOrderSigned>
 {
     public async Task Handle(HrEventOrderSigned evt, CancellationToken ct)
@@ -219,7 +222,7 @@ internal static class HrEventTaskCloser
     /// Без збереження.
     /// </summary>
     public static async Task Close(
-        OnboardingDbContext db, IHrEventLinks links, OnboardingCase c, int processStep, Guid eventId, bool skip, DateTimeOffset now, ILogger logger, CancellationToken ct)
+        OnboardingDbContext db, IEnumerable<IHrEventLinks> links, OnboardingCase c, int processStep, Guid eventId, bool skip, DateTimeOffset now, ILogger logger, CancellationToken ct)
     {
         if (!c.IsActive)
         {
@@ -229,7 +232,8 @@ internal static class HrEventTaskCloser
         var tasks = await db.Tasks.Where(t => t.CaseId == c.Id && t.ProcessStep == processStep
                                               && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval)).ToListAsync(ct);
         if (tasks.Count == 0) return;
-        var number = (await links.Get([eventId], ct)).GetValueOrDefault(eventId)?.Number ?? "";
+        // HR Admin не зареєстрував IHrEventLinks (модуль поза складом хоста) — коментар без номера.
+        var number = links.FirstOrDefault() is { } l ? (await l.Get([eventId], ct)).GetValueOrDefault(eventId)?.Number ?? "" : "";
         var comment = processStep == 4 ? $"Наказ внесено в 1С: кадрова подія {number}" : $"Підписано в DocNet: кадрова подія {number}";
         var closed = 0;
         foreach (var t in tasks)

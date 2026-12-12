@@ -124,26 +124,26 @@ internal sealed class OnboardingActionSource(
         var reconcile = await toggles.IsEnabled(OnboardingFeatureKeys.OrgReconcile, ct);
         var deactivate = await toggles.IsEnabled(OnboardingFeatureKeys.DeactivateAccount, ct);
         // Справа з кадровою подією (TDD «hr-events-orders», PR 4): наказ і дату з Org веде подія — «Оформити наказ…» і «Дата в Org розходиться…» тут не
-        // показуються, поки ввімкнено hr-events і hr-events.onboarding. Вимкнули — як до зрізу, незалежно від hr_event_id.
+        // показуються, поки подія жива (hr_event_done_at порожня) і ввімкнено hr-events і hr-events.onboarding. Вимкнули чи подію завершено — як до зрізу.
         var eventsOwn = await hrEvents.On(ct);
         var soon = today.AddDays(3);
         var query = db.ExitCases.AsNoTracking().Where(c => (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated)
                 && (c.LeaverUserId == null || c.LeaverUserId != me) && (manageScope.Unrestricted || ids.Contains(c.DepartmentId))
-                && ((reconcile && c.OrgEndDate != null && c.OrgEndDate != c.LastDay && !(eventsOwn && c.HrEventId != null))
+                && ((reconcile && c.OrgEndDate != null && c.OrgEndDate != c.LastDay && !(eventsOwn && c.HrEventId != null && c.HrEventDoneAt == null))
                     || (c.LinkedRequestId != null && c.OrderAckAt == null)
                     || (c.OrderAckHrEventId != null && c.OrderAckAt == null)
                     || c.LeaverUserId == null
                     || (c.Status == ExitStatuses.Separated && c.AccountDeactivatedAt == null && (!deactivate || c.AccountIssue != null))
-                    || (c.OrderAckAt == null && c.LastDay <= soon && !(eventsOwn && c.HrEventId != null))
+                    || (c.OrderAckAt == null && c.LastDay <= soon && !(eventsOwn && c.HrEventId != null && c.HrEventDoneAt == null))
                     || (c.Status == ExitStatuses.Separated && c.SettlementAckAt == null)))
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue, c.LinkedRequestId, c.LinkedRequestNumber, c.HrEventId, c.OrderAckHrEventId });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue, c.LinkedRequestId, c.LinkedRequestNumber, c.HrEventId, c.HrEventDoneAt, c.OrderAckHrEventId });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.LastDay < today, ct);
         var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
         return (rows.Select(x =>
         {
             var manual = x.Status == ExitStatuses.Separated && x.AccountDeactivatedAt is null && (x.LeaverUserId is null || !deactivate || x.AccountIssue is not null);
-            var owned = eventsOwn && x.HrEventId is not null;
+            var owned = eventsOwn && x.HrEventId is not null && x.HrEventDoneAt is null;
             var title = x.LinkedRequestId is not null && x.OrderAckAt is null ? $"Запит HR {x.LinkedRequestNumber}: справа звільнення вже є"
                 : x.OrderAckHrEventId is not null && x.OrderAckAt is null ? "Вкажіть категорію звільнення"
                 : reconcile && !owned && x.OrgEndDate is { } org && org != x.LastDay ? "Дата звільнення в Org розходиться з останнім днем"

@@ -72,7 +72,8 @@ internal sealed class HrAdminActionSource(
         if (user.Has(HrEventPermissionCodes.Handle) && await toggles.IsEnabled(HrEventFeatureKeys.Module, ct))
         {
             parts.Add(await HrEventPart(me, today, max, await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct), ct));
-            parts.Add(await HrEventSourcePart(me, today, max, ct));
+            // «Скасуйте наказ у 1С» і «джерело не знайдено» дає лише стрічка Onboarding: вимкнули hr-events.onboarding — таких дій немає (ревʼю PR 4).
+            if (await toggles.IsEnabled(HrEventFeatureKeys.Onboarding, ct)) parts.Add(await HrEventSourcePart(me, today, max, ct));
         }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }

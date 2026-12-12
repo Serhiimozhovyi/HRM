@@ -33,6 +33,8 @@ public class HrEventFeedTests(HrmFixture fixture) : HrRequestHarness(fixture), I
     {
         try
         {
+            // Чистка за часом (події, відкриті чи приєднані після старту тесту) коректна лише тому, що колекція «hrm» виконується послідовно: паралельний тест
+            // іншого класу міг би відкрити події в той самий проміжок, і ми б їх видалили. Зробите колекцію паралельною — чистіть за власними id.
             await DrainNow();
             var events = $"select id from hradmin.hr_event where created_at >= '{_since}'::timestamptz or source_attached_at >= '{_since}'::timestamptz";
             await fx.Exec($"update onboard.onboarding_case set hr_event_id = null where hr_event_id in ({events})");
@@ -481,14 +483,19 @@ public class HrEventFeedTests(HrmFixture fixture) : HrRequestHarness(fixture), I
     }
 
     [Fact]
-    public async Task Feed_disabled_when_onboarding_toggles_off_records_check_run()
+    public async Task Feed_disabled_when_onboarding_toggles_off_records_check_run_only_on_state_change()
     {
         await using var w = await NewWorld();
         var exit = await CreateExit(w, await NewEmployee(w));
         var started = await fx.Sql<string>("select now()::text");
+        // Попередній стан — «стрічка працює»: власний рядок check_run (прибирається з рештою рядків тесту).
+        await fx.Exec("insert into hradmin.check_run (id, job, started_at, finished_at, found, opened, closed, failed, error_code, manual, created_at) values (gen_random_uuid(), 'hr-events-sync', now(), now(), 0, 0, 0, 0, null, false, now())");
+        var unavailable = $"select count(*)::int from hradmin.check_run where job = 'hr-events-sync' and error_code = 'feed_unavailable' and started_at >= '{started}'::timestamptz";
         await SetToggle("onboarding", false);
         try
         {
+            await Sync();
+            await Sync();
             await Sync();
         }
         finally
@@ -496,14 +503,22 @@ public class HrEventFeedTests(HrmFixture fixture) : HrRequestHarness(fixture), I
             await SetToggle("onboarding", _toggles["onboarding"] ?? true);
         }
         (await EventOf(HrEventSourceRefs.ExitCase(exit))).ShouldBeNull();
-        (await fx.Sql<int>($"select count(*)::int from hradmin.check_run where job = 'hr-events-sync' and error_code = 'feed_unavailable' and started_at >= '{started}'::timestamptz"))
+        // Стала недоступною — один рядок; наступні планові запуски з тим самим станом рядків не множать.
+        (await fx.Sql<int>(unavailable)).ShouldBe(1);
+
+        // Стрічка знову працює — рядок про зміну стану (без помилки), навіть якщо подій не було б.
+        var recovered = await fx.Sql<string>("select now()::text");
+        await Sync();
+        (await fx.Sql<int>($"select count(*)::int from hradmin.check_run where job = 'hr-events-sync' and error_code is null and started_at >= '{recovered}'::timestamptz"))
             .ShouldBe(1);
+        (await EventOf(HrEventSourceRefs.ExitCase(exit))).ShouldNotBeNull();
 
         // Вимкнено hr-events.onboarding — фаза не працює зовсім (ні подій, ні рядка про стрічку).
+        var other = await CreateExit(w, await NewEmployee(w));
         await SetToggle("hr-events.onboarding", false);
         var before = await fx.Sql<string>("select now()::text");
         await Sync();
-        (await EventOf(HrEventSourceRefs.ExitCase(exit))).ShouldBeNull();
+        (await EventOf(HrEventSourceRefs.ExitCase(other))).ShouldBeNull();
         (await fx.Sql<int>($"select count(*)::int from hradmin.check_run where job = 'hr-events-sync' and error_code = 'feed_unavailable' and started_at >= '{before}'::timestamptz"))
             .ShouldBe(0);
     }
@@ -532,8 +547,14 @@ public class HrEventFeedTests(HrmFixture fixture) : HrRequestHarness(fixture), I
         foreach (var (row, op, days) in new[] { (oldRow, "export", 1100), (oldPoll, "poll", 100), (freshPoll, "poll", 10) })
             await fx.Exec($"insert into hradmin.hr_event_exchange (id, event_id, event_ids, system, adapter, operation, status, at, created_at) values ('{row}', '{id}', array['{id}']::uuid[], 'onec', 'stub', '{op}', 'ok', now() - interval '{days} days', now() - interval '{days} days')");
 
+        // Жива подія з давнім рядком журналу обмінів: рядок не видаляється, поки подію ведуть.
+        var liveEvent = await NewEventOf(w);
+        var liveRow = Guid.NewGuid();
+        await fx.Exec($"insert into hradmin.hr_event_exchange (id, event_id, event_ids, system, adapter, operation, status, at, created_at) values ('{liveRow}', '{liveEvent}', array['{liveEvent}']::uuid[], 'onec', 'stub', 'export', 'ok', now() - interval '1100 days', now() - interval '1100 days')");
+
         await RunNightly();
 
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_event_exchange where id = '{liveRow}'")).ShouldBe(1);
         (await fx.Sql<DateTime?>($"select purged_at as \"Value\" from hradmin.hr_event where id = '{id}'")).ShouldNotBeNull();
         (await fx.Sql<string>($"select note || '|' || cancel_reason as \"Value\" from hradmin.hr_event where id = '{id}'")).ShouldBe("|");
         (await Outbox("hr-events.purged", id)).ShouldBe(1);
@@ -544,5 +565,178 @@ public class HrEventFeedTests(HrmFixture fixture) : HrRequestHarness(fixture), I
         // Повтор — без змін.
         await RunNightly();
         (await Outbox("hr-events.purged", id)).ShouldBe(1);
+    }
+
+    /// <summary>Жива подія звільнення зі стрічки (власна справа).</summary>
+    private async Task<Guid> NewEventOf(World w)
+    {
+        var exit = await CreateExit(w, await NewEmployee(w));
+        await Sync();
+        return (await EventOf(HrEventSourceRefs.ExitCase(exit)))!.Value;
+    }
+
+    private Task<int> CaseTasksNotDone(Guid hire, int step) =>
+        fx.Sql<int>($"select count(*)::int from onboard.case_task where case_id = '{hire}' and process_step = {step} and status in ('open', 'pending_approval')");
+
+    // ---- Зміни після ревʼю PR 4 ----
+
+    [Fact]
+    public async Task Manual_onec_before_attach_propagates_order_ack_to_case_once()
+    {
+        await using var w = await NewWorld();
+        var employee = await NewEmployee(w);
+        await w.Hr.EnsureAntiforgery();
+        using var request = new HttpRequestMessage(HttpMethod.Post, Events)
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new
+            {
+                kind = "dismissal", personId = employee.Person.Id, employmentId = employee.Employment.Id, effectiveDate = Today().AddDays(12)
+            }, options: ApiClient.Json)
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        var created = await w.Hr.Http.SendAsync(request);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var manual = (await w.Hr.Read<JsonNode>(created))["event"]!["id"]!.GetValue<Guid>();
+        // Наказ внесено ще в ручній події без джерела: hr-events.order-registered без посилання — справі нікуди його прийняти.
+        await RegisterOrder(w.Hr, manual);
+        await DrainNow();
+
+        var exit = await CreateExit(w, employee, lastDayOffset: 12);
+        await Sync();
+        (await EventOf(HrEventSourceRefs.ExitCase(exit))).ShouldBe(manual);
+        (await fx.Sql<DateTime?>($"select order_propagated_at as \"Value\" from hradmin.hr_event where id = '{manual}'")).ShouldNotBeNull();
+        await DrainNow();
+        var exitCard = await w.Hr.GetJson($"{ExitApi}/cases/{exit}");
+        exitCard["orderAckAt"].ShouldNotBeNull();
+        exitCard["orderAckFromHrEventNumber"]!.GetValue<string>().ShouldStartWith("HE-");
+
+        // Повторні запуски — без нових сигналів.
+        var sent = await Outbox("hr-events.order-registered", manual);
+        await Sync();
+        await Sync();
+        (await Outbox("hr-events.order-registered", manual)).ShouldBe(sent);
+    }
+
+    [Fact]
+    public async Task Order_registered_while_onboarding_toggle_off_is_propagated_after_toggle_on()
+    {
+        await using var w = await NewWorld();
+        var exit = await CreateExit(w, await NewEmployee(w));
+        await Sync();
+        var id = (await EventOf(HrEventSourceRefs.ExitCase(exit)))!.Value;
+        await SetToggle("hr-events.onboarding", false);
+        await RegisterOrder(w.Hr, id);
+        await DrainNow();
+        // Тогл вимкнено — обробник Onboarding нічого не ставить.
+        (await fx.Sql<DateTime?>($"select order_ack_at as \"Value\" from onboard.exit_case where id = '{exit}'")).ShouldBeNull();
+
+        await SetToggle("hr-events.onboarding", true);
+        await Sync();
+        await DrainNow();
+        (await fx.Sql<DateTime?>($"select order_ack_at as \"Value\" from onboard.exit_case where id = '{exit}'")).ShouldNotBeNull();
+        (await Outbox("hr-events.order-registered", id)).ShouldBe(2);
+        await Sync();
+        (await Outbox("hr-events.order-registered", id)).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Signed_while_onboarding_toggle_off_closes_step_5_tasks_after_toggle_on()
+    {
+        await using var w = await NewWorld();
+        var hire = await CreateHire(w);
+        await Sync();
+        var id = (await EventOf(HrEventSourceRefs.OnboardingCase(hire)))!.Value;
+        await SetToggle("hr-events.onboarding", false);
+        var card = await RegisterOrder(w.Hr, id);
+        await Act(w.Hr, id, "steps/docnet/complete", new { version = card["version"]!.GetValue<uint>(), reference = "DN-15" });
+        await DrainNow();
+        (await CaseTasksNotDone(hire, 4)).ShouldBeGreaterThan(0);
+        (await CaseTasksNotDone(hire, 5)).ShouldBeGreaterThan(0);
+
+        await SetToggle("hr-events.onboarding", true);
+        await Sync();
+        await DrainNow();
+        (await CaseTasksNotDone(hire, 4)).ShouldBe(0);
+        (await CaseTasksNotDone(hire, 5)).ShouldBe(0);
+        (await fx.Sql<DateTime?>($"select signed_propagated_at as \"Value\" from hradmin.hr_event where id = '{id}'")).ShouldNotBeNull();
+        (await Outbox("hr-events.order-signed", id)).ShouldBe(2);
+        await Sync();
+        (await Outbox("hr-events.order-signed", id)).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Manual_onec_of_onboarding_event_cannot_be_reopened_before_feed_sees_ack()
+    {
+        await using var w = await NewWorld();
+        var id = await NewEventOf(w);
+        // Наказ пішов у справу (outbox), стрічка ще не бачила позначки — повернення onec однаково 409, і кнопки немає.
+        var card = await RegisterOrder(w.Hr, id);
+        (await fx.Sql<DateTime?>($"select source_order_ack_seen_at as \"Value\" from hradmin.hr_event where id = '{id}'")).ShouldBeNull();
+        card["actions"]!["reopenStep"].ShouldBeNull();
+        var reopen = await w.Hr.Post($"{Events}/{id}/steps/onec/reopen", new { version = card["version"]!.GetValue<uint>() });
+        reopen.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await reopen.Content.ReadAsStringAsync()).ShouldContain("order_already_propagated");
+    }
+
+    [Fact]
+    public async Task Done_event_no_longer_suppresses_exit_inbox()
+    {
+        await using var w = await NewWorld();
+        var leaver = await NewLeaver(w);
+        var exit = await CreateExit(w, leaver.Employee, lastDayOffset: 2);
+        await fx.Exec($"update onboard.exit_case set org_end_date = '{Today().AddDays(5):yyyy-MM-dd}' where id = '{exit}'");
+        var key = $"offboarding.hr-attention:{exit}";
+        await Sync();
+        await DrainNow();
+        var id = (await EventOf(HrEventSourceRefs.ExitCase(exit)))!.Value;
+        (await InboxKeys(w.Hr)).ShouldNotContain(key);
+
+        var card = await RegisterOrder(w.Hr, id);
+        card = await Act(w.Hr, id, "steps/docnet/complete", new { version = card["version"]!.GetValue<uint>(), reference = "DN-16" });
+        card = await Act(w.Hr, id, "steps/confirm/complete", new { version = card["version"]!.GetValue<uint>() });
+        card["event"]!["status"]!.GetValue<string>().ShouldBe("done");
+        await DrainNow();
+
+        (await fx.Sql<Guid?>($"select hr_event_id as \"Value\" from onboard.exit_case where id = '{exit}'")).ShouldBe(id);
+        (await fx.Sql<DateTime?>($"select hr_event_done_at as \"Value\" from onboard.exit_case where id = '{exit}'")).ShouldNotBeNull();
+        var item = await InboxItem(w.Hr, key);
+        item.ShouldNotBeNull();
+        item["title"]!.GetValue<string>().ShouldBe("Дата звільнення в Org розходиться з останнім днем");
+    }
+
+    [Fact]
+    public async Task Dismissal_reconcile_prefers_org_over_stale_case_snapshot()
+    {
+        await using var w = await NewWorld();
+        await SetToggle("hr-events.reconcile", true);
+        var employee = await NewEmployee(w);
+        var exit = await CreateExit(w, employee, lastDayOffset: 10);
+        await Sync();
+        var id = (await EventOf(HrEventSourceRefs.ExitCase(exit)))!.Value;
+        var card = await RegisterOrder(w.Hr, id);
+        await Act(w.Hr, id, "steps/docnet/complete", new { version = card["version"]!.GetValue<uint>(), reference = "DN-17" });
+        // Знімок у справі застарів, а в Org уже правильна дата.
+        await fx.Exec($"update onboard.exit_case set org_end_date = '{Today().AddDays(8):yyyy-MM-dd}' where id = '{exit}'");
+        await fx.Exec($"update org.employment set end_date = '{Today().AddDays(10):yyyy-MM-dd}' where id = '{employee.Employment.Id}'");
+        await RunNightly();
+        card = await EventCard(w.Hr, id);
+        card["event"]!["status"]!.GetValue<string>().ShouldBe("done");
+        StepOf(card, "confirm")["doneOrigin"]!.GetValue<string>().ShouldBe("reconcile");
+    }
+
+    [Fact]
+    public async Task Source_inbox_items_hidden_when_onboarding_toggle_off()
+    {
+        await using var w = await NewWorld();
+        var exit = await CreateExit(w, await NewEmployee(w));
+        await Sync();
+        var id = (await EventOf(HrEventSourceRefs.ExitCase(exit)))!.Value;
+        _purgedCases.Add(exit);
+        await fx.Exec($"update onboard.exit_case set purged_at = now() where id = '{exit}'");
+        await Sync();
+        (await InboxKeys(w.Hr)).ShouldContain($"hr-events.source-missing:{id}");
+        await SetToggle("hr-events.onboarding", false);
+        (await InboxKeys(w.Hr)).ShouldNotContain($"hr-events.source-missing:{id}");
+        await SetToggle("hr-events.onboarding", true);
     }
 }

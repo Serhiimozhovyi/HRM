@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hrm.Modules.Onboarding.Migrations
 {
     [DbContext(typeof(OnboardingDbContext))]
-    [Migration("20261212062629_HrEventLink")]
+    [Migration("20261212082013_HrEventLink")]
     partial class HrEventLink
     {
         /// <inheritdoc />
@@ -635,6 +635,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<Guid?>("EmploymentId")
                         .HasColumnType("uuid")
                         .HasColumnName("employment_id");
+
+                    b.Property<DateTimeOffset?>("HrEventDoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hr_event_done_at");
 
                     b.Property<Guid?>("HrEventId")
                         .HasColumnType("uuid")

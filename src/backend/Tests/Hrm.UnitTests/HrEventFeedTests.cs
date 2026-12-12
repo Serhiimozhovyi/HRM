@@ -248,4 +248,129 @@ public class HrEventFeedTests
         cancelled.AckOrderFromHrEvent(eventId, Now).ShouldBe(HrEventAckResult.CaseClosed);
         cancelled.OrderAckAt.ShouldBeNull();
     }
+
+    // ---- Зміни після ревʼю PR 4 ----
+
+    private static void RegisterManually(HrEvent e)
+    {
+        e.CompleteStep(HrEventSteps.Prepare, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, null, null, "");
+        e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос", Monday, "");
+    }
+
+    [Fact]
+    public void Lost_order_registered_is_propagated_once_after_attach_to_manual_onec()
+    {
+        var e = Manual(HrEventKinds.Dismissal, Monday.AddDays(20));
+        RegisterManually(e);
+        e.ClearEvents();
+        var s = State(HrEventKinds.Dismissal) with { SourceRef = HrEventSourceRefs.ExitCase(Guid.CreateVersion7()) };
+        e.AttachSource(s.SourceRef, null, Now).ShouldBeTrue();
+
+        e.PropagateToSource(s, Now).ShouldBeTrue();
+        var registered = e.IntegrationEvents.OfType<HrEventOrderRegistered>().Single();
+        registered.SourceRef.ShouldBe(s.SourceRef);
+        registered.ReferenceDate.ShouldBe(Monday);
+        e.OrderPropagatedAt.ShouldBe(Now);
+        // Раз на подію: справа досі без позначки (напр., немає категорії) — другого сигналу немає.
+        e.PropagateToSource(s, Now.AddMinutes(15)).ShouldBeFalse();
+        e.IntegrationEvents.OfType<HrEventOrderRegistered>().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void Propagation_is_skipped_when_source_already_acked_closed_by_source_or_case_not_active()
+    {
+        var s = State(HrEventKinds.Dismissal);
+        var acked = FromSource(s);
+        RegisterManually(acked);
+        acked.ClearEvents();
+        acked.PropagateToSource(s with { OrderAckAt = Now }, Now).ShouldBeFalse();
+        acked.PropagateToSource(s with { Status = HrEventSourceStatuses.Finished }, Now).ShouldBeFalse();
+        acked.OrderPropagatedAt.ShouldBeNull();
+
+        var fromSource = FromSource(s);
+        fromSource.ApplySourceOrderAck(Now, Monday, Now, Monday, HrEventTerms.Default);
+        fromSource.ClearEvents();
+        fromSource.PropagateToSource(s, Now).ShouldBeFalse();
+        fromSource.IntegrationEvents.OfType<HrEventOrderRegistered>().ShouldBeEmpty();
+
+        // Ручна подія без джерела — нікуди передавати.
+        var manual = Manual(HrEventKinds.Dismissal, Monday.AddDays(20));
+        RegisterManually(manual);
+        manual.PropagateToSource(s, Now).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Done_event_propagates_order_and_signature_to_hire_case_once()
+    {
+        // Тогл hr-events.onboarding був вимкнений, поки подію вели: справа не отримала ні «наказ внесено», ні «підписано».
+        var s = State(HrEventKinds.Hire) with { SignPending = true };
+        var e = FromSource(s);
+        RegisterManually(e);
+        e.CompleteStep(HrEventSteps.DocNet, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "DN-1", null, "");
+        e.CompleteStep(HrEventSteps.Confirm, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, null, null, "");
+        e.Status.ShouldBe(HrEventStatuses.Done);
+        e.ClearEvents();
+
+        e.PropagateToSource(s, Now).ShouldBeTrue();
+        e.IntegrationEvents.OfType<HrEventOrderRegistered>().Single().EventId.ShouldBe(e.Id);
+        e.IntegrationEvents.OfType<HrEventOrderSigned>().Single().Skipped.ShouldBeFalse();
+        e.SignedPropagatedAt.ShouldBe(Now);
+        e.PropagateToSource(s, Now).ShouldBeFalse();
+
+        // Пункти кроку 5 уже закриті — «підписано» не повторюється.
+        var closed = FromSource(s);
+        RegisterManually(closed);
+        closed.CompleteStep(HrEventSteps.DocNet, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "DN-1", null, "");
+        closed.ClearEvents();
+        closed.PropagateToSource(s with { SignPending = false, OrderAckAt = Now }, Now).ShouldBeFalse();
+        closed.SignedPropagatedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Manual_onec_of_onboarding_event_cannot_be_reopened_before_source_acks()
+    {
+        // Гонка: наказ пішов у справу, стрічка ще не бачила позначки — повернення onec однаково 409.
+        var e = FromSource(State(HrEventKinds.Dismissal));
+        RegisterManually(e);
+        e.SourceOrderAckSeenAt.ShouldBeNull();
+        Should.Throw<AppException>(() => e.ReopenStep(HrEventSteps.OneC, User, Now, Monday, HrEventTerms.Default)).Code.ShouldBe("order_already_propagated");
+
+        // Ручна подія без джерела — повернути можна.
+        var manual = Manual(HrEventKinds.Dismissal, Monday.AddDays(20));
+        RegisterManually(manual);
+        manual.ReopenStep(HrEventSteps.OneC, User, Now, Monday, HrEventTerms.Default);
+        manual.CurrentStep.ShouldBe(HrEventSteps.OneC);
+    }
+
+    [Fact]
+    public void Sync_from_source_ignores_null_position_and_staffing_unit()
+    {
+        var unit = Guid.CreateVersion7();
+        var s = State(HrEventKinds.Hire) with { StaffingUnitId = unit };
+        var e = FromSource(s);
+        e.SyncFromSource(s with { PositionId = null, StaffingUnitId = null }, Now).ShouldBeFalse();
+        e.TargetPositionId.ShouldBe(s.PositionId);
+        e.StaffingUnitId.ShouldBe(unit);
+        var position = Guid.CreateVersion7();
+        e.SyncFromSource(s with { PositionId = position }, Now).ShouldBeTrue();
+        e.TargetPositionId.ShouldBe(position);
+    }
+
+    [Fact]
+    public void Exit_case_hr_event_stops_suppressing_once_done_and_relinks_live()
+    {
+        var c = ExitCase.Create(ExitSources.Manual, null, Guid.CreateVersion7(), Guid.CreateVersion7(), "Вигаданий Працівник", null,
+            Guid.CreateVersion7(), "Підрозділ", null, "Посада", null, Guid.CreateVersion7(), Monday.AddDays(10), null, ExitReasonCategories.Voluntary);
+        var eventId = Guid.CreateVersion7();
+        c.LinkHrEvent(eventId).ShouldBeTrue();
+        c.HrEventLive.ShouldBeTrue();
+        c.MarkHrEventDone(Guid.CreateVersion7(), Now).ShouldBeFalse();
+        c.MarkHrEventDone(eventId, Now).ShouldBeTrue();
+        c.MarkHrEventDone(eventId, Now).ShouldBeFalse();
+        c.HrEventLive.ShouldBeFalse();
+        c.HrEventId.ShouldBe(eventId);
+        var next = Guid.CreateVersion7();
+        c.LinkHrEvent(next).ShouldBeTrue();
+        c.HrEventLive.ShouldBeTrue();
+    }
 }

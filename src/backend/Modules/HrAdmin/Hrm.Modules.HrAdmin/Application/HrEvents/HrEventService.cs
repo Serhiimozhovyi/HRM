@@ -400,7 +400,8 @@ internal sealed class HrEventService(
         var canHandle = HrEventAccess.Allows(s.Handle, e);
         var active = live ? e.Active : null;
         var lastClosed = steps.Where(x => HrEventStepStatuses.IsClosed(x.Status)).LastOrDefault();
-        var reopen = canHandle && live && lastClosed is not null && !(lastClosed.Code == HrEventSteps.OneC && lastClosed.DoneOrigin == HrEventDoneOrigins.Source)
+        var reopen = canHandle && live && lastClosed is not null && !(lastClosed.Code == HrEventSteps.OneC
+                && (lastClosed.DoneOrigin == HrEventDoneOrigins.Source || e.SourceOrderAckSeenAt is not null || HrEventSourceRefs.IsOnboarding(e.SourceRef)))
             ? lastClosed.Code : null;
         // Кожен прапорець — лише для живої події (active == null для закритої).
         var actions = new HrEventActionsDto(

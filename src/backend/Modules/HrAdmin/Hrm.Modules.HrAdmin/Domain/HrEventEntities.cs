@@ -291,6 +291,15 @@ public sealed class HrEvent : Entity
     /// <summary>Коли стрічка приєднала справу Onboarding до ручної події.</summary>
     public DateTimeOffset? SourceAttachedAt { get; private set; }
 
+    /// <summary>
+    /// Коли стрічка повторно передала в справу Onboarding «наказ внесено» (<c>hr-events.order-registered</c>), бо справа його не отримала: приєднання
+    /// після ручного <c>onec</c>, тогл <c>hr-events.onboarding</c> був вимкнений під час виконання кроку (ревʼю PR 4). Раз на подію.
+    /// </summary>
+    public DateTimeOffset? OrderPropagatedAt { get; private set; }
+
+    /// <summary>Те саме для «підписано в DocNet» (<c>hr-events.order-signed</c>, пункти кроку 5 справи адаптації). Раз на подію.</summary>
+    public DateTimeOffset? SignedPropagatedAt { get; private set; }
+
     [Sensitive] public string Note { get; private set; } = "";
     [Sensitive] public string CancelReason { get; private set; } = "";
 
@@ -388,9 +397,10 @@ public sealed class HrEvent : Entity
         if (s.DepartmentId != Guid.Empty && DepartmentId != s.DepartmentId) { DepartmentId = s.DepartmentId; changed = true; }
         if (hire)
         {
+            // Лише непорожні значення джерела: справа без посади чи штатної одиниці не стирає того, що вже є в події (напр., вніс кадровик у ручній).
             if (s.DepartmentId != Guid.Empty && TargetDepartmentId != s.DepartmentId) { TargetDepartmentId = s.DepartmentId; changed = true; }
-            if (TargetPositionId != s.PositionId) { TargetPositionId = s.PositionId; changed = true; }
-            if (StaffingUnitId != s.StaffingUnitId) { StaffingUnitId = s.StaffingUnitId; changed = true; }
+            if (s.PositionId is { } position && TargetPositionId != position) { TargetPositionId = position; changed = true; }
+            if (s.StaffingUnitId is { } unit && StaffingUnitId != unit) { StaffingUnitId = unit; changed = true; }
         }
         if (s.EffectiveDate is { } date && date != EffectiveDate)
         {
@@ -438,6 +448,35 @@ public sealed class HrEvent : Entity
         AddLog(now, null, HrEventLogKinds.StepDone, onec.Code, new { origin = HrEventDoneOrigins.Source, referenceDate });
         Advance(now, today, terms, null);
         return true;
+    }
+
+    /// <summary>
+    /// Повторна передача результату події в справу Onboarding (ревʼю PR 4, «загублений наказ оформлено»): <c>onec</c> виконано в події (вручну чи адаптером), а
+    /// справа «наказ оформлено» не має — <c>hr-events.order-registered</c> ще раз (<see cref="OrderPropagatedAt"/>); прийом з виконаним чи пропущеним
+    /// <c>docnet</c>, а пункти кроку 5 справи ще відкриті, — <c>hr-events.order-signed</c> ще раз (<see cref="SignedPropagatedAt"/>). Кожне — не частіше за раз
+    /// на подію: обробник Onboarding ідемпотентний, а другий пропуск (справу закрито, немає категорії) лишається видимим у справі. Лише жива чи виконана подія з
+    /// активною справою-джерелом. Повертає true, якщо щось передано.
+    /// </summary>
+    public bool PropagateToSource(HrEventSourceState s, DateTimeOffset now)
+    {
+        if (Status == HrEventStatuses.Cancelled || !HrEventSourceRefs.IsOnboarding(SourceRef) || s.Status != HrEventSourceStatuses.Active) return false;
+        var changed = false;
+        var onec = _steps.FirstOrDefault(x => x.Code == HrEventSteps.OneC);
+        if (OrderPropagatedAt is null && s.OrderAckAt is null
+            && onec is { Status: HrEventStepStatuses.Done, DoneOrigin: HrEventDoneOrigins.Manual or HrEventDoneOrigins.Adapter, ReferenceDate: { } registeredOn })
+        {
+            OrderPropagatedAt = now;
+            Raise(new HrEventOrderRegistered(Id, Kind, SourceRef, registeredOn));
+            changed = true;
+        }
+        var docnet = _steps.FirstOrDefault(x => x.Code == HrEventSteps.DocNet);
+        if (Kind == HrEventKinds.Hire && SignedPropagatedAt is null && s.SignPending && docnet is not null && HrEventStepStatuses.IsClosed(docnet.Status))
+        {
+            SignedPropagatedAt = now;
+            Raise(new HrEventOrderSigned(Id, Kind, SourceRef, docnet.Status == HrEventStepStatuses.Skipped));
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>
@@ -533,7 +572,9 @@ public sealed class HrEvent : Entity
         if (last is null || last.Code != code) throw new AppException("invalid_step", "Повернути можна лише останній виконаний крок.", 409);
         if (last.Code == HrEventSteps.OneC && last.DoneOrigin == HrEventDoneOrigins.Source)
             throw new AppException("step_closed_by_source", "Наказ оформлено в джерелі: виправте його там.", 409);
-        if (last.Code == HrEventSteps.OneC && SourceOrderAckSeenAt is not null)
+        // Подія зі справою Onboarding: «наказ оформлено» вже пішов у справу (hr-events.order-registered) чи піде повторною передачею. Повернення onec
+        // відкрило б гонку: стрічка побачила б позначку справи, поставлену цією ж подією, і закрила б крок «з джерела» (ревʼю PR 4). Тож лише 409.
+        if (last.Code == HrEventSteps.OneC && (SourceOrderAckSeenAt is not null || HrEventSourceRefs.IsOnboarding(SourceRef)))
             throw new AppException("order_already_propagated", "Справа вже має «наказ оформлено» з цієї події: виправте наказ і справу, а не подію.", 409);
         if (Active is { } current)
         {

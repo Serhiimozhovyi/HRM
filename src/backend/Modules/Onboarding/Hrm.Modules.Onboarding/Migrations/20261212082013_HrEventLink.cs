@@ -18,6 +18,13 @@ namespace Hrm.Modules.Onboarding.Migrations
                 type: "uuid",
                 nullable: true);
 
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "hr_event_done_at",
+                schema: "onboard",
+                table: "exit_case",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.AddColumn<Guid>(
                 name: "hr_event_id",
                 schema: "onboard",
@@ -40,6 +47,11 @@ namespace Hrm.Modules.Onboarding.Migrations
                 name: "hr_event_id",
                 schema: "onboard",
                 table: "onboarding_case");
+
+            migrationBuilder.DropColumn(
+                name: "hr_event_done_at",
+                schema: "onboard",
+                table: "exit_case");
 
             migrationBuilder.DropColumn(
                 name: "hr_event_id",

@@ -24,7 +24,8 @@ internal sealed class HrEventFeedWorker(
     /// <summary>
     /// Застосовує стан справи: нова активна справа (<paramref name="allowNew"/>) — приєднання до ручної події тієї самої особи й виду (дата ±30 днів, найближча,
     /// далі найраніше створена) або нова подія (<c>backfilled</c>, якщо справі понад добу); відкрита подія — оновлення з джерела, скасування до наказу
-    /// (<c>cancelled</c>) і закриття <c>onec</c> з джерела (новий <c>OrderAckAt</c>). Закриту подію стрічка не змінює.
+    /// (<c>cancelled</c>) і закриття <c>onec</c> з джерела (новий <c>OrderAckAt</c>). Закриту подію стрічка не змінює, крім повторної передачі результату в
+    /// справу (<see cref="HrEvent.PropagateToSource"/>).
     /// </summary>
     public async Task<FeedOutcome> Apply(HrEventSourceState s, bool allowNew, CancellationToken ct)
     {
@@ -47,19 +48,23 @@ internal sealed class HrEventFeedWorker(
                 opened = changed = true;
             }
         }
-        if (!e.IsLive) return FeedOutcome.None;
-        if (e.SyncFromSource(s, now))
+        if (e.IsLive)
         {
-            changed = true;
-            if (!opened && s.Status != HrEventSourceStatuses.Missing) e.SetChecks(await Checks(s with { EffectiveDate = e.EffectiveDate }, today, ct));
+            if (e.SyncFromSource(s, now))
+            {
+                changed = true;
+                if (!opened && s.Status != HrEventSourceStatuses.Missing) e.SetChecks(await Checks(s with { EffectiveDate = e.EffectiveDate }, today, ct));
+            }
+            if (s.Status == HrEventSourceStatuses.Cancelled) changed |= e.CancelBySource(now);
+            else if (s.Status != HrEventSourceStatuses.Missing && s.OrderAckAt is { } ack)
+                changed |= e.ApplySourceOrderAck(ack, Kyiv.DateOf(ack), now, today, cfg.Terms);
         }
-        if (s.Status == HrEventSourceStatuses.Cancelled) changed |= e.CancelBySource(now);
-        else if (s.Status != HrEventSourceStatuses.Missing && s.OrderAckAt is { } ack)
-            changed |= e.ApplySourceOrderAck(ack, Kyiv.DateOf(ack), now, today, cfg.Terms);
+        // Загублений «наказ оформлено» чи «підписано» (приєднання після ручного onec, тогл вимкнений під час кроку): ще раз, раз на подію; і для виконаної події.
+        changed |= e.PropagateToSource(s, now);
         if (!changed) return FeedOutcome.None;
         if (!opened) db.Touch(e);
         db.TrackNewLog(e);
-        await requests.AfterChange(e, ct);
+        if (e.IsLive || opened) await requests.AfterChange(e, ct);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -100,7 +105,16 @@ internal sealed class HrEventFeedWorker(
         var e = await db.HrEvents.Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == eventId, ct);
         if (e is null || !e.Purge(time.GetUtcNow())) return false;
         db.TrackNewLog(e);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Закриту подію паралельно змінила стрічка (повторна передача в справу): не збій — наступна ретенція знеособить її.
+            db.ChangeTracker.Clear();
+            return false;
+        }
         return true;
     }
 }
