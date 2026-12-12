@@ -46,6 +46,8 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<HrDataCheckNightlyJob>("hr-data-check-nightly", j => j.Run(CancellationToken.None), "15 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<HrControlRetentionJob>("hr-control-retention", j => j.Run(CancellationToken.None), "10 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<HrDeadlinesDailyJob>("hr-deadlines-daily", j => j.Run(CancellationToken.None), "30 6 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Кадрові події: прострочені кроки о 07:20 за Києвом (07:00 зайнято hr-requests-daily, onboarding-daily, development-triggers).
+        jobs.AddOrUpdate<HrEventsDailyJob>("hr-events-daily", j => j.Run(CancellationToken.None), "20 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Розвиток персоналу (за Києвом): нагадування й звірка о 07:30, синхронізація кожні 15 хв, знімок LMS щогодини о :20, дайджест у понеділок о 08:00, ретенція о 04:30.
         jobs.AddOrUpdate<DevelopmentTriggersJob>("development-triggers", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<DevelopmentDailyJob>("development-daily", j => j.Run(CancellationToken.None), "30 7 * * *", new RecurringJobOptions { TimeZone = kyiv });

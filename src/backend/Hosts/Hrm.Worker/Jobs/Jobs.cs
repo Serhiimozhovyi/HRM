@@ -367,6 +367,17 @@ public sealed class HrDeadlinesDailyJob(IHrControlJobs jobs, ILogger<HrDeadlines
     }
 }
 
+/// <summary>Щодня о 07:20 за Києвом: прострочені кроки кадрових подій (тогл hr-events перевіряє сама джоба).</summary>
+public sealed class HrEventsDailyJob(IHrEventJobs jobs, ILogger<HrEventsDailyJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.RunDaily(ct);
+        if (count > 0) log.LogInformation("Кадрові події: прострочених кроків {Count}", count);
+    }
+}
+
 /// <summary>Щодня о 04:10 за Києвом: ретенція задач, строків, військового обліку й журналів (працює й з вимкненими тоглами).</summary>
 public sealed class HrControlRetentionJob(IHrControlJobs jobs, ILogger<HrControlRetentionJob> log)
 {
