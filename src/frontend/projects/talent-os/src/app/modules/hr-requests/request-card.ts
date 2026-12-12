@@ -12,6 +12,7 @@ import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
+import { RequestEventLine } from './request-event-line';
 
 type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
 
@@ -21,7 +22,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
  */
 @Component({
   selector: 'app-request-card',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiFormField, UiIcon, UiStatusBadge, KyivDatePipe, RequestDialog],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiFormField, UiIcon, UiStatusBadge, KyivDatePipe, RequestDialog, RequestEventLine],
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'hrRequests.card.notFound' | transloco" [description]="'hrRequests.card.notFoundText' | transloco" data-test="request-not-found">
@@ -60,6 +61,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
         @if (exitCaseId(); as ex) { <a uiButton [routerLink]="['/offboarding', ex]" data-test="to-exit-case">{{ 'hrRequests.actions.exitCase' | transloco }}</a> }
       </div>
 
+      @if (c.hrEvent; as ev) { <div class="event-line"><app-request-event-line [event]="ev" /></div> }
       @if (c.status === 'in_approval' && c.process.engine === 'bpms') {
         <p class="notice" data-test="bpms-note"><ui-icon name="info" [size]="14" /> {{ 'hrRequests.card.bpms' | transloco: { step: (c.process.status ?? '—') } }}</p>
       }
@@ -196,6 +198,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
     h1 { font-size: 20px; margin: 2px 0; }
     .sub { margin: 0; color: var(--ui-ink-2); font-size: 13px; }
     .actions { margin-bottom: 12px; }
+    .event-line { margin-bottom: 12px; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-bottom: 16px; }
     .files, .timeline, .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
     .files li { display: flex; gap: 8px; align-items: center; }
@@ -257,10 +260,13 @@ export class RequestCard implements OnInit {
     this.realtime.inboxChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load());
   }
 
+  private seq = 0;
+
   private load(): void {
+    const mine = ++this.seq;
     this.api.getHrRequest({ id: this.id() }, quiet()).subscribe({
-      next: (c) => { this.applyCard(c); },
-      error: (e) => { if (e instanceof HttpErrorResponse && (e.status === 404 || e.status === 403)) this.notFound.set(true); },
+      next: (c) => { if (mine === this.seq) this.applyCard(c); },
+      error: (e) => { if (mine === this.seq && e instanceof HttpErrorResponse && (e.status === 404 || e.status === 403)) this.notFound.set(true); },
     });
   }
 
@@ -321,7 +327,9 @@ export class RequestCard implements OnInit {
     if (this.busy()) return false;
     this.busy.set(true);
     try {
-      this.applyCard(await firstValueFrom(call));
+      const next = await firstValueFrom(call);
+      this.seq++; // повільне читання, що почалось до дії, вже не затре свіжу картку
+      this.applyCard(next);
       this.conflict.set(false);
       if (doneKey) this.toast.success(this.i18n.translate(doneKey));
       // Діалог закрито — фокус на заголовку картки (запасна ціль), щоб не губився на <body>.
