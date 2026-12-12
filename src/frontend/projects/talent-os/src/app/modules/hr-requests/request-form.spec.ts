@@ -60,8 +60,8 @@ describe('RequestForm', () => {
     await fixture.whenStable();
     expect(create).toHaveBeenCalledWith({
       body: { type: 'salary_change', subjectEmploymentId: 'e1', departmentId: null, form: { newSalary: 12345.5, effectiveDate: '2026-12-15', justification: 'Вигадане обґрунтування' } },
-    });
-    expect(submit).toHaveBeenCalledWith({ id: 'r1' });
+    }, expect.anything());
+    expect(submit).toHaveBeenCalledWith({ id: 'r1' }, expect.anything());
     expect(nav).toHaveBeenCalledWith(['/hr-requests', 'r1']);
   });
 

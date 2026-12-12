@@ -1,12 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import { DevelopmentService, InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService, VeteranCaseRowDto, VeteransService } from 'api';
+import { DevelopmentService, HrRequestsService, InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService, VeteranCaseRowDto, VeteransService } from 'api';
 import { veteranCode } from '../veterans/veteran-actions';
 import { alertMonth } from '../reports/hr-alert-action';
 import { map } from 'rxjs';
 import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
 import { HomePage, HomeQueueConfig, HomeRow } from './home-queue';
+import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 import { OffboardingFeatures } from '../onboarding/offboarding/offboarding-features';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
@@ -34,9 +35,26 @@ export function inboxPage(r: { items: InboxItemDto[]; total: number | string; ov
   return { rows: r.items.map((it) => inboxRow(it, label)), total: num(r.total), overdueTotal: num(r.overdueTotal), truncated: r.truncated };
 }
 
+/** Стан відкритого запиту словом: «Чекає на вашу відповідь» / «На погодженні» / «У роботі HR» (з `awaiting`, F-602). */
+export function myRequestState(status: string, awaiting: string, t: (key: string) => string): string {
+  if (status === 'draft') return t('hrRequests.mine.draft');
+  if (awaiting === 'initiator') return t('hrRequests.mine.initiator');
+  if (status === 'in_approval') return t('hrRequests.mine.inApproval');
+  return t('hrRequests.mine.handler');
+}
+
 /** Ідентифікатор найму з посилання пункту `recruiting.manager-decision`. */
 export function decisionApplicationId(r: HomeRow): string | null {
   return r.kind === 'recruiting.manager-decision' ? (r.link?.match(APP_LINK)?.[1] ?? null) : null;
+}
+
+const REQUEST_LINK = /^\/hr-requests\/([^/?#]+)\/?(?:[?#]|$)/;
+
+/** Ідентифікатор запиту до HR з пункту «Вхідних» (`hr-requests.*`, `processes.approval`); `new` — не запит. */
+export function hrRequestId(r: HomeRow): string | null {
+  if (!r.kind || !(r.kind.startsWith('hr-requests.') || r.kind === 'processes.approval')) return null;
+  const id = r.link?.match(REQUEST_LINK)?.[1] ?? null;
+  return id && id !== 'new' ? id : null;
 }
 
 /** `YYYY-MM-DD` → `DD.MM.YYYY` для підписів. */
@@ -58,6 +76,8 @@ export class HomeSources {
   private readonly auth = inject(AuthService);
   private readonly managerScope = inject(ManagerScope);
   private readonly i18n = inject(TranslocoService);
+  private readonly hrRequestsApi = inject(HrRequestsService);
+  private readonly hrRequestsFeatures = inject(HrRequestsFeatures);
 
   private readonly kindLabel = (it: InboxItemDto): string => {
     const key = `manager.kind.${it.kind}`;
@@ -84,7 +104,57 @@ export class HomeSources {
       all: { kind: 'inbox', url: '/manager/inbox' },
       off: () => this.managerScope.off(),
       limit: 8,
-      action: (r) => { const id = decisionApplicationId(r); return id ? { kind: 'decision', applicationId: id } : null; },
+      action: (r) => {
+        const id = decisionApplicationId(r);
+        if (id) return { kind: 'decision', applicationId: id };
+        const req = hrRequestId(r);
+        return req ? { kind: 'hrRequest', requestId: req } : null;
+      },
+    };
+  }
+
+  /** Погоджувач і виконавець запитів до HR (C&B, HRBP, кадровик): пункти «Вхідних» за запитами; рішення — з панелі (F-601). */
+  hrDecisions(): HomeQueueConfig {
+    const load = () => this.inbox.getManagerInbox({}, quiet()).pipe(
+      map((r) => {
+        const rows = r.items.map((it) => inboxRow(it, this.kindLabel)).filter((x) => hrRequestId(x) !== null);
+        return { rows, total: rows.length, overdueTotal: rows.filter((x) => x.overdue).length, truncated: r.truncated } as HomePage;
+      }));
+    return {
+      role: 'hrDecisions',
+      tiles: [{ key: 'all', count: (p) => p.total }, { key: 'overdue', local: (r) => !!r.overdue }],
+      load,
+      all: { kind: 'inbox', url: '/manager/inbox' },
+      off: () => this.hrRequestsFeatures.moduleOn() === false,
+      limit: 8,
+      action: (r) => { const id = hrRequestId(r); return id ? { kind: 'hrRequest', requestId: id } : null; },
+      unlisted: (key) => ({ key, title: this.i18n.translate('hrRequests.list.title'), link: `/hr-requests/${key}`, kind: 'hr-requests.unlisted' }),
+    };
+  }
+
+  /** «Мої запити» ініціатора (F-602): статус словом з `awaiting`, строк запиту; панель — той самий стан без окладу. */
+  myHrRequests(): HomeQueueConfig {
+    const t = (k: string) => this.i18n.translate(k);
+    const open = ['submitted', 'in_approval', 'approved'];
+    const load = () => this.hrRequestsApi.listHrRequests({ view: 'mine', limit: 25 }, quiet()).pipe(
+      map((r): HomePage => ({
+        rows: r.items.filter((x) => x.status === 'draft' || open.includes(x.status)).map((x) => ({
+          key: x.id,
+          title: `${x.number} · ${(() => { const k = `hrRequests.types.${x.typeCode}`; const v = t(k); return v === k ? x.typeName : v; })()}`,
+          subject: x.subjectName ?? x.departmentName,
+          meta: myRequestState(x.status, x.awaiting, t),
+          dueOn: x.dueOn, overdue: x.overdue, link: `/hr-requests/${x.id}`, kind: `hr-requests.mine.${x.awaiting}`,
+        })),
+        note: r.nextCursor ? 'home.queue.hrMine.limitNote' : null,
+      })));
+    return {
+      role: 'hrMine',
+      tiles: [{ key: 'all' }, { key: 'you', local: (r) => r.kind === 'hr-requests.mine.initiator' }],
+      load,
+      all: { kind: 'registry', url: '/hr-requests' },
+      off: () => this.hrRequestsFeatures.moduleOn() === false,
+      limit: 8,
+      action: (r) => ({ kind: 'hrRequest', requestId: r.key }),
     };
   }
 
