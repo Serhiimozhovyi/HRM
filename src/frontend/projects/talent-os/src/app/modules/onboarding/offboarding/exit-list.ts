@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DepartmentDto, ExitListItemDto, OffboardingService, OrgService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
@@ -47,10 +47,10 @@ const PAGE_SIZE = 25;
           </ui-form-field>
         }
         <ui-form-field #sf [label]="'offboarding.list.lastDayFrom' | transloco">
-          <input [id]="sf.controlId" type="date" (change)="setFilter('from', $any($event.target).value)" data-test="filter-from" />
+          <input [id]="sf.controlId" type="date" [value]="initial.from ?? ''" (change)="setFilter('from', $any($event.target).value)" data-test="filter-from" />
         </ui-form-field>
         <ui-form-field #stt [label]="'offboarding.list.lastDayTo' | transloco">
-          <input [id]="stt.controlId" type="date" (change)="setFilter('to', $any($event.target).value)" data-test="filter-to" />
+          <input [id]="stt.controlId" type="date" [value]="initial.to ?? ''" (change)="setFilter('to', $any($event.target).value)" data-test="filter-to" />
         </ui-form-field>
         <label class="check"><input type="checkbox" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
           {{ 'onboarding.list.overdueOnly' | transloco }}</label>
@@ -111,7 +111,16 @@ export class ExitList implements OnInit {
     ];
   })();
 
+  private readonly route = inject(ActivatedRoute);
+  /** Період з адреси (`?from=&to=`): перехід із віджета «Звільнення цього тижня» відкриває список з тим самим періодом. */
+  protected readonly initial: { from?: string; to?: string } = (() => {
+    const q = this.route.snapshot.queryParamMap;
+    const ymd = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    return { from: ymd(q.get('from')), to: ymd(q.get('to')) };
+  })();
+
   ngOnInit(): void {
+    this.filters = { ...this.filters, ...this.initial };
     void this.features.load();
     if (this.auth.hasPermission(PERMISSIONS.orgRead)) this.org.listDepartments().subscribe((d) => this.departments.set(d));
     this.load(true);

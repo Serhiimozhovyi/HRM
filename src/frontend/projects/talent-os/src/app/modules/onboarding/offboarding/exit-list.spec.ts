@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { OffboardingService, OrgService } from 'api';
 import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
@@ -8,10 +8,11 @@ import { exitListItem, exitReference } from '../../../../testing/offboarding-fix
 import { ExitList } from './exit-list';
 
 describe('ExitList', () => {
-  function setup(list: ReturnType<typeof vi.fn>, perms = ['offboarding.case.read', 'offboarding.case.manage', 'offboarding.analytics.read', 'onboarding.template.read']) {
+  function setup(list: ReturnType<typeof vi.fn>, perms = ['offboarding.case.read', 'offboarding.case.manage', 'offboarding.analytics.read', 'onboarding.template.read'], query: Record<string, string> = {}) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
+        ...(Object.keys(query).length ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(query) } } }] : []),
         { provide: OffboardingService, useValue: { listExitCases: list, getExitReference: () => of(exitReference()) } },
         { provide: OrgService, useValue: { listDepartments: () => of([]) } },
       ],
@@ -73,5 +74,14 @@ describe('ExitList', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Розділ вимкнено');
     expect(el.querySelector('ui-data-table')).toBeNull();
+  });
+  it('F-203/2: перехід із віджета — період з адреси (from/to) потрапляє у фільтр і запит', async () => {
+    const list = vi.fn(() => of({ items: [], nextCursor: null }));
+    const fixture = setup(list, undefined, { from: '2026-12-07', to: '2026-12-13' });
+    await fixture.whenStable();
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-12-07', to: '2026-12-13' }));
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector<HTMLInputElement>('[data-test="filter-from"]')!.value).toBe('2026-12-07');
+    expect(el.querySelector<HTMLInputElement>('[data-test="filter-to"]')!.value).toBe('2026-12-13');
   });
 });

@@ -9,15 +9,18 @@ import { OnboardingFeatures } from '../onboarding/onboarding-features';
 import { RecruiterHome } from './recruiter-home';
 import { HomeQueue } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
+import { HrbpHome } from '../home/hrbp-home';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue],
+  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="'dashboard.subtitle' | transloco" />
     @if (showRecruiter()) { <app-recruiter-home /> }
+    @if (showHrbp()) { <app-hrbp-home /> }
     @if (showCabinet()) { <app-home-queue [config]="managerQueue" /> }
+    @if (showExits()) { <app-home-queue [config]="exitsQueue" /> }
     @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
     @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
     @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
@@ -47,7 +50,7 @@ import { HomeSources } from '../home/home-sources';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks()) {
+    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -77,6 +80,11 @@ export class Dashboard {
   protected readonly securityQueue = this.sources.securityQueue();
   protected readonly tasksQueue = { ...this.sources.myTasks(), off: () => !this.features.moduleOn() };
   protected readonly mentorQueue = this.sources.mentorCheckpoints();
+  protected readonly exitsQueue = this.sources.exitsThisWeek();
+  /** Кадровик: «Звільнення цього тижня» (F-203). */
+  protected readonly showExits = computed(() => this.auth.hasPermission(PERMISSIONS.offboardingCaseManage));
+  /** HRBP: ризики призначених підрозділів — вакансії, адаптація, плинність (F-102). */
+  protected readonly showHrbp = computed(() => this.showCabinet() && this.auth.hasPermission(PERMISSIONS.offboardingAnalyticsRead));
   /** Операційні головні (PR 3): СБ, виконавці адаптації (ІТ, АГВ), наставник. */
   protected readonly showSecurity = computed(() => this.auth.hasPermission(PERMISSIONS.questionnaireSecurity));
   protected readonly showTasks = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingTaskExecute));
