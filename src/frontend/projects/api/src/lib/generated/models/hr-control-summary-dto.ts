@@ -10,5 +10,7 @@ export interface HrControlSummaryDto {
   deadlinesEnabled: boolean;
   lastDataCheck: (null | HrControlRunInfoDto);
   lastDeadlines: (null | HrControlRunInfoDto);
+  overdueProcesses: (number | string);
   overdueRequests: (number | string);
+  unfinishedProcesses: (number | string);
 }

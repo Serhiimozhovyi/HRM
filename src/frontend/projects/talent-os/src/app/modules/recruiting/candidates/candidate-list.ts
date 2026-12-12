@@ -1,12 +1,14 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CandidateListItemDto, RecruitingService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader } from 'ui';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
+import { CandidatePeek } from './candidate-peek';
 
 const PAGE_SIZE = 20;
 
@@ -14,7 +16,7 @@ const PAGE_SIZE = 20;
   selector: 'app-candidate-list',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField,
-    HasPermissionDirective, KyivDatePipe,
+    HasPermissionDirective, KyivDatePipe, CandidatePeek,
   ],
   template: `
     <ui-page-header [title]="'candidates.title' | transloco" [subtitle]="'candidates.subtitle' | transloco">
@@ -37,6 +39,8 @@ const PAGE_SIZE = 20;
       [hasMore]="nextCursor() !== null"
       [loading]="loading()"
       [clickable]="true"
+      rowKey="id"
+      [activeKey]="peekId()"
       [emptyTitle]="'candidates.empty' | transloco"
       [emptyDescription]="'candidates.emptyText' | transloco"
       [loadMoreLabel]="'candidates.loadMore' | transloco"
@@ -47,6 +51,10 @@ const PAGE_SIZE = 20;
       <ng-template uiCell="phones" let-row>{{ $any(row).phones.join(', ') }}</ng-template>
       <ng-template uiCell="createdAt" let-row>{{ $any(row).createdAt | kyivDate }}</ng-template>
     </ui-data-table>
+
+    @if (peekId(); as cid) {
+      <app-candidate-peek [candidateId]="cid" [fallbackName]="peekName()" (closed)="closePeek()" (changed)="reload()" />
+    }
   `,
   styles: `.search { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 12px; max-width: 520px; ui-form-field { flex: 1; } }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,6 +63,12 @@ export class CandidateList implements OnInit {
   private readonly api = inject(RecruitingService);
   private readonly router = inject(Router);
   private readonly i18n = inject(TranslocoService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly query = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
+  /** Відкрита швидка картка кандидата (?peek=id): посилання можна передати, «Назад» закриває панель. */
+  protected readonly peekId = computed(() => this.query().get('peek'));
+  protected readonly peekName = computed(() => this.rows().find((r) => r.id === this.peekId())?.fullName ?? null);
 
   protected readonly perms = PERMISSIONS;
   protected readonly search = new FormControl('', { nonNullable: true });
@@ -89,7 +103,16 @@ export class CandidateList implements OnInit {
     });
   }
 
+  /** Рядок відкриває швидку картку без переходу; повна картка кандидата — з панелі. */
   protected open(row: CandidateListItemDto): void {
-    void this.router.navigate(['/recruiting/candidates', row.id]);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: row.id }, queryParamsHandling: 'merge', replaceUrl: !!this.peekId() });
+  }
+
+  protected closePeek(): void {
+    const id = this.peekId();
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: null }, queryParamsHandling: 'merge', replaceUrl: true }).then(() => {
+      // після того, як пастка фокуса панелі поверне фокус, ставимо його на рядок, з якого відкривали
+      setTimeout(() => (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>(`tr[data-row="${id}"]`)?.focus());
+    });
   }
 }

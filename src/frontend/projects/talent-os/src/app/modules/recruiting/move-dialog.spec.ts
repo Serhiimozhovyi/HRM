@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ApplicationDto, RecruitingService, StageDto } from 'api';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Subject, of, throwError } from 'rxjs';
 import { provideTestI18n } from '../../../testing/test-providers';
 import { MoveDialog } from './move-dialog';
 
@@ -50,7 +51,7 @@ describe('MoveDialog', () => {
     q(f, '[data-test="move-confirm"]').click();
     await f.whenStable();
     expect(move).toHaveBeenCalledWith({
-      id: 'a1', body: { stage: 'rejected', comment: null, rejectReason: 'Не підійшов', sendLetter: true },
+      id: 'a1', body: { stage: 'rejected', comment: null, rejectReason: 'Не підійшов', sendLetter: true, version: null },
     });
   });
 
@@ -61,7 +62,7 @@ describe('MoveDialog', () => {
     expect(q(f, '[data-test="letter-preview"]').textContent).toContain('Текст листа');
     q(f, '[data-test="move-confirm"]').click();
     await f.whenStable();
-    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true } });
+    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true, version: null } });
   });
 
   it('вимкнений прапорець дає sendLetter=false', async () => {
@@ -89,5 +90,43 @@ describe('MoveDialog', () => {
     q(f, '[data-test="move-confirm"]').click();
     await f.whenStable();
     expect(move.mock.calls[0][0].body.sendLetter).toBe(false);
+  });
+
+  async function fillReject(f: ReturnType<typeof render>) {
+    await f.whenStable();
+    const reason = q(f, '[data-test="reject-reason"]') as HTMLTextAreaElement;
+    reason.value = 'Не підійшов досвід';
+    reason.dispatchEvent(new Event('input'));
+    return reason;
+  }
+
+  it('F-009: подвійне підтвердження до відповіді — один запит; передається версія етапу', async () => {
+    const f = render('rejected');
+    f.componentRef.setInput('version', 7);
+    const pending = new Subject<ApplicationDto>();
+    await fillReject(f);
+    move.mockReset().mockReturnValue(pending);
+    q(f, '[data-test="move-confirm"]').click();
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(move.mock.calls[0][0].body.version).toBe(7);
+  });
+
+  it('F-009: збій — форма зберігає введене й повідомляє про помилку', async () => {
+    const f = render('rejected');
+    const failed = vi.fn();
+    const moved = vi.fn();
+    f.componentInstance.failed.subscribe(failed);
+    f.componentInstance.moved.subscribe(moved);
+    const reason = await fillReject(f);
+    move.mockReset().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'application_version_conflict' } })));
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(failed.mock.calls[0][0].status).toBe(409);
+    expect(moved).not.toHaveBeenCalled();
+    expect(reason.value).toBe('Не підійшов досвід');
+    expect((q(f, '[data-test="move-confirm"]') as HTMLButtonElement).disabled).toBe(false);
   });
 });

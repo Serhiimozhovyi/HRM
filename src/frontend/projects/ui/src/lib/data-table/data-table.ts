@@ -36,6 +36,10 @@ export class UiDataTable<T extends object = Record<string, unknown>> {
   readonly hasMore = input(false);
   readonly loading = input(false);
   readonly clickable = input(false);
+  /** Поле рядка, яке потрапляє в `data-row` (щоб повернути фокус на рядок після панелі чи повної картки). */
+  readonly rowKey = input<string | null>(null);
+  /** Рядок, відкритий у бічній панелі (підсвічується). */
+  readonly activeKey = input<string | null>(null);
   readonly emptyTitle = input('');
   readonly emptyDescription = input('');
   readonly loadMoreLabel = input('Показати ще');
@@ -46,6 +50,11 @@ export class UiDataTable<T extends object = Record<string, unknown>> {
 
   private readonly cells = contentChildren(UiCell);
   protected readonly cellMap = computed(() => new Map(this.cells().map((c) => [c.key(), c.template])));
+
+  protected keyOf(row: T): string | null {
+    const k = this.rowKey();
+    return k ? String((row as Record<string, unknown>)[k] ?? '') : null;
+  }
 
   protected value(row: T, key: string): unknown {
     return (row as Record<string, unknown>)[key];

@@ -19,7 +19,7 @@ export function controlSummary(over: Partial<HrControlSummaryDto> = {}): HrContr
     deadlines: [{ kind: 'contract_end', name: 'строковий договір', count: 3, overdue: 1 }, { kind: 'probation_end', name: 'випробувальний термін', count: 2, overdue: 0 }],
     dataTasks: [{ kind: 'data.missing-hire-date', name: 'Немає дати прийому', count: 2, overdue: 1 }, { kind: 'data.no-manager', name: 'Працівник без керівника', count: 1, overdue: 0 }],
     lastDataCheck: { job: 'data-check', startedAt: '2026-12-10T01:15:00Z', finishedAt: '2026-12-10T01:15:05Z', found: 3, opened: 1, closed: 0, failed: 0, errorCode: null, manual: false },
-    lastDeadlines: null, ...over,
+    lastDeadlines: null, overdueProcesses: 0, unfinishedProcesses: 0, ...over,
   };
 }
 

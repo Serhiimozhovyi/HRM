@@ -17,6 +17,7 @@ export { PsychologyService } from './services/psychology.service';
 export { HrRequestsService } from './services/hr-requests.service';
 export { HrControlService } from './services/hr-control.service';
 export { MilitaryService } from './services/military.service';
+export { HrEventsService } from './services/hr-events.service';
 export { OffboardingService } from './services/offboarding.service';
 export { DevelopmentService } from './services/development.service';
 export { VeteransService } from './services/veterans.service';

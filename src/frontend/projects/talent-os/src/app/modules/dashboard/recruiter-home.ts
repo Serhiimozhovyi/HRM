@@ -1,17 +1,30 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, ElementRef, Injectable, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CandidateFilter, CandidateRowDto, CandidateSearchResult, FacetDto, RecruitingService, StageDto } from 'api';
 import { UiButton, UiEmptyState, UiIcon } from 'ui';
 import { ApplicationPeek } from '../recruiting/applications/application-peek';
 import { SlaBadge } from '../recruiting/sla';
-import { scoreTone } from '../recruiting/ai-score';
+import { ScoreView, scoreTone, scoreView } from '../recruiting/ai-score';
 
 /** Черги робочого дня: кожна плитка — фільтр списку під нею. */
 export type QueueKey = 'overdue' | 'received' | 'shortlist' | 'active';
 export const QUEUES: readonly QueueKey[] = ['overdue', 'received', 'shortlist', 'active'];
 const FIRST_STAGE = 'received';
 const QUEUE_LIMIT = 12;
+/** Скільки рядків щонайбільше відновлюємо одним запитом після повернення з повної картки. */
+const MAX_RESTORE = 100;
+
+export interface HomeMemory { loaded: number; scrollY: number | null; focusId: string | null; focusIndex: number; }
+
+/** Пам'ять головної на час сесії: обсяг завантаженого, прокрутка й рядок — щоб повернення з повної картки нічого не губило. */
+@Injectable({ providedIn: 'root' })
+export class RecruiterHomeMemory {
+  private readonly map = new Map<string, HomeMemory>();
+  put(key: string, m: HomeMemory): void { this.map.set(key, m); }
+  take(key: string): HomeMemory | null { const m = this.map.get(key) ?? null; this.map.delete(key); return m; }
+}
 
 /** Фільтр пошуку кандидатів для черги в межах «мої» / «усі». */
 export function queueFilter(q: QueueKey, mine: boolean): CandidateFilter {
@@ -62,8 +75,13 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
           <h3>{{ 'recruiterHome.queue.' + queue() | transloco }}
             @if (rows().length) { <span class="ui-mute ui-mono">{{ rows().length }}@if (more()) {+}</span> }
           </h3>
-          @if (loading()) {
+          @if (loading() && !rows().length) {
             <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
+          } @else if (failure(); as f) {
+            <div class="state" role="alert" data-test="queue-failure">
+              <p>{{ (f === 'forbidden' ? 'recruiterHome.state.forbidden' : 'recruiterHome.state.error') | transloco }}</p>
+              @if (f === 'error') { <button uiButton size="sm" type="button" (click)="retry()" data-test="queue-retry">{{ 'peek.retry' | transloco }}</button> }
+            </div>
           } @else {
             <ul>
               @for (r of rows(); track r.id) {
@@ -73,17 +91,36 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
                     <span class="who"><strong>{{ r.fullName }}</strong>
                       <span class="ui-mute">{{ r.primaryApplication?.vacancyTitle }}</span></span>
                     <span class="stg">{{ r.primaryApplication?.stageName }}</span>
-                    <span class="ai">@if (aiScore(r); as sc) { <span class="sc ui-mono" [class]="'sc ui-mono t-' + tone(sc)" [attr.title]="'board.aiScoreTitle' | transloco: { score: sc }" data-test="queue-score">AI {{ sc }}</span> }</span>
+                    <span class="ai" data-test="queue-score">
+                      @if (aiScore(r); as a) {
+                        @switch (a.kind) {
+                          @case ('score') {
+                            <span [class]="'sc ui-mono t-' + tone(a.score)" [attr.title]="'board.aiScoreTitle' | transloco: { score: a.score }">AI {{ a.score }}</span>
+                          }
+                          @case ('error') { <span class="ui-mute na">{{ 'peek.aiUnavailable' | transloco }}</span> }
+                          @default { <span class="ui-mute na">{{ 'recruiterHome.notScored' | transloco }}</span> }
+                        }
+                      }
+                    </span>
                     <app-sla-badge [slaDueAt]="r.primaryApplication?.slaDueAt" [isOverdue]="r.primaryApplication?.isOverdue ?? false" />
                   </button>
                 </li>
               } @empty {
-                <ui-empty-state icon="circle-check" [title]="'recruiterHome.emptyTitle' | transloco" [description]="'recruiterHome.emptyText.' + queue() | transloco" />
+                @if (queue() === defaultQueue) {
+                  <ui-empty-state icon="briefcase" [title]="'recruiterHome.state.firstDay' | transloco" data-test="queue-first-day">
+                    <a uiButton size="sm" routerLink="/recruiting/vacancies">{{ 'recruiterHome.toVacancies' | transloco }}</a>
+                  </ui-empty-state>
+                } @else {
+                  <ui-empty-state icon="circle-check" [title]="'recruiterHome.state.empty' | transloco" [description]="'recruiterHome.emptyText.' + queue() | transloco" data-test="queue-empty" />
+                }
               }
             </ul>
-            @if (more()) {
+            <div class="foot">
+              @if (more()) {
+                <button uiButton size="sm" type="button" [disabled]="loading()" (click)="showMore()" data-test="queue-more">{{ 'recruiterHome.showMore' | transloco }}</button>
+              }
               <a routerLink="/recruiting/candidates" class="all">{{ 'recruiterHome.allInRegistry' | transloco }}</a>
-            }
+            </div>
           }
         </section>
 
@@ -118,7 +155,7 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
 
     @if (peekId(); as pid) {
       <app-application-peek [applicationId]="pid" [stages]="stages()" [fallbackName]="peekRow()?.fullName ?? null" [position]="peekPosition()"
-                            [canPrev]="peekIndex() > 0" [canNext]="peekIndex() >= 0 && peekIndex() < withApp().length - 1"
+                            [canPrev]="peekIndex() > 0" [canNext]="peekIndex() >= 0 && (peekIndex() < withApp().length - 1 || more())"
                             (closed)="closePeek()" (prev)="step(-1)" (next)="step(1)" (changed)="reload()" />
     }
   `,
@@ -143,7 +180,7 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
     .side { display: flex; flex-direction: column; gap: 12px; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 12px 14px; font-size: 13px; }
     ul { list-style: none; margin: 0; padding: 0; }
-    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 140px 56px auto; gap: 10px; align-items: center; text-align: left; min-height: 48px;
+    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 140px 104px auto; gap: 10px; align-items: center; text-align: left; min-height: 48px;
       border: 0; border-bottom: 1px solid var(--ui-line); background: none; padding: 6px 4px; cursor: pointer; font: 13px var(--ui-sans); color: var(--ui-ink); }
     .row:hover, .row.active { background: var(--ui-bg-2); }
     .who { display: flex; flex-direction: column; min-width: 0; } .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -152,7 +189,11 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
     .t-ok { color: var(--ui-ok); border-color: var(--ui-ok); background: var(--ui-ok-2); }
     .t-warn { color: var(--ui-warn); border-color: var(--ui-warn); background: var(--ui-warn-2); }
     .t-bad { color: var(--ui-bad); border-color: var(--ui-bad); background: var(--ui-bad-2); }
-    .all { display: inline-block; margin-top: 8px; font-size: 12px; }
+    .all { font-size: 12px; }
+    .foot { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+    .state { padding: 16px 4px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+    .state p { margin: 0; }
+    .na { font-size: 11px; white-space: nowrap; }
     .fr { display: grid; grid-template-columns: 130px 1fr 36px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px; }
     .fl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fb { height: 8px; background: var(--ui-bg-2); border-radius: 4px; } .fb span { display: block; height: 100%; min-width: 2px; background: var(--ui-acc); border-radius: 4px; }
@@ -163,21 +204,30 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class RecruiterHome implements OnInit {
+export class RecruiterHome implements OnInit, OnDestroy {
   private readonly api = inject(RecruitingService);
   private readonly i18n = inject(TranslocoService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly memory = inject(RecruiterHomeMemory);
+  private readonly host = inject(ElementRef<HTMLElement>);
 
   protected readonly queues = QUEUES;
-  protected readonly mine = signal(localStorage.getItem('hrm.recruiterHome.mine') !== '0');
+  protected readonly defaultQueue: QueueKey = 'overdue';
+  protected readonly mine = signal(true);
   protected readonly queue = signal<QueueKey>('overdue');
   protected readonly summary = signal<CandidateSearchResult | null>(null);
   protected readonly shortlistTotal = signal<number | null>(null);
   protected readonly rows = signal<CandidateRowDto[]>([]);
-  protected readonly more = signal(false);
+  protected readonly cursor = signal<string | null>(null);
+  protected readonly more = computed(() => this.cursor() !== null);
   protected readonly loading = signal(true);
+  protected readonly failure = signal<'error' | 'forbidden' | null>(null);
   protected readonly stages = signal<StageDto[]>([]);
   protected readonly peekId = signal<string | null>(null);
-  private seq = 0;
+  /** Окремі лічильники запитів: відповідь для старої області чи старої черги ігнорується. */
+  private scopeSeq = 0;
+  private queueSeq = 0;
 
   protected readonly funnel = computed(() => {
     const s = this.summary();
@@ -194,13 +244,32 @@ export class RecruiterHome implements OnInit {
   protected readonly peekRow = computed(() => this.withApp()[this.peekIndex()] ?? null);
   protected readonly peekPosition = computed(() => {
     const i = this.peekIndex();
-    return i < 0 ? null : this.i18n.translate('peek.position', { i: i + 1, n: this.withApp().length });
+    if (i < 0) return null;
+    const n = this.withApp().length;
+    return this.i18n.translate('peek.position', { i: i + 1, n: this.more() ? `${n}+` : n });
   });
 
   ngOnInit(): void {
+    const qp = this.route.snapshot.queryParamMap;
+    const q = qp.get('q') as QueueKey | null;
+    if (q && QUEUES.includes(q)) this.queue.set(q);
+    const scope = qp.get('scope') ?? localStorage.getItem('hrm.recruiterHome.scope');
+    this.mine.set(scope !== 'all');
     this.api.listStages().subscribe((s) => this.stages.set([...s].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))));
-    this.reload();
+    // Повернення з повної картки: стільки ж рядків, як було завантажено, потім прокрутка й фокус на рядку.
+    const saved = this.memory.take(this.memoryKey());
+    this.loadSummary();
+    this.loadQueue(saved);
   }
+
+  ngOnDestroy(): void {
+    const focusId = this.peekId() ?? this.lastFocused;
+    const index = this.withApp().findIndex((r) => r.primaryApplication!.id === focusId);
+    this.memory.put(this.memoryKey(), { loaded: this.rows().length, scrollY: window.scrollY, focusId, focusIndex: index });
+  }
+
+  private lastFocused: string | null = null;
+  private memoryKey(): string { return `${this.mine() ? 'mine' : 'all'}|${this.queue()}`; }
 
   protected tile(q: QueueKey): number | null {
     const s = this.summary();
@@ -214,54 +283,140 @@ export class RecruiterHome implements OnInit {
   }
 
   protected setMine(v: boolean): void {
+    if (this.mine() === v) return;
     this.mine.set(v);
-    localStorage.setItem('hrm.recruiterHome.mine', v ? '1' : '0');
-    this.reload();
+    localStorage.setItem('hrm.recruiterHome.scope', v ? 'mine' : 'all');
+    this.syncUrl();
+    this.summary.set(null);
+    this.shortlistTotal.set(null);
+    this.loadSummary();
+    this.loadQueue();
   }
 
   protected setQueue(q: QueueKey): void {
+    if (this.queue() === q) return;
     this.queue.set(q);
+    this.syncUrl();
     this.loadQueue();
   }
 
+  private syncUrl(): void {
+    void this.router.navigate([], { relativeTo: this.route, replaceUrl: true,
+      queryParams: { q: this.queue() === this.defaultQueue ? null : this.queue(), scope: this.mine() ? null : 'all' }, queryParamsHandling: 'merge' });
+  }
+
+  /** Після дії в панелі: лічильники й поточна черга з тим самим обсягом. */
   reload(): void {
-    const mine = this.mine();
-    this.api.searchCandidates({ body: { q: null, cursor: null, viewId: null, sort: null, limit: 1, include: ['total', 'facets'], filter: queueFilter('active', mine) } })
-      .subscribe((r) => this.summary.set(r));
-    this.api.searchCandidates({ body: { q: null, cursor: null, viewId: null, sort: null, limit: 1, include: ['total'], filter: queueFilter('shortlist', mine) } })
-      .subscribe((r) => this.shortlistTotal.set(r.total === null ? null : Number(r.total)));
-    this.loadQueue();
+    this.loadSummary();
+    this.loadQueue({ loaded: this.rows().length, scrollY: null, focusId: null, focusIndex: -1 });
   }
 
-  private loadQueue(): void {
-    const mine = ++this.seq;
-    this.loading.set(true);
-    this.api.searchCandidates({ body: {
-      q: null, cursor: null, viewId: null, include: null, limit: QUEUE_LIMIT,
+  protected retry(): void { this.loadQueue(); }
+
+  private loadSummary(): void {
+    const mine = this.mine();
+    const seq = ++this.scopeSeq;
+    this.api.searchCandidates({ body: { q: null, cursor: null, viewId: null, sort: null, limit: 1, include: ['total', 'facets'], filter: queueFilter('active', mine) } })
+      .subscribe({ next: (r) => { if (seq === this.scopeSeq) this.summary.set(r); }, error: () => undefined });
+    this.api.searchCandidates({ body: { q: null, cursor: null, viewId: null, sort: null, limit: 1, include: ['total'], filter: queueFilter('shortlist', mine) } })
+      .subscribe({ next: (r) => { if (seq === this.scopeSeq) this.shortlistTotal.set(r.total === null ? null : Number(r.total)); }, error: () => undefined });
+  }
+
+  private request(cursor: string | null, limit: number) {
+    return this.api.searchCandidates({ body: {
+      q: null, cursor, viewId: null, include: null, limit,
       sort: { field: 'nextDueAt', dir: 'asc' }, filter: queueFilter(this.queue(), this.mine()),
-    } }).subscribe({
-      next: (r) => { if (mine !== this.seq) return; this.rows.set(r.items); this.more.set(!!r.nextCursor); this.loading.set(false); },
-      error: () => { if (mine === this.seq) this.loading.set(false); },
+    } });
+  }
+
+  private loadQueue(restore?: HomeMemory | null): void {
+    const seq = ++this.queueSeq;
+    this.loading.set(true);
+    this.failure.set(null);
+    this.rows.set([]);
+    this.cursor.set(null);
+    this.peekId.set(null);
+    const limit = Math.min(MAX_RESTORE, Math.max(QUEUE_LIMIT, restore?.loaded ?? 0));
+    this.request(null, limit).subscribe({
+      next: (r) => {
+        if (seq !== this.queueSeq) return;
+        this.rows.set(r.items);
+        this.cursor.set(r.nextCursor ?? null);
+        this.loading.set(false);
+        if (restore && (restore.scrollY !== null || restore.focusId)) this.restore(restore);
+      },
+      error: (e: HttpErrorResponse) => {
+        if (seq !== this.queueSeq) return;
+        this.loading.set(false);
+        this.failure.set(e.status === 403 ? 'forbidden' : 'error');
+      },
     });
   }
 
-  /** Бал AI основного найму (є після прийняття рейтингу short list). */
-  protected aiScore(r: CandidateRowDto): number | null {
-    const v = r.primaryApplication?.aiScore;
-    return v === null || v === undefined || v === '' ? null : Number(v) || null;
+  /** «Показати ще»: той самий фільтр і курсор; новий рядок додається один раз, фокус — на першому доданому. */
+  protected showMore(focusNew = true): Promise<boolean> {
+    const cursor = this.cursor();
+    if (!cursor || this.loading()) return Promise.resolve(false);
+    const seq = this.queueSeq;
+    this.loading.set(true);
+    return new Promise((resolve) => {
+      this.request(cursor, QUEUE_LIMIT).subscribe({
+        next: (r) => {
+          if (seq !== this.queueSeq) return resolve(false);
+          const have = new Set(this.rows().map((x) => x.id));
+          const added = r.items.filter((x) => !have.has(x.id));
+          const firstNew = this.rows().length;
+          this.rows.update((x) => [...x, ...added]);
+          this.cursor.set(r.nextCursor ?? null);
+          this.loading.set(false);
+          if (focusNew && added.length) setTimeout(() => this.rowEls()[firstNew]?.focus());
+          resolve(added.length > 0);
+        },
+        error: () => { if (seq === this.queueSeq) this.loading.set(false); resolve(false); },
+      });
+    });
+  }
+
+  private rowEls(): HTMLElement[] {
+    return [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-test="queue-row"]')];
+  }
+
+  private restore(m: HomeMemory): void {
+    setTimeout(() => {
+      if (m.scrollY !== null) window.scrollTo({ top: m.scrollY });
+      const els = this.rowEls();
+      const exact = m.focusId ? els.find((e) => e.dataset['app'] === m.focusId) : undefined;
+      // Запис вибув із черги — фокус на найближчий доступний рядок.
+      const target = exact ?? els[Math.min(Math.max(m.focusIndex, 0), els.length - 1)];
+      target?.focus();
+    });
+  }
+
+  /** Бал AI основного найму: число (і 0) — «AI N», відсутній — «ще не оцінено». Рядок без найму — без позначки. */
+  protected aiScore(r: CandidateRowDto): ScoreView | null {
+    return r.primaryApplication ? scoreView(r.primaryApplication.aiScore) : null;
   }
   protected tone(s: number) { return scoreTone(s); }
 
-  protected open(r: CandidateRowDto): void { if (r.primaryApplication) this.peekId.set(r.primaryApplication.id); }
+  protected open(r: CandidateRowDto): void {
+    if (!r.primaryApplication) return;
+    this.lastFocused = r.primaryApplication.id;
+    this.peekId.set(r.primaryApplication.id);
+  }
 
   protected step(d: number): void {
     const r = this.withApp()[this.peekIndex() + d];
-    if (r) this.peekId.set(r.primaryApplication!.id);
+    if (r) { this.peekId.set(r.primaryApplication!.id); return; }
+    // «Наступний» на межі завантаженого: дочитуємо наступну порцію й переходимо, фокус лишається в панелі.
+    if (d > 0 && this.more()) {
+      const at = this.peekIndex();
+      void this.showMore(false).then((ok) => { if (ok) { const n = this.withApp()[at + 1]; if (n) this.peekId.set(n.primaryApplication!.id); } });
+    }
   }
 
   protected closePeek(): void {
     const id = this.peekId();
     this.peekId.set(null);
-    setTimeout(() => document.querySelector<HTMLElement>(`app-recruiter-home [data-app="${id}"]`)?.focus());
+    setTimeout(() => this.rowEls().find((e) => e.dataset['app'] === id)?.focus());
   }
 }
