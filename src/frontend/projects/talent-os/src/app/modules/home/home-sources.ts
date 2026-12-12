@@ -1,11 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import { InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService } from 'api';
+import { DevelopmentService, InboxItemDto, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService } from 'api';
 import { map } from 'rxjs';
 import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
 import { HomePage, HomeQueueConfig, HomeRow } from './home-queue';
 import { OffboardingFeatures } from '../onboarding/offboarding/offboarding-features';
+import { AuthService } from '../../core/auth/auth.service';
+import { PERMISSIONS } from '../../core/permissions';
 
 /** Ліміт віджета звільнень: сервер сортує за ID, тож у межах вибірки впорядковуємо за останнім днем (F-203/2). */
 export const EXITS_LIMIT = 50;
@@ -46,6 +48,8 @@ export class HomeSources {
   private readonly onboarding = inject(OnboardingService);
   private readonly offboarding = inject(OffboardingService);
   private readonly offFeatures = inject(OffboardingFeatures);
+  private readonly development = inject(DevelopmentService);
+  private readonly auth = inject(AuthService);
   private readonly managerScope = inject(ManagerScope);
   private readonly i18n = inject(TranslocoService);
 
@@ -200,6 +204,68 @@ export class HomeSources {
         }))),
       off: () => !this.offFeatures.moduleOn(),
       all: { kind: 'registry', url: '/offboarding', queryParams: { ...week } },
+      limit: 12,
+    };
+  }
+
+  /** Навчання: погоджені запити на навчання до призначення курсу (F-108/1). Дія — за правом `development.request.handle`. */
+  learningRequests(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.learningRequestHandle);
+    return {
+      role: 'learningRequests',
+      tiles: [{ key: 'all' }, { key: 'overdue', local: (r) => !!r.overdue }],
+      load: () => this.development.listLearningRequests({ status: 'new' }, quiet()).pipe(map((p): HomePage => ({
+        rows: p.items.map((r) => ({
+          key: r.id, title: r.programTitle, subject: [r.personName ?? '—', r.hrRequestNumber, r.provider].filter(Boolean).join(' · '),
+          meta: r.departmentName, dueOn: r.dueOn, overdue: r.overdue,
+          link: `/development/requests/${r.id}`, extra: { dueOn: r.dateTo ?? null },
+        })).sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? '')),
+      }))),
+      action: (r) => (can ? { kind: 'learningAssign', requestId: r.key, dueOn: (r.extra?.['dueOn'] as string | null) ?? null } : null),
+      all: { kind: 'registry', url: '/development' },
+      limit: 12,
+    };
+  }
+
+  /** Навчання: пакети автопризначень, що чекають рішення (F-108/2). Лише область «все» — інакше 403 і стан «недоступно». */
+  learningRuns(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.learningRuleManage);
+    return {
+      role: 'learningRuns',
+      tiles: [{ key: 'all' }],
+      load: () => this.development.listLearningTriggerRuns({}, quiet()).pipe(map((p): HomePage => ({
+        rows: p.items.filter((x) => x.awaitingDecision).map((x) => ({
+          key: x.id,
+          title: this.i18n.translate(`development.work.run.reason.${x.reason}`),
+          subject: this.i18n.translate('development.work.run.summary', { hires: num(x.hires), transfers: num(x.transfers), managers: num(x.managers) }),
+          dueOn: x.startedAt.slice(0, 10), link: `/development/trigger-runs/${x.id}`, extra: { run: x },
+        })),
+        note: p.nextCursor ? 'home.queue.learningRuns.limitNote' : null,
+      }))),
+      action: (r) => (can && r.extra?.['run'] ? { kind: 'learningRun', run: r.extra['run'] as never } : null),
+      all: { kind: 'registry', url: '/development' },
+      limit: 12,
+    };
+  }
+
+  /** Навчання: ІПР, яким настав строк перегляду (F-108/3). */
+  learningPlans(): HomeQueueConfig {
+    const can = this.auth.hasPermission(PERMISSIONS.learningIdpManage);
+    const today = kyivToday();
+    return {
+      role: 'learningPlans',
+      tiles: [{ key: 'all' }, { key: 'overdue', local: (r) => !!r.overdue }],
+      load: () => this.development.listDevelopmentPlans({ status: 'active', reviewDue: true }, quiet()).pipe(map((p): HomePage => ({
+        rows: p.items.map((x) => ({
+          key: x.id, title: x.person.fullName,
+          subject: [x.title, x.person.positionName, this.i18n.translate('development.work.planProgress', { done: num(x.progress.done), total: num(x.progress.total) })].filter(Boolean).join(' · '),
+          meta: x.departmentName,
+          dueOn: x.nextReviewOn, overdue: !!x.nextReviewOn && x.nextReviewOn < today, link: `/development/idps/${x.id}`, extra: { version: x.version },
+        })),
+        note: p.nextCursor ? 'home.queue.learningPlans.limitNote' : null,
+      }))),
+      action: (r) => (can ? { kind: 'learningReview', planId: r.key, version: r.extra?.['version'] as number | string } : null),
+      all: { kind: 'registry', url: '/development' },
       limit: 12,
     };
   }

@@ -21,6 +21,9 @@ import { HrbpHome } from '../home/hrbp-home';
     @if (showHrbp()) { <app-hrbp-home /> }
     @if (showCabinet()) { <app-home-queue [config]="managerQueue" /> }
     @if (showExits()) { <app-home-queue [config]="exitsQueue" /> }
+    @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="learningRequests" /> }
+    @if (has(perms.learningRuleManage)) { <app-home-queue [config]="learningRuns" /> }
+    @if (has(perms.learningIdpManage)) { <app-home-queue [config]="learningPlans" /> }
     @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
     @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
     @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
@@ -50,7 +53,7 @@ import { HrbpHome } from '../home/hrbp-home';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp()) {
+    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showLearning()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -81,6 +84,13 @@ export class Dashboard {
   protected readonly tasksQueue = { ...this.sources.myTasks(), off: () => !this.features.moduleOn() };
   protected readonly mentorQueue = this.sources.mentorCheckpoints();
   protected readonly exitsQueue = this.sources.exitsThisWeek();
+  /** Навчання (F-108): запити → пакети автопризначень → ІПР на перегляд, кожна черга за своїм правом. */
+  protected readonly perms = PERMISSIONS;
+  protected readonly learningRequests = this.sources.learningRequests();
+  protected readonly learningRuns = this.sources.learningRuns();
+  protected readonly learningPlans = this.sources.learningPlans();
+  protected has(p: string): boolean { return this.auth.hasPermission(p); }
+  protected readonly showLearning = computed(() => [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p)));
   /** Кадровик: «Звільнення цього тижня» (F-203). */
   protected readonly showExits = computed(() => this.auth.hasPermission(PERMISSIONS.offboardingCaseManage));
   /** HRBP: ризики призначених підрозділів — вакансії, адаптація, плинність (F-102). */

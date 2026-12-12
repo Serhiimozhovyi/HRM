@@ -118,7 +118,9 @@ export class Shell {
       g('people', [
         ...(this.manager.off() ? [] : slice('network', 'manager', '/manager', PERMISSIONS.managerCabinetRead)),
         ...(this.hrRequests.moduleOn() ? slice('clipboard-list', 'hrRequests', '/hr-requests', PERMISSIONS.hrRequestRead) : []),
-        off('graduation', 'development'),
+        // Розвиток і навчання (F-108): робочі черги для ролей навчання; іншим — неактивний пункт.
+        ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p))
+          ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: '/development' }] : [off('graduation', 'development')]),
         // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
         ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),

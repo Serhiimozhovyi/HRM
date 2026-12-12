@@ -10,6 +10,8 @@ import { InboxRoutes, InboxTarget } from './inbox-routes';
 import { CompleteDialog } from '../onboarding/dialogs/complete-dialog';
 import { DecisionAction } from './decision-action';
 import { MeetingAction } from './meeting-action';
+import { LearningAssignAction, LearningReviewAction, LearningRunAction } from '../development/learning-actions';
+import { LearningTriggerRunDto } from 'api';
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
 export interface HomeRow {
@@ -66,7 +68,10 @@ export interface HomeQueueConfig {
 export type HomeAction =
   | { kind: 'decision'; applicationId: string }
   | { kind: 'complete'; taskId: string; title: string; category: string; workEmail: string | null }
-  | { kind: 'meeting'; checkpointId: string };
+  | { kind: 'meeting'; checkpointId: string }
+  | { kind: 'learningAssign'; requestId: string; dueOn: string | null }
+  | { kind: 'learningRun'; run: LearningTriggerRunDto }
+  | { kind: 'learningReview'; planId: string; version: number | string };
 
 type Failure = 'error' | 'forbidden' | 'off';
 
@@ -76,7 +81,7 @@ type Failure = 'error' | 'forbidden' | 'off';
  */
 @Component({
   selector: 'app-home-queue',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog, LearningAssignAction, LearningRunAction, LearningReviewAction],
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
@@ -178,6 +183,13 @@ type Failure = 'error' | 'forbidden' | 'off';
           }
           @case ('meeting') {
             <app-meeting-action [checkpointId]="$any(actionOf(r)).checkpointId" (done)="onDone()" />
+          }
+          @case ('learningAssign') {
+            <app-learning-assign [requestId]="$any(actionOf(r)).requestId" [dueOnDefault]="$any(actionOf(r)).dueOn" (done)="onDone()" />
+          }
+          @case ('learningRun') { <app-learning-run [run]="$any(actionOf(r)).run" (done)="onDone()" /> }
+          @case ('learningReview') {
+            <app-learning-review [planId]="$any(actionOf(r)).planId" [version]="$any(actionOf(r)).version" (done)="onDone()" />
           }
           @default {
             @switch (target(r).state) {
