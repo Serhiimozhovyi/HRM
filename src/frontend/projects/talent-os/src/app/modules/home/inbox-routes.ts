@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Route, Router } from '@angular/router';
+import { HrEventsFeatures } from '../hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 import { ControlFeatures } from '../hr-control/control-features';
 import { ManagerScope } from '../manager/manager-common';
@@ -40,6 +41,7 @@ export class InboxRoutes {
   private readonly onboarding = inject(OnboardingFeatures);
   private readonly control = inject(ControlFeatures);
   private readonly hrRequests = inject(HrRequestsFeatures);
+  private readonly hrEvents = inject(HrEventsFeatures);
   private readonly manager = inject(ManagerScope);
 
   /** Префікс адреси → «функцію модуля вимкнено» (відомий стан тогла). */
@@ -48,6 +50,7 @@ export class InboxRoutes {
     ['my', () => !this.onboarding.cabinetOn()],
     ['hr-control', () => !this.control.moduleOn()],
     ['hr-requests', () => !this.hrRequests.moduleOn()],
+    ['hr-events', () => !this.hrEvents.moduleOn()],
     ['manager', () => this.manager.off()],
   ];
 
