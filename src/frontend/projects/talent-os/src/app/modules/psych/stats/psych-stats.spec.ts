@@ -41,4 +41,21 @@ describe('PsychStats', () => {
     const { el } = await setup(throwError(() => new HttpErrorResponse({ status: 404 })));
     expect(el.querySelector('[data-test="stats-off"]')).not.toBeNull();
   });
+
+  it('F-106/3: зміна періоду — нова серверна вибірка; прихована клітинка — нейтральна заглушка, підсумок лише серверний', async () => {
+    const month = { ...stats, period: 'month', enterprises: [{ ...stats.enterprises[0], consultations: 6, uniqueClients: 6,
+      byFormat: { online: { value: null, suppressed: true }, in_person: { value: null, suppressed: true }, phone: { value: 6, suppressed: false } } }] };
+    const { el, get, fixture } = await setup(of(stats));
+    get.mockReturnValue(of(month));
+    const sel = el.querySelector('[data-test="stats-period"]') as HTMLSelectElement;
+    sel.value = 'month';
+    sel.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(get).toHaveBeenLastCalledWith({ period: 'month' });
+    const card = el.querySelector('[data-test="enterprise"]')!;
+    expect(card.querySelector('[data-test="stat-clients"]')!.textContent!.trim()).toBe('6');
+    // приховані «онлайн» і «очно» не виводяться різницею від підсумку (6 − 6 = 0) — лише заглушка
+    expect(card.textContent).toContain('< 5');
+    expect(card.textContent).not.toMatch(/\b0\b/);
+  });
 });

@@ -1,11 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { routes } from '../../app.routes';
 import { MilitaryService } from 'api';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { militaryChange, militaryRecord, militarySummary, taskItem } from '../../../testing/control-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { MilitaryHome } from './military-home';
+
+/** Маршрут модуля з чинної конфігурації застосунку (з охоронцем), без оболонки. */
+const shellRoute = (path: string) => routes.flatMap((r) => r.children ?? []).find((r) => r.path === path)!;
 
 describe('MilitaryHome', () => {
   function setup(perms: string[], over: Record<string, unknown> = {}) {
@@ -91,5 +96,49 @@ describe('MilitaryHome', () => {
     await fixture.whenStable();
     expect(el.querySelector('[data-test="military-off"]')).not.toBeNull();
     expect(el.querySelector('[data-test="military-tiles"]')).toBeNull();
+  });
+
+  it('F-107/1: плитка «Бронювання закінчується» — той самий список з dueWithin, плитка активна, інші фільтри зберігаються; «Усі записи» скидає лише dueWithin', async () => {
+    const { fixture, api, el } = setup(clerk);
+    await fixture.whenStable();
+    const reserved = el.querySelector('[data-test="filter-reserved"]') as HTMLSelectElement;
+    reserved.value = 'true';
+    reserved.dispatchEvent(new Event('change'));
+    (el.querySelector('[data-test="tile-due"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(api.listMilitaryRecords).toHaveBeenLastCalledWith(expect.objectContaining({ reserved: true, dueWithin: 60 }), expect.anything());
+    expect(el.querySelector('[data-test="tile-due"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect((el.querySelector('[data-test="filter-due"]') as HTMLSelectElement).value).toBe('60');
+    (el.querySelector('[data-test="tile-all"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const last = (api.listMilitaryRecords.mock.lastCall as unknown as [Record<string, unknown>])[0];
+    expect(last['reserved']).toBe(true);
+    expect(last['dueWithin']).toBeUndefined();
+    expect(el.querySelector('[data-test="tile-due"]')!.getAttribute('aria-pressed')).toBe('false');
+    expect(el.querySelector('[data-test="tile-all"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('F-107/2: запізніла відповідь старого фільтра не повертає попередній строк у список', async () => {
+    const pending: Subject<unknown>[] = [];
+    const { fixture, el } = setup(clerk, { listMilitaryRecords: vi.fn(() => { const s = new Subject(); pending.push(s); return s; }) });
+    await fixture.whenStable();
+    pending[0].next({ items: [], nextCursor: null });
+    (el.querySelector('[data-test="tile-due"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-test="tile-all"]') as HTMLButtonElement).click();
+    pending[2].next({ items: [militaryRecord({ id: 'fresh', personName: 'Свіжий Запис', reservedUntil: '2027-06-01', daysLeft: 170 })], nextCursor: null });
+    pending[1].next({ items: [militaryRecord({ id: 'old', personName: 'Старий Строк', reservedUntil: '2026-12-20', daysLeft: 8 })], nextCursor: null });
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Свіжий Запис');
+    expect(el.textContent).not.toContain('Старий Строк');
+  });
+
+  it('F-107/3: без права читання обліку прямий перехід до запису не відкриває даних', async () => {
+    const api = { getMilitaryRecord: vi.fn(() => of({})), getMilitarySummary: vi.fn(() => of(militarySummary())), listMilitaryRecords: vi.fn(() => of({ items: [], nextCursor: null })) };
+    TestBed.configureTestingModule({ providers: [provideRouter([{ path: '', children: [shellRoute('military'), { path: 'forbidden', children: [] }, { path: '', pathMatch: 'full', children: [] }] }]), provideTestI18n(), provideFakeAuth(['recruiting.candidate.read']), { provide: MilitaryService, useValue: api }] });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/military/records/m1');
+    expect(TestBed.inject(Router).url).not.toContain('/military/records/m1');
+    expect(api.getMilitaryRecord).not.toHaveBeenCalled();
+    expect(api.listMilitaryRecords).not.toHaveBeenCalled();
   });
 });

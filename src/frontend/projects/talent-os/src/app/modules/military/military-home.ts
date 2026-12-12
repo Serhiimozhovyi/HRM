@@ -1,3 +1,4 @@
+import { MILITARY_DUE_DAYS } from '../home/home-sources';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
@@ -42,7 +43,10 @@ const PAGE_SIZE = 25;
           <div class="tile" data-test="tile-liable"><span class="l">{{ 'military.tiles.liable' | transloco }}</span><span class="n">{{ num(s.liable) }}</span></div>
           <div class="tile" data-test="tile-reserved"><span class="l">{{ 'military.tiles.reserved' | transloco }}</span><span class="n">{{ num(s.reserved) }}</span>
             <span class="s">{{ 'military.tiles.reservedPercent' | transloco: { n: num(s.reservedPercent) } }}</span></div>
-          <div class="tile" data-test="tile-due"><span class="l">{{ 'military.tiles.dueSoon' | transloco }}</span><span class="n">{{ num(s.reservationDueSoon) }}</span></div>
+          <button type="button" class="tile act" [class.on]="dueWithin() === dueDays" [attr.aria-pressed]="dueWithin() === dueDays" (click)="setDue(dueDays)" data-test="tile-due">
+            <span class="l">{{ 'military.tiles.dueSoon' | transloco }}</span><span class="n">{{ num(s.reservationDueSoon) }}</span></button>
+          <button type="button" class="tile act" [class.on]="dueWithin() === undefined" [attr.aria-pressed]="dueWithin() === undefined" (click)="setDue(undefined)" data-test="tile-all">
+            <span class="l">{{ 'military.tiles.allRecords' | transloco }}</span></button>
           <div class="tile" data-test="tile-mobilized"><span class="l">{{ 'military.tiles.mobilized' | transloco }}</span><span class="n">{{ num(s.mobilized) }}</span></div>
           <div class="tile" data-test="tile-demobilized"><span class="l">{{ 'military.tiles.demobilized' | transloco }}</span><span class="n">{{ num(s.demobilized) }}</span></div>
           <div class="tile" data-test="tile-details"><span class="l">{{ 'military.tiles.detailsChanged' | transloco }}</span><span class="n">{{ num(s.detailsChanged) }}</span></div>
@@ -63,29 +67,29 @@ const PAGE_SIZE = 25;
             </ui-form-field>
             <ui-form-field #st [label]="'military.records.status' | transloco">
               <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-registration">
-                <option value="">{{ 'military.records.any' | transloco }}</option>
+                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
                 @for (s of registrations; track s) { <option [value]="s">{{ 'military.registration.' + s | transloco }}</option> }
               </select>
             </ui-form-field>
             <ui-form-field #sv [label]="'military.records.service' | transloco">
               <select [id]="sv.controlId" (change)="setFilter('service', $any($event.target).value)" data-test="filter-service">
-                <option value="">{{ 'military.records.any' | transloco }}</option>
+                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
                 @for (s of services; track s) { <option [value]="s">{{ 'military.service.' + s | transloco }}</option> }
               </select>
             </ui-form-field>
             <ui-form-field #rs [label]="'military.records.reserved' | transloco">
               <select [id]="rs.controlId" (change)="setFilter('reserved', $any($event.target).value)" data-test="filter-reserved">
-                <option value="">{{ 'military.records.any' | transloco }}</option>
+                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
                 <option value="true">{{ 'military.records.reservedYes' | transloco }}</option>
                 <option value="false">{{ 'military.records.reservedNo' | transloco }}</option>
               </select>
             </ui-form-field>
             <ui-form-field #dw [label]="'military.records.dueWithin' | transloco">
               <select [id]="dw.controlId" (change)="setFilter('dueWithin', $any($event.target).value)" data-test="filter-due">
-                <option value="">{{ 'military.records.any' | transloco }}</option>
-                <option value="30">{{ 'military.records.due30' | transloco }}</option>
-                <option value="60">{{ 'military.records.due60' | transloco }}</option>
-                <option value="90">{{ 'military.records.due90' | transloco }}</option>
+                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
+                <option value="30" [selected]="dueWithin() === 30">{{ 'military.records.due30' | transloco }}</option>
+                <option value="60" [selected]="dueWithin() === 60">{{ 'military.records.due60' | transloco }}</option>
+                <option value="90" [selected]="dueWithin() === 90">{{ 'military.records.due90' | transloco }}</option>
               </select>
             </ui-form-field>
             <button uiButton type="submit" data-test="filter-apply">{{ 'military.records.search' | transloco }}</button>
@@ -127,7 +131,7 @@ const PAGE_SIZE = 25;
       }
     }
   `,
-  styles: `${CONTROL_STYLES} .access { display: inline-flex; gap: 4px; align-items: center; background: var(--ui-warn-2); color: var(--ui-warn); }`,
+  styles: `${CONTROL_STYLES} .tile.act { text-align: left; cursor: pointer; font: inherit; color: inherit; } .tile.act.on { border-color: var(--ui-acc); box-shadow: 0 0 0 1px var(--ui-acc); } .access { display: inline-flex; gap: 4px; align-items: center; background: var(--ui-warn-2); color: var(--ui-warn); }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MilitaryHome implements OnInit {
@@ -180,6 +184,16 @@ export class MilitaryHome implements OnInit {
   protected setFilter(key: 'status' | 'service' | 'reserved' | 'dueWithin', value: string): void {
     const v = value === '' ? undefined : key === 'reserved' ? value === 'true' : key === 'dueWithin' ? Number(value) : value;
     this.filters = { ...this.filters, [key]: v };
+    if (key === 'dueWithin') this.dueWithin.set(v as number | undefined);
+    this.load(true);
+  }
+
+  /** Плитка «Бронювання закінчується» (F-107): той самий список з `dueWithin` (вікно лічильника — 60 днів); «Усі записи» скидає лише його. */
+  protected readonly dueDays = MILITARY_DUE_DAYS;
+  protected readonly dueWithin = signal<number | undefined>(undefined);
+  protected setDue(days: number | undefined): void {
+    this.dueWithin.set(days);
+    this.filters = { ...this.filters, dueWithin: days };
     this.load(true);
   }
 

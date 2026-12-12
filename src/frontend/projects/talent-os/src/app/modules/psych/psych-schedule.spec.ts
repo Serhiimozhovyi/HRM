@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { PsychologyService } from 'api';
 import { UiToastService } from 'ui';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { PsychSchedule } from './psych-schedule';
 import { addDays, kyivInstant, kyivToday, weekStart } from './psych-common';
@@ -20,6 +21,7 @@ describe('PsychSchedule', () => {
   const link = vi.fn(() => of(undefined));
   const create = vi.fn(() => of({ id: 'c9' }));
   const schedule = vi.fn(() => of({ staffId: 's1', items }));
+  const readName = vi.fn();
 
   async function setup() {
     [cancel, del, noShow, link, create, schedule].forEach((m) => m.mockClear());
@@ -27,7 +29,7 @@ describe('PsychSchedule', () => {
       providers: [provideTestI18n(), provideFakeAuth(['psych.workspace']), provideRouter([]),
         { provide: UiToastService, useValue: { success: vi.fn(), error: vi.fn() } },
         { provide: PsychologyService, useValue: { getPsychSchedule: schedule, listPsychTeam: () => of([{ id: 's1', name: 'Тестова Спеціалістка', kind: 'psychologist' }]),
-          cancelPsychBookingByStaff: cancel, deletePsychSlot: del, markPsychBookingNoShow: noShow, setPsychMeetingLink: link, createPsychConsultation: create } }],
+          cancelPsychBookingByStaff: cancel, deletePsychSlot: del, markPsychBookingNoShow: noShow, setPsychMeetingLink: link, createPsychConsultation: create, readPsychClientName: readName } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(PsychSchedule);
@@ -37,11 +39,11 @@ describe('PsychSchedule', () => {
     return { fixture, el, click, navigate };
   }
 
-  it('тиждень із 7 колонок: слоти з іменем клієнта й вільні; запит із межами тижня', async () => {
+  it('тиждень із 7 колонок: записи без імені клієнта й вільні слоти; запит із межами тижня', async () => {
     const { el } = await setup();
     expect(el.querySelectorAll('.col').length).toBe(7);
     expect(el.querySelectorAll('[data-test="slot"]').length).toBe(2);
-    expect(el.textContent).toContain('Тестовий Клієнт');
+    expect(el.textContent).not.toContain('Тестовий Клієнт');
     expect(schedule).toHaveBeenCalledWith(expect.objectContaining({ from: kyivInstant(monday).toISOString(), to: kyivInstant(addDays(monday, 7)).toISOString() }));
   });
 
@@ -75,5 +77,33 @@ describe('PsychSchedule', () => {
     schedule.mockClear();
     await click('[data-test="week-next"]');
     expect(schedule).toHaveBeenCalledWith(expect.objectContaining({ from: kyivInstant(addDays(monday, 7)).toISOString() }));
+  });
+
+  it('F-106/1: панель запису без імені й без запиту імені; «Показати ім\'я» — один виклик; закриття панелі забуває ім\'я', async () => {
+    readName.mockReset().mockReturnValue(of({ fullName: 'Тестовий Клієнт', department: null, enterprise: null, position: null }));
+    const { el, click } = await setup();
+    await click('[data-test="slot"]', 0);
+    expect(el.querySelector('[data-test="slot-panel"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="client-name"]')!.textContent).not.toContain('Тестовий Клієнт');
+    expect(readName).not.toHaveBeenCalled();
+    await click('[data-test="reveal-name"]');
+    expect(readName).toHaveBeenCalledTimes(1);
+    expect(readName.mock.calls[0][0]).toEqual({ id: 'cl1' });
+    expect(el.querySelector('[data-test="client-name"]')!.textContent).toContain('Тестовий Клієнт');
+    expect(el.querySelector('[data-test="reveal-name"]')).toBeNull();
+    await click('[data-test="panel-close"]');
+    expect(el.textContent).not.toContain('Тестовий Клієнт');
+    await click('[data-test="slot"]', 0);
+    expect(el.querySelector('[data-test="client-name"]')!.textContent).not.toContain('Тестовий Клієнт');
+    expect(readName).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([403, 503])('F-106/1: %s на запит імені — дані лишаються прихованими', async (status) => {
+    readName.mockReset().mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+    const { el, click } = await setup();
+    await click('[data-test="slot"]', 0);
+    await click('[data-test="reveal-name"]');
+    expect(el.textContent).not.toContain('Тестовий Клієнт');
+    expect(el.querySelector('[data-test="reveal-failed"]')).not.toBeNull();
   });
 });

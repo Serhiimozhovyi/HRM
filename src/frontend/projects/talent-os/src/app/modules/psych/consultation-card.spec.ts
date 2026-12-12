@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 import { PsychologyService } from 'api';
 import { UiToastService } from 'ui';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { ConsultationCard } from './consultation-card';
 
@@ -26,7 +27,7 @@ describe('ConsultationCard', () => {
         { provide: UiToastService, useValue: { success: vi.fn(), error: vi.fn() } },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'c1' } } } },
         { provide: PsychologyService, useValue: {
-          getPsychConsultation: () => of(card(over)), listPsychTopics: () => of([{ code: 't1', title: 'Тестова тематика' }]),
+          getPsychConsultation: () => (over['__error'] ? throwError(() => over['__error']) : of(card(over))), listPsychTopics: () => of([{ code: 't1', title: 'Тестова тематика' }]),
           listPsychAccessLog: () => of([{ id: 'l1', action: 'view', staffKind: 'psychologist', reason: null, occurredAt: '2026-12-15T08:00:00Z', entityIds: ['c1'], entityType: 'consultation', userId: 'u1' }]),
           readPsychConsultationNotes: getNotes, setPsychConsultationNotes: setNotes, finalizePsychConsultation: finalize, updatePsychConsultation: update } }],
     });
@@ -86,5 +87,12 @@ describe('ConsultationCard', () => {
     expect(getNotes).toHaveBeenCalledWith({ id: 'c1', body: { reason: 'Планова перевірка якості' } });
     expect((el.querySelector('[data-test="notes"]') as HTMLTextAreaElement).readOnly).toBe(true);
     expect(el.querySelector('[data-test="save-notes"]')).toBeNull();
+  });
+
+  it.each([403, 404])('F-106/2: чужа консультація за прямим посиланням (%s) — «Запис недоступний», без даних і без запиту імені', async (status) => {
+    const { el } = await setup({ __error: new HttpErrorResponse({ status }) });
+    expect(el.querySelector('[data-test="record-unavailable"]')!.textContent).toContain('Запис недоступний');
+    expect(el.querySelector('[data-test="client-data"]')).toBeNull();
+    expect(el.querySelector('[data-test="reveal-name"]')).toBeNull();
   });
 });

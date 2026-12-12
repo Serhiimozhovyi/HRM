@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import { InboxItemDto, ManagerCabinetService, MilitaryService, PsychologyService, ReportsService } from 'api';
+import { InboxItemDto, ManagerCabinetService, MilitaryService, OnboardingService, PortalService, PsychologyService, QuestionnaireStatusDto, ReportsService } from 'api';
 import { map } from 'rxjs';
 import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
@@ -30,6 +30,8 @@ export class HomeSources {
   private readonly psych = inject(PsychologyService);
   private readonly military = inject(MilitaryService);
   private readonly reports = inject(ReportsService);
+  private readonly portal = inject(PortalService);
+  private readonly onboarding = inject(OnboardingService);
   private readonly managerScope = inject(ManagerScope);
   private readonly i18n = inject(TranslocoService);
 
@@ -58,7 +60,7 @@ export class HomeSources {
       all: { kind: 'inbox', url: '/manager/inbox' },
       off: () => this.managerScope.off(),
       limit: 8,
-      decide: decisionApplicationId,
+      action: (r) => { const id = decisionApplicationId(r); return id ? { kind: 'decision', applicationId: id } : null; },
     };
   }
 
@@ -110,6 +112,73 @@ export class HomeSources {
     };
   }
 
+  /** Служба безпеки: анкети до перевірки з власного реєстру (F-103, F-301). */
+  securityQueue(): HomeQueueConfig {
+    return {
+      role: 'security',
+      tiles: [{ key: 'submitted', param: { status: 'submitted' } }, { key: 'verified', param: { status: 'verified' } }],
+      load: (tile) => this.portal.listSecurityQuestionnaires({ ...(tile.param as object), limit: SECURITY_LIMIT }, quiet()).pipe(map(securityPage)),
+      all: { kind: 'registry', url: '/security/questionnaires' },
+      limit: 12,
+    };
+  }
+
+  /**
+   * ІТ та АГВ: «Мої задачі» адаптації (F-104). «Прострочені» — серверний `overdue`. Рядок: дата виходу, строк і вид;
+   * серверного сортування за строком немає, тому без слова «найближчий».
+   */
+  myTasks(): HomeQueueConfig {
+    const kyivDate = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', year: 'numeric' });
+    return {
+      role: 'tasks',
+      tiles: [{ key: 'open', param: { status: 'open' } }, { key: 'overdue', param: { status: 'open', overdue: true } }],
+      load: (tile) => this.onboarding.listOnboardingTasks({ scope: 'mine', ...(tile.param as object), limit: 20 }, quiet()).pipe(
+        map((p): HomePage => ({
+          rows: p.items.map((t) => ({
+            key: t.taskId,
+            title: t.title,
+            subject: `${t.newcomerName} · ${t.positionName}`,
+            meta: [
+              t.startDate ? this.i18n.translate('home.queue.tasks.start', { date: kyivDate.format(new Date(`${t.startDate}T12:00:00Z`)) }) : null,
+              this.i18n.translate(`onboarding.category.${t.category}`),
+            ].filter(Boolean).join(' · '),
+            dueOn: t.dueDate,
+            overdue: t.overdue,
+            link: `/onboarding/${t.caseId}`,
+            extra: { task: t },
+          })),
+          note: p.nextCursor ? 'home.queue.tasks.limitNote' : null,
+        }))),
+      action: (r) => {
+        const t = (r.extra?.['task'] ?? null) as { taskId: string; title: string; category: string; workEmail: string | null; requiresApproval: boolean } | null;
+        return t ? { kind: 'complete', taskId: t.taskId, title: t.title, category: t.category, workEmail: t.workEmail } : null;
+      },
+      all: { kind: 'registry', url: '/onboarding/tasks' },
+      limit: 12,
+    };
+  }
+
+  /** Наставник: контрольні точки підопічних, де потрібна зустріч з наставником (F-104/3). */
+  mentorCheckpoints(): HomeQueueConfig {
+    const today = kyivToday();
+    return {
+      role: 'mentor',
+      tiles: [{ key: 'all' }, { key: 'today', local: (r) => r.dueOn === today }],
+      load: () => this.onboarding.listMyMentees({}, quiet()).pipe(map((ms): HomePage => ({
+        rows: ms.flatMap((m) => m.checkpoints
+          .filter((c) => c.meetingWith === 'mentor' && !c.meetingHeldAt)
+          .map((c) => ({
+            key: c.id, title: c.title, subject: `${m.newcomerName} · ${m.positionName}`, meta: m.departmentName, dueOn: c.dueDate,
+            overdue: c.dueDate < today, link: '/my/mentees', extra: { ready: c.status !== 'scheduled' },
+          })))
+          .sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? '')),
+      }))),
+      action: (r) => (r.extra?.['ready'] ? { kind: 'meeting', checkpointId: r.key } : null),
+      all: { kind: 'registry', url: '/my/mentees' },
+      limit: 12,
+    };
+  }
+
   /** C&B: алерти HR-метрик з власного списку (Reports). */
   cnbAlerts(): HomeQueueConfig {
     const load = (tile: { param?: unknown }) =>
@@ -125,6 +194,17 @@ export class HomeSources {
       limit: 12,
     };
   }
+}
+
+/** Порція анкет СБ: сервер віддає до 100 останніх без порядку за поданням (F-301). */
+export const SECURITY_LIMIT = 100;
+
+/** Черга СБ: давніші подані — першими; рівно 100 рядків — підпис, що це лише останні отримані анкети. */
+export function securityPage(items: readonly QuestionnaireStatusDto[]): HomePage {
+  const rows = [...items]
+    .sort((a, b) => (a.submittedAt ?? a.sentAt).localeCompare(b.submittedAt ?? b.sentAt))
+    .map((q): HomeRow => ({ key: q.id, title: q.vacancyTitle, subject: q.departmentName, dueOn: q.submittedAt, link: `/security/questionnaires/${q.id}` }));
+  return { rows, note: items.length >= SECURITY_LIMIT ? 'home.queue.security.limitNote' : null };
 }
 
 /** Скільки днів до кінця бронювання вважаємо «закінчується» (перший поріг ланцюга 60/30/14/7 — 60). */

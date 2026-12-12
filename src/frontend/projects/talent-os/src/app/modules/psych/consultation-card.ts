@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AccessLogDto, ConsultationDto, PsychologyService, TopicDto } from 'api';
-import { UiButton, UiDialog, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiDialog, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
@@ -20,10 +21,12 @@ const AUTOSAVE_MS = 3000;
  */
 @Component({
   selector: 'app-consultation-card',
-  imports: [TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, UiDialog, KyivDatePipe, RouterLink, HasPermissionDirective, PsychUnavailable],
+  imports: [TranslocoPipe, UiEmptyState, UiPageHeader, UiButton, UiFormField, UiStatusBadge, UiDialog, KyivDatePipe, RouterLink, HasPermissionDirective, PsychUnavailable],
   template: `
     @if (unavailable()) {
       <app-psych-unavailable />
+    } @else if (denied()) {
+      <ui-empty-state icon="shield" [title]="'peek.unavailable' | transloco" data-test="record-unavailable" />
     } @else if (c(); as c) {
       <ui-page-header [title]="c.client.fullName ?? ('psych.card.nameHidden' | transloco: { code: c.client.code })" [subtitle]="(c.heldOn | kyivDate) + ' · ' + ('psych.format.' + c.format | transloco)" [crumbs]="'psych.consultations.title' | transloco">
         <ui-status-badge [tone]="tone(c.status)" data-test="card-status">{{ 'psych.consultationStatus.' + c.status | transloco }}</ui-status-badge>
@@ -175,6 +178,7 @@ export class ConsultationCard implements OnInit {
   protected readonly log = signal<AccessLogDto[]>([]);
   protected readonly topics = signal<TopicDto[]>([]);
   protected readonly unavailable = signal(false);
+  protected readonly denied = signal(false);
 
   protected readonly format = signal('in_person');
   protected readonly visitType = signal('primary');
@@ -212,7 +216,11 @@ export class ConsultationCard implements OnInit {
   private reload(keepForm = false): void {
     this.api.getPsychConsultation({ id: this.id }).subscribe({
       next: (r) => { if (keepForm) this.c.set(r.consultation); else this.apply(r.consultation); this.viewers.set(r.viewers); },
-      error: (e) => this.unavailable.set(isUnavailable(e)),
+      error: (e) => {
+        this.unavailable.set(isUnavailable(e));
+        // Чужа консультація чи вибулий запис (F-106/2): «Запис недоступний», без даних і без запиту імені.
+        this.denied.set(e instanceof HttpErrorResponse && (e.status === 403 || e.status === 404));
+      },
     });
   }
 
