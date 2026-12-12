@@ -502,6 +502,9 @@ public static class CheckJobs
     public const string DataCheckMilitary = "data-check-military";
     public const string MilitarySync = "military-sync";
     public const string Retention = "retention";
+
+    /// <summary>Кадрові події: прострочені кроки (TDD «hr-events-orders»).</summary>
+    public const string HrEventsDaily = "hr-events-daily";
 }
 
 /// <summary>Запуск джоби (шапка «нічна перевірка · дата, час» і моніторинг): кількості й код помилки, без даних.</summary>
