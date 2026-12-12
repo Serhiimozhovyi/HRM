@@ -66,11 +66,17 @@ internal static class HrRequestEndpoints
 
         g.MapPost("/{id:guid}/done", (Guid id, HrRequestDoneBody body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new DoneRequestCommand(id, body.Note, body.FileIds), ct))
-            .WithName("completeHrRequest").RequirePermission(HrAdminPermissionCodes.RequestHandle);
+            .WithName("completeHrRequest")
+            .WithDescription("Позначити погоджений запит виконаним. 409 use_hr_event — запит виконує кадрова подія (переведення, зміна окладу з увімкненими " +
+                             "hr-events і hr-events.requests): він стане виконаним, коли подію буде завершено.")
+            .RequirePermission(HrAdminPermissionCodes.RequestHandle);
 
         g.MapPost("/{id:guid}/cancel", (Guid id, HrRequestCancelBody body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CancelRequestCommand(id, body.Reason), ct))
-            .WithName("cancelHrRequest").RequirePermission(HrAdminPermissionCodes.RequestRead);
+            .WithName("cancelHrRequest")
+            .WithDescription("Скасувати запит: ініціатор — до рішення, кадровик — погоджений (з причиною). Кадрова подія з цього запиту скасовується разом із ним; " +
+                             "409 hr_event_registered — наказ події вже внесено в 1С.")
+            .RequirePermission(HrAdminPermissionCodes.RequestRead);
 
         g.MapPost("/{id:guid}/comments", (Guid id, HrRequestCommentBody body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CommentRequestCommand(id, body.Kind, body.Body, body.Internal), ct))

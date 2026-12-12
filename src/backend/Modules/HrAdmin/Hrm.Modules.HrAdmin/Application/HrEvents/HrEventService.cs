@@ -6,6 +6,7 @@ using Hrm.Modules.HrAdmin.Infrastructure;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
+using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -16,8 +17,8 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// (дії — <c>handle</c>) і областю підрозділу події (і цільового для переведення); чужа подія — 404. ПІБ і посади — з Org за id, сум немає.
 /// </summary>
 internal sealed class HrEventService(
-    HrAdminDbContext db, HrEventAccess access, HrEventCrypto crypto, IEmployeeDirectory people, IEmploymentFacts facts, IOrgDirectory org, IOrgOverview overview,
-    IAccessDirectory directory, ISettings settings, TimeProvider time)
+    HrAdminDbContext db, HrEventAccess access, HrEventCrypto crypto, IEmployeeDirectory people, IEmploymentFacts facts, IOrgDirectory org, HrEventChecker checker,
+    HrEventRequestLink requests, HrEventJobs jobs, IAccessDirectory directory, ISettings settings, TimeProvider time)
 {
     private const int MaxLimit = 100;
     private const int MaxNote = 2000;
@@ -36,6 +37,21 @@ internal sealed class HrEventService(
             await live.CountAsync(e => e.Steps.Any(x => x.Code == HrEventSteps.Prepare && current.Contains(x.Status) && x.DueOn < today), ct),
             await live.CountAsync(e => e.Steps.Any(x => x.Code == HrEventSteps.OneC && current.Contains(x.Status)), ct),
             await live.CountAsync(e => e.MismatchCode != null, ct));
+    }
+
+    /// <summary>
+    /// Лічильники для загальних плиток <c>/hr-control/summary</c>: незавершені події й події з простроченим кроком в області <c>hradmin.hr-event.read</c> —
+    /// ті самі запити, що в <see cref="Summary"/>.
+    /// </summary>
+    /// <param name="requestOrigin">Рахувати й події з запитів HR: false, коли <c>hr-events.requests</c> вимкнено — тоді такий процес рахується як запит.</param>
+    public async Task<(int Unfinished, int Overdue)> Counts(bool requestOrigin, CancellationToken ct)
+    {
+        var s = await access.Scopes(ct);
+        var today = Kyiv.Today(time);
+        var live = Live(access.Visible(s.Read)).AsNoTracking();
+        if (!requestOrigin) live = live.Where(e => e.Origin != HrEventOrigins.Request);
+        var current = HrEventStepStatuses.Current.ToList();
+        return (await live.CountAsync(ct), await live.CountAsync(e => e.Steps.Any(x => current.Contains(x.Status) && x.DueOn < today), ct));
     }
 
     public async Task<HrEventPage> List(
@@ -129,32 +145,13 @@ internal sealed class HrEventService(
         }
 
         var cfg = await HrEventConfig.Load(settings, ct);
-        var checks = await Checks(kind, true, body.StaffingUnitId, targetDepartment, targetPosition, employment, effective, today, ct);
+        var checks = await checker.Evaluate(kind, true, body.StaffingUnitId, targetDepartment, targetPosition, employment, effective, today, ct);
         var e = HrEvent.Open(kind, HrEventOrigins.Manual, null, null, personId, employment?.EmploymentId, department, placement ? targetDepartment : null,
             placement ? targetPosition : null, placement ? body.StaffingUnitId : null, effective, body.TemporaryUntil, cfg.StepsFor(kind), checks, false, s.Me,
             time.GetUtcNow(), today, cfg.Terms, ev => crypto.Protect(HrEventCrypto.Context(ev.Id, "note"), body.Note));
         db.HrEvents.Add(e);
         await Save(ct);
         return await ToCard(e, s, ct);
-    }
-
-    /// <summary>Попередження (TDD «Перевірки»): штатна одиниця й посада за <c>IOrgOverview.GetStaffing</c>, трудові відносини, дата в минулому.</summary>
-    private async Task<string[]> Checks(
-        string kind, bool personRegistered, Guid? unitId, Guid? targetDepartment, Guid? targetPosition, EmploymentInfo? employment, DateOnly effective, DateOnly today,
-        CancellationToken ct)
-    {
-        var occupied = false;
-        var positionInDepartment = true;
-        if (targetDepartment is { } dep && (unitId is not null || targetPosition is not null))
-        {
-            var staffing = await overview.GetStaffing([dep], effective, ct);
-            if (unitId is { } u && await org.GetStaffingUnit(u, ct) is { PositionId: { } unitPosition })
-                occupied = staffing.Where(r => r.PositionId == unitPosition).Sum(r => r.PlannedRate - r.FilledFte) <= 0;
-            if (targetPosition is { } p) positionInDepartment = staffing.Any(r => r.PositionId == p);
-        }
-        var backdate = await settings.Get(HrAdminSettings.BackdateDays, HrAdminSettings.DefaultBackdateDays, ct);
-        return HrEventChecks.Evaluate(new HrEventCheckFacts(kind, personRegistered, unitId, occupied, targetPosition, positionInDepartment, employment?.EndDate, effective, today,
-            backdate));
     }
 
     // ---- Дії ----
@@ -206,6 +203,21 @@ internal sealed class HrEventService(
         return await Commit(e, s, ct);
     }
 
+    /// <summary>
+    /// «Оновити зараз»: <c>hr-events-sync</c> у запиті (Web-хост без Hangfire, як «Перевірити зараз» контролю даних). Не частіше ніж раз на 60 с (429
+    /// <c>hr_events_sync_too_soon</c>); поки триває інший запуск — 409 <c>hr_events_sync_running</c>. Потрібен <c>handle</c> у будь-якій області.
+    /// </summary>
+    public async Task<HrEventsSyncResultDto> RunSync(CancellationToken ct)
+    {
+        var s = await access.Scopes(ct);
+        if (!s.Handle.Unrestricted && s.Handle.DepartmentIds.Count == 0) throw new ForbiddenException();
+        var since = time.GetUtcNow().AddSeconds(-HrEventSettings.ManualSyncPauseSeconds);
+        if (await db.CheckRuns.AsNoTracking().AnyAsync(r => r.Job == CheckJobs.HrEventsSync && r.Manual && r.StartedAt > since, ct))
+            throw new AppException("hr_events_sync_too_soon", $"Оновлення запускали менше ніж {HrEventSettings.ManualSyncPauseSeconds} секунд тому.", 429);
+        var opened = await jobs.TrySync(true, ct) ?? throw new AppException("hr_events_sync_running", "Оновлення вже виконується. Спробуйте за хвилину.", 409);
+        return new HrEventsSyncResultDto(opened, time.GetUtcNow());
+    }
+
     // ---- Спільне ----
 
     private static IQueryable<HrEvent> Live(IQueryable<HrEvent> q) =>
@@ -229,6 +241,8 @@ internal sealed class HrEventService(
     {
         db.Touch(e);
         db.TrackNewLog(e);
+        // Подія з запиту HR виконана — запит стає виконаним у тій самій транзакції (CompleteByHrEvent).
+        await requests.AfterChange(e, ct);
         await Save(ct);
         return await ToCard(e, s, ct);
     }

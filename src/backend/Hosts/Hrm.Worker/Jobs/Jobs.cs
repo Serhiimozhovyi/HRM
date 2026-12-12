@@ -378,6 +378,17 @@ public sealed class HrEventsDailyJob(IHrEventJobs jobs, ILogger<HrEventsDailyJob
     }
 }
 
+/// <summary>Кожні 15 хвилин: синхронізація кадрових подій — фаза requests (наздоганяння запитів HR); тогли перевіряє сама джоба.</summary>
+public sealed class HrEventsSyncJob(IHrEventJobs jobs, ILogger<HrEventsSyncJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.Sync(ct);
+        if (count > 0) log.LogInformation("Кадрові події: відкрито з запитів HR {Count}", count);
+    }
+}
+
 /// <summary>Щодня о 04:10 за Києвом: ретенція задач, строків, військового обліку й журналів (працює й з вимкненими тоглами).</summary>
 public sealed class HrControlRetentionJob(IHrControlJobs jobs, ILogger<HrControlRetentionJob> log)
 {

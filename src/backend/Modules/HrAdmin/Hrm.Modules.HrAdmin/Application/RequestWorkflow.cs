@@ -34,6 +34,10 @@ internal sealed class RequestAvailability(IFeatureToggles toggles)
     /// <summary>Передача навчання в Development увімкнена (тогли <c>development</c> і <c>development.hr-requests</c>; HR Admin знає лише ключі).</summary>
     public async Task<bool> DevelopmentOn(CancellationToken ct) => await toggles.IsEnabled("development", ct) && await toggles.IsEnabled("development.hr-requests", ct);
 
+    /// <summary>Погоджені переведення й зміни окладу йдуть у кадрові події (тогли <c>hr-events</c> і <c>hr-events.requests</c>).</summary>
+    public async Task<bool> HrEventsOn(CancellationToken ct) =>
+        await toggles.IsEnabled(HrEventFeatureKeys.Module, ct) && await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct);
+
     public async Task<bool> OffboardingOn(CancellationToken ct) => await toggles.IsEnabled("onboarding", ct) && await toggles.IsEnabled("offboarding", ct);
 
     public async Task Ensure(RequestType type, CancellationToken ct)
@@ -100,7 +104,8 @@ internal sealed class FormChecks(IOrgDirectory org, IEmployeeDirectory employees
 /// Збій посередині довершують <c>hr-requests-sync</c> і подія <c>processes.completed</c>.
 /// </summary>
 internal sealed class RequestWorkflow(
-    HrAdminDbContext db, IProcessEngine engine, RequestCrypto crypto, RequestAvailability availability, TimeProvider time, ILogger<RequestWorkflow> logger)
+    HrAdminDbContext db, IProcessEngine engine, RequestCrypto crypto, RequestAvailability availability, HrEventOpener hrEvents, TimeProvider time,
+    ILogger<RequestWorkflow> logger)
 {
     /// <summary>
     /// Погодження виду з виконанням через справу звільнення не застосовується, поки процес звільнення вимкнено: інакше запит став би «передано»,
@@ -201,32 +206,58 @@ internal sealed class RequestWorkflow(
     public async Task<bool> HandoverOn(RequestType type, CancellationToken ct) =>
         type.Fulfilment == RequestFulfilment.Development && await availability.DevelopmentOn(ct);
 
-    public bool Apply(HrRequest r, RequestType type, string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string? comment, Guid? runId, bool toDevelopment = false)
+    /// <summary>
+    /// Погоджений запит на переведення чи зміну окладу відкриває кадрову подію (тогли <c>hr-events</c> і <c>hr-events.requests</c>). Обчислюється
+    /// заздалегідь, як <see cref="HandoverOn"/>: тогли, налаштування кроків, форма й попередження з Org. Null — події не буде.
+    /// </summary>
+    public Task<HrEventSeed?> HrEventOn(HrRequest r, RequestType type, string? outcome, CancellationToken ct) => hrEvents.Prepare(r, type.Code, outcome, ct);
+
+    /// <summary>
+    /// Застосовує результат. <paramref name="toHrEvent"/> (з <see cref="HrEventOn"/>) — погоджений запит передається в кадрову подію, і подія додається в той
+    /// самий контекст: викликач робить єдиний <c>SaveChanges</c>. <paramref name="backfilled"/> — подія наздоганяння (рішення старше за добу, звірка). Повтор рішення повертає false — другої події не буде (унікальний <c>source_ref</c> — другий запобіжник).
+    /// </summary>
+    public bool Apply(
+        HrRequest r, RequestType type, string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string? comment, Guid? runId, bool toDevelopment = false,
+        HrEventSeed? toHrEvent = null, bool backfilled = false)
     {
         if (outcome is not (HrRequestOutcomes.Approved or HrRequestOutcomes.Rejected)) return false;
         var dismissal = type.Fulfilment == RequestFulfilment.Offboarding;
         var from = r.Status;
         var applied = r.ApplyOutcome(outcome, decidedBy, decidedAt, crypto.Protect(r.Id, "decision_comment", comment), dismissal,
-            crypto.Protect(r.Id, "done_note", "Передано у справу звільнення."), runId, toDevelopment);
+            crypto.Protect(r.Id, "done_note", "Передано у справу звільнення."), runId, toDevelopment, toHrEvent is not null);
         if (!applied) return false;
         var kind = outcome == HrRequestOutcomes.Approved ? RequestEventKinds.Approved : RequestEventKinds.Rejected;
         db.Events.Add(new HrRequestEvent(r.Id, kind, from, r.Status == HrRequestStatuses.Done ? HrRequestStatuses.Approved : r.Status, decidedBy, decidedAt));
         if (r.Status == HrRequestStatuses.Done)
             db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Done, HrRequestStatuses.Approved, HrRequestStatuses.Done, null, decidedAt, new { handedOver = "offboarding" }));
-        if (r.Handover is not null)
+        if (r.Handover == RequestHandovers.Development)
             db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandedToDevelopment, HrRequestStatuses.Approved, HrRequestStatuses.Approved, null, decidedAt));
+        if (r.Handover == RequestHandovers.HrEvent && toHrEvent is not null) hrEvents.Open(r, toHrEvent, time.GetUtcNow(), backfilled);
         return true;
     }
 
     /// <summary>
     /// Звіряє запит із запуском: результат, який не дійшов подією (втрачена подія, збій між двома збереженнями). Повертає true, якщо щось застосовано.
+    /// Рішення, старше за добу, відкриває подію наздоганяння (<c>backfilled</c>, без повідомлень про прострочення), як фаза <c>requests</c> у <c>hr-events-sync</c>.
+    /// Подію з цього запиту паралельно вже відкрив інший шлях (унікальний <c>source_ref</c>) — результат уже застосовано: false.
     /// </summary>
     public async Task<bool> Reconcile(HrRequest r, RequestType type, ProcessRunInfo info, CancellationToken ct)
     {
         if (info.Status != ProcessRunStatuses.Completed || info.Outcome is null) return false;
         if (await ApprovalBlocked(type, info.Outcome, ct)) return false;
-        if (!Apply(r, type, info.Outcome, info.DecidedByUserId, info.DecidedAt ?? info.CompletedAt ?? time.GetUtcNow(), info.DecisionComment, info.RunId, await HandoverOn(type, ct))) return false;
-        await db.SaveChangesAsync(ct);
+        var now = time.GetUtcNow();
+        var decidedAt = info.DecidedAt ?? info.CompletedAt ?? now;
+        if (!Apply(r, type, info.Outcome, info.DecidedByUserId, decidedAt, info.DecisionComment, info.RunId, await HandoverOn(type, ct),
+                await HrEventOn(r, type, info.Outcome, ct), decidedAt < now - HrEventSettings.BackfillAge)) return false;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DecisionRules.IsHrEventDuplicate(ex))
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
         return true;
     }
 }

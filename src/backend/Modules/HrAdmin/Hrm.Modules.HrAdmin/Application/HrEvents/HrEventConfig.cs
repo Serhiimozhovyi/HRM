@@ -22,6 +22,12 @@ public static class HrEventSettings
     public const string BatchMax = "hr-events.batch-max";
     public const int DefaultBatchMax = 200;
 
+    /// <summary>Джерело, старше за добу, дає подію наздоганяння (<c>backfilled</c>): без повідомлень про прострочення.</summary>
+    public static readonly TimeSpan BackfillAge = TimeSpan.FromHours(24);
+
+    /// <summary>«Оновити зараз» — не частіше ніж раз на 60 секунд.</summary>
+    public const int ManualSyncPauseSeconds = 60;
+
     /// <summary>Вікно дубля ручної події: та сама особа й вид з датою ±30 днів.</summary>
     public const int DuplicateWindowDays = 30;
 

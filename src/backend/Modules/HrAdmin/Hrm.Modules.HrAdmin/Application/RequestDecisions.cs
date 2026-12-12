@@ -6,6 +6,7 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Hrm.Modules.HrAdmin.Application;
 
@@ -15,7 +16,10 @@ internal static class DecisionRules
     public static async Task<ProcessRunInfo?> Run(IProcessEngine engine, HrRequest r, CancellationToken ct) =>
         r.ProcessRunId is { } id ? (await engine.Get([id], ct)).FirstOrDefault() : null;
 
-    /// <summary>Зберігає; паралельна зміна (наприклад, результат уже застосувала подія) не помилка: повертає false.</summary>
+    /// <summary>
+    /// Зберігає; паралельна зміна (наприклад, результат уже застосувала подія) не помилка: повертає false. Так само дубль кадрової події з цього запиту
+    /// (<see cref="IsHrEventDuplicate"/>): паралельне застосування результату вставило подію першим, а вставка події йде раніше за оновлення запиту.
+    /// </summary>
     public static async Task<bool> TrySave(HrAdminDbContext db, CancellationToken ct)
     {
         try
@@ -23,12 +27,18 @@ internal static class DecisionRules
             await db.SaveChangesAsync(ct);
             return true;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || IsHrEventDuplicate(ex))
         {
             db.ChangeTracker.Clear();
             return false;
         }
     }
+
+    /// <summary>Унікальний <c>source_ref</c> кадрової події: подію з цього запиту вже відкрив паралельний шлях (рішення, подія рушія, звірка, наздоганяння).</summary>
+    public static bool IsHrEventDuplicate(Exception ex) =>
+        ex is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: HrEventSourceRefIndex } };
+
+    public const string HrEventSourceRefIndex = "ix_hr_event_source_ref";
 }
 
 // ---- Взяти в роботу ----
@@ -96,9 +106,13 @@ internal sealed class DecideRequestHandler(
         var type = s.Types[r.TypeCode];
         if (await workflow.ApprovalBlocked(type, command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected, ct)) throw RequestWorkflow.OffboardingUnavailable();
 
+        // Усе асинхронне (тогли, налаштування, Org) — до рішення: після Decide запуск уже завершено, і збій тут лишив би запит без результату до звірки.
+        var toDevelopment = await workflow.HandoverOn(type, ct);
+        var seed = command.Approve ? await workflow.HrEventOn(r, type, ProcessOutcomes.Approved, ct) : null;
         var result = await manual.Decide(run.RunId, command.Approve, comment, ct);
         var outcome = result.Outcome ?? (command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected);
-        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId, await workflow.HandoverOn(type, ct)))
+        if (workflow.Apply(r, type, outcome, s.Me, result.DecidedAt ?? time.GetUtcNow(), comment, run.RunId, toDevelopment,
+                outcome == ProcessOutcomes.Approved ? seed : null))
         {
             db.Touch(r);
             if (!await DecisionRules.TrySave(db, ct)) (r, s) = await access.Load(command.Id, ct);
@@ -111,7 +125,8 @@ internal sealed class DecideRequestHandler(
 
 public sealed record DoneRequestCommand(Guid Id, string? Note, IReadOnlyList<Guid>? FileIds) : ICommand<HrRequestCardDto>;
 
-internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, TimeProvider time)
+internal sealed class DoneRequestHandler(
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestAvailability availability, HrEventRequestLink hrEvents, TimeProvider time)
     : ICommandHandler<DoneRequestCommand, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(DoneRequestCommand command, CancellationToken ct)
@@ -119,6 +134,9 @@ internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess acce
         var (r, s) = await access.Load(command.Id, ct);
         if (!s.IsHr(r) || !s.CanHandle(r)) throw new ForbiddenException();
         if (r.Status != HrRequestStatuses.Approved) throw new AppException("invalid_status", "Виконаним можна позначити лише погоджений запит.", 409);
+        // Запит веде кадрова подія: «Виконано» поставить подія. Вимкнули тогли — ручне «Виконано» знову працює (TDD «Розгортання і відкат»).
+        if (r.Handover == RequestHandovers.HrEvent && await availability.HrEventsOn(ct))
+            throw new AppException("use_hr_event", "Запит виконує кадрова подія: він стане виконаним, коли подію буде завершено.", 409);
         var note = command.Note?.Trim();
         if (note is { Length: > 2000 }) throw new AppException("note_too_long", "Примітка не довша за 2000 символів.", 400);
         var now = time.GetUtcNow();
@@ -134,6 +152,8 @@ internal sealed class DoneRequestHandler(HrAdminDbContext db, RequestAccess acce
                 db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.FileAdded, null, null, s.Me, now, new { kind = RequestFileKinds.Fulfilment, retagged = true }));
             }
         }
+        // Тогли вимкнено, запит закрито вручну: жива подія з нього до наказу в 1С скасовується (код request_done); з наказом — лишається довести вручну.
+        await hrEvents.OnRequestDone(r, s.Me, ct);
         r.MarkDone(s.Me, now, crypto.Protect(r.Id, "done_note", note));
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Done, HrRequestStatuses.Approved, HrRequestStatuses.Done, s.Me, now));
         db.Touch(r);
@@ -151,7 +171,7 @@ public sealed record CancelRequestCommand(Guid Id, string? Reason) : ICommand<Hr
 /// (збій довершує <c>hr-requests-sync</c>).
 /// </summary>
 internal sealed class CancelRequestHandler(
-    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestWorkflow workflow, TimeProvider time)
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestWorkflow workflow, HrEventRequestLink hrEvents, TimeProvider time)
     : ICommandHandler<CancelRequestCommand, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(CancelRequestCommand command, CancellationToken ct)
@@ -173,6 +193,8 @@ internal sealed class CancelRequestHandler(
         }
         var from = r.Status;
         var now = time.GetUtcNow();
+        // Подія з цього запиту скасовується в тій самій транзакції; наказ уже в 1С — 409 hr_event_registered (до змін запиту).
+        await hrEvents.OnRequestCancelled(r, s.Me, ct);
         r.Cancel(s.Me, now, byInitiator, crypto.Protect(r.Id, "cancel_reason", reason));
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Cancelled, from, HrRequestStatuses.Cancelled, s.Me, now, new { byInitiator }));
         db.Touch(r);

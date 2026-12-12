@@ -33,9 +33,14 @@ public sealed record HrControlKindCountDto(string Kind, string Name, int Count, 
 
 public sealed record HrControlRunInfoDto(string Job, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, int Found, int Opened, int Closed, int Failed, string? ErrorCode, bool Manual);
 
+/// <summary>
+/// Плитки «Строки і контроль даних». <c>OverdueRequests</c> — прострочені запити HR без переданих у кадрову подію (поки ввімкнено <c>hr-events</c>).
+/// <c>UnfinishedProcesses</c> (БВ-6 «незавершені процеси») — живі кадрові події + відкриті задачі контролю + погоджені й не виконані запити HR без
+/// передачі в подію; <c>OverdueProcesses</c> — події з простроченим кроком + прострочені задачі + <c>OverdueRequests</c>. Кожен процес — один раз.
+/// </summary>
 public sealed record HrControlSummaryDto(
     bool DeadlinesEnabled, bool DataCheckEnabled, IReadOnlyList<HrControlKindCountDto> Deadlines, IReadOnlyList<HrControlKindCountDto> DataTasks, int OverdueRequests,
-    HrControlRunInfoDto? LastDataCheck, HrControlRunInfoDto? LastDeadlines);
+    HrControlRunInfoDto? LastDataCheck, HrControlRunInfoDto? LastDeadlines, int UnfinishedProcesses, int OverdueProcesses);
 
 public sealed record HrControlRunResultDto(int Changes, DateTimeOffset At);
 

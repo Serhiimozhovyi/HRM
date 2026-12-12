@@ -9,6 +9,12 @@ public static class HrEventFeatureKeys
 {
     /// <summary>Журнал кадрових подій, ендпоінти <c>/hr-events</c>, ручні події, кроки, джоба <c>hr-events-daily</c>.</summary>
     public const string Module = "hr-events";
+
+    /// <summary>
+    /// Подія з погодженого запиту HR на переведення чи зміну окладу (<c>Handover = hr_event</c>), 409 <c>use_hr_event</c> на ручному «Виконано», фаза
+    /// <c>requests</c> джоби <c>hr-events-sync</c> (наздоганяння).
+    /// </summary>
+    public const string Requests = "hr-events.requests";
 }
 
 public static class HrEventPermissionCodes
@@ -74,6 +80,12 @@ public interface IHrEventJobs
 {
     /// <summary><c>hr-events-daily</c>: прострочені кроки (подія раз на крок), прострочений <c>confirm</c> → <c>not_found_after_days</c>. Повертає кількість змін.</summary>
     Task<int> RunDaily(CancellationToken ct = default);
+
+    /// <summary>
+    /// <c>hr-events-sync</c> (кожні 15 хв): фаза <c>requests</c> — події для погоджених запитів без передачі (тогл увімкнули пізніше). Повертає кількість
+    /// відкритих подій; блокування тримає інший запуск — 0.
+    /// </summary>
+    Task<int> Sync(CancellationToken ct = default);
 }
 
 public static class HrEventNumber

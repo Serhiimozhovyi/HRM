@@ -21,7 +21,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class RequestViews(
     HrAdminDbContext db, RequestCrypto crypto, IAccessDirectory directory, IFileStore files, IProcessEngine engine, IEmployeeDirectory employees,
-    IAccessLog accessLog, TimeProvider time)
+    IAccessLog accessLog, RequestAvailability availability, HrEventRequestLink hrEvents, TimeProvider time)
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
@@ -56,6 +56,9 @@ internal sealed class RequestViews(
         var form = purged || string.IsNullOrEmpty(r.Payload) ? EmptyObject : JsonDocument.Parse(crypto.Unprotect(r.Id, "payload", r.Payload)).RootElement.Clone();
         var personNames = await PersonNames(form, ct);
 
+        // Запит веде кадрова подія: «Виконано» ставить подія, поки тогли ввімкнено.
+        var byHrEvent = r.Handover == RequestHandovers.HrEvent && await availability.HrEventsOn(ct);
+        var hrEvent = r.Handover == RequestHandovers.HrEvent ? await hrEvents.ForRequest(r.Id, ct) : null;
         var actions = new HrRequestActionsDto(
             CanEdit: isInitiator && r.IsDraft, CanSubmit: isInitiator && r.IsDraft, CanDelete: isInitiator && r.IsDraft,
             CanCancel: (isInitiator && r.Status is HrRequestStatuses.Submitted or HrRequestStatuses.InApproval) || (r.Status == HrRequestStatuses.Approved && !isInitiator && s.CanHandle(r) && !s.IsSubject(r)),
@@ -63,7 +66,7 @@ internal sealed class RequestViews(
                 && ((r.Status == HrRequestStatuses.InApproval && (s.CanDecide(r) || s.CanHandle(r))) || (r.Status == HrRequestStatuses.Approved && s.CanHandle(r))),
             CanDecide: isHr && r.Status == HrRequestStatuses.InApproval && engineName == ProcessEngines.Manual && s.CanDecide(r)
                 && (run?.AssigneeUserId is null || run.AssigneeUserId == s.Me),
-            CanDone: isHr && r.Status == HrRequestStatuses.Approved && s.CanHandle(r),
+            CanDone: isHr && r.Status == HrRequestStatuses.Approved && s.CanHandle(r) && !byHrEvent,
             CanComment: r.IsOpen && ((isInitiator && r.Awaiting == RequestAwaiting.Initiator) || isHr), CanCommentInternal: r.IsOpen && isHr,
             CanCopy: isInitiator && !r.IsDraft,
             CanAttach: (isInitiator && (r.IsDraft || (r.IsOpen && r.Awaiting == RequestAwaiting.Initiator))) || (isHr && r.Status == HrRequestStatuses.Approved && s.CanHandle(r)));
@@ -81,7 +84,7 @@ internal sealed class RequestViews(
             events.Select(e => new HrRequestEventDto(e.Id, e.Kind, e.FromStatus, e.ToStatus, e.ActorUserId, Name(e.ActorUserId), e.At,
                 JsonDocument.Parse(e.DataJson).RootElement.Clone())).ToList(),
             commentRows.Select(c => new HrRequestCommentDto(c.Id, c.AuthorUserId, Name(c.AuthorUserId), c.Kind, c.Internal, crypto.UnprotectComment(c.Id, c.Body), c.CreatedAt)).ToList(),
-            actions);
+            actions, hrEvent);
     }
 
     /// <summary>Імена працівників, обраних у полях форми (наставник): лише для показу в картці, не зберігаються й не логуються.</summary>

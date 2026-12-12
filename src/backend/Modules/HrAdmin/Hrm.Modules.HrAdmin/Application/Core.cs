@@ -219,4 +219,7 @@ public sealed record HrRequestCardDto(
     Guid? DecidedByUserId, string? DecidedByName, DateTimeOffset? DecidedAt, string? DecisionComment, DateTimeOffset? DoneAt, string? DoneNote,
     DateTimeOffset? CancelledAt, string? CancelReason, Guid? HandlerUserId, string? HandlerName, Guid? CopiedFromId, bool Purged, uint Version,
     HrRequestProcessDto Process, IReadOnlyList<HrRequestFileDto> Files, IReadOnlyList<HrRequestEventDto> History, IReadOnlyList<HrRequestCommentDto> Comments,
-    HrRequestActionsDto Actions);
+    HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent);
+
+/// <summary>Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок (без кроків, приміток і сум).</summary>
+public sealed record HrRequestHrEventDto(Guid Id, string Number, string Status, string? CurrentStep);

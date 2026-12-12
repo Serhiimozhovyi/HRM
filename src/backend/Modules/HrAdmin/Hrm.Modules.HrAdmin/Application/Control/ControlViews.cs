@@ -15,7 +15,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class ControlViews(
     HrAdminDbContext db, ControlAccess access, IEmployeeDirectory people, IEmploymentFacts facts, IAccessLog accessLog, IDataScope scope, ICurrentUser user,
-    DataCheckJobs dataCheck, TimeProvider time)
+    DataCheckJobs dataCheck, HrEventService hrEvents, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
 {
     private const int MaxLimit = 100;
 
@@ -39,15 +39,29 @@ internal sealed class ControlViews(
                 .GroupBy(t => t.Kind).Select(g => new { Kind = g.Key, Count = g.Count(), Overdue = g.Count(x => x.DueOn != null && x.DueOn < today) }).ToListAsync(ct);
             data = rows.OrderBy(r => r.Kind).Select(r => new HrControlKindCountDto(r.Kind, ControlTaskKinds.Name(r.Kind), r.Count, r.Overdue)).ToList();
         }
-        var overdue = 0;
+        // Кожен процес рахується один раз (TDD hr-events-orders, «Плитки БВ-6», «Зміни після рев'ю PR 2»): запит, переданий у кадрову подію, рахується як
+        // подія (живою й з простроченим кроком), лише поки ввімкнено обидва тогли (hr-events і hr-events.requests) і користувач бачить журнал подій
+        // (hradmin.hr-event.read). Інакше він рахується як запит, а подія з запиту — ні (те саме правило, що у вхідних).
+        var eventsOn = await toggles.IsEnabled(HrEventFeatureKeys.Module, ct);
+        var requestsOn = eventsOn && await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct);
+        var readsEvents = eventsOn && user.Has(HrEventPermissionCodes.Read);
+        var asEvent = requestsOn && readsEvents;
+        var hrEvent = RequestHandovers.HrEvent;
+        int overdue = 0, unfinishedRequests = 0;
         if (user.Has(HrAdminPermissionCodes.RequestHandle))
         {
             var handle = await scope.DepartmentIds(HrAdminPermissionCodes.RequestHandle, ct);
             var ids = handle.DepartmentIds.ToList();
-            overdue = await db.Requests.AsNoTracking().CountAsync(r => (r.Status == HrRequestStatuses.Submitted || r.Status == HrRequestStatuses.InApproval || r.Status == HrRequestStatuses.Approved)
-                && r.DueOn != null && r.DueOn < today && (handle.Unrestricted || ids.Contains(r.DepartmentId)), ct);
+            var requests = db.Requests.AsNoTracking().Where(r => (handle.Unrestricted || ids.Contains(r.DepartmentId)) && !(asEvent && r.Handover == hrEvent));
+            overdue = await requests.CountAsync(r => (r.Status == HrRequestStatuses.Submitted || r.Status == HrRequestStatuses.InApproval || r.Status == HrRequestStatuses.Approved)
+                && r.DueOn != null && r.DueOn < today, ct);
+            unfinishedRequests = await requests.CountAsync(r => r.Status == HrRequestStatuses.Approved, ct);
         }
-        return new HrControlSummaryDto(s.Features.Deadlines, s.Features.DataCheck, deadlines, data, overdue, await LastRun(CheckJobs.DataCheck, ct), await LastRun(CheckJobs.Deadlines, ct));
+        var (unfinishedEvents, overdueEvents) = readsEvents ? await hrEvents.Counts(requestsOn, ct) : (0, 0);
+        var openTasks = await access.HrTasks(s).AsNoTracking().CountAsync(t => t.Status == ControlTaskStatuses.Open, ct);
+        var overdueTasks = await access.HrTasks(s).AsNoTracking().CountAsync(t => t.Status == ControlTaskStatuses.Open && t.DueOn != null && t.DueOn < today, ct);
+        return new HrControlSummaryDto(s.Features.Deadlines, s.Features.DataCheck, deadlines, data, overdue, await LastRun(CheckJobs.DataCheck, ct), await LastRun(CheckJobs.Deadlines, ct),
+            unfinishedEvents + openTasks + unfinishedRequests, overdueEvents + overdueTasks + overdue);
     }
 
     private async Task<HrControlRunInfoDto?> LastRun(string job, CancellationToken ct) =>

@@ -5520,6 +5520,7 @@
         "tags": [
           "HrRequests"
         ],
+        "description": "Позначити погоджений запит виконаним. 409 use_hr_event — запит виконує кадрова подія (переведення, зміна окладу з увімкненими hr-events і hr-events.requests): він стане виконаним, коли подію буде завершено.",
         "operationId": "completeHrRequest",
         "parameters": [
           {
@@ -5561,6 +5562,7 @@
         "tags": [
           "HrRequests"
         ],
+        "description": "Скасувати запит: ініціатор — до рішення, кадровик — погоджений (з причиною). Кадрова подія з цього запиту скасовується разом із ним; 409 hr_event_registered — наказ події вже внесено в 1С.",
         "operationId": "cancelHrRequest",
         "parameters": [
           {
@@ -6986,6 +6988,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/sync": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "«Оновити зараз»: синхронізація кадрових подій (фаза requests — події для погоджених запитів HR на переведення чи зміну окладу без передачі, тогл hr-events.requests). Не частіше ніж раз на 60 с: 429 hr_events_sync_too_soon; поки триває інший запуск — 409 hr_events_sync_running. Відповідь: кількість відкритих подій і час.",
+        "operationId": "runHrEventsSync",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrEventsSyncResultDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -23804,7 +23847,9 @@
           "dataTasks",
           "overdueRequests",
           "lastDataCheck",
-          "lastDeadlines"
+          "lastDeadlines",
+          "unfinishedProcesses",
+          "overdueProcesses"
         ],
         "type": "object",
         "properties": {
@@ -23853,6 +23898,22 @@
                 "$ref": "#/components/schemas/HrControlRunInfoDto"
               }
             ]
+          },
+          "unfinishedProcesses": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdueProcesses": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -24730,6 +24791,27 @@
           }
         }
       },
+      "HrEventsSyncResultDto": {
+        "required": [
+          "opened",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "opened": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "HrEventStepDto": {
         "required": [
           "code",
@@ -25525,7 +25607,8 @@
           "files",
           "history",
           "comments",
-          "actions"
+          "actions",
+          "hrEvent"
         ],
         "type": "object",
         "properties": {
@@ -25750,6 +25833,16 @@
           },
           "actions": {
             "$ref": "#/components/schemas/HrRequestActionsDto"
+          },
+          "hrEvent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrRequestHrEventDto"
+              }
+            ]
           }
         }
       },
@@ -25981,6 +26074,33 @@
           "addedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "HrRequestHrEventDto": {
+        "required": [
+          "id",
+          "number",
+          "status",
+          "currentStep"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currentStep": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

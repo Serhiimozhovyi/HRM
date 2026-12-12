@@ -58,8 +58,15 @@ public sealed class HrAdminModule : ModuleBase
     public override string Schema => "hradmin";
     public override Type DbContextType => typeof(HrAdminDbContext);
 
+    public static readonly FeatureDefinition HrEventRequestsFeature = new(
+        HrEventFeatureKeys.Requests, "—", "Кадрові події з запитів HR",
+        "Погоджений запит на переведення чи зміну окладу відкриває кадрову подію в тій самій транзакції (ручне рішення, AI BPMS, звірка джобою); запит виконує подія, ручне «Виконано» — 409 use_hr_event; фаза requests джоби hr-events-sync відкриває події для погоджених раніше запитів. Потребує тоглу hr-events. Вимкнено — запити виконуються вручну, як до зрізу.");
+
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, HrEventsFeature];
+    [
+        ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, HrEventsFeature,
+        HrEventRequestsFeature
+    ];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -121,7 +128,11 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<HrEventCrypto>();
         services.AddScoped<HrEventService>();
         services.AddScoped<HrEventWorker>();
-        services.AddScoped<IHrEventJobs, HrEventJobs>();
+        services.AddScoped<HrEventChecker>();
+        services.AddScoped<HrEventOpener>();
+        services.AddScoped<HrEventRequestLink>();
+        services.AddScoped<HrEventJobs>();
+        services.AddScoped<IHrEventJobs>(sp => sp.GetRequiredService<HrEventJobs>());
         services.AddScoped<IHrEventNoticeDirectory, HrEventNoticeDirectory>();
     }
 
