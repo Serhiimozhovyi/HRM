@@ -5,17 +5,17 @@
 
 > Виконай поточне коло дизайну з `prompts/design-round.md` за правилами `AGENTS.md`.
 
-## Зараз: коло 3 — флоу ролей, чекає ChatGPT
+## Зараз: коло 4 — перевірка погоджених флоу ролей і критерії для верстки, чекає ChatGPT
 
 | | |
 |---|---|
-| Промпт | [`prompts/chatgpt-role-flows-v1.md`](chatgpt-role-flows-v1.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
-| Що дивитися | спільний документ [`design/flows/ROLE-FLOWS.md`](../design/flows/ROLE-FLOWS.md), [`design/flows/REFERENCES.md`](../design/flows/REFERENCES.md), скриншоти `design/flows/shots/`, Angular-застосунок `src/frontend/projects/talent-os/src/app/`, API `src/backend/openapi/hrm.json` |
-| Куди писати | `prompts/ui-ux/03-role-flows.md` + підрозділи «Пропозиції GPT» і беклог у `design/flows/ROLE-FLOWS.md`; гілка `docs/hrm-design-round-3`, PR у `main` |
-| Далі | Claude дописує «Рішення Claude», переносить прийняте в `ROLE-FLOWS.md`, робить сам свій прохід по ролях і верстає зміни в Angular окремими PR |
+| Промпт | [`prompts/chatgpt-role-flows-v2.md`](chatgpt-role-flows-v2.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
+| Що дивитися | «Рішення Claude» в кінці [`prompts/ui-ux/03-role-flows.md`](ui-ux/03-role-flows.md), спільний документ [`design/flows/ROLE-FLOWS.md`](../design/flows/ROLE-FLOWS.md) (погоджені цільові флоу, беклог, питання R3-1…R3-6), Angular-застосунок `src/frontend/projects/talent-os/src/app/`, API `src/backend/openapi/hrm.json`, прототип `design/ui-v4/` |
+| Куди писати | `prompts/ui-ux/04-role-flows.md` + «Пропозиції GPT», рядки F-3xx і питання R4-n у `design/flows/ROLE-FLOWS.md`; гілка `docs/hrm-design-round-4`, PR у `main` |
+| Далі | Claude дописує «Рішення Claude» в `04-role-flows.md`, оновлює `ROLE-FLOWS.md` і верстає в Angular за порядком PR 1–8 з «Рішення Claude» кола 3 |
 
-Промпт `chatgpt-design-v5.md` (полірування прототипу v4) не запускався: після відгуку замовника зі
-стенду (2026-12-11) фокус — наскрізні флоу ролей у справжньому застосунку.
+Паралельно з колом 4 Claude може почати верстку PR 1 (`feat/hrm-recruiter-queue-fix`): вона не залежить від
+відповіді GPT і питань замовника.
 
 ## Як іде коло
 
@@ -34,4 +34,5 @@
 | 0 | — | — | `design/ui-v1`, `design/ui-v2` (Claude за скілом ui-ux-design) |
 | 1 | `design/ui-v2` | `prompts/ui-ux/01-design-v3.md` (PR 20) | `design/ui-v3`: 31 маршрут з ID, 6 ролей, 1000 кандидатів, «Новий кандидат», звіти; рішення — у кінці файлу відповіді |
 | 2 | `design/ui-v3` | `prompts/ui-ux/02-design-v4.md` (PR 23) | `design/ui-v4`: повні дані кандидата, повний відкат, резерв з вибором (Q-117), однакові межі доступу, курсорний список, доказові звіти, шляхи розвитку/супроводу/профілю; рішення — у кінці файлу відповіді |
-| 3 | Angular-застосунок після PR 36, `design/flows/ROLE-FLOWS.md` | очікується `prompts/ui-ux/03-role-flows.md` | — |
+| 3 | Angular-застосунок після PR 36, `design/flows/ROLE-FLOWS.md` | `prompts/ui-ux/03-role-flows.md` (PR 39) | Рішення в кінці `03-role-flows.md`: твердження GPT звірено з кодом (8 неточностей), усі F-0xx/F-1xx прийнято (частина чекає API чи відповіді), F-201…F-204 Claude, 2 пункти відхилено; у `ROLE-FLOWS.md` погоджені цільові флоу 13 ролей, розділ 4, питання R3-1…R3-6; порядок верстки PR 1–8; промпт кола 4 |
+| 4 | погоджені флоу `ROLE-FLOWS.md`, «Рішення Claude» кола 3 | очікується `prompts/ui-ux/04-role-flows.md` | — |
