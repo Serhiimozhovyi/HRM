@@ -836,3 +836,43 @@ PR 4:
 | m8 | Немає пакетної позначки | `completeHrEventSteps` |
 | m9 | Повернення з тимчасового переведення | У «Не цілі» |
 | m10 | Бракувало тестів | 27, 29–32, 11–12 і ін. у «Перевірка» |
+
+## Відхилення в реалізації PR 1
+
+Реалізація 2026-12-12, гілка `feat/hrm-hr-processes`.
+
+| # | Що в дизайні | Що зроблено й чому |
+|---|---|---|
+| 1 | `hr_event_log.by` | Колонка `by_user_id`: `by` — зарезервоване слово SQL |
+| 2 | «Робочі дні» в `due_on` | Понеділок–п'ятниця без свят: календаря свят у платформі немає (припущення, Q-205) |
+| 3 | `person_not_registered` у тесті 6 | Ручна подія вимагає особу з Org, тож через API ця перевірка в PR 1 не виникає. Правило покрите модульним тестом; тест 6 перевіряє 404 `hr_event_person_not_found` для неіснуючої особи, `staffing_unit_occupied` і `staffing_unit_missing` |
+| 4 | Тіло `createHrEvent` | Додано необов'язкові `staffingUnitId` (цільові підрозділ і посада беруться з одиниці, розбіжність — 422) і `temporaryUntil` (лише переведення). Для прийому `targetDepartmentId` (або одиниця) обов'язковий — це область. Посада для переведення необов'язкова. Особа чи трудові відносини поза областю `handle` — 404 `hr_event_person_not_found` (новий код) |
+| 5 | `staffing_unit_occupied` | Рахується з `IOrgOverview.GetStaffing` за підрозділом і посадою одиниці (вільна ставка ≤ 0): контракт Org не дає зайнятості окремої одиниці |
+| 6 | `IHrEventNoticeDirectory.Get` | `HrEventNotice` несе всі кроки з назвами й термінами (щоб `step-overdue` назвав саме прострочений крок) і адресатів, яких рахує HR Admin: виконавця й кадровиків з `handle` в обох областях переведення |
+| 7 | `hr-events.opened` | Не отримує той, хто подію відкрив. Пропуск подій наздоганяння — за `Backfilled` у довіднику, а не полем події (сигнатура події як у дизайні) |
+| 8 | `claimHrEvent`, `version` | Взяти можна й подію іншого виконавця (як задачі контролю). `version` у тілах необов'язковий, як у задачах контролю: без нього версія не перевіряється |
+| 9 | «`confirm` вручну вимагає примітку, якщо звірка не знайшла зміну» | У PR 1 — коли в події є `mismatch_code` (поки лише `not_found_after_days` від джоби) |
+| 10 | `hr-events-daily` | Пише рядок `check_run` (`job = hr-events-daily`) для моніторингу |
+| 11 | Архітектурні тести | `Hr_event_ports_are_internal_to_hr_admin` — у PR 3 разом з портами. У наявному тесті подій HR Admin до дозволених рядкових полів додано коди `Step` і `SourceRef` |
+| 12 | Settings | JSON-значення `sla-days`/`lead-days` розбираються поштучно: невідомий крок чи значення поза 0..120 ігнорується, решта береться з коду |
+| 13 | LocalSeeder | Три вигадані ручні події для працівників зразка: переведення (крок «Дані й документи»), зміна окладу з наказом у 1С, звільнення |
+
+## Зміни API для фронтенду
+
+PR 1 (тег `HrEvents`, усе за тоглом `hr-events`, відповіді `Cache-Control: no-store`):
+
+- `GET /api/v1/hr-events/summary` → `{ unfinished, overdueSteps, missingDocuments, awaitingOneC, mismatches }`.
+- `GET /api/v1/hr-events?kind&status&step&departmentId&overdue&mismatch&mine&cursor&limit` → `{ items: HrEventItemDto[], nextCursor }`. `status`: `live` (за
+  замовчуванням), `all` чи конкретний. Елемент: `id`, `number` (`HE-000123`), `kind`/`kindName`, `origin`, `status`, `currentStep`/`currentStepName`/
+  `currentStepDueOn`, `overdue`, особа (`personId`, `personName`, `positionName`), підрозділи й цільова посада з назвами, `effectiveDate`, виконавець
+  (`handlerUserId`, `handlerName`, `mine`), `checks[]`, `mismatchCode`, `backfilled`, `createdAt`.
+- `GET /api/v1/hr-events/{id}` → `HrEventCardDto`: `event` (як елемент списку), `sourceRef`, `requestId`, `employmentId`, `staffingUnitId`, `temporaryUntil`,
+  `note`, `cancelReason`, `doneAt`, `cancelledAt`, `steps[]` (`code`, `name`, `seq`, `status`, `activatedAt`, `dueOn`, `overdue`, `doneAt`, `doneByName`,
+  `doneOrigin`, `reference`, `referenceDate`, `note`, `skipReason`), `history[]` (`kind`, `step`, `byName`, `at`, `data`), `actions` (`canClaim`,
+  `canComplete`, `canSkip`, `reopenStep`, `canCancel`, `referenceRequired`, `referenceDateRequired`, `noteRequired`), `version`.
+- `POST /api/v1/hr-events` (заголовок `Idempotency-Key` обов'язковий) `{ kind, personId, employmentId?, effectiveDate, targetDepartmentId?, targetPositionId?,
+  staffingUnitId?, temporaryUntil?, note?, force? }` → 201 з карткою.
+- `POST /{id}/claim` `{ version? }`; `POST /{id}/steps/{code}/complete` `{ version?, reference?, referenceDate?, note? }`;
+  `POST /{id}/steps/{code}/skip` `{ version?, reason }`; `POST /{id}/steps/{code}/reopen` `{ version? }`; `POST /{id}/cancel` `{ version?, reason }` — усі
+  повертають оновлену картку.
+- Вхідні: дія `hr-events.step` з ключем `hr-events.step:{eventId}`, посилання `/hr-events/{id}`.
