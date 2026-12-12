@@ -34,7 +34,12 @@ internal interface IHrEventAdapter
     /// <summary><c>manual</c>, <c>stub</c> або зарезервовані <c>onec</c> / <c>docnet</c>.</summary>
     string Name { get; }
 
-    Task<ExchangeResult> Submit(HrOrderPackage package, CancellationToken ct);
+    /// <summary>
+    /// Передає пакет. <paramref name="idempotencyKey"/> — ключ спроби (<see cref="HrEventAdapterRules.SubmitKey"/>: подія, крок, момент активації, повтори):
+    /// той самий ключ приходить, якщо попередній виклик пройшов, а збереження результату в HRM — ні. Адаптер зобов'язаний дедуплікувати за ним (повернути
+    /// результат першої передачі, а не створити другий наказ) — ADR-0025, «Зміни після рев'ю PR 3».
+    /// </summary>
+    Task<ExchangeResult> Submit(HrOrderPackage package, string idempotencyKey, CancellationToken ct);
 
     Task<ExchangeResult> Poll(string externalRef, CancellationToken ct);
 }
@@ -49,40 +54,43 @@ internal interface IDocNetGateway : IHrEventAdapter;
 internal sealed class ManualOneCWriter : IOneCWriter
 {
     public string Name => HrEventAdapters.Manual;
-    public Task<ExchangeResult> Submit(HrOrderPackage package, CancellationToken ct) => Task.FromResult(ExchangeResult.ManualRequired);
+    public Task<ExchangeResult> Submit(HrOrderPackage package, string idempotencyKey, CancellationToken ct) => Task.FromResult(ExchangeResult.ManualRequired);
     public Task<ExchangeResult> Poll(string externalRef, CancellationToken ct) => Task.FromResult(ExchangeResult.ManualRequired);
 }
 
 internal sealed class ManualDocNetGateway : IDocNetGateway
 {
     public string Name => HrEventAdapters.Manual;
-    public Task<ExchangeResult> Submit(HrOrderPackage package, CancellationToken ct) => Task.FromResult(ExchangeResult.ManualRequired);
+    public Task<ExchangeResult> Submit(HrOrderPackage package, string idempotencyKey, CancellationToken ct) => Task.FromResult(ExchangeResult.ManualRequired);
     public Task<ExchangeResult> Poll(string externalRef, CancellationToken ct) => Task.FromResult(ExchangeResult.ManualRequired);
 }
 
 /// <summary>
 /// Заглушка (лише Local, CI, Testing і з <c>HrAdmin:HrEvents:AllowStub=true</c>): <c>Submit</c> → <c>accepted</c> з <c>STUB-{номер}</c>, перший <c>Poll</c> →
-/// <c>registered</c> з вигаданим номером документа й датою «сьогодні»; id з префіксом <c>STUB-FAIL</c> — тимчасовий збій (<c>failed</c>), невідомий id —
-/// відмова (<c>rejected</c>).
+/// <c>registered</c> з вигаданим номером документа й датою «сьогодні»; id з префіксом <c>STUB-FAIL</c> — тимчасовий збій (<c>failed</c>), <c>STUB-WAIT</c> —
+/// «ще обробляється» (<c>accepted</c>), невідомий id — відмова (<c>rejected</c>). Передачі дедуплікуються за ключем (<see cref="HrEventStubLedger"/>).
 /// </summary>
-internal abstract class StubHrEventAdapter(TimeProvider time, string referencePattern) : IHrEventAdapter
+internal abstract class StubHrEventAdapter(TimeProvider time, HrEventStubLedger ledger, string referencePattern) : IHrEventAdapter
 {
     private const string Prefix = "STUB-";
     private const string FailPrefix = "STUB-FAIL";
+    private const string WaitPrefix = "STUB-WAIT";
 
     public string Name => HrEventAdapters.Stub;
 
-    public Task<ExchangeResult> Submit(HrOrderPackage package, CancellationToken ct)
+    public Task<ExchangeResult> Submit(HrOrderPackage package, string idempotencyKey, CancellationToken ct)
     {
         var item = package.Items.Single();
-        return Task.FromResult(new ExchangeResult(ExchangeStatuses.Accepted, Prefix + Digits(item.Number), null, null, null));
+        return Task.FromResult(ledger.Submit(idempotencyKey, () => new ExchangeResult(ExchangeStatuses.Accepted, Prefix + Digits(item.Number), null, null, null)));
     }
 
     public Task<ExchangeResult> Poll(string externalRef, CancellationToken ct)
     {
-        // Вигаданий «недоступний сервіс» для перевірки повторів: id з префіксом STUB-FAIL дає тимчасовий збій.
+        // Вигаданий «недоступний сервіс» для перевірки повторів: id з префіксом STUB-FAIL дає тимчасовий збій, STUB-WAIT — «ще обробляється».
         if (externalRef.StartsWith(FailPrefix, StringComparison.Ordinal))
             return Task.FromResult(new ExchangeResult(ExchangeStatuses.Failed, externalRef, null, null, "stub_unavailable"));
+        if (externalRef.StartsWith(WaitPrefix, StringComparison.Ordinal))
+            return Task.FromResult(new ExchangeResult(ExchangeStatuses.Accepted, externalRef, null, null, null));
         if (!externalRef.StartsWith(Prefix, StringComparison.Ordinal) || externalRef.Length == Prefix.Length)
             return Task.FromResult(new ExchangeResult(ExchangeStatuses.Rejected, externalRef, null, null, "stub_unknown_ref"));
         var number = externalRef[Prefix.Length..];
@@ -97,9 +105,82 @@ internal abstract class StubHrEventAdapter(TimeProvider time, string referencePa
     }
 }
 
-internal sealed class StubOneCWriter(TimeProvider time) : StubHrEventAdapter(time, "{0}-к"), IOneCWriter;
+internal sealed class StubOneCWriter(TimeProvider time, HrEventStubLedger ledger) : StubHrEventAdapter(time, ledger, "{0}-к"), IOneCWriter;
 
-internal sealed class StubDocNetGateway(TimeProvider time) : StubHrEventAdapter(time, "DN-{0}"), IDocNetGateway;
+internal sealed class StubDocNetGateway(TimeProvider time, HrEventStubLedger ledger) : StubHrEventAdapter(time, ledger, "DN-{0}"), IDocNetGateway;
+
+/// <summary>
+/// Пам'ять передач заглушки (singleton процесу): той самий ключ ідемпотентності — той самий результат без другої «передачі». Так має поводитись і справжній
+/// адаптер (на боці 1С/DocNet чи у власній таблиці), див. <see cref="IHrEventAdapter.Submit"/>.
+/// </summary>
+public sealed class HrEventStubLedger
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ExchangeResult> _submitted = new(StringComparer.Ordinal);
+    private int _created;
+
+    /// <summary>Скільки разів заглушка справді «передала» пакет (без повторів за ключем).</summary>
+    public int Created => Volatile.Read(ref _created);
+
+    public ExchangeResult Submit(string idempotencyKey, Func<ExchangeResult> create)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+        return _submitted.GetOrAdd(idempotencyKey, _ =>
+        {
+            Interlocked.Increment(ref _created);
+            return create();
+        });
+    }
+}
+
+/// <summary>
+/// Правила циклу адаптера (TDD «Порти 1С і DocNet», «Зміни після рев'ю PR 3»): ключ ідемпотентності передачі й розбір відповіді до змін події.
+/// </summary>
+public static class HrEventAdapterRules
+{
+    /// <summary>Прийнято без id у зовнішній системі: опитувати нічого — крок <c>failed</c>.</summary>
+    public const string NoRef = "adapter_no_ref";
+
+    /// <summary>Система довше за <c>hr-events.adapter-wait-days</c> відповідає «ще обробляється» — крок <c>failed</c>.</summary>
+    public const string WaitTimeout = "adapter_wait_timeout";
+
+    /// <summary>
+    /// Ключ передачі: подія, крок, момент активації кроку (тіки UTC) і кількість повернень кроку з цієї активації. Повтор збереження після збою дає той
+    /// самий ключ (адаптер поверне першу передачу); повернення кроку кадровиком (<c>retry</c>, <c>reopen</c>) — новий.
+    /// </summary>
+    public static string SubmitKey(Guid eventId, string step, DateTimeOffset activatedAt, int reopenedSinceActivation) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{eventId:N}:{step}:{activatedAt.UtcTicks}:{reopenedSinceActivation}");
+
+    /// <summary>Що робити з відповіддю: <see cref="HrEventAdapterVerdict"/> (нічого, чекати, зареєстровано, збій — тимчасовий чи кінцевий).</summary>
+    public static HrEventAdapterVerdict Classify(string operation, ExchangeResult result, DateTimeOffset? waitingSince, DateTimeOffset now, int waitDays)
+    {
+        switch (result.Status)
+        {
+            case ExchangeStatuses.ManualRequired:
+                return HrEventAdapterVerdict.None;
+            case ExchangeStatuses.Accepted when operation == HrEventExchangeOperations.Submit:
+                return string.IsNullOrWhiteSpace(result.ExternalRef) ? HrEventAdapterVerdict.Fail(NoRef, true) : HrEventAdapterVerdict.Accept;
+            case ExchangeStatuses.Accepted:
+                // «Ще обробляється» — чекаємо, але не довше за межу: інакше крок висів би в waiting_adapter без вхідної дії.
+                return waitingSince is { } since && now - since > TimeSpan.FromDays(waitDays) ? HrEventAdapterVerdict.Fail(WaitTimeout, true) : HrEventAdapterVerdict.Wait;
+            case ExchangeStatuses.Registered:
+                return HrEventAdapterVerdict.Register;
+            case ExchangeStatuses.Rejected:
+                return HrEventAdapterVerdict.Fail(result.ErrorCode ?? "rejected", true);
+            default:
+                return HrEventAdapterVerdict.Fail(result.ErrorCode ?? "failed", false);
+        }
+    }
+}
+
+/// <summary>Рішення щодо відповіді адаптера: <see cref="Kind"/> — <c>none</c>, <c>accept</c>, <c>wait</c>, <c>register</c>, <c>fail</c>.</summary>
+public sealed record HrEventAdapterVerdict(string Kind, string? Error, bool Terminal)
+{
+    public static readonly HrEventAdapterVerdict None = new("none", null, false);
+    public static readonly HrEventAdapterVerdict Accept = new("accept", null, false);
+    public static readonly HrEventAdapterVerdict Wait = new("wait", null, false);
+    public static readonly HrEventAdapterVerdict Register = new("register", null, false);
+    public static HrEventAdapterVerdict Fail(string error, bool terminal) => new("fail", error, terminal);
+}
 
 /// <summary>Вибір адаптера (лише конфігурація: <c>HrAdmin:HrEvents:OneCAdapter</c>, <c>DocNetAdapter</c>; <c>manual</c> за замовчуванням) і його перевірка.</summary>
 public static class HrEventAdapters
@@ -279,13 +360,17 @@ public static class HrOrderPackageFiles
         return JsonSerializer.SerializeToUtf8Bytes(root, JsonOptions);
     }
 
-    /// <summary>Назви колонок (порядок колонок файлу). Колонка «Новий оклад» — лише без <see cref="HrOrderPackage.SalaryHidden"/>.</summary>
+    /// <summary>
+    /// Назви колонок (порядок колонок файлу). «Оклад приховано» (так/ні) — завжди: «так», коли сума для рядка є, але файл чи рядок без дозволу pay.
+    /// Колонка «Новий оклад» — лише без <see cref="HrOrderPackage.SalaryHidden"/>.
+    /// </summary>
     public static IReadOnlyList<string> Headers(bool salaryHidden)
     {
         var headers = new List<string>
         {
             "Номер події", "Вид наказу", "Дата набрання чинності", "Тимчасово до", "Останній день роботи", "Джерело особи", "Код фізособи (1С)", "ПІБ",
-            "Фізособа в 1С", "Поточний підрозділ", "Поточна посада", "Новий підрозділ", "Нова посада", "Штатна одиниця (HRM)", "Номер наказу", "Дата наказу"
+            "Фізособа в 1С", "Поточний підрозділ", "Поточна посада", "Новий підрозділ", "Нова посада", "Штатна одиниця (HRM)", "Номер наказу", "Дата наказу",
+            "Оклад приховано"
         };
         if (!salaryHidden) headers.Add("Новий оклад");
         return headers;
@@ -304,8 +389,9 @@ public static class HrOrderPackageFiles
             {
                 i.Number, i.KindName, Cell(i.EffectiveDate), Cell(i.TemporaryUntil), Cell(i.LastDay), i.PersonSource ?? "", i.PersonExtRef ?? "", i.PersonName ?? "",
                 i.PersonRegistered ? "так" : "ні", i.DepartmentName ?? "", i.PositionName ?? "", i.TargetDepartmentName ?? "", i.TargetPositionName ?? "",
-                i.StaffingUnitId?.ToString() ?? "", i.OrderNumber ?? "", Cell(i.OrderDate)
+                i.StaffingUnitId?.ToString() ?? "", i.OrderNumber ?? "", Cell(i.OrderDate), i.SalaryHidden ? "так" : "ні"
             };
+            // Рядки пишемо як значення (XLCellValue з string — текст), а не FormulaA1: ПІБ чи назва з «=», «+», «-», «@» на початку не стає формулою.
             if (!p.SalaryHidden) values.Add(i.NewSalary is { } salary ? salary : Blank.Value);
             for (var c = 0; c < values.Count; c++) sheet.Cell(row, c + 1).Value = values[c];
             row++;

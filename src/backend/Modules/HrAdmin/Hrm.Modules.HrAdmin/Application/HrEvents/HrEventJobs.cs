@@ -201,11 +201,27 @@ internal sealed class HrEventJobs(
     /// <summary>
     /// Звірка з копією 1С (нічна джоба й обробник <c>org.imported</c>): події з активним <c>confirm</c>, keyset-сторінки по 200, кожна подія — у власному scope.
     /// Тогли <c>hr-events</c> і <c>hr-events.reconcile</c>. Нічний запуск завжди пише рядок <c>check_run</c> (<c>hr-events-nightly</c>), запуск після імпорту —
-    /// лише якщо було що звіряти. Повертає кількість закритих подій.
+    /// лише якщо були події з активним <c>confirm</c> чи збій. Запуски — по черзі під advisory lock. Повертає кількість закритих подій.
     /// </summary>
     public async Task<int> Reconcile(bool nightly, CancellationToken ct)
     {
         if (!await toggles.IsEnabled(HrEventFeatureKeys.Module, ct) || !await toggles.IsEnabled(HrEventFeatureKeys.Reconcile, ct)) return 0;
+        // Нічна джоба й обробники org.imported (кілька імпортів поспіль, кілька екземплярів Worker) — по черзі: session-level advisory lock, як у
+        // hr-events-sync. Тут чекаємо, а не пропускаємо: запуск після імпорту має побачити свіжу копію, навіть якщо щойно звіряв інший.
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"select pg_advisory_lock(hashtext({ReconcileLockKey}))", ct);
+            try { return await ReconcileLocked(nightly, ct); }
+            finally { await db.Database.SqlQuery<bool>($"select pg_advisory_unlock(hashtext({ReconcileLockKey})) as \"Value\"").SingleAsync(CancellationToken.None); }
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }
+
+    private const string ReconcileLockKey = "hradmin.hr-events-reconcile";
+
+    private async Task<int> ReconcileLocked(bool nightly, CancellationToken ct)
+    {
         var run = new CheckRun(CheckJobs.HrEventsNightly, time.GetUtcNow(), false);
         var t = new Tally();
         try
@@ -267,8 +283,11 @@ internal sealed class HrEventWorker(
     IEmploymentFacts facts, ISettings settings, TimeProvider time, ILogger<HrEventWorker> logger)
 {
     /// <summary>
-    /// Один крок адаптера: активний крок — <c>Submit</c> (пакет без окладу), крок, що чекає, — <c>Poll</c>. Кожен виклик — рядок журналу обмінів. Виняток
-    /// адаптера — невдала спроба (<c>adapter_exception</c>); після <c>hr-events.adapter-max-attempts</c> чи відмови — <c>failed</c>.
+    /// Один крок адаптера: активний крок — <c>Submit</c> (пакет без окладу, ключ ідемпотентності <see cref="HrEventAdapterRules.SubmitKey"/>), крок, що чекає, —
+    /// <c>Poll</c>. Кожен виклик — рядок журналу обмінів, збережений окремо й до змін події (виклик відбувся, навіть якщо подію зберегти не вдасться). Виняток
+    /// адаптера — невдала спроба (<c>adapter_exception</c>); після <c>hr-events.adapter-max-attempts</c>, відмови, прийняття без id
+    /// (<c>adapter_no_ref</c>) чи очікування понад <c>hr-events.adapter-wait-days</c> (<c>adapter_wait_timeout</c>) — <c>failed</c>. Конфлікт версії
+    /// після успішного виклику (кадровик саме змінив подію) — подія перечитується, і відповідь застосовується до свіжого стану, якщо крок той самий.
     /// </summary>
     public async Task<AdapterOutcome> ProcessAdapter(Guid eventId, string system, CancellationToken ct)
     {
@@ -277,71 +296,112 @@ internal sealed class HrEventWorker(
         var step = e?.Active;
         var adapter = adapters.For(system);
         if (e is null || !e.IsLive || step is null || step.Code != code || adapter is null || adapter.Name == HrEventAdapters.Manual) return AdapterOutcome.None;
+        if (step.Status is not (HrEventStepStatuses.Active or HrEventStepStatuses.WaitingAdapter)) return AdapterOutcome.None;
         var now = time.GetUtcNow();
         var today = Kyiv.Today(time);
+        var max = Math.Clamp(await settings.Get(HrEventSettings.AdapterMaxAttempts, HrEventSettings.DefaultAdapterMaxAttempts, ct), 1, 100);
+        var waitDays = Math.Clamp(await settings.Get(HrEventSettings.AdapterWaitDays, HrEventSettings.DefaultAdapterWaitDays, ct), 1, 60);
+        var cfg = await HrEventConfig.Load(settings, ct);
+        var state = await StateOf(e, step, ct);
+
         string operation;
         ExchangeResult result;
+        if (step.Status == HrEventStepStatuses.WaitingAdapter && step.ExternalRef is null)
+        {
+            // Крок чекає без id у зовнішній системі (прийнято без id до виправлення): опитувати нічого — одразу failed з вхідною дією.
+            operation = HrEventExchangeOperations.Poll;
+            result = new ExchangeResult(ExchangeStatuses.Failed, null, null, null, HrEventAdapterRules.NoRef);
+        }
+        else
+        {
+            operation = step.Status == HrEventStepStatuses.Active ? HrEventExchangeOperations.Submit : HrEventExchangeOperations.Poll;
+            try
+            {
+                if (operation == HrEventExchangeOperations.Submit)
+                {
+                    // Адаптеру — пакет без окладу: суму отримує лише кадровик з дозволом pay (передача окладу в 1С — після контракту, Q-206).
+                    var package = await packages.Build([e], system, true, _ => false, now, ct);
+                    result = await adapter.Submit(package, state.Key, ct);
+                }
+                else result = await adapter.Poll(step.ExternalRef!, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Адаптер {Adapter} не відповів для кадрової події {EventId} ({ErrorType})", adapter.Name, e.Id, ex.GetType().Name);
+                result = new ExchangeResult(ExchangeStatuses.Failed, step.ExternalRef, null, null, "adapter_exception");
+            }
+        }
+
+        var verdict = step.Status == HrEventStepStatuses.WaitingAdapter && step.ExternalRef is null
+            ? HrEventAdapterVerdict.Fail(HrEventAdapterRules.NoRef, true)
+            : HrEventAdapterRules.Classify(operation, result, state.WaitingSince, now, waitDays);
+        if (verdict == HrEventAdapterVerdict.None) return AdapterOutcome.None;
+        if (verdict == HrEventAdapterVerdict.Register && e.ReferenceProblem(code, HrEventDoneOrigins.Adapter, result.Reference, result.ReferenceDate ?? today, today) is { } problem)
+            // Номер чи дата від адаптера не проходять перевірку: так само, як відмова, — крок на ручне закриття.
+            verdict = HrEventAdapterVerdict.Fail("invalid_reference:" + problem.Code, true);
+
+        // Журнал обмінів — окремим збереженням до змін події: виклик уже відбувся, навіть якщо подію зберегти не вдасться.
+        var ok = verdict.Error is null;
+        db.HrEventExchanges.Add(new HrEventExchange([e.Id], true, system, adapter.Name, operation, null, ok ? HrEventExchangeStatuses.Ok : HrEventExchangeStatuses.Failed,
+            ok ? null : verdict.Error, result.ExternalRef ?? step.ExternalRef, null, now));
+        await db.SaveChangesAsync(ct);
+        if (verdict == HrEventAdapterVerdict.Wait) return AdapterOutcome.Progress;
+
+        var (status, externalRef) = (step.Status, step.ExternalRef);
+        var outcome = Apply(e, code, verdict, result, max, now, today, cfg);
         try
         {
-            if (step.Status == HrEventStepStatuses.Active)
-            {
-                operation = HrEventExchangeOperations.Submit;
-                // Адаптеру — пакет без окладу: суму отримує лише кадровик з дозволом pay (передача окладу в 1С — після контракту, Q-206).
-                var package = await packages.Build([e], system, true, _ => false, now, ct);
-                result = await adapter.Submit(package, ct);
-            }
-            else if (step.Status == HrEventStepStatuses.WaitingAdapter && step.ExternalRef is { } externalRef)
-            {
-                operation = HrEventExchangeOperations.Poll;
-                result = await adapter.Poll(externalRef, ct);
-            }
-            else return AdapterOutcome.None;
+            await SaveAdapterChange(e, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (DbUpdateConcurrencyException)
         {
-            logger.LogWarning("Адаптер {Adapter} не відповів для кадрової події {EventId} ({ErrorType})", adapter.Name, e.Id, ex.GetType().Name);
-            operation = step.Status == HrEventStepStatuses.Active ? HrEventExchangeOperations.Submit : HrEventExchangeOperations.Poll;
-            result = new ExchangeResult(ExchangeStatuses.Failed, step.ExternalRef, null, null, "adapter_exception");
+            // Подію паралельно змінили (кадровик узяв її в роботу тощо): відповідь адаптера застосовуємо до свіжого стану, якщо крок той самий — інакше
+            // наступна передача прийшла б з тим самим ключем і адаптер повернув би ту саму відповідь.
+            db.ChangeTracker.Clear();
+            var fresh = await db.HrEvents.Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == eventId, ct);
+            if (fresh?.Active is not { } again || !fresh.IsLive || again.Code != code || again.Status != status || again.ExternalRef != externalRef
+                || (await StateOf(fresh, again, ct)).Key != state.Key)
+                return AdapterOutcome.None;
+            outcome = Apply(fresh, code, verdict, result, max, now, today, cfg);
+            await SaveAdapterChange(fresh, ct);
         }
-        if (result.Status == ExchangeStatuses.ManualRequired) return AdapterOutcome.None;
+        return outcome;
+    }
 
-        var max = Math.Clamp(await settings.Get(HrEventSettings.AdapterMaxAttempts, HrEventSettings.DefaultAdapterMaxAttempts, ct), 1, 100);
-        var cfg = await HrEventConfig.Load(settings, ct);
-        var outcome = AdapterOutcome.Progress;
-        var error = result.ErrorCode;
-        switch (result.Status)
+    private sealed record AdapterState(string Key, DateTimeOffset? WaitingSince);
+
+    /// <summary>Ключ передачі (активація кроку й повернення з неї) і момент останньої передачі (історія <c>adapter_submitted</c>) для межі очікування.</summary>
+    private async Task<AdapterState> StateOf(HrEvent e, HrEventStep step, CancellationToken ct)
+    {
+        var activated = step.ActivatedAt ?? DateTimeOffset.MinValue;
+        var logs = db.HrEventLogs.AsNoTracking().Where(l => l.EventId == e.Id && l.Step == step.Code && l.At >= activated);
+        var reopened = await logs.CountAsync(l => l.Kind == HrEventLogKinds.StepReopened, ct);
+        var submitted = await logs.Where(l => l.Kind == HrEventLogKinds.AdapterSubmitted).OrderByDescending(l => l.At).Select(l => (DateTimeOffset?)l.At).FirstOrDefaultAsync(ct);
+        return new AdapterState(HrEventAdapterRules.SubmitKey(e.Id, step.Code, activated, reopened), submitted ?? step.ActivatedAt);
+    }
+
+    private static AdapterOutcome Apply(
+        HrEvent e, string code, HrEventAdapterVerdict verdict, ExchangeResult result, int max, DateTimeOffset now, DateOnly today, HrEventConfig cfg)
+    {
+        switch (verdict.Kind)
         {
-            case ExchangeStatuses.Accepted:
-                if (operation == HrEventExchangeOperations.Submit) e.AdapterAccepted(code, result.ExternalRef, now);
-                break;
-            case ExchangeStatuses.Registered:
-                try
-                {
-                    e.AdapterRegistered(code, result.Reference, result.ReferenceDate, now, today, cfg.Terms);
-                    outcome = AdapterOutcome.Done;
-                }
-                catch (AppException ex)
-                {
-                    // Номер чи дата від адаптера не проходять перевірку: так само, як відмова, — крок на ручне закриття.
-                    error = "invalid_reference:" + ex.Code;
-                    if (e.AdapterAttemptFailed(code, error, true, max, now)) outcome = AdapterOutcome.Failed;
-                }
-                break;
-            case ExchangeStatuses.Rejected:
-                if (e.AdapterAttemptFailed(code, error ?? "rejected", true, max, now)) outcome = AdapterOutcome.Failed;
-                break;
+            case "accept":
+                e.AdapterAccepted(code, result.ExternalRef, now);
+                return AdapterOutcome.Progress;
+            case "register":
+                e.AdapterRegistered(code, result.Reference, result.ReferenceDate, now, today, cfg.Terms);
+                return AdapterOutcome.Done;
             default:
-                if (e.AdapterAttemptFailed(code, error ?? "failed", false, max, now)) outcome = AdapterOutcome.Failed;
-                break;
+                return e.AdapterAttemptFailed(code, verdict.Error, verdict.Terminal, max, now) ? AdapterOutcome.Failed : AdapterOutcome.Progress;
         }
-        var ok = result.Status is ExchangeStatuses.Accepted or ExchangeStatuses.Registered && error is null;
-        db.HrEventExchanges.Add(new HrEventExchange([e.Id], true, system, adapter.Name, operation, null, ok ? HrEventExchangeStatuses.Ok : HrEventExchangeStatuses.Failed,
-            ok ? null : error ?? result.Status, result.ExternalRef ?? step.ExternalRef, null, now));
+    }
+
+    private async Task SaveAdapterChange(HrEvent e, CancellationToken ct)
+    {
         db.Touch(e);
         db.TrackNewLog(e);
         await requests.AfterChange(e, ct);
         await db.SaveChangesAsync(ct);
-        return outcome;
     }
 
     /// <summary>
@@ -365,7 +425,7 @@ internal sealed class HrEventWorker(
                 var asOf = from < today ? from : today;
                 result = HrEventReconcile.Transfer(e.EffectiveDate, target, e.TargetPositionId,
                     (await facts.GetHeldPositions([person], asOf, true, ct)).Where(h => h.PersonId == person)
-                    .Select(h => new HrEventPlacementFact(h.DepartmentId, h.PositionId, h.StartDate, h.EndDate)));
+                    .Select(h => new HrEventPlacementFact(h.DepartmentId, h.PositionId, h.StartDate, h.EndDate, h.EmploymentId)), e.EmploymentId);
                 break;
             case HrEventKinds.Dismissal when e.EmploymentId is { } employment:
                 result = HrEventReconcile.Dismissal(e.EffectiveDate, (await people.GetEmployment(employment, ct))?.EndDate);

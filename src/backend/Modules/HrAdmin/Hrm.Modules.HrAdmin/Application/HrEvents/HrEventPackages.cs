@@ -24,9 +24,9 @@ internal sealed class HrEventPackageBuilder(HrAdminDbContext db, IEmployeeDirect
         var contacts = (await people.GetContacts(personIds, ct)).GroupBy(c => c.PersonId).ToDictionary(g => g.Key, g => g.First());
         var departments = await facts.GetDepartmentNames(events.SelectMany(e => new[] { e.DepartmentId, e.TargetDepartmentId ?? e.DepartmentId }).Distinct().ToList(), ct);
         var positions = await facts.GetPositionNames(events.Where(e => e.TargetPositionId != null).Select(e => e.TargetPositionId!.Value).Distinct().ToList(), ct);
-        var employments = new Dictionary<Guid, EmploymentInfo>();
-        foreach (var employmentId in events.Where(e => e.EmploymentId != null).Select(e => e.EmploymentId!.Value).Distinct())
-            if (await people.GetEmployment(employmentId, ct) is { } info) employments[employmentId] = info;
+        // Одним запитом на весь пакет (до hr-events.batch-max подій), а не запит на кожні трудові відносини.
+        var employments = (await people.GetEmploymentsByIds(events.Where(e => e.EmploymentId != null).Select(e => e.EmploymentId!.Value).Distinct().ToList(), ct))
+            .ToDictionary(x => x.EmploymentId);
 
         var salaries = new Dictionary<Guid, decimal?>();
         if (!salaryHidden)
@@ -67,7 +67,8 @@ internal sealed class HrEventPackageBuilder(HrAdminDbContext db, IEmployeeDirect
 }
 
 /// <summary>
-/// Вивантаження пакетів наказу (PR 3): одиночне й пакетне (до <c>hr-events.batch-max</c> подій з активним кроком системи), <c>.xlsx</c> чи <c>.json</c>.
+/// Вивантаження пакетів наказу (PR 3): одиночне (жива подія з активним кроком системи, інакше 409 <c>hr_event_package_not_applicable</c>) і пакетне (до
+/// <c>hr-events.batch-max</c> подій з активним кроком системи), <c>.xlsx</c> чи <c>.json</c>.
 /// Рядок <c>audit.access_log</c> пишеться до збирання даних (fail-closed: збій — 503 <c>access_log_unavailable</c> без даних), потім рядок журналу обмінів.
 /// Файли не зберігаються.
 /// </summary>
@@ -81,6 +82,11 @@ internal sealed class HrEventPackages(
         var s = await access.Scopes(ct);
         var e = await access.Visible(s.Handle).AsNoTracking().Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw HrEventAccess.NotFound();
         var (sys, fmt) = Validate(system, format);
+        // Пакет — лише для живої події на кроці цієї системи (як у пакетному експорті): закриту чи ще не підготовлену подію не вивантажуємо, щоб наказ не
+        // внесли вдруге чи завчасно, а журнал доступу не наповнювався даремними вивантаженнями окладу.
+        var step = HrEventSystems.StepOf(sys);
+        if (!e.IsLive || e.Active is not { } active || active.Code != step)
+            throw new AppException("hr_event_package_not_applicable", "Пакет вивантажується лише для події, що чекає кроку цієї системи.", 409);
         var pay = await access.PayScope(ct);
         var salaryHidden = !HrEventAccess.Allows(pay, e);
         await accessLog.RecordMany(AccessEntity, [e.Id], AccessActions.Export, Details(sys, fmt, salaryHidden, 1), ct);

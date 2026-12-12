@@ -330,19 +330,26 @@ public sealed class HrEvent : Entity
         string code, string origin, Guid? by, DateTimeOffset now, DateOnly today, HrEventTerms terms, string? reference, DateOnly? referenceDate, string noteCipher)
     {
         var step = CurrentOf(code);
-        if (code == HrEventSteps.OneC && origin != HrEventDoneOrigins.Source && (string.IsNullOrWhiteSpace(reference) || referenceDate is null))
-            throw new AppException("reference_required", "Вкажіть номер і дату наказу.", 422);
-        if (code == HrEventSteps.DocNet && string.IsNullOrWhiteSpace(reference))
-            throw new AppException("reference_required", "Вкажіть номер документа DocNet.", 422);
-        if (reference is not null && !HrEventReference.IsValid(reference))
-            throw new AppException("validation", "Номер: до 64 символів — літери, цифри, пробіл, «№», «/», «-», «.» і хоча б одна цифра.", 422);
-        if (referenceDate is { } rd && origin != HrEventDoneOrigins.Source && !HrEventReference.DateIsPlausible(rd, EffectiveDate, today))
-            throw new AppException("validation",
-                $"Дата наказу має бути не раніше ніж за {HrEventReference.MaxDateYears} рік до дати події й не пізніше ніж через {HrEventReference.MaxDateYears} рік від сьогодні.", 422);
+        if (ReferenceProblem(code, origin, reference, referenceDate, today) is { } problem) throw problem;
         step.Complete(origin, by, now, reference, referenceDate, noteCipher);
         if (code == HrEventSteps.Confirm) MismatchCode = null;
         AddLog(now, by, HrEventLogKinds.StepDone, code, new { origin, referenceDate });
         Advance(now, today, terms, by);
+    }
+
+    /// <summary>Номер і дата закриття кроку не проходять правил <see cref="CompleteStep"/>: помилка (не кидається) або null. Адаптер перевіряє відповідь до змін.</summary>
+    public AppException? ReferenceProblem(string code, string origin, string? reference, DateOnly? referenceDate, DateOnly today)
+    {
+        if (code == HrEventSteps.OneC && origin != HrEventDoneOrigins.Source && (string.IsNullOrWhiteSpace(reference) || referenceDate is null))
+            return new AppException("reference_required", "Вкажіть номер і дату наказу.", 422);
+        if (code == HrEventSteps.DocNet && string.IsNullOrWhiteSpace(reference))
+            return new AppException("reference_required", "Вкажіть номер документа DocNet.", 422);
+        if (reference is not null && !HrEventReference.IsValid(reference))
+            return new AppException("validation", "Номер: до 64 символів — літери, цифри, пробіл, «№», «/», «-», «.» і хоча б одна цифра.", 422);
+        if (referenceDate is { } rd && origin != HrEventDoneOrigins.Source && !HrEventReference.DateIsPlausible(rd, EffectiveDate, today))
+            return new AppException("validation",
+                $"Дата наказу має бути не раніше ніж за {HrEventReference.MaxDateYears} рік до дати події й не пізніше ніж через {HrEventReference.MaxDateYears} рік від сьогодні.", 422);
+        return null;
     }
 
     /// <summary>Пропуск активного кроку з причиною (лише <c>docnet</c>).</summary>

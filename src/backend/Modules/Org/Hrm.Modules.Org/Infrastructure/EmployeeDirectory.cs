@@ -89,6 +89,13 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
     public async Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default) =>
         await Employments(e => e.Id == employmentId).FirstOrDefaultAsync(ct);
 
+    public async Task<IReadOnlyList<EmploymentInfo>> GetEmploymentsByIds(IReadOnlyCollection<Guid> employmentIds, CancellationToken ct = default)
+    {
+        var ids = employmentIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+        return await Employments(e => ids.Contains(e.Id)).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<PersonRef>> FindPersonsByExtRef(string source, IReadOnlyCollection<string> extRefs, CancellationToken ct = default)
     {
         var refs = extRefs.Where(r => r.Length > 0).Distinct().ToList();

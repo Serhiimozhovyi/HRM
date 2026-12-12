@@ -26,6 +26,13 @@ public static class HrEventSettings
     public const string AdapterMaxAttempts = "hr-events.adapter-max-attempts";
     public const int DefaultAdapterMaxAttempts = 5;
 
+    /// <summary>
+    /// Скільки календарних днів крок може чекати системи, що відповідає «ще обробляється» (<c>accepted</c> на опитування), від останньої передачі; далі —
+    /// <c>failed</c> з <c>adapter_wait_timeout</c> і вхідною дією кадровику (рев'ю PR 3). Межі 1–60.
+    /// </summary>
+    public const string AdapterWaitDays = "hr-events.adapter-wait-days";
+    public const int DefaultAdapterWaitDays = 5;
+
     /// <summary>Джерело, старше за добу, дає подію наздоганяння (<c>backfilled</c>): без повідомлень про прострочення.</summary>
     public static readonly TimeSpan BackfillAge = TimeSpan.FromHours(24);
 
@@ -43,7 +50,8 @@ public static class HrEventSettings
     {
         [SlaDays] = DefaultSlaDays, [LeadDays] = DefaultLeadDays, [DocNetKinds] = DefaultDocNetKinds, [ConfirmKinds] = DefaultConfirmKinds,
         [BatchMax] = DefaultBatchMax.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [AdapterMaxAttempts] = DefaultAdapterMaxAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        [AdapterMaxAttempts] = DefaultAdapterMaxAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [AdapterWaitDays] = DefaultAdapterWaitDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
     };
 
     /// <summary>JSON «крок → робочі дні»: невідомі кроки й значення поза 0..<see cref="MaxDays"/> ігноруються, бракує ключа — значення з коду.</summary>

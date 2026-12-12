@@ -77,7 +77,8 @@ internal static class HrEventEndpoints
             .WithName("completeHrEventStep")
             .WithDescription("Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після " +
                              "розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. " +
-                             "Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). " + Codes)
+                             "Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає " +
+                             "адаптера (waiting_adapter), — лише з приміткою (422 note_required). " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
         g.MapPost("/{id:guid}/steps/{code}/skip", (Guid id, string code, HrEventReasonBody body, HrEventService s, CancellationToken ct) => s.Skip(id, code, body, ct))
@@ -101,7 +102,7 @@ internal static class HrEventEndpoints
             .WithDescription("Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до " +
                              "hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами " +
                              "completeHrEventStep; результат по кожному: status ok (нова version) чи error з кодом (hr_event_not_found, version_conflict, invalid_step, " +
-                             "reference_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, " +
+                             "reference_required, note_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, " +
                              "повтор події. Idempotency-Key — необов'язковий (повтор з тим самим ключем повертає ту саму відповідь).")
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequirePermission(HrEventPermissionCodes.Handle)
@@ -113,9 +114,11 @@ internal static class HrEventEndpoints
             .WithDescription("Пакет наказу однієї події для 1С (system = onec) чи картки DocNet (system = docnet), format = xlsx (за замовчуванням) або json. " +
                              "ПІБ і ключ фізособи з Org; новий оклад (переведення, зміна окладу з запиту HR) — лише з hradmin.hr-event.pay в області події, інакше " +
                              "колонки немає (salary_hidden). Рядок журналу доступу пишеться до видачі: збій — 503 access_log_unavailable без даних. Файл не " +
-                             "зберігається (Cache-Control: no-store). Коди: 404 hr_event_not_found, 422 validation, 503 access_log_unavailable.")
+                             "зберігається (Cache-Control: no-store). Лише для живої події з активним кроком цієї системи. Коди: 404 hr_event_not_found, " +
+                             "409 hr_event_package_not_applicable, 422 validation, 503 access_log_unavailable.")
             .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
@@ -133,7 +136,7 @@ internal static class HrEventEndpoints
         g.MapGet("/{id:guid}/exchanges", (Guid id, HrEventService s, CancellationToken ct) => s.Exchanges(id, ct))
             .WithName("listHrEventExchanges")
             .WithDescription("Журнал обмінів події з 1С і DocNet (ADR-0011): експорти пакетів, виклики адаптера (submit, poll), позначки, від найновіших, до 200. " +
-                             "Лише коди, кількість подій і зовнішній id. 404 hr_event_not_found.")
+                             "Лише коди, кількість подій і зовнішній id; кількість подій пакетного рядка — лише його автору (іншим null). 404 hr_event_not_found.")
             .RequirePermission(HrEventPermissionCodes.Handle);
 
         g.MapPost("/{id:guid}/cancel", (Guid id, HrEventReasonBody body, HrEventService s, CancellationToken ct) => s.Cancel(id, body, ct))

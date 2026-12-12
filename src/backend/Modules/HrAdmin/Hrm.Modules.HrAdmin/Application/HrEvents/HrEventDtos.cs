@@ -50,9 +50,12 @@ public sealed record HrEventBatchItemResultDto(Guid? Id, string Status, string? 
 
 public sealed record HrEventBatchResultDto(int Completed, int Failed, IReadOnlyList<HrEventBatchItemResultDto> Items);
 
-/// <summary>Рядок журналу обмінів з 1С і DocNet: лише коди, кількість подій і зовнішній id.</summary>
+/// <summary>
+/// Рядок журналу обмінів з 1С і DocNet: лише коди, кількість подій і зовнішній id. <see cref="EventCount"/> пакетного рядка (пакетний експорт, позначка)
+/// бачить лише його автор, іншим — null: пакет міг містити події поза їхньою областю (рев'ю PR 3). Рядок однієї події — 1.
+/// </summary>
 public sealed record HrEventExchangeDto(
-    Guid Id, string System, string Adapter, string Operation, string? Format, string Status, string? ErrorCode, string? ExternalRef, int EventCount,
+    Guid Id, string System, string Adapter, string Operation, string? Format, string Status, string? ErrorCode, string? ExternalRef, int? EventCount,
     Guid? ByUserId, string? ByName, DateTimeOffset At);
 
 /// <summary>Файл пакета наказу (в пам'яті, не зберігається).</summary>

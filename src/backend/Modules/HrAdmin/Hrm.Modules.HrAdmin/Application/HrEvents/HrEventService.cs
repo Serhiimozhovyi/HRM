@@ -167,15 +167,29 @@ internal sealed class HrEventService(
     public async Task<HrEventCardDto> Complete(Guid id, string code, HrEventCompleteBody body, CancellationToken ct)
     {
         var (s, e) = await Load(id, body.Version, ct);
+        await CompleteCore(e, s, code, body, await HrEventConfig.Load(settings, ct), ct);
+        return await ToCard(e, s, ct);
+    }
+
+    /// <summary>
+    /// Ручне закриття кроку без побудови картки (спільне для <see cref="Complete"/> і <see cref="CompleteBatch"/>): повертає нову версію події.
+    /// Крок, що чекає адаптера (<c>waiting_adapter</c>), закривається лише з приміткою (422 <c>note_required</c>): система ще може зареєструвати наказ, і
+    /// кадровик має пояснити, чому не чекає (ризик подвійного наказу — TDD «Зміни після рев'ю PR 3»).
+    /// </summary>
+    private async Task<uint> CompleteCore(HrEvent e, HrEventScopes s, string code, HrEventCompleteBody body, HrEventConfig cfg, CancellationToken ct)
+    {
         if (body.Note is { Length: > MaxNote }) throw Invalid($"Примітка до {MaxNote} символів.");
         if (code == HrEventSteps.Confirm && e.MismatchCode is not null && string.IsNullOrWhiteSpace(body.Note))
             throw new AppException("note_required", "Звірка не знайшла зміну в копії 1С: опишіть, чому крок закривається вручну.", 422);
-        var cfg = await HrEventConfig.Load(settings, ct);
+        if (e.IsLive && e.Active is { Status: HrEventStepStatuses.WaitingAdapter } waiting && waiting.Code == code && string.IsNullOrWhiteSpace(body.Note))
+            throw new AppException("note_required",
+                "Крок чекає відповіді системи: вона ще може зареєструвати документ. Перевірте в системі й опишіть, чому крок закривається вручну.", 422);
         var reference = code is HrEventSteps.OneC or HrEventSteps.DocNet ? body.Reference?.Trim() : null;
         var referenceDate = code == HrEventSteps.OneC ? body.ReferenceDate : null;
         e.CompleteStep(code, HrEventDoneOrigins.Manual, s.Me, time.GetUtcNow(), Kyiv.Today(time), cfg.Terms, string.IsNullOrEmpty(reference) ? null : reference, referenceDate,
             crypto.Protect(HrEventCrypto.StepContext(e.Id, code, "note"), body.Note));
-        return await Commit(e, s, ct);
+        await Persist(e, ct);
+        return db.Entry(e).Property<uint>("xmin").CurrentValue;
     }
 
     public async Task<HrEventCardDto> Skip(Guid id, string code, HrEventReasonBody body, CancellationToken ct)
@@ -237,8 +251,10 @@ internal sealed class HrEventService(
             }
             try
             {
-                var card = await Complete(id, code, new HrEventCompleteBody(item.Version, item.Reference, item.ReferenceDate, item.Note), ct);
-                results.Add(new HrEventBatchItemResultDto(id, "ok", null, card.Version));
+                // Область і налаштування — один раз на пакет; картка не будується (лише нова версія).
+                var e = await LoadIn(s, id, item.Version, ct);
+                var version = await CompleteCore(e, s, code, new HrEventCompleteBody(item.Version, item.Reference, item.ReferenceDate, item.Note), cfg, ct);
+                results.Add(new HrEventBatchItemResultDto(id, "ok", null, version));
             }
             catch (AppException ex)
             {
@@ -262,11 +278,13 @@ internal sealed class HrEventService(
     {
         var s = await access.Scopes(ct);
         if (!await access.Visible(s.Handle).AnyAsync(e => e.Id == id, ct)) throw HrEventAccess.NotFound();
-        var rows = await db.HrEventExchanges.AsNoTracking().Where(x => x.EventId == id || x.EventIds.Contains(id))
+        // event_ids @> array[id]: так працює GIN-індекс (= any(event_ids) його не використовує); рядок однієї події теж має event_ids = [id].
+        var rows = await db.HrEventExchanges.FromSql($"select *, xmin from hradmin.hr_event_exchange where event_ids @> array[{id}]::uuid[]").AsNoTracking()
             .OrderByDescending(x => x.At).ThenByDescending(x => x.Id).Take(200).ToListAsync(ct);
         var users = (await directory.GetUsers(rows.Where(r => r.ByUserId != null).Select(r => r.ByUserId!.Value).Distinct().ToList(), ct)).ToDictionary(u => u.UserId, u => u.Name);
-        return rows.Select(r => new HrEventExchangeDto(r.Id, r.System, r.Adapter, r.Operation, r.Format, r.Status, r.ErrorCode, r.ExternalRef, r.EventIds.Length,
-            r.ByUserId, r.ByUserId is { } b ? users.GetValueOrDefault(b) : null, r.At)).ToList();
+        // Кількість подій пакетного рядка — лише автору пакета: пакет міг містити події поза областю того, хто дивиться.
+        return rows.Select(r => new HrEventExchangeDto(r.Id, r.System, r.Adapter, r.Operation, r.Format, r.Status, r.ErrorCode, r.ExternalRef,
+            r.EventId is not null ? 1 : r.ByUserId == s.Me ? r.EventIds.Length : null, r.ByUserId, r.ByUserId is { } b ? users.GetValueOrDefault(b) : null, r.At)).ToList();
     }
 
     /// <summary>
@@ -296,21 +314,31 @@ internal sealed class HrEventService(
     private async Task<(HrEventScopes, HrEvent)> Load(Guid id, uint? version, CancellationToken ct)
     {
         var s = await access.Scopes(ct);
+        return (s, await LoadIn(s, id, version, ct));
+    }
+
+    private async Task<HrEvent> LoadIn(HrEventScopes s, Guid id, uint? version, CancellationToken ct)
+    {
         var e = await access.Visible(s.Handle).Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw HrEventAccess.NotFound();
         // version обов'язковий у кожній дії (оптимістична конкуренція): без нього — 422, після перевірки області (чужа подія — однаковий 404).
         if (version is not { } v) throw Invalid("Вкажіть версію події (version).");
         db.Entry(e).Property<uint>("xmin").OriginalValue = v;
-        return (s, e);
+        return e;
     }
 
     private async Task<HrEventCardDto> Commit(HrEvent e, HrEventScopes s, CancellationToken ct)
+    {
+        await Persist(e, ct);
+        return await ToCard(e, s, ct);
+    }
+
+    private async Task Persist(HrEvent e, CancellationToken ct)
     {
         db.Touch(e);
         db.TrackNewLog(e);
         // Подія з запиту HR виконана — запит стає виконаним у тій самій транзакції (CompleteByHrEvent).
         await requests.AfterChange(e, ct);
         await Save(ct);
-        return await ToCard(e, s, ct);
     }
 
     private async Task Save(CancellationToken ct)

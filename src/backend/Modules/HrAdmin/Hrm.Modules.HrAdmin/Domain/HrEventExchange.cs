@@ -76,8 +76,8 @@ public sealed class HrEventExchange : Entity
     }
 }
 
-/// <summary>Місце роботи з копії 1С для звірки: підрозділ, посада й дати (без ПІБ і окладу).</summary>
-public sealed record HrEventPlacementFact(Guid DepartmentId, Guid? PositionId, DateOnly StartDate, DateOnly? EndDate);
+/// <summary>Місце роботи з копії 1С для звірки: підрозділ, посада, дати й (для переведення) трудові відносини (без ПІБ і окладу).</summary>
+public sealed record HrEventPlacementFact(Guid DepartmentId, Guid? PositionId, DateOnly StartDate, DateOnly? EndDate, Guid? EmploymentId = null);
 
 /// <summary>Результат звірки: збіг (крок <c>confirm</c> закривається), розбіжність з кодом чи «зміни ще немає».</summary>
 public sealed record HrEventReconcileResult(bool Matched, string? MismatchCode)
@@ -106,16 +106,21 @@ public static class HrEventReconcile
     }
 
     /// <summary>
-    /// Переведення: місце в цільовому підрозділі (і на цільовій посаді, якщо вказано) з датою початку = дата події. Те саме місце з іншою датою в межах 60
-    /// днів — <c>date_differs</c>; місце в цільовому підрозділі на іншій посаді — <c>position_differs</c>.
+    /// Переведення: шукаємо місце, яке створило переведення, — у цільовому підрозділі з початком у вікні. Місце, що було до події (трудові відносини-джерело
+    /// події, початі раніше за дату, чи місце, що закінчилось до дати), не рахується: переведення в межах того самого підрозділу не дає хибних розбіжностей.
+    /// Збіг — цільова посада (якщо вказано) і дата початку = дата події. Місце з датою події на іншій посаді — <c>position_differs</c>; на цільовій посаді з
+    /// іншою датою в межах 60 днів — <c>date_differs</c>; інша і посада, і дата — не результат цієї події (чекаємо).
     /// </summary>
-    public static HrEventReconcileResult Transfer(DateOnly date, Guid targetDepartmentId, Guid? targetPositionId, IEnumerable<HrEventPlacementFact> placements)
+    public static HrEventReconcileResult Transfer(
+        DateOnly date, Guid targetDepartmentId, Guid? targetPositionId, IEnumerable<HrEventPlacementFact> placements, Guid? sourceEmploymentId = null)
     {
-        var candidates = placements.Where(p => p.DepartmentId == targetDepartmentId && InWindow(p.StartDate, date)).ToList();
+        bool Before(HrEventPlacementFact p) =>
+            p.StartDate < date && ((p.EndDate is { } end && end < date) || (sourceEmploymentId is { } source && p.EmploymentId == source));
+        var candidates = placements.Where(p => p.DepartmentId == targetDepartmentId && InWindow(p.StartDate, date) && !Before(p)).ToList();
         var samePosition = candidates.Where(p => targetPositionId is null || p.PositionId == targetPositionId).ToList();
         if (samePosition.Any(p => p.StartDate == date)) return HrEventReconcileResult.Match;
-        if (samePosition.Count > 0) return HrEventReconcileResult.Differs(HrEventMismatchCodes.DateDiffers);
-        return candidates.Count > 0 ? HrEventReconcileResult.Differs(HrEventMismatchCodes.PositionDiffers) : HrEventReconcileResult.NotFound;
+        if (candidates.Any(p => p.StartDate == date)) return HrEventReconcileResult.Differs(HrEventMismatchCodes.PositionDiffers);
+        return samePosition.Count > 0 ? HrEventReconcileResult.Differs(HrEventMismatchCodes.DateDiffers) : HrEventReconcileResult.NotFound;
     }
 
     /// <summary>Звільнення: дата закінчення трудових відносин = останній день; інша дата — <c>date_differs</c>; дати ще немає — чекаємо.</summary>

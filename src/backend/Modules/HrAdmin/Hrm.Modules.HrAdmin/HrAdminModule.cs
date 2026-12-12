@@ -134,6 +134,7 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<IDocNetGateway, ManualDocNetGateway>();
         if (HrEventAdapters.AllowStubFlag(configuration))
         {
+            services.AddSingleton<HrEventStubLedger>();
             services.AddScoped<IOneCWriter, StubOneCWriter>();
             services.AddScoped<IDocNetGateway, StubDocNetGateway>();
         }
