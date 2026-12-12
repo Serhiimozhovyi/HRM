@@ -23,7 +23,18 @@ public sealed record EnterpriseStatsDto(
     Guid EnterpriseId, string Enterprise, bool Suppressed, string? Display, int? Consultations, int? UniqueClients, StatCell? Repeat,
     IReadOnlyDictionary<string, StatCell>? ByFormat, IReadOnlyDictionary<string, StatCell>? ByCategory, IReadOnlyList<TopicShareDto>? Topics);
 
-public sealed record StatsDto(string Period, DateOnly From, DateOnly To, int MinGroup, IReadOnlyList<EnterpriseStatsDto> Enterprises);
+/// <summary>Клітинка виду заходу: кількість проведених заходів і унікальних учасників (обидва null, коли клітинку приховано).</summary>
+public sealed record GroupKindStatDto(int? Events, int? Participants, bool Suppressed);
+
+/// <summary>
+/// Заходи підприємства (TDD group-events, PR 2): лише <c>held</c>, учасники зі статусом «був», підприємство — з картки клієнта; без імен.
+/// Поріг — унікальні учасники (<c>psych.stats.min-group</c>), той самий <see cref="SmallCellSuppression{TRow}"/>, що й для консультацій.
+/// </summary>
+public sealed record EnterpriseGroupStatsDto(
+    Guid EnterpriseId, string Enterprise, bool Suppressed, string? Display, int? Events, int? Participants, IReadOnlyDictionary<string, GroupKindStatDto>? ByKind);
+
+public sealed record StatsDto(string Period, DateOnly From, DateOnly To, int MinGroup, IReadOnlyList<EnterpriseStatsDto> Enterprises,
+    IReadOnlyList<EnterpriseGroupStatsDto>? Groups = null);
 
 /// <summary>
 /// Агрегати для HR і керівництва (БВ-9, БВ-10): підприємства в області <see cref="IDataScope"/>; без імен, підрозділів і психологів;
@@ -38,7 +49,7 @@ public sealed record StatsDto(string Period, DateOnly From, DateOnly To, int Min
 /// </list>
 /// </summary>
 public sealed class StatsService(
-    PsychDbContext db, PsychSettings settings, IDataScope scope, IEmployeeDirectory org, TimeProvider time)
+    PsychDbContext db, PsychSettings settings, IDataScope scope, IEmployeeDirectory org, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
 {
     public async Task<StatsDto> Get(string? period, DateOnly? from, CancellationToken ct)
     {
@@ -75,7 +86,46 @@ public sealed class StatsService(
                         t.Value.Suppressed ? -1 : Math.Round(t.Value.Value!.Value / (double)mine.Count, 3)))
                     .Where(t => t.Share >= 0).OrderByDescending(t => t.Share).ToList()));
         }
-        return new StatsDto(period, start, end, min, result);
+        var groups = await toggles.IsEnabled(PsychologyModule.Groups.Key, ct) ? await GroupStats(visible, ids, period, start, end, min, ct) : null;
+        return new StatsDto(period, start, end, min, result, groups);
+    }
+
+    /// <summary>
+    /// Розділ <c>groups</c>: проведені заходи (дата — день початку за Києвом) з учасниками «був» підприємств області. Підприємство з
+    /// унікальними учасниками менше порогу (чи з підперіодом, що виводиться відніманням) не показується; види — клітинки з додатковим
+    /// приховуванням. Заходи без списку (лише <c>held_count</c>) у розріз за підприємством не потрапляють.
+    /// </summary>
+    private async Task<List<EnterpriseGroupStatsDto>> GroupStats(
+        List<EnterpriseInfo> visible, List<Guid> ids, string period, DateOnly start, DateOnly end, int min, CancellationToken ct)
+    {
+        // Межі з запасом на добу (Київ ±3 год), точний відбір — за датою Києва в пам'яті.
+        var lo = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddDays(-1);
+        var hi = new DateTimeOffset(end.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddDays(1);
+        var raw = await (from p in db.GroupParticipants.AsNoTracking()
+                         join e in db.GroupEvents.AsNoTracking() on p.EventId equals e.Id
+                         join c in db.Clients.AsNoTracking() on p.ClientId equals c.Id
+                         where e.Status == GroupStatuses.Held && p.Status == GroupParticipantStatuses.Attended
+                               && e.StartsAt >= lo && e.StartsAt < hi && c.EnterpriseId != null && ids.Contains(c.EnterpriseId!.Value)
+                         select new { Enterprise = c.EnterpriseId!.Value, p.ClientId, e.Id, e.Kind, e.StartsAt })
+            .ToListAsync(ct);
+        var rows = raw.Select(r => new GroupStatRow(r.Enterprise, r.ClientId, r.Id, r.Kind, BookingRules.KyivDate(r.StartsAt)))
+            .Where(r => r.HeldOn >= start && r.HeldOn < end).ToList();
+
+        var result = new List<EnterpriseGroupStatsDto>();
+        foreach (var e in visible.OrderBy(e => e.Name))
+        {
+            var mine = rows.Where(r => r.EnterpriseId == e.Id).ToList();
+            if (mine.Count == 0) continue;
+            var check = new SmallCellSuppression<GroupStatRow>(period, start, min, r => r.ClientId, r => r.HeldOn);
+            if (check.Hidden(mine)) { result.Add(new(e.Id, e.Name, true, "< порогу", null, null, null)); continue; }
+            var cells = check.Cells(mine, r => r.Kind);
+            var byKind = cells.ToDictionary(c => c.Key, c => c.Value.Suppressed
+                ? new GroupKindStatDto(null, null, true)
+                : new GroupKindStatDto(mine.Where(r => r.Kind == c.Key).Select(r => r.EventId).Distinct().Count(),
+                    mine.Where(r => r.Kind == c.Key).Select(r => r.ClientId).Distinct().Count(), false));
+            result.Add(new(e.Id, e.Name, false, null, mine.Select(r => r.EventId).Distinct().Count(), mine.Select(r => r.ClientId).Distinct().Count(), byKind));
+        }
+        return result;
     }
 
     private static Dictionary<string, StatCell> Cells(SmallCellSuppression<StatRow> check, IReadOnlyCollection<StatRow> rows, Func<StatRow, string> key) =>
@@ -96,5 +146,7 @@ public sealed class StatsService(
         return all.Where(e => e.DepartmentIds.Count > 0 && e.DepartmentIds.All(departments.DepartmentIds.Contains)).ToList();
     }
 }
+
+public sealed record GroupStatRow(Guid EnterpriseId, Guid ClientId, Guid EventId, string Kind, DateOnly HeldOn);
 
 public sealed record StatRow(Guid EnterpriseId, Guid ClientId, DateOnly HeldOn, string VisitType, string Format, string Category, string? TopicCode);

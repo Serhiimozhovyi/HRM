@@ -17,6 +17,22 @@ public sealed record CancelGroupEventRequest([property: Sensitive] string? Reaso
 /// <summary>Учасник: рівно одне з clientId, personId, manualClient; <c>ConsentGiven</c> — психолог підтверджує усну згоду людини.</summary>
 public sealed record AddGroupParticipantRequest(Guid? ClientId, Guid? PersonId, ManualClientRequest? ManualClient, bool ConsentGiven);
 
+public sealed record GroupAttendanceItem(Guid ParticipantId, bool Attended);
+
+/// <summary>
+/// Відвідування й підсумок (PR 2). <c>Items</c> — позначки «був» / «не був» (неназвані учасники не змінюються); <c>HeldCount</c> — фактична
+/// кількість (без неї — кількість позначених «був»); <c>Summary</c> — нотатка про проведення (шифрується; порожня прибирає).
+/// <c>Version</c> обов'язкова для повторного збереження вже проведеного заходу.
+/// </summary>
+public sealed record GroupAttendanceRequest(IReadOnlyList<GroupAttendanceItem>? Items, int? HeldCount, [property: Sensitive] string? Summary, uint? Version);
+
+/// <summary>Рядок плитки головної: без учасників і змісту. <c>Overdue</c> — закінчився понад <c>psych.booking.auto-no-show-days</c> тому.</summary>
+public sealed record GroupDashboardItemDto(Guid Id, string Kind, string Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, int? Capacity, int Taken,
+    string Status, bool Overdue);
+
+/// <summary>Плитки головної психолога: «Найближчі заходи» й «Без підсумку» (заходи, які я веду, створив для зовнішнього ведучого; головному — усі).</summary>
+public sealed record GroupDashboardDto(IReadOnlyList<GroupDashboardItemDto> Upcoming, IReadOnlyList<GroupDashboardItemDto> WithoutSummary, int WithoutSummaryCount);
+
 /// <summary>
 /// Захід для психолога. Посилання на зустріч і причину скасування бачать лише ті, хто змінює картку (<c>CanEdit</c>);
 /// <c>CanSeeParticipants</c> — ведучий (для зовнішнього — автор) і головний.
@@ -25,7 +41,8 @@ public sealed record GroupEventDto(
     Guid Id, string Kind, string Title, string? Description, string? Goal, Guid? HostStaffId, string? HostName, string? HostExternal,
     DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, string? Location, string? MeetingLink, int? Capacity, int Taken,
     IReadOnlyList<Guid> AudienceEnterpriseIds, bool SelfRegistration, DateTimeOffset? RegistrationClosesAt, string Status,
-    string? CancelledReason, DateTimeOffset? CancelledAt, bool CanEdit, bool CanSeeParticipants, uint Version);
+    string? CancelledReason, DateTimeOffset? CancelledAt, bool CanEdit, bool CanSeeParticipants, uint Version,
+    int? HeldCount = null, string? Summary = null);
 
 public sealed record GroupParticipantDto(
     Guid Id, ClientView Client, string Status, string Source, int ConsentVersion, string ConsentSource, DateTimeOffset CreatedAt);
@@ -40,6 +57,10 @@ public sealed class GroupService(
     public const int MaxReasonLength = 1000;
     public const int MaxLinkLength = 2000;
     public const int ListDefaultDays = 90;
+    public const int MaxSummaryLength = 4000;
+    public const int MaxHeldCount = 10000;
+    public const int DashboardRows = 5;
+    public const int UpcomingDays = 14;
 
     public async Task<IReadOnlyList<GroupEventDto>> List(DateTimeOffset? from, DateTimeOffset? to, string? status, string? kind, CancellationToken ct)
     {
@@ -60,7 +81,8 @@ public sealed class GroupService(
     {
         var me = await gate.RequireStaff(ct);
         var e = await db.GroupEvents.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
-        if (e.CanEdit(me) && (e.MeetingLinkProtected is not null || e.CancelledReasonProtected is not null))
+        if ((e.CanEdit(me) && (e.MeetingLinkProtected is not null || e.CancelledReasonProtected is not null))
+            || (e.ManagesParticipants(me) && e.SummaryProtected is not null))
             await log.Write(me.Kind, AccessActions.View, AccessEntityTypes.GroupEvent, [id], ct);
         return ToDto(e, me, await HostNames([e], ct), withSecrets: true);
     }
@@ -229,6 +251,70 @@ public sealed class GroupService(
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>
+    /// Відвідування й підсумок: ведучий (для зовнішнього — автор) і головний, не раніше <c>starts_at</c>; захід переходить у <c>held</c>.
+    /// Під блокуванням рядка заходу: позначки не розминаються з додаванням чи прибиранням учасника; <c>taken</c> не змінюється
+    /// («був» і «не був» займають місце). Журнал — id позначених учасників і заходу.
+    /// </summary>
+    public async Task<GroupEventDto> Attendance(Guid id, GroupAttendanceRequest request, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var items = request.Items ?? [];
+        if (items.Count > MaxHeldCount) throw PsychErrors.Invalid("Забагато позначок.");
+        if (items.Select(i => i.ParticipantId).Distinct().Count() != items.Count) throw PsychErrors.Invalid("Учасник позначений двічі.");
+        if (request.HeldCount is { } hc && (hc < 0 || hc > MaxHeldCount)) throw PsychErrors.Invalid($"Фактична кількість — від 0 до {MaxHeldCount}.");
+        var summary = Blank(request.Summary);
+        if (summary is { Length: > MaxSummaryLength }) throw PsychErrors.Invalid($"Нотатка — до {MaxSummaryLength} символів.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
+        if (!e.ManagesParticipants(me)) throw PsychErrors.NotFound();
+        if (e.Status == GroupStatuses.Cancelled)
+            throw new AppException("group_closed", "Захід скасовано: підсумок не зберігається.", StatusCodes.Status409Conflict);
+        if (time.GetUtcNow() < e.StartsAt)
+            throw new AppException("group_not_started", "Захід ще не почався: відвідування позначається після початку.");
+        if (e.Status == GroupStatuses.Held && request.Version is null)
+            throw new AppException("concurrency", "Підсумок уже збережено: оновіть картку й повторіть.", StatusCodes.Status409Conflict);
+        if (request.Version is { } version) db.Entry(e).Property<uint>("xmin").OriginalValue = version;
+
+        var ids = items.Select(i => i.ParticipantId).ToList();
+        var rows = await db.GroupParticipants.Where(p => p.EventId == e.Id && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        foreach (var item in items)
+        {
+            if (!rows.TryGetValue(item.ParticipantId, out var p) || !p.CanMarkAttendance)
+                throw PsychErrors.Invalid("Позначати можна лише учасників цього заходу з місцем.");
+            p.MarkAttendance(item.Attended);
+        }
+        var attended = await db.GroupParticipants.CountAsync(p => p.EventId == e.Id && p.Status == GroupParticipantStatuses.Attended && !ids.Contains(p.Id), ct)
+                       + items.Count(i => i.Attended);
+        e.MarkHeld(request.HeldCount ?? attended, crypto.ProtectOrNull("group_event", e.Id, "summary", summary));
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.GroupParticipant, ids.Append(e.Id));
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ToDto(e, me, await HostNames([e], ct), withSecrets: true);
+    }
+
+    /// <summary>
+    /// Плитки головної: найближчі заходи (до <see cref="UpcomingDays"/> днів) і заходи без підсумку — закінчились, не проведені й не скасовані.
+    /// Статуси автоматично не змінюються; <c>Overdue</c> — понад <c>psych.booking.auto-no-show-days</c> після кінця.
+    /// </summary>
+    public async Task<GroupDashboardDto> Dashboard(Staff me, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var overdueBefore = now.AddDays(-await settings.AutoNoShowDays(ct));
+        var mine = db.GroupEvents.AsNoTracking();
+        if (!me.IsLead)
+            mine = mine.Where(e => e.HostStaffId == me.Id || (e.HostStaffId == null && e.CreatedBy == me.Id));
+        var upcoming = await mine.Where(e => (e.Status == GroupStatuses.Draft || e.Status == GroupStatuses.Announced) && e.EndsAt >= now && e.StartsAt < now.AddDays(UpcomingDays))
+            .OrderBy(e => e.StartsAt).Take(DashboardRows).ToListAsync(ct);
+        var pending = mine.Where(e => (e.Status == GroupStatuses.Draft || e.Status == GroupStatuses.Announced) && e.EndsAt < now);
+        var pendingRows = await pending.OrderBy(e => e.EndsAt).Take(DashboardRows).ToListAsync(ct);
+        var count = await pending.CountAsync(ct);
+        GroupDashboardItemDto Row(GroupEvent e) =>
+            new(e.Id, e.Kind, e.Title, e.StartsAt, e.EndsAt, e.Format, e.Capacity, e.Taken, e.Status, e.EndsAt < now && e.EndsAt < overdueBefore);
+        return new GroupDashboardDto(upcoming.Select(Row).ToList(), pendingRows.Select(Row).ToList(), count);
+    }
+
     private async Task<GroupEvent> ManagedEvent(Guid id, Staff me, CancellationToken ct)
     {
         var e = await db.GroupEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
@@ -288,7 +374,9 @@ public sealed class GroupService(
             secrets ? crypto.UnprotectOrNull("group_event", e.Id, "meeting_link", e.MeetingLinkProtected) : null,
             e.Capacity, e.Taken, e.AudienceEnterpriseIds, e.SelfRegistration, e.RegistrationClosesAt, e.Status,
             secrets ? crypto.UnprotectOrNull("group_event", e.Id, "cancelled_reason", e.CancelledReasonProtected) : null,
-            e.CancelledAt, e.CanEdit(me), e.ManagesParticipants(me), db.Entry(e).State == EntityState.Detached ? 0 : db.Entry(e).Property<uint>("xmin").CurrentValue);
+            e.CancelledAt, e.CanEdit(me), e.ManagesParticipants(me), db.Entry(e).State == EntityState.Detached ? 0 : db.Entry(e).Property<uint>("xmin").CurrentValue,
+            e.HeldCount,
+            withSecrets && e.ManagesParticipants(me) ? crypto.UnprotectOrNull("group_event", e.Id, "summary", e.SummaryProtected) : null);
     }
 
     private static GroupParticipantDto ToDto(GroupParticipant p, ClientView client) =>

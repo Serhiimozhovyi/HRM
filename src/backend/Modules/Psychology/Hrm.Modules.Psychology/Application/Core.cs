@@ -43,6 +43,12 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     public async Task<int> GroupsMaxCapacity(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsMaxCapacityKey, 200, ct), 1, 10000);
     public const int DraftRetentionDaysFloor = 30;
 
+    /// <summary>Строк зберігання учасників і змісту заходу після <c>ends_at</c> (нижня межа — <see cref="RetentionYearsFloor"/>).</summary>
+    public async Task<int> GroupsRetentionYears(CancellationToken ct) => Math.Max(RetentionYearsFloor, await settings.Get(GroupsRetentionYearsKey, 3, ct));
+
+    /// <summary>Скасовані заходи й непроведені чернетки (нижня межа — <see cref="DraftRetentionDaysFloor"/>).</summary>
+    public async Task<int> GroupsDraftRetentionDays(CancellationToken ct) => Math.Max(DraftRetentionDaysFloor, await settings.Get(GroupsDraftRetentionDaysKey, 90, ct));
+
     public async Task<BookingLimits> Booking(CancellationToken ct) => new(
         Math.Max(1, await settings.Get(HorizonDays, 30, ct)),
         Math.Max(0, await settings.Get(MinLeadHours, 2, ct)),

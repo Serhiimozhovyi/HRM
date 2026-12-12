@@ -36,6 +36,7 @@ describe('PsychGroups', () => {
       status: 'registered', source: 'staff', consentVersion: 1, consentSource: 'psychologist', createdAt: future }])),
     addPsychGroupParticipant: vi.fn(() => of({})),
     removePsychGroupParticipant: vi.fn(() => of(undefined)),
+    savePsychGroupAttendance: vi.fn(() => of({ ...base, id: 'g2', startsAt: past, endsAt: past, status: 'held', heldCount: 1, summary: 'Тестова нотатка' })),
     searchPsychOrgEmployees: vi.fn(() => of([{ personId: 'person-1', fullName: 'Працівник Вигаданий', enterprise: null, department: null, position: null }])),
   };
 
@@ -130,5 +131,30 @@ describe('PsychGroups', () => {
     api.listPsychGroups.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })) as never);
     const { el } = await setup();
     expect(el.querySelector('[data-test="groups-off"]')).not.toBeNull();
+  });
+
+  it('«Підсумок»: позначки був/не був, фактична кількість і нотатка; повторне збереження — з версією', async () => {
+    const { q, click, openRow, fixture, el } = await setup();
+    await click('[data-test="groups-tab-past"]');
+    await openRow('Тестова лекція');
+    await click('[data-test="tab-summary"]');
+    expect(el.querySelectorAll('[data-test="attendance-row"]').length).toBe(1);
+    await click('[data-test="att-yes"]');
+    const held = q('[data-test="held-count"]') as HTMLInputElement;
+    held.value = '12'; held.dispatchEvent(new Event('input'));
+    const note = q('[data-test="summary-note"]') as HTMLTextAreaElement;
+    note.value = 'Тестова нотатка'; note.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await click('[data-test="attendance-save"]');
+    expect(api.savePsychGroupAttendance).toHaveBeenCalledWith({ id: 'g2', body: {
+      items: [{ participantId: 'p1', attended: true }], heldCount: 12, summary: 'Тестова нотатка', version: 7 } });
+  });
+
+  it('«Підсумок» до початку заходу — лише підказка', async () => {
+    const { click, openRow, el } = await setup();
+    await openRow('Тестовий тренінг');
+    await click('[data-test="tab-summary"]');
+    expect(el.querySelector('[data-test="summary-not-started"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="attendance-save"]')).toBeNull();
   });
 });
