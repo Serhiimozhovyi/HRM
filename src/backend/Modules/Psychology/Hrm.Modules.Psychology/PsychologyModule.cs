@@ -66,10 +66,14 @@ public sealed class PsychologyModule : ModuleBase
         "psych.groups", "—", "Групові заходи психологічної служби",
         "Розділ «Заходи» кабінету психолога: групові сеанси БСТ, тренінги, вебінари, лекції, групи підтримки — картки, анонс, скасування, учасники зі згодою (ADR-0026). Вимкнено — ендпоінти /api/v1/psych/groups відповідають 404.");
 
+    public static readonly FeatureDefinition GroupsSelfRegistration = new(
+        "psych.groups.self-registration", "—", "Самозапис працівників на групові заходи",
+        "Працівник бачить анонсовані заходи своєї аудиторії з вільними місцями, реєструється зі згодою й скасовує участь; заходи — у «Моїх записах» (ADR-0026). Вимкнено — ендпоінти /api/v1/psych/my/groups відповідають 404, учасників додає лише психолог.");
+
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -97,6 +101,7 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<PsychSettings>();
         services.AddScoped<ClientService>();
         services.AddScoped<SelfBookingService>();
+        services.AddScoped<SelfGroupService>();
         services.AddScoped<ScheduleService>();
         services.AddScoped<ConsultationService>();
         services.AddScoped<StaffService>();

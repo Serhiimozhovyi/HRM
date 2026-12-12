@@ -148,6 +148,22 @@ public sealed class GroupEvent : Entity
 
     public bool HasFreeSeat => Capacity is null || Taken < Capacity;
 
+    /// <summary>Вільні місця (null — без обмеження).</summary>
+    public int? FreeSeats => Capacity is { } c ? Math.Max(0, c - Taken) : null;
+
+    /// <summary>
+    /// Аудиторія за підприємством (TDD, «Аудиторія»): порожній перелік — усі; інакше підприємство основного місця роботи працівника.
+    /// Працівник без підприємства в Org бачить лише заходи для всіх.
+    /// </summary>
+    public bool InAudience(Guid? enterpriseId) =>
+        AudienceEnterpriseIds.Count == 0 || (enterpriseId is { } id && AudienceEnterpriseIds.Contains(id));
+
+    /// <summary>Анонс видно працівникам: анонсований захід із самозаписом для його аудиторії.</summary>
+    public bool VisibleToEmployee(Guid? enterpriseId) => Status == GroupStatuses.Announced && SelfRegistration && InAudience(enterpriseId);
+
+    /// <summary>Самозапис відкритий до <c>registration_closes_at</c> (без нього — до початку).</summary>
+    public bool RegistrationOpen(DateTimeOffset now) => now < StartsAt && (RegistrationClosesAt is not { } closes || now < closes);
+
     /// <summary>Займає місце; викликати лише під блокуванням рядка.</summary>
     public void TakeSeat()
     {
@@ -241,6 +257,9 @@ public sealed class GroupParticipant : Entity
     }
 
     public void Cancel() => Status = GroupParticipantStatuses.Cancelled;
+
+    /// <summary>Самозапис працівника: подія підтвердження (лише id; <paramref name="nonce"/> відрізняє повторну реєстрацію після скасування).</summary>
+    public void RaiseSelfRegistered() => Raise(new GroupRegistered(Id, Guid.NewGuid()));
 
     /// <summary>Відвідування можна позначити учасникові з місцем (зареєстрований чи вже позначений), не з листа очікування.</summary>
     public bool CanMarkAttendance => Status is GroupParticipantStatuses.Registered or GroupParticipantStatuses.Attended or GroupParticipantStatuses.NoShow;

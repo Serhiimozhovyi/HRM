@@ -18,6 +18,7 @@ const HORIZON_DAYS = 30;
   template: `
     <ui-page-header [title]="(rescheduleId() ? 'care.booking.rescheduleTitle' : 'care.booking.title') | transloco"
                     [subtitle]="'care.booking.subtitle' | transloco">
+      <a uiButton routerLink="/care/groups" data-test="to-groups">{{ 'care.nav.groups' | transloco }}</a>
       <a uiButton routerLink="/care/bookings" data-test="to-bookings">{{ 'care.nav.bookings' | transloco }}</a>
     </ui-page-header>
 

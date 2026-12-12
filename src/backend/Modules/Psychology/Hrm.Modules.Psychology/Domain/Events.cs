@@ -18,3 +18,8 @@ public sealed record BookingRescheduled(Guid BookingId, Guid FromBookingId) : IL
 /// <param name="Kind"><c>day</c> або <c>2h</c>.</param>
 [IntegrationEvent("psych.reminder-due")]
 public sealed record ReminderDue(Guid BookingId, string Kind) : ILocalIntegrationEvent;
+
+/// <summary>Самозапис на груповий захід (TDD «Психологія, зріз 3», PR 3): підтвердження працівникові без змісту заходу.</summary>
+/// <param name="Nonce">Новий для кожної реєстрації: повторна реєстрація того самого учасника отримує своє підтвердження.</param>
+[IntegrationEvent("psych.group-registered")]
+public sealed record GroupRegistered(Guid ParticipantId, Guid Nonce) : ILocalIntegrationEvent;

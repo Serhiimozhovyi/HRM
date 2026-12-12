@@ -1,0 +1,158 @@
+using Hrm.Modules.Org.Contracts;
+using Hrm.Modules.Psychology.Domain;
+using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hrm.Modules.Psychology.Application;
+
+public sealed record RegisterGroupRequest(int ConsentVersion);
+
+/// <summary>Підприємство для поля «Аудиторія» картки заходу (лише id і назва).</summary>
+public sealed record PsychEnterpriseDto(Guid Id, string Name);
+
+/// <summary>
+/// Захід для працівника. Опис і посилання на онлайн-зустріч — лише зареєстрованому (<c>MyStatus</c> займає місце); ведучого, мети,
+/// учасників і підсумку працівник не бачить. <c>FreeSeats</c> — null, коли місткість не обмежена.
+/// </summary>
+public sealed record MyGroupDto(
+    Guid Id, string Kind, string Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, string? Location,
+    int? Capacity, int? FreeSeats, DateTimeOffset? RegistrationClosesAt, string Status, string? MyStatus,
+    string? Description, string? MeetingLink, bool CanRegister, bool CanCancel);
+
+/// <summary>
+/// Самозапис працівника на групові заходи (TDD «Психологія, зріз 3», PR 3; ADR-0026). Працівник бачить анонсовані заходи із самозаписом
+/// для своєї аудиторії (порожній перелік — усі; інакше підприємство основного місця роботи з Org) і власну участь; чужий захід — 404.
+/// Місткість — під <c>SELECT … FOR UPDATE</c> рядка заходу. Журнал доступу — дія клієнта (HMAC <c>psych-user</c>), id заходу без id учасника.
+/// Керівник і HR про участь не дізнаються: усе в <c>psych</c>, назовні — сповіщення без змісту заходу.
+/// </summary>
+public sealed class SelfGroupService(
+    PsychDbContext db, ClientService clients, PsychCrypto crypto, PsychSettings settings, PsychAccessLogger log,
+    IEmployeeDirectory org, ICurrentUser user, TimeProvider time)
+{
+    public const int HistoryDays = 60;
+    public const int MaxRows = 200;
+
+    public async Task<IReadOnlyList<MyGroupDto>> My(CancellationToken ct)
+    {
+        var enterprise = await Enterprise(ct);
+        var client = await ClientOfCaller(ct);
+        var now = time.GetUtcNow();
+        var cancelHours = await settings.GroupsCancelMinHours(ct);
+
+        var mine = client is null
+            ? new Dictionary<Guid, GroupParticipant>()
+            : await db.GroupParticipants.AsNoTracking()
+                .Where(p => p.ClientId == client.Id && p.Status != GroupParticipantStatuses.Cancelled)
+                .ToDictionaryAsync(p => p.EventId, ct);
+        var mineIds = mine.Keys.ToList();
+        var since = now.AddDays(-HistoryDays);
+        var candidates = await db.GroupEvents.AsNoTracking()
+            .Where(e => (e.Status == GroupStatuses.Announced && e.SelfRegistration && e.StartsAt > now) || mineIds.Contains(e.Id))
+            .Where(e => e.StartsAt >= since)
+            .OrderBy(e => e.StartsAt).Take(MaxRows).ToListAsync(ct);
+        // Власна участь видна завжди; анонс — лише своєї аудиторії й з вільним місцем.
+        var rows = candidates
+            .Where(e => mine.ContainsKey(e.Id) || (e.InAudience(enterprise) && e.HasFreeSeat))
+            .ToList();
+
+        var withSecrets = rows.Where(e => mine.TryGetValue(e.Id, out var p) && p.TakesSeat
+                                          && (e.Description is not null || e.MeetingLinkProtected is not null)).Select(e => e.Id).ToList();
+        // Fail-closed: журнал (id заходів власної участі) зберігається до розшифрування посилань.
+        if (withSecrets.Count > 0)
+            await log.Write(PsychAccessLogger.ClientKind, AccessActions.List, AccessEntityTypes.GroupEvent, withSecrets, ct);
+        return rows.Select(e => ToDto(e, mine.GetValueOrDefault(e.Id), enterprise, now, cancelHours)).ToList();
+    }
+
+    public async Task<MyGroupDto> Register(Guid id, RegisterGroupRequest request, CancellationToken ct)
+    {
+        var userId = user.UserId ?? throw new ForbiddenException();
+        var consent = await settings.ConsentVersion(ct);
+        var enterprise = await Enterprise(ct);
+        var now = time.GetUtcNow();
+
+        // Перевірка до створення клієнта: чужий чи закритий захід не лишає в psych.client нового рядка.
+        var preview = await db.GroupEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
+        if (preview is null || !preview.VisibleToEmployee(enterprise)) throw PsychErrors.NotFound();
+        if (request.ConsentVersion != consent)
+            throw new AppException("consent_required", "Потрібна згода на обробку даних актуальної версії.");
+        EnsureRegistrationOpen(preview, now);
+
+        var client = await clients.EnsureForUser(userId, user.EmployeeId, consent, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
+        if (!e.VisibleToEmployee(enterprise)) throw PsychErrors.NotFound();
+        EnsureRegistrationOpen(e, now);
+        var participant = await db.GroupParticipants.FirstOrDefaultAsync(p => p.EventId == e.Id && p.ClientId == client.Id, ct);
+        if (participant is { TakesSeat: true } or { Status: GroupParticipantStatuses.Waitlisted })
+            throw new AppException("already_registered", "Ви вже зареєстровані на цей захід.", StatusCodes.Status409Conflict);
+        // Лист очікування — PR 4: поки без місць — 409.
+        e.TakeSeat();
+        if (participant is null)
+        {
+            participant = new GroupParticipant(e.Id, client.Id, GroupParticipantSources.Self, consent, ConsentSources.SelfService);
+            db.GroupParticipants.Add(participant);
+        }
+        else participant.Reactivate(GroupParticipantSources.Self, consent, ConsentSources.SelfService);
+        participant.RaiseSelfRegistered();
+        client.Touch(now);
+        log.Add(PsychAccessLogger.ClientKind, AccessActions.Create, AccessEntityTypes.GroupEvent, [e.Id]);
+        try { await db.SaveChangesAsync(ct); }
+        catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.GroupParticipantIndex))
+        {
+            throw new AppException("already_registered", "Ви вже зареєстровані на цей захід.", StatusCodes.Status409Conflict);
+        }
+        await tx.CommitAsync(ct);
+        return ToDto(e, participant, enterprise, now, await settings.GroupsCancelMinHours(ct));
+    }
+
+    public async Task Cancel(Guid id, CancellationToken ct)
+    {
+        var client = await ClientOfCaller(ct) ?? throw PsychErrors.NotFound();
+        var now = time.GetUtcNow();
+        var cancelHours = await settings.GroupsCancelMinHours(ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
+        var participant = await db.GroupParticipants.FirstOrDefaultAsync(p => p.EventId == e.Id && p.ClientId == client.Id, ct);
+        if (participant is null || participant.Status == GroupParticipantStatuses.Cancelled) throw PsychErrors.NotFound();
+        if (participant.Status != GroupParticipantStatuses.Registered || !e.IsOpen)
+            throw new AppException("group_closed", "Захід проведено або скасовано: змінити участь не можна.", StatusCodes.Status409Conflict);
+        BookingRules.EnsureCanChange(e.StartsAt, now, cancelHours);
+        e.ReleaseSeat();
+        participant.Cancel();
+        log.Add(PsychAccessLogger.ClientKind, AccessActions.Cancel, AccessEntityTypes.GroupEvent, [e.Id]);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static void EnsureRegistrationOpen(GroupEvent e, DateTimeOffset now)
+    {
+        if (!e.RegistrationOpen(now))
+            throw new AppException("registration_closed", "Реєстрацію на цей захід закрито.");
+    }
+
+    /// <summary>Підприємство основного місця роботи з Org; без зв'язку з особою чи призначення — null (видно лише заходи для всіх).</summary>
+    private async Task<Guid?> Enterprise(CancellationToken ct) =>
+        user.EmployeeId is { } person ? (await org.GetCard(person, ct))?.EnterpriseId : null;
+
+    private async Task<Client?> ClientOfCaller(CancellationToken ct) =>
+        user.UserId is { } id ? await clients.FindByUser(id, ct) : null;
+
+    private Task<GroupEvent?> Lock(Guid id, CancellationToken ct) =>
+        db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").FirstOrDefaultAsync(ct);
+
+    private MyGroupDto ToDto(GroupEvent e, GroupParticipant? p, Guid? enterprise, DateTimeOffset now, int cancelHours)
+    {
+        var registered = p is { TakesSeat: true };
+        var link = registered && e.Format == Formats.Online
+            ? crypto.UnprotectOrNull("group_event", e.Id, "meeting_link", e.MeetingLinkProtected) : null;
+        var canRegister = (p is null || p.Status == GroupParticipantStatuses.Cancelled)
+                          && e.VisibleToEmployee(enterprise) && e.RegistrationOpen(now) && e.HasFreeSeat;
+        var canCancel = p is { Status: GroupParticipantStatuses.Registered } && e.IsOpen && e.StartsAt - now >= TimeSpan.FromHours(cancelHours);
+        return new MyGroupDto(e.Id, e.Kind, e.Title, e.StartsAt, e.EndsAt, e.Format, e.Location, e.Capacity, e.FreeSeats,
+            e.RegistrationClosesAt, e.Status, p?.Status, registered ? e.Description : null, link, canRegister, canCancel);
+    }
+}
