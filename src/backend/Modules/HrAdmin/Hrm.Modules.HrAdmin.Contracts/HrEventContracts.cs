@@ -18,6 +18,12 @@ public static class HrEventFeatureKeys
 
     /// <summary>Автоматичне закриття кроку <c>confirm</c> звіркою з копією 1С (обробник <c>org.imported</c> і нічна джоба <c>hr-events-nightly</c>) і розбіжності.</summary>
     public const string Reconcile = "hr-events.reconcile";
+
+    /// <summary>
+    /// Стрічка справ Onboarding (фаза <c>feed</c> джоби <c>hr-events-sync</c>): прийом і звільнення як кадрові події, закриття <c>onec</c> з джерела, реакції
+    /// Onboarding на <c>hr-events.*</c> («наказ оформлено», пункти кроків 4/5) і приглушення дублів у вхідних Onboarding.
+    /// </summary>
+    public const string Onboarding = "hr-events.onboarding";
 }
 
 public static class HrEventPermissionCodes
@@ -102,6 +108,117 @@ public interface IHrEventJobs
     /// Повертає кількість закритих подій.
     /// </summary>
     Task<int> RunNightly(CancellationToken ct = default);
+}
+
+/// <summary>
+/// Подія закрита (<see cref="Status"/>: <c>done</c> чи <c>cancelled</c>): Onboarding знімає посилання на скасовану подію в справі (<c>hr_event_id</c>).
+/// </summary>
+[IntegrationEvent("hr-events.closed")]
+public sealed record HrEventClosed(Guid EventId, string? SourceRef, string Status) : IIntegrationEvent;
+
+/// <summary>
+/// Крок <c>onec</c> виконано в події (вручну чи адаптером, не з джерела): Onboarding ставить «наказ оформлено» в справі звільнення чи закриває пункти кроку 4
+/// справи адаптації. Закриття з джерела цієї події не дає (петлі немає).
+/// </summary>
+[IntegrationEvent("hr-events.order-registered")]
+public sealed record HrEventOrderRegistered(Guid EventId, string Kind, string? SourceRef, DateOnly ReferenceDate) : IIntegrationEvent;
+
+/// <summary>Крок <c>docnet</c> виконано чи пропущено (<see cref="Skipped"/>): Onboarding закриває пункти кроку 5 справи адаптації.</summary>
+[IntegrationEvent("hr-events.order-signed")]
+public sealed record HrEventOrderSigned(Guid EventId, string Kind, string? SourceRef, bool Skipped) : IIntegrationEvent;
+
+/// <summary>Ретенція знеособила подію: Notifications видаляє повідомлення про неї.</summary>
+[IntegrationEvent("hr-events.purged")]
+public sealed record HrEventPurged(Guid EventId) : IIntegrationEvent;
+
+/// <summary>Стан джерела події зі стрічки Onboarding (TDD «Входи», п. 2): лише <c>cancelled</c> скасовує подію чи дає «скасуйте наказ у 1С».</summary>
+public static class HrEventSourceStatuses
+{
+    /// <summary>Справа адаптації <c>preboarding</c>, <c>probation</c>, <c>extended</c>; справа звільнення <c>in_progress</c>, <c>separated</c>.</summary>
+    public const string Active = "active";
+
+    /// <summary>Справа адаптації <c>completed</c>, <c>terminated</c>; справа звільнення <c>closed</c>. Подію не змінює: наказ лишається потрібним.</summary>
+    public const string Finished = "finished";
+
+    public const string Cancelled = "cancelled";
+
+    /// <summary>Справу не знайдено (видалено, знеособлено ретенцією): подія отримує позначку й вхідну дію, без скасування.</summary>
+    public const string Missing = "missing";
+
+    public static readonly IReadOnlyList<string> All = [Active, Finished, Cancelled, Missing];
+}
+
+/// <summary>Посилання на джерело події: <c>onboard.onboarding_case:{id}</c> (прийом) і <c>onboard.exit_case:{id}</c> (звільнення).</summary>
+public static class HrEventSourceRefs
+{
+    public const string OnboardingCasePrefix = "onboard.onboarding_case:";
+    public const string ExitCasePrefix = "onboard.exit_case:";
+
+    public static string OnboardingCase(Guid caseId) => OnboardingCasePrefix + caseId;
+    public static string ExitCase(Guid caseId) => ExitCasePrefix + caseId;
+
+    /// <summary>Id справи адаптації з посилання або null.</summary>
+    public static Guid? OnboardingCaseId(string? sourceRef) => Parse(sourceRef, OnboardingCasePrefix);
+
+    /// <summary>Id справи звільнення з посилання або null.</summary>
+    public static Guid? ExitCaseId(string? sourceRef) => Parse(sourceRef, ExitCasePrefix);
+
+    /// <summary>Посилання веде на справу Onboarding (будь-якого виду).</summary>
+    public static bool IsOnboarding(string? sourceRef) => OnboardingCaseId(sourceRef) is not null || ExitCaseId(sourceRef) is not null;
+
+    private static Guid? Parse(string? sourceRef, string prefix) =>
+        sourceRef is not null && sourceRef.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParse(sourceRef.AsSpan(prefix.Length), out var id) ? id : null;
+}
+
+/// <summary>
+/// Стан справи Onboarding для кадрової події: без ПІБ, причин і оцінок. <see cref="EffectiveDate"/> — дата виходу чи останній день; <see cref="OrderAckAt"/> —
+/// «наказ оформлено» (справа звільнення; для справи з ВТ — оформлення наказу за рішенням «завершити достроково»; справа адаптації — найпізніше закриття пунктів
+/// кроку 4, якщо всі закрито); <see cref="OrgEndDate"/> — знімок дати закінчення відносин з Org (лише звільнення).
+/// </summary>
+public sealed record HrEventSourceState(
+    string SourceRef, string Kind, string Status, Guid? PersonId, Guid? EmploymentId, Guid DepartmentId, Guid? StaffingUnitId, Guid? PositionId,
+    DateOnly? EffectiveDate, Guid? RequestId, DateTimeOffset CreatedAt, DateTimeOffset? OrderAckAt, DateOnly? OrgEndDate);
+
+/// <summary>Сторінка активних справ; <see cref="NextAfterCaseId"/> — курсор наступної сторінки (null — кінець).</summary>
+public sealed record HrEventSourcePage(IReadOnlyList<HrEventSourceState> Items, Guid? NextAfterCaseId);
+
+/// <summary>
+/// Стрічка справ прийому й звільнення для кадрових подій (pull, ADR-0025). Реалізує Onboarding; HR Admin про Onboarding не знає й бере реалізацію з DI
+/// (немає реалізації — фаза <c>feed</c> нічого не робить і пише це в <c>check_run</c>).
+/// </summary>
+public interface IHrEventSourceFeed
+{
+    /// <summary>Чи стрічка зараз працює (тогли Onboarding). Ні — фаза <c>feed</c> пропускається з кодом у <c>check_run</c>.</summary>
+    Task<bool> Enabled(CancellationToken ct = default);
+
+    /// <summary>
+    /// Активні справи виду <paramref name="kind"/> (<c>hire</c> чи <c>dismissal</c>) з датою не раніше за <c>сьогодні − hr-events.sync-lookback-days</c>,
+    /// keyset за id справи.
+    /// </summary>
+    Task<HrEventSourcePage> ListActive(string kind, Guid? afterCaseId, int take, CancellationToken ct = default);
+
+    /// <summary>Стан справ за посиланнями; ненайдена — <see cref="HrEventSourceStatuses.Missing"/>.</summary>
+    Task<IReadOnlyList<HrEventSourceState>> Get(IReadOnlyCollection<string> sourceRefs, CancellationToken ct = default);
+
+    /// <summary>ПІБ лише для показу в списку й картці (прийом без особи в Org), без збереження в HR Admin.</summary>
+    Task<IReadOnlyDictionary<string, string>> GetDisplayNames(IReadOnlyCollection<string> sourceRefs, CancellationToken ct = default);
+}
+
+/// <summary>Налаштування стрічки, які читає й Onboarding (межа давності справ).</summary>
+public static class HrEventFeedSettings
+{
+    /// <summary>Справи з датою, старшою за стільки днів, стрічка не віддає як нові.</summary>
+    public const string SyncLookbackDays = "hr-events.sync-lookback-days";
+    public const int DefaultSyncLookbackDays = 90;
+}
+
+/// <summary>Номер і стан кадрової події для картки справи Onboarding (без ПІБ і сум).</summary>
+public sealed record HrEventLink(Guid EventId, string Number, string Status);
+
+/// <summary>Короткі дані кадрових подій для Onboarding (картка справи, «наказ оформлено з HE-…»). Без перевірки прав: викликач уже перевірив справу.</summary>
+public interface IHrEventLinks
+{
+    Task<IReadOnlyDictionary<Guid, HrEventLink>> Get(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default);
 }
 
 public static class HrEventNumber

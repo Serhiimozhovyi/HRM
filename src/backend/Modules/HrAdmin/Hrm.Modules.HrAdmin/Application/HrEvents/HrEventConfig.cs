@@ -33,6 +33,23 @@ public static class HrEventSettings
     public const string AdapterWaitDays = "hr-events.adapter-wait-days";
     public const int DefaultAdapterWaitDays = 5;
 
+    /// <summary>Стрічка Onboarding: справи з датою, старшою за стільки днів, не відкривають подій (PR 4; ключ спільний з Onboarding).</summary>
+    public const string SyncLookbackDays = HrEventFeedSettings.SyncLookbackDays;
+    public const int DefaultSyncLookbackDays = HrEventFeedSettings.DefaultSyncLookbackDays;
+
+    /// <summary>
+    /// Ретенція (PR 4, «припущення — підтвердити», Q-208): закриті події, старші за стільки днів, знеособлюються; рядки журналу обмінів, старші за
+    /// стільки днів, видаляються.
+    /// </summary>
+    public const string RetentionDays = "hr-events.retention-days";
+    public const int DefaultRetentionDays = 1095;
+
+    /// <summary>Успішні опитування адаптера (<c>poll</c>, <c>ok</c>) — найчастіші рядки журналу обмінів — видаляються раніше: через 90 днів.</summary>
+    public const int PollRetentionDays = 90;
+
+    /// <summary>Вікно приєднання справи Onboarding до ручної події: та сама особа й вид з датою ±30 днів.</summary>
+    public const int AttachWindowDays = 30;
+
     /// <summary>Джерело, старше за добу, дає подію наздоганяння (<c>backfilled</c>): без повідомлень про прострочення.</summary>
     public static readonly TimeSpan BackfillAge = TimeSpan.FromHours(24);
 
@@ -45,13 +62,15 @@ public static class HrEventSettings
     /// <summary>Верхня межа днів у <c>sla-days</c> і <c>lead-days</c> (більші значення ігноруються як зіпсовані).</summary>
     public const int MaxDays = 120;
 
-    /// <summary>Усі налаштування кадрових подій (PR 1, PR 3): ключ → значення за замовчуванням (для міграції Settings і тестів сіду).</summary>
+    /// <summary>Усі налаштування кадрових подій (PR 1, PR 3, PR 4): ключ → значення за замовчуванням (для міграції Settings і тестів сіду).</summary>
     public static IReadOnlyDictionary<string, string> Defaults() => new Dictionary<string, string>
     {
         [SlaDays] = DefaultSlaDays, [LeadDays] = DefaultLeadDays, [DocNetKinds] = DefaultDocNetKinds, [ConfirmKinds] = DefaultConfirmKinds,
         [BatchMax] = DefaultBatchMax.ToString(System.Globalization.CultureInfo.InvariantCulture),
         [AdapterMaxAttempts] = DefaultAdapterMaxAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [AdapterWaitDays] = DefaultAdapterWaitDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        [AdapterWaitDays] = DefaultAdapterWaitDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [SyncLookbackDays] = DefaultSyncLookbackDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [RetentionDays] = DefaultRetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
     };
 
     /// <summary>JSON «крок → робочі дні»: невідомі кроки й значення поза 0..<see cref="MaxDays"/> ігноруються, бракує ключа — значення з коду.</summary>

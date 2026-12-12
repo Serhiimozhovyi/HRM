@@ -21,7 +21,14 @@ public sealed record ExitCardDto(
     DateTimeOffset? OrderAckAt, DateTimeOffset? SettlementAckAt, DateTimeOffset? AccountDeactivatedAt, DateOnly? OrgEndDate, bool OrgDateDiffers,
     Guid TemplateId, int TasksDone, int TasksTotal, IReadOnlyList<ProcessStepDto> Steps, IReadOnlyList<TaskDto> Tasks,
     IReadOnlyList<ExitInterviewStatusDto> Interviews, uint Version, bool ManagerMissing, bool CanManage, bool CanEditPlan, bool CanApprove,
-    bool CanReadReason, bool CanReadInterview, DateTimeOffset? ClosedAt, Guid? LeaverUserId, string? LeaverUserName, string? AccountIssue);
+    bool CanReadReason, bool CanReadInterview, DateTimeOffset? ClosedAt, Guid? LeaverUserId, string? LeaverUserName, string? AccountIssue)
+{
+    /// <summary>Кадрова подія звільнення (HR Admin), що веде наказ і дату з Org для справи; null — немає (TDD «hr-events-orders», PR 4).</summary>
+    public OnboardingHrEventDto? HrEvent { get; init; }
+
+    /// <summary>«Наказ оформлено» поставила кадрова подія з цим номером (<c>HE-…</c>), а не кадровик вручну; інакше null.</summary>
+    public string? OrderAckFromHrEventNumber { get; init; }
+}
 
 public sealed record ExitReasonDto(string Code, string Category, string Title);
 public sealed record ExitLegalBasisDto(string Code, string Title);

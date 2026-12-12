@@ -14,7 +14,8 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// Збирає пакет наказу з подій (TDD «Пакет наказу»): ПІБ і ключ фізособи з Org, поточне й нове місце, наказ з кроку <c>onec</c>. Новий оклад — лише для
 /// переведення й зміни окладу з запиту HR і лише для подій, де <paramref name="salaryAllowed"/> дає true: розшифровується з форми запиту в момент збирання.
 /// </summary>
-internal sealed class HrEventPackageBuilder(HrAdminDbContext db, IEmployeeDirectory people, IEmploymentFacts facts, RequestCrypto requestCrypto)
+internal sealed class HrEventPackageBuilder(
+    HrAdminDbContext db, IEmployeeDirectory people, IEmploymentFacts facts, RequestCrypto requestCrypto, IEnumerable<IHrEventSourceFeed> feeds)
 {
     public async Task<HrOrderPackage> Build(
         IReadOnlyList<HrEvent> events, string system, bool salaryHidden, Func<HrEvent, bool> salaryAllowed, DateTimeOffset now, CancellationToken ct)
@@ -25,6 +26,8 @@ internal sealed class HrEventPackageBuilder(HrAdminDbContext db, IEmployeeDirect
         var departments = await facts.GetDepartmentNames(events.SelectMany(e => new[] { e.DepartmentId, e.TargetDepartmentId ?? e.DepartmentId }).Distinct().ToList(), ct);
         var positions = await facts.GetPositionNames(events.Where(e => e.TargetPositionId != null).Select(e => e.TargetPositionId!.Value).Distinct().ToList(), ct);
         // Одним запитом на весь пакет (до hr-events.batch-max подій), а не запит на кожні трудові відносини.
+        // Прийом без особи в Org: ПІБ зі стрічки Onboarding (person_registered = false).
+        var sourceNames = await HrEventService.SourceNames(feeds, events, ct);
         var employments = (await people.GetEmploymentsByIds(events.Where(e => e.EmploymentId != null).Select(e => e.EmploymentId!.Value).Distinct().ToList(), ct))
             .ToDictionary(x => x.EmploymentId);
 
@@ -56,7 +59,8 @@ internal sealed class HrEventPackageBuilder(HrAdminDbContext db, IEmployeeDirect
             var itemHidden = salaryHidden || !payable || !salaryAllowed(e);
             decimal? salary = !itemHidden && e.RequestId is { } rid ? salaries.GetValueOrDefault(rid) : null;
             return new HrOrderPackageItem(e.Id, HrEventNumber.Format(e.Number), e.Kind, HrEventCatalog.KindName(e.Kind), e.EffectiveDate, e.TemporaryUntil,
-                e.Kind == HrEventKinds.Dismissal ? e.EffectiveDate : null, e.PersonId, contact?.Source, contact?.ExtRef, card?.FullName, e.PersonId is not null && contact is not null,
+                e.Kind == HrEventKinds.Dismissal ? e.EffectiveDate : null, e.PersonId, contact?.Source, contact?.ExtRef,
+                card?.FullName ?? (e.SourceRef is { } sr ? sourceNames.GetValueOrDefault(sr) : null), e.PersonId is not null && contact is not null,
                 e.EmploymentId, e.DepartmentId, employment?.DepartmentName ?? departments.GetValueOrDefault(e.DepartmentId), employment?.PositionName ?? card?.PositionName,
                 e.TargetDepartmentId, e.TargetDepartmentId is { } td ? departments.GetValueOrDefault(td) : null, e.TargetPositionId,
                 e.TargetPositionId is { } tp ? positions.GetValueOrDefault(tp) : null, e.StaffingUnitId, onec?.Reference, onec?.ReferenceDate, salary,

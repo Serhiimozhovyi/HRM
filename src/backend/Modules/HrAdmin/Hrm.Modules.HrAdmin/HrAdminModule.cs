@@ -66,10 +66,14 @@ public sealed class HrAdminModule : ModuleBase
         HrEventFeatureKeys.Reconcile, "—", "Звірка кадрових подій з копією 1С",
         "Після імпорту Org і щоночі (джоба hr-events-nightly, 03:25) закриває крок «Зміна в копії 1С» прийому, переведення й звільнення, якщо копія 1С показує зміну з датою події; інша дата чи посада — позначка розбіжності й повідомлення кадровику без закриття. Потребує тоглу hr-events. Вимкнено — крок закривається лише вручну.");
 
+    public static readonly FeatureDefinition HrEventOnboardingFeature = new(
+        HrEventFeatureKeys.Onboarding, "—", "Кадрові події зі справ Onboarding",
+        "Кожні 15 хвилин (джоба hr-events-sync, фаза feed) відкриває кадрові події прийому й звільнення зі справ Onboarding за 90 днів або приєднує справу до ручної події; «наказ оформлено» в справі закриває крок «Наказ у 1С», а наказ, внесений у події, ставить «наказ оформлено» в справі звільнення й закриває пункти кроків 4 і 5 справи адаптації; вхідні Onboarding про наказ і дату з Org для справи з подією не показуються. Потребує тоглу hr-events. Вимкнено — справи й вхідні Onboarding працюють як до зрізу.");
+
     public override IReadOnlyList<FeatureDefinition> Features =>
     [
         ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, HrEventsFeature,
-        HrEventRequestsFeature, HrEventReconcileFeature
+        HrEventRequestsFeature, HrEventReconcileFeature, HrEventOnboardingFeature
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -153,6 +157,9 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<HrEventJobs>();
         services.AddScoped<IHrEventJobs>(sp => sp.GetRequiredService<HrEventJobs>());
         services.AddScoped<IHrEventNoticeDirectory, HrEventNoticeDirectory>();
+        // Стрічка Onboarding (PR 4): IHrEventSourceFeed реалізує Onboarding; HR Admin бере її з DI як IEnumerable (немає — фаза feed пише feed_unavailable).
+        services.AddScoped<HrEventFeedWorker>();
+        services.AddScoped<IHrEventLinks, HrEventLinks>();
     }
 
     /// <summary>Кадрові строки, військовий облік і нічна перевірка даних (TDD «hr-deadlines-military», ADR-0017).</summary>

@@ -204,6 +204,29 @@ public abstract class ChecklistTask : Entity
         Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 
+    /// <summary>
+    /// Системне закриття з кадрової події (наказ внесено в 1С чи підписано в DocNet): лише відкритий пункт чи пункт на погодженні, без виконавця. Інакше false.
+    /// </summary>
+    public bool CompleteBySystem(DateTimeOffset now, string comment)
+    {
+        if (Status is not (TaskStatuses.Open or TaskStatuses.PendingApproval)) return false;
+        Status = TaskStatuses.Done;
+        DoneBy = null;
+        DoneAt = now;
+        Comment = comment;
+        return true;
+    }
+
+    /// <summary>Системний пропуск (крок DocNet події пропущено): лише відкритий пункт чи пункт на погодженні. Інакше false.</summary>
+    public bool SkipBySystem(DateTimeOffset now)
+    {
+        if (Status is not (TaskStatuses.Open or TaskStatuses.PendingApproval)) return false;
+        Status = TaskStatuses.NotNeeded;
+        DoneBy = null;
+        DoneAt = now;
+        return true;
+    }
+
     public void Skip(Guid by, DateTimeOffset now)
     {
         if (!IsUnfinished) throw new AppException("task_closed", "Закриту задачу змінити не можна.", 409);

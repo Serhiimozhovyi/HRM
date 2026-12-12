@@ -63,6 +63,18 @@ public static class HrEventLogKinds
     public const string Reconciled = "reconciled";
     public const string Cancelled = "cancelled";
     public const string Done = "done";
+
+    /// <summary>Стрічка приєднала справу Onboarding до ручної події (PR 4).</summary>
+    public const string SourceAttached = "source_attached";
+
+    /// <summary>Джерело змінило дату події (після виконаного <c>onec</c> — ще й розбіжність <c>date_differs</c>: наказ треба змінити).</summary>
+    public const string SourceChanged = "source_changed";
+
+    /// <summary>Стрічка не знайшла справу-джерело (видалено, знеособлено): позначка без скасування.</summary>
+    public const string SourceMissing = "source_missing";
+
+    /// <summary>Ретенція стерла примітки й причини.</summary>
+    public const string Purged = "purged";
 }
 
 /// <summary>Коди системного скасування події (в історії; текст причини не копіюється з джерела).</summary>
@@ -72,6 +84,9 @@ public static class HrEventCancelCodes
 
     /// <summary>Запит закрито вручну «Виконано» (тогли вимкнено) до наказу в 1С.</summary>
     public const string RequestDone = "request_done";
+
+    /// <summary>Справу Onboarding скасовано до наказу в 1С (PR 4).</summary>
+    public const string SourceCancelled = "source_cancelled";
 }
 
 public static class HrEventMismatchCodes
@@ -263,6 +278,19 @@ public sealed class HrEvent : Entity
     public DateTimeOffset? DoneAt { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
     public DateTimeOffset? PurgedAt { get; private set; }
+
+    /// <summary>Стан справи-джерела зі стрічки Onboarding (<see cref="HrEventSourceStatuses"/>); null — джерело не Onboarding.</summary>
+    public string? SourceStatus { get; private set; }
+
+    /// <summary>Коли стрічка востаннє змінила подію (не кожен запуск: незмінна подія не переписується раз на 15 хвилин).</summary>
+    public DateTimeOffset? SourceSyncedAt { get; private set; }
+
+    /// <summary>«Наказ оформлено» джерела, яке стрічка вже обробила (закриття <c>onec</c> з джерела — один раз).</summary>
+    public DateTimeOffset? SourceOrderAckSeenAt { get; private set; }
+
+    /// <summary>Коли стрічка приєднала справу Onboarding до ручної події.</summary>
+    public DateTimeOffset? SourceAttachedAt { get; private set; }
+
     [Sensitive] public string Note { get; private set; } = "";
     [Sensitive] public string CancelReason { get; private set; } = "";
 
@@ -302,6 +330,135 @@ public sealed class HrEvent : Entity
         return e;
     }
 
+    /// <summary>
+    /// Подія зі справи Onboarding (фаза <c>feed</c>): прийом — область і цільове місце з справи адаптації, звільнення — трудові відносини. Автор — система.
+    /// </summary>
+    public static HrEvent OpenFromSource(
+        HrEventSourceState s, IReadOnlyList<string> steps, string[] checks, bool backfilled, DateTimeOffset now, DateOnly today, HrEventTerms terms)
+    {
+        if (s.EffectiveDate is not { } date) throw new AppException("validation", "Справа без дати події.");
+        var hire = s.Kind == HrEventKinds.Hire;
+        var e = Open(s.Kind, hire ? HrEventOrigins.Onboarding : HrEventOrigins.Offboarding, s.SourceRef, s.RequestId, s.PersonId, hire ? null : s.EmploymentId,
+            s.DepartmentId, hire ? s.DepartmentId : null, hire ? s.PositionId : null, hire ? s.StaffingUnitId : null, date, null, steps, checks, backfilled, null, now,
+            today, terms);
+        e.SourceStatus = s.Status;
+        e.SourceSyncedAt = now;
+        return e;
+    }
+
+    /// <summary>
+    /// Стрічка приєднує справу Onboarding до відкритої ручної події без джерела (та сама особа, вид і дата ±30 днів): <c>origin</c> і кроки не змінюються,
+    /// лог <c>source_attached</c> і <c>hr-events.opened</c> з посиланням (Onboarding запам'ятовує подію в справі).
+    /// </summary>
+    public bool AttachSource(string sourceRef, Guid? requestId, DateTimeOffset now)
+    {
+        if (!IsLive || SourceRef is not null) return false;
+        SourceRef = sourceRef;
+        RequestId ??= requestId;
+        SourceAttachedAt = now;
+        SourceSyncedAt = now;
+        AddLog(now, null, HrEventLogKinds.SourceAttached, null, new { sourceRef });
+        Raise(new HrEventOpened(Id, Kind, DepartmentId, sourceRef));
+        return true;
+    }
+
+    /// <summary>
+    /// Оновлення живої події зі стрічки: стан джерела, особа, трудові відносини, підрозділ, місце й дата. Зміна дати після виконаного <c>onec</c> — лог
+    /// <c>source_changed</c> і <c>date_differs</c> (наказ треба змінити; сама подія цього не робить). Справу не знайдено — лише позначка <c>missing</c> і лог
+    /// <c>source_missing</c> (раз). Повертає true, якщо щось змінилось.
+    /// </summary>
+    public bool SyncFromSource(HrEventSourceState s, DateTimeOffset now)
+    {
+        if (!IsLive) return false;
+        var changed = false;
+        if (s.Status != SourceStatus)
+        {
+            if (s.Status == HrEventSourceStatuses.Missing) AddLog(now, null, HrEventLogKinds.SourceMissing, null, null);
+            SourceStatus = s.Status;
+            changed = true;
+        }
+        if (s.Status == HrEventSourceStatuses.Missing)
+        {
+            if (changed) SourceSyncedAt = now;
+            return changed;
+        }
+        var hire = Kind == HrEventKinds.Hire;
+        if (s.PersonId is { } person && PersonId != person) { PersonId = person; changed = true; }
+        if (!hire && s.EmploymentId is { } employment && EmploymentId != employment) { EmploymentId = employment; changed = true; }
+        if (s.DepartmentId != Guid.Empty && DepartmentId != s.DepartmentId) { DepartmentId = s.DepartmentId; changed = true; }
+        if (hire)
+        {
+            if (s.DepartmentId != Guid.Empty && TargetDepartmentId != s.DepartmentId) { TargetDepartmentId = s.DepartmentId; changed = true; }
+            if (TargetPositionId != s.PositionId) { TargetPositionId = s.PositionId; changed = true; }
+            if (StaffingUnitId != s.StaffingUnitId) { StaffingUnitId = s.StaffingUnitId; changed = true; }
+        }
+        if (s.EffectiveDate is { } date && date != EffectiveDate)
+        {
+            var from = EffectiveDate;
+            EffectiveDate = date;
+            changed = true;
+            var registered = OrderRegistered;
+            AddLog(now, null, HrEventLogKinds.SourceChanged, null, new { field = "effective_date", from, to = date, orderRegistered = registered });
+            if (registered) FlagMismatch(HrEventMismatchCodes.DateDiffers, now);
+        }
+        if (changed) SourceSyncedAt = now;
+        return changed;
+    }
+
+    public void SetChecks(string[] checks) => Checks = checks;
+
+    /// <summary>
+    /// Справу-джерело скасовано: до виконаного <c>onec</c> подія скасовується (код <c>source_cancelled</c> в історії); після — false, подія лишається
+    /// з <c>source_status = cancelled</c> і вхідною дією «скасуйте наказ у 1С».
+    /// </summary>
+    public bool CancelBySource(DateTimeOffset now)
+    {
+        if (!IsLive || OrderRegistered) return false;
+        CloseCancelled(null, now, HrEventCancelCodes.SourceCancelled);
+        return true;
+    }
+
+    /// <summary>
+    /// «Наказ оформлено» в джерелі (TDD «Закриття <c>onec</c> з джерела»): один раз за значенням <paramref name="orderAckAt"/>. <c>onec</c> уже виконано —
+    /// лише позначка. Інакше попередні незакриті кроки — <c>skipped(source)</c> без причини, <c>onec</c> — <c>done(source)</c> без номера з датою позначки
+    /// за Києвом (<paramref name="referenceDate"/>), далі наступний крок. <c>hr-events.order-registered</c> не публікується. Повертає true, якщо подію змінено.
+    /// </summary>
+    public bool ApplySourceOrderAck(DateTimeOffset orderAckAt, DateOnly referenceDate, DateTimeOffset now, DateOnly today, HrEventTerms terms)
+    {
+        if (SourceOrderAckSeenAt == orderAckAt) return false;
+        SourceOrderAckSeenAt = orderAckAt;
+        var onec = _steps.FirstOrDefault(s => s.Code == HrEventSteps.OneC);
+        if (!IsLive || onec is null || HrEventStepStatuses.IsClosed(onec.Status)) return true;
+        foreach (var before in _steps.Where(s => s.Seq < onec.Seq && !HrEventStepStatuses.IsClosed(s.Status)).OrderBy(s => s.Seq))
+        {
+            before.Skip(HrEventDoneOrigins.Source, null, now, "");
+            AddLog(now, null, HrEventLogKinds.StepSkipped, before.Code, new { origin = HrEventDoneOrigins.Source });
+        }
+        onec.Complete(HrEventDoneOrigins.Source, null, now, null, referenceDate, "");
+        AddLog(now, null, HrEventLogKinds.StepDone, onec.Code, new { origin = HrEventDoneOrigins.Source, referenceDate });
+        Advance(now, today, terms, null);
+        return true;
+    }
+
+    /// <summary>
+    /// Скасувати вручну можна ручну подію без джерела, а також подію, джерело якої скасовано чи не знайдено (кадровик вирішує сам, PR 4).
+    /// </summary>
+    public bool CanCancelManually =>
+        (Origin == HrEventOrigins.Manual && SourceRef is null) || SourceStatus is HrEventSourceStatuses.Cancelled or HrEventSourceStatuses.Missing;
+
+    /// <summary>Ретенція: примітки, причини скасування й пропуску стираються; особа, дати й номер наказу лишаються. Лог <c>purged</c> і <c>hr-events.purged</c>.</summary>
+    public bool Purge(DateTimeOffset now)
+    {
+        if (IsLive || PurgedAt is not null) return false;
+        Note = "";
+        CancelReason = "";
+        foreach (var step in _steps) step.Wipe();
+        PurgedAt = now;
+        AddLog(now, null, HrEventLogKinds.Purged, null, null);
+        Raise(new HrEventPurged(Id));
+        return true;
+    }
+
     public void EnsureLive()
     {
         if (!IsLive) throw new AppException("hr_event_closed", "Подію вже закрито.", 409);
@@ -334,6 +491,10 @@ public sealed class HrEvent : Entity
         step.Complete(origin, by, now, reference, referenceDate, noteCipher);
         if (code == HrEventSteps.Confirm) MismatchCode = null;
         AddLog(now, by, HrEventLogKinds.StepDone, code, new { origin, referenceDate });
+        // Наказ, внесений у події (не з джерела), — у джерело (Onboarding): «наказ оформлено», пункти кроку 4; підписання — пункти кроку 5.
+        if (code == HrEventSteps.OneC && origin is HrEventDoneOrigins.Manual or HrEventDoneOrigins.Adapter && referenceDate is { } registeredOn)
+            Raise(new HrEventOrderRegistered(Id, Kind, SourceRef, registeredOn));
+        if (code == HrEventSteps.DocNet) Raise(new HrEventOrderSigned(Id, Kind, SourceRef, false));
         Advance(now, today, terms, by);
     }
 
@@ -360,6 +521,7 @@ public sealed class HrEvent : Entity
         if (string.IsNullOrEmpty(reasonCipher)) throw new AppException("reason_required", "Вкажіть причину пропуску.", 422);
         step.Skip(HrEventDoneOrigins.Manual, by, now, reasonCipher);
         AddLog(now, by, HrEventLogKinds.StepSkipped, code, null);
+        Raise(new HrEventOrderSigned(Id, Kind, SourceRef, true));
         Advance(now, today, terms, by);
     }
 
@@ -371,6 +533,8 @@ public sealed class HrEvent : Entity
         if (last is null || last.Code != code) throw new AppException("invalid_step", "Повернути можна лише останній виконаний крок.", 409);
         if (last.Code == HrEventSteps.OneC && last.DoneOrigin == HrEventDoneOrigins.Source)
             throw new AppException("step_closed_by_source", "Наказ оформлено в джерелі: виправте його там.", 409);
+        if (last.Code == HrEventSteps.OneC && SourceOrderAckSeenAt is not null)
+            throw new AppException("order_already_propagated", "Справа вже має «наказ оформлено» з цієї події: виправте наказ і справу, а не подію.", 409);
         if (Active is { } current)
         {
             // Розбіжність стосується саме кроку confirm: повернули попередній — звірка почнеться заново.
@@ -385,16 +549,22 @@ public sealed class HrEvent : Entity
     public void Cancel(Guid? by, DateTimeOffset now, string reasonCipher)
     {
         EnsureLive();
-        if (Origin != HrEventOrigins.Manual || SourceRef is not null)
-            throw new AppException("not_manual_origin", "Скасувати вручну можна лише ручну подію без джерела.", 409);
+        if (!CanCancelManually)
+            throw new AppException("not_manual_origin", "Скасувати вручну можна лише ручну подію без джерела або подію, джерело якої скасовано чи не знайдено.", 409);
         if (string.IsNullOrEmpty(reasonCipher)) throw new AppException("reason_required", "Вкажіть причину скасування.", 422);
-        // Поточний крок більше не виконується: термін і прострочення для закритої події не діють.
+        CancelReason = reasonCipher;
+        CloseCancelled(by, now, null);
+    }
+
+    /// <summary>Скасування: поточний крок більше не виконується (термін і прострочення не діють), лог і <c>hr-events.closed</c>.</summary>
+    private void CloseCancelled(Guid? by, DateTimeOffset now, string? reason)
+    {
         Active?.Deactivate();
         Status = HrEventStatuses.Cancelled;
         CancelledAt = now;
-        CancelReason = reasonCipher;
         CurrentStep = null;
-        AddLog(now, by, HrEventLogKinds.Cancelled, null, null);
+        AddLog(now, by, HrEventLogKinds.Cancelled, null, reason is null ? null : new { reason });
+        Raise(new HrEventClosed(Id, SourceRef, Status));
     }
 
     /// <summary>Крок <c>onec</c> виконано (наказ внесено в 1С будь-яким шляхом).</summary>
@@ -412,11 +582,7 @@ public sealed class HrEvent : Entity
         if (!IsLive) return false;
         if (OrderRegistered)
             throw new AppException("hr_event_registered", "Наказ за цим запитом уже внесено в 1С (кадрова подія): спершу скасуйте наказ.", 409);
-        Active?.Deactivate();
-        Status = HrEventStatuses.Cancelled;
-        CancelledAt = now;
-        CurrentStep = null;
-        AddLog(now, by, HrEventLogKinds.Cancelled, null, new { reason });
+        CloseCancelled(by, now, reason);
         return true;
     }
 
@@ -493,7 +659,9 @@ public sealed class HrEvent : Entity
         var next = _steps.Where(s => s.Status == HrEventStepStatuses.Pending).OrderBy(s => s.Seq).FirstOrDefault();
         next?.Activate(now, today, terms.DueOn(next.Code, today, EffectiveDate));
         Recalc(now);
-        if (Status == HrEventStatuses.Done) AddLog(now, by, HrEventLogKinds.Done, null, null);
+        if (Status != HrEventStatuses.Done) return;
+        AddLog(now, by, HrEventLogKinds.Done, null, null);
+        Raise(new HrEventClosed(Id, SourceRef, Status));
     }
 
     /// <summary>Статус з кроків: до виконаного <c>onec</c> — <c>open</c>, далі <c>in_progress</c>, активний <c>confirm</c> — <c>awaiting_confirmation</c>.</summary>
@@ -639,6 +807,13 @@ public sealed class HrEventStep : Entity
     }
 
     public void MarkOverdueNotified(DateOnly today) => OverdueNotifiedOn = today;
+
+    /// <summary>Ретенція: примітка й причина пропуску стираються; номер і дата наказу лишаються (це не ПД).</summary>
+    public void Wipe()
+    {
+        Note = "";
+        SkipReason = "";
+    }
 }
 
 /// <summary>Історія події: лише коди, дати й id (<c>data</c>). Сама історія в change_log не пишеться.</summary>

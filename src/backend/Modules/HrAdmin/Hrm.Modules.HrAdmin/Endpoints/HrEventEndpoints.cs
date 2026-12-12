@@ -13,7 +13,7 @@ namespace Hrm.Modules.HrAdmin.Endpoints;
 internal static class HrEventEndpoints
 {
     private const string Codes =
-        "Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; " +
+        "Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; " +
         "422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.";
 
     public static void Map(IEndpointRouteBuilder api)
@@ -140,7 +140,7 @@ internal static class HrEventEndpoints
             .RequirePermission(HrEventPermissionCodes.Handle);
 
         g.MapPost("/{id:guid}/cancel", (Guid id, HrEventReasonBody body, HrEventService s, CancellationToken ct) => s.Cancel(id, body, ct))
-            .WithName("cancelHrEvent").WithDescription("Скасувати ручну подію без джерела з причиною. " + Codes)
+            .WithName("cancelHrEvent").WithDescription("Скасувати з причиною ручну подію без джерела або подію, джерело якої скасовано чи не знайдено. " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
     }
 

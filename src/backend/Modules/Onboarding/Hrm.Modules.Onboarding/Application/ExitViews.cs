@@ -8,7 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Hrm.Modules.Onboarding.Application;
 
 /// <summary>Збирає картку справи звільнення (рівні видимості причини й відповідей), список і «Мій вихід».</summary>
-internal sealed class ExitViews(OnboardingDbContext db, IAccessDirectory directory, ExitAccess access, ICurrentUser user, TimeProvider time)
+internal sealed class ExitViews(
+    OnboardingDbContext db, IAccessDirectory directory, ExitAccess access, ICurrentUser user, TimeProvider time,
+    IEnumerable<Hrm.Modules.HrAdmin.Contracts.IHrEventLinks> hrEvents)
 {
     public static uint VersionOf(OnboardingDbContext db, ExitCase c) => db.Entry(c).Property<uint>("xmin").CurrentValue;
 
@@ -45,7 +47,11 @@ internal sealed class ExitViews(OnboardingDbContext db, IAccessDirectory directo
             counted.Count(t => t.Status == TaskStatuses.Done), counted.Count, Steps(c, tasks), tasks.Select(t => CaseViews.ToDto(t, today, users)).ToList(),
             interviews, VersionOf(db, c), c.ManagerUserId is null, canManage, await access.CanEditPlan(c, ct), await access.CanApprove(c, ct),
             canReason, await access.CanReadInterview(c, ct), c.ClosedAt, c.LeaverUserId,
-            c.LeaverUserId is { } l && users.TryGetValue(l, out var leaver) ? leaver.Name : null, c.AccountIssue);
+            c.LeaverUserId is { } l && users.TryGetValue(l, out var leaver) ? leaver.Name : null, c.AccountIssue)
+        {
+            HrEvent = await CaseViews.HrEventOf(hrEvents, c.HrEventId, ct),
+            OrderAckFromHrEventNumber = c.OrderAckedByHrEvent ? (await CaseViews.HrEventOf(hrEvents, c.OrderAckHrEventId, ct))?.Number : null
+        };
     }
 
     /// <summary>5 кроків процесу: заява, підтвердження керівника, наказ, обхідний лист, розрахунок.</summary>

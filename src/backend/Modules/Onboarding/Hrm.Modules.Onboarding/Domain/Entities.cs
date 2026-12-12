@@ -166,6 +166,12 @@ public sealed class OnboardingCase : Entity, ITaskCase
     public DateTimeOffset? CancelledAt { get; private set; }
     public DateTimeOffset? PurgedAt { get; private set; }
 
+    /// <summary>
+    /// Кадрова подія прийому (HR Admin), що веде наказ цієї справи: ставить обробник <c>hr-events.opened</c>, знімає <c>hr-events.closed</c> зі статусом
+    /// <c>cancelled</c> (TDD «hr-events-orders», PR 4).
+    /// </summary>
+    public Guid? HrEventId { get; private set; }
+
     /// <summary>Найвищий поріг «до кінця ВТ N днів», про який уже нагадано (сума з порогів Settings), по одному на поріг.</summary>
     public string DecisionRemindedDays { get; private set; } = "";
 
@@ -249,6 +255,22 @@ public sealed class OnboardingCase : Entity, ITaskCase
     public void Unlink() => NewcomerUserId = null;
 
     public void SetPerson(Guid personId) => PersonId ??= personId;
+
+    /// <summary>Посилання на кадрову подію; та сама — false.</summary>
+    public bool LinkHrEvent(Guid eventId)
+    {
+        if (HrEventId == eventId) return false;
+        HrEventId = eventId;
+        return true;
+    }
+
+    /// <summary>Скасована подія більше не веде наказ: посилання знімається, якщо воно на цю подію.</summary>
+    public bool UnlinkHrEvent(Guid eventId)
+    {
+        if (HrEventId != eventId) return false;
+        HrEventId = null;
+        return true;
+    }
 
     /// <summary>
     /// Контрольна сума даних листа (дата, час, адреса, «хто зустріне», особистий email, контакт): повторна відправка потрібна

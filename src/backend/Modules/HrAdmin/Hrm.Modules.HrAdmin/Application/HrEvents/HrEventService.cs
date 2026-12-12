@@ -18,7 +18,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class HrEventService(
     HrAdminDbContext db, HrEventAccess access, HrEventCrypto crypto, IEmployeeDirectory people, IEmploymentFacts facts, IOrgDirectory org, HrEventChecker checker,
-    HrEventRequestLink requests, HrEventJobs jobs, IAccessDirectory directory, ISettings settings, TimeProvider time)
+    HrEventRequestLink requests, HrEventJobs jobs, IAccessDirectory directory, IEnumerable<IHrEventSourceFeed> feeds, ISettings settings, TimeProvider time)
 {
     private const int MaxLimit = 100;
     private const int MaxNote = 2000;
@@ -357,18 +357,30 @@ internal sealed class HrEventService(
         var departments = await facts.GetDepartmentNames(events.SelectMany(e => new[] { e.DepartmentId, e.TargetDepartmentId ?? e.DepartmentId }).Distinct().ToList(), ct);
         var positions = await facts.GetPositionNames(events.Where(e => e.TargetPositionId != null).Select(e => e.TargetPositionId!.Value).Distinct().ToList(), ct);
         var users = (await directory.GetUsers(events.Where(e => e.HandlerUserId != null).Select(e => e.HandlerUserId!.Value).Distinct().ToList(), ct)).ToDictionary(u => u.UserId);
+        var sourceNames = await SourceNames(feeds, events, ct);
         return events.Select(e =>
         {
             var card = e.PersonId is { } p && cards.TryGetValue(p, out var c) ? c : null;
+            var personName = card?.FullName ?? (e.SourceRef is { } sr ? sourceNames.GetValueOrDefault(sr) : null);
             // Закрита подія не має кроку, що виконується: термін і прострочення не показуємо.
             var active = e.IsLive ? e.Active : null;
             return new HrEventItemDto(e.Id, HrEventNumber.Format(e.Number), e.Kind, HrEventCatalog.KindName(e.Kind), e.Origin, e.Status, e.CurrentStep,
-                e.CurrentStep is { } cs ? HrEventCatalog.StepName(cs) : null, active?.DueOn, active?.IsOverdue(today) == true, e.PersonId, card?.FullName, card?.PositionName,
+                e.CurrentStep is { } cs ? HrEventCatalog.StepName(cs) : null, active?.DueOn, active?.IsOverdue(today) == true, e.PersonId, personName, card?.PositionName,
                 e.DepartmentId, departments.GetValueOrDefault(e.DepartmentId), e.TargetDepartmentId,
                 e.TargetDepartmentId is { } td ? departments.GetValueOrDefault(td) : null, e.TargetPositionId,
                 e.TargetPositionId is { } tp ? positions.GetValueOrDefault(tp) : null, e.EffectiveDate, e.HandlerUserId,
                 e.HandlerUserId is { } h && users.TryGetValue(h, out var u) ? u.Name : null, e.HandlerUserId == me, e.Checks, e.MismatchCode, e.Backfilled, e.CreatedAt);
         }).ToList();
+    }
+
+    /// <summary>
+    /// ПІБ для прийому без особи в Org — зі стрічки Onboarding наживо (лише для показу, без збереження в HR Admin). Стрічки немає — без імені.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, string>> SourceNames(IEnumerable<IHrEventSourceFeed> feeds, IReadOnlyList<HrEvent> events, CancellationToken ct)
+    {
+        var refs = events.Where(e => e.PersonId is null && HrEventSourceRefs.IsOnboarding(e.SourceRef)).Select(e => e.SourceRef!).Distinct().ToList();
+        if (refs.Count == 0 || feeds.FirstOrDefault() is not { } feed) return new Dictionary<string, string>();
+        return await feed.GetDisplayNames(refs, ct);
     }
 
     private async Task<HrEventCardDto> ToCard(HrEvent e, HrEventScopes s, CancellationToken ct)
@@ -393,13 +405,13 @@ internal sealed class HrEventService(
         // Кожен прапорець — лише для живої події (active == null для закритої).
         var actions = new HrEventActionsDto(
             canHandle && live && e.HandlerUserId != s.Me, canHandle && live && active is not null, canHandle && live && active?.Code == HrEventSteps.DocNet, reopen,
-            canHandle && live && e.Origin == HrEventOrigins.Manual && e.SourceRef is null,
+            canHandle && live && e.CanCancelManually,
             live && active?.Code is HrEventSteps.OneC or HrEventSteps.DocNet, live && active?.Code == HrEventSteps.OneC,
             live && active?.Code == HrEventSteps.Confirm && e.MismatchCode is not null,
             canHandle && live && active?.Status == HrEventStepStatuses.Failed);
         return new HrEventCardDto(item, e.SourceRef, e.RequestId, e.EmploymentId, e.StaffingUnitId, e.TemporaryUntil, crypto.Unprotect(HrEventCrypto.Context(e.Id, "note"), e.Note),
             crypto.Unprotect(HrEventCrypto.Context(e.Id, "cancel_reason"), e.CancelReason), e.DoneAt, e.CancelledAt, stepDtos, history, actions,
-            db.Entry(e).Property<uint>("xmin").CurrentValue);
+            db.Entry(e).Property<uint>("xmin").CurrentValue, e.SourceStatus, e.SourceSyncedAt, e.SourceAttachedAt);
     }
 
     private static IReadOnlyDictionary<string, string?> LogData(string json)
