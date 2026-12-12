@@ -16,20 +16,32 @@ import { claimHrEvent } from '../fn/hr-events/claim-hr-event';
 import { ClaimHrEvent$Params } from '../fn/hr-events/claim-hr-event';
 import { completeHrEventStep } from '../fn/hr-events/complete-hr-event-step';
 import { CompleteHrEventStep$Params } from '../fn/hr-events/complete-hr-event-step';
+import { completeHrEventSteps } from '../fn/hr-events/complete-hr-event-steps';
+import { CompleteHrEventSteps$Params } from '../fn/hr-events/complete-hr-event-steps';
 import { createHrEvent } from '../fn/hr-events/create-hr-event';
 import { CreateHrEvent$Params } from '../fn/hr-events/create-hr-event';
+import { exportHrEventPackage } from '../fn/hr-events/export-hr-event-package';
+import { ExportHrEventPackage$Params } from '../fn/hr-events/export-hr-event-package';
+import { exportHrEventPackages } from '../fn/hr-events/export-hr-event-packages';
+import { ExportHrEventPackages$Params } from '../fn/hr-events/export-hr-event-packages';
 import { getHrEvent } from '../fn/hr-events/get-hr-event';
 import { GetHrEvent$Params } from '../fn/hr-events/get-hr-event';
 import { getHrEventsSummary } from '../fn/hr-events/get-hr-events-summary';
 import { GetHrEventsSummary$Params } from '../fn/hr-events/get-hr-events-summary';
+import { HrEventBatchResultDto } from '../models/hr-event-batch-result-dto';
 import { HrEventCardDto } from '../models/hr-event-card-dto';
+import { HrEventExchangeDto } from '../models/hr-event-exchange-dto';
 import { HrEventPage } from '../models/hr-event-page';
 import { HrEventsSummaryDto } from '../models/hr-events-summary-dto';
 import { HrEventsSyncResultDto } from '../models/hr-events-sync-result-dto';
+import { listHrEventExchanges } from '../fn/hr-events/list-hr-event-exchanges';
+import { ListHrEventExchanges$Params } from '../fn/hr-events/list-hr-event-exchanges';
 import { listHrEvents } from '../fn/hr-events/list-hr-events';
 import { ListHrEvents$Params } from '../fn/hr-events/list-hr-events';
 import { reopenHrEventStep } from '../fn/hr-events/reopen-hr-event-step';
 import { ReopenHrEventStep$Params } from '../fn/hr-events/reopen-hr-event-step';
+import { retryHrEventStep } from '../fn/hr-events/retry-hr-event-step';
+import { RetryHrEventStep$Params } from '../fn/hr-events/retry-hr-event-step';
 import { runHrEventsSync } from '../fn/hr-events/run-hr-events-sync';
 import { RunHrEventsSync$Params } from '../fn/hr-events/run-hr-events-sync';
 import { skipHrEventStep } from '../fn/hr-events/skip-hr-event-step';
@@ -231,7 +243,7 @@ export class HrEventsService extends BaseService {
   static readonly CompleteHrEventStepPath = '/api/v1/hr-events/{id}/steps/{code}/complete';
 
   /**
-   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `completeHrEventStep()` instead.
@@ -244,7 +256,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   * Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Крок, що чекає адаптера (waiting_adapter), — лише з приміткою (422 note_required). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `completeHrEventStep$Response()` instead.
@@ -317,6 +329,161 @@ export class HrEventsService extends BaseService {
     const resp = this.reopenHrEventStep$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<HrEventCardDto>): HrEventCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `retryHrEventStep()` */
+  static readonly RetryHrEventStepPath = '/api/v1/hr-events/{id}/steps/{code}/retry';
+
+  /**
+   * Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `retryHrEventStep()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  retryHrEventStep$Response(params: RetryHrEventStep$Params, context?: HttpContext): Observable<StrictHttpResponse<HrEventCardDto>> {
+    const obs = retryHrEventStep(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Повторити крок onec чи docnet, на якому адаптер не впорався (status failed): крок знову активний, наступний запуск hr-events-sync передасть його адаптеру ще раз. Закрити крок вручну можна й без повтору. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `retryHrEventStep$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  retryHrEventStep(params: RetryHrEventStep$Params, context?: HttpContext): Observable<HrEventCardDto> {
+    const resp = this.retryHrEventStep$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<HrEventCardDto>): HrEventCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `completeHrEventSteps()` */
+  static readonly CompleteHrEventStepsPath = '/api/v1/hr-events/steps/complete-batch';
+
+  /**
+   * Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами completeHrEventStep; результат по кожному: status ok (нова version) чи error з кодом (hr_event_not_found, version_conflict, invalid_step, reference_required, note_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, повтор події. Idempotency-Key — необов'язковий (повтор з тим самим ключем повертає ту саму відповідь).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `completeHrEventSteps()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  completeHrEventSteps$Response(params: CompleteHrEventSteps$Params, context?: HttpContext): Observable<StrictHttpResponse<HrEventBatchResultDto>> {
+    const obs = completeHrEventSteps(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пакетна позначка «внесено в 1С» (code = onec: reference і referenceDate) чи «підписано в DocNet» (code = docnet: reference) для до hr-events.batch-max подій: items [{ id, version, reference, referenceDate?, note? }]. Кожен елемент — окрема транзакція з правилами completeHrEventStep; результат по кожному: status ok (нова version) чи error з кодом (hr_event_not_found, version_conflict, invalid_step, reference_required, note_required, validation…). Один рядок журналу обмінів (mark). 422 validation — невідомий code, порожній чи завеликий пакет, повтор події. Idempotency-Key — необов'язковий (повтор з тим самим ключем повертає ту саму відповідь).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `completeHrEventSteps$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  completeHrEventSteps(params: CompleteHrEventSteps$Params, context?: HttpContext): Observable<HrEventBatchResultDto> {
+    const resp = this.completeHrEventSteps$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<HrEventBatchResultDto>): HrEventBatchResultDto => r.body)
+    );
+  }
+
+  /** Path part for operation `exportHrEventPackage()` */
+  static readonly ExportHrEventPackagePath = '/api/v1/hr-events/{id}/package';
+
+  /**
+   * Пакет наказу однієї події для 1С (system = onec) чи картки DocNet (system = docnet), format = xlsx (за замовчуванням) або json. ПІБ і ключ фізособи з Org; новий оклад (переведення, зміна окладу з запиту HR) — лише з hradmin.hr-event.pay в області події, інакше колонки немає (salary_hidden). Рядок журналу доступу пишеться до видачі: збій — 503 access_log_unavailable без даних. Файл не зберігається (Cache-Control: no-store). Лише для живої події з активним кроком цієї системи. Коди: 404 hr_event_not_found, 409 hr_event_package_not_applicable, 422 validation, 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `exportHrEventPackage()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  exportHrEventPackage$Response(params: ExportHrEventPackage$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = exportHrEventPackage(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пакет наказу однієї події для 1С (system = onec) чи картки DocNet (system = docnet), format = xlsx (за замовчуванням) або json. ПІБ і ключ фізособи з Org; новий оклад (переведення, зміна окладу з запиту HR) — лише з hradmin.hr-event.pay в області події, інакше колонки немає (salary_hidden). Рядок журналу доступу пишеться до видачі: збій — 503 access_log_unavailable без даних. Файл не зберігається (Cache-Control: no-store). Лише для живої події з активним кроком цієї системи. Коди: 404 hr_event_not_found, 409 hr_event_package_not_applicable, 422 validation, 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `exportHrEventPackage$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  exportHrEventPackage(params: ExportHrEventPackage$Params, context?: HttpContext): Observable<string> {
+    const resp = this.exportHrEventPackage$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
+  /** Path part for operation `exportHrEventPackages()` */
+  static readonly ExportHrEventPackagesPath = '/api/v1/hr-events/packages';
+
+  /**
+   * Пакетне вивантаження: живі події в області handle з активним кроком системи (onec — «Наказ у 1С», docnet — «Підписання в DocNet»), фільтри kind і departmentId, до hr-events.batch-max подій за датою події. Заголовок X-Total-Count — скільки подій підходить усього. Оклад — як в exportHrEventPackage. Коди: 409 hr_event_package_empty, 422 validation, 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `exportHrEventPackages()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  exportHrEventPackages$Response(params?: ExportHrEventPackages$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = exportHrEventPackages(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пакетне вивантаження: живі події в області handle з активним кроком системи (onec — «Наказ у 1С», docnet — «Підписання в DocNet»), фільтри kind і departmentId, до hr-events.batch-max подій за датою події. Заголовок X-Total-Count — скільки подій підходить усього. Оклад — як в exportHrEventPackage. Коди: 409 hr_event_package_empty, 422 validation, 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `exportHrEventPackages$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  exportHrEventPackages(params?: ExportHrEventPackages$Params, context?: HttpContext): Observable<string> {
+    const resp = this.exportHrEventPackages$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
+  /** Path part for operation `listHrEventExchanges()` */
+  static readonly ListHrEventExchangesPath = '/api/v1/hr-events/{id}/exchanges';
+
+  /**
+   * Журнал обмінів події з 1С і DocNet (ADR-0011): експорти пакетів, виклики адаптера (submit, poll), позначки, від найновіших, до 200. Лише коди, кількість подій і зовнішній id; кількість подій пакетного рядка — лише його автору (іншим null). 404 hr_event_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listHrEventExchanges()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listHrEventExchanges$Response(params: ListHrEventExchanges$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<HrEventExchangeDto>>> {
+    const obs = listHrEventExchanges(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Журнал обмінів події з 1С і DocNet (ADR-0011): експорти пакетів, виклики адаптера (submit, poll), позначки, від найновіших, до 200. Лише коди, кількість подій і зовнішній id; кількість подій пакетного рядка — лише його автору (іншим null). 404 hr_event_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listHrEventExchanges$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listHrEventExchanges(params: ListHrEventExchanges$Params, context?: HttpContext): Observable<Array<HrEventExchangeDto>> {
+    const resp = this.listHrEventExchanges$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<HrEventExchangeDto>>): Array<HrEventExchangeDto> => r.body)
     );
   }
 

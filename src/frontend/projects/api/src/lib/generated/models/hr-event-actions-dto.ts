@@ -5,6 +5,7 @@ export interface HrEventActionsDto {
   canCancel: boolean;
   canClaim: boolean;
   canComplete: boolean;
+  canRetry: boolean;
   canSkip: boolean;
   noteRequired: boolean;
   referenceDateRequired: boolean;

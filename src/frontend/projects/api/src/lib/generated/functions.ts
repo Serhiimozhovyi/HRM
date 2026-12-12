@@ -451,6 +451,16 @@ export type { SkipHrEventStep$Params as SkipHrEventStep$Params } from './fn/hr-e
 export { skipHrEventStep as skipHrEventStep } from './fn/hr-events/skip-hr-event-step';
 export type { ReopenHrEventStep$Params as ReopenHrEventStep$Params } from './fn/hr-events/reopen-hr-event-step';
 export { reopenHrEventStep as reopenHrEventStep } from './fn/hr-events/reopen-hr-event-step';
+export type { RetryHrEventStep$Params as RetryHrEventStep$Params } from './fn/hr-events/retry-hr-event-step';
+export { retryHrEventStep as retryHrEventStep } from './fn/hr-events/retry-hr-event-step';
+export type { CompleteHrEventSteps$Params as CompleteHrEventSteps$Params } from './fn/hr-events/complete-hr-event-steps';
+export { completeHrEventSteps as completeHrEventSteps } from './fn/hr-events/complete-hr-event-steps';
+export type { ExportHrEventPackage$Params as ExportHrEventPackage$Params } from './fn/hr-events/export-hr-event-package';
+export { exportHrEventPackage as exportHrEventPackage } from './fn/hr-events/export-hr-event-package';
+export type { ExportHrEventPackages$Params as ExportHrEventPackages$Params } from './fn/hr-events/export-hr-event-packages';
+export { exportHrEventPackages as exportHrEventPackages } from './fn/hr-events/export-hr-event-packages';
+export type { ListHrEventExchanges$Params as ListHrEventExchanges$Params } from './fn/hr-events/list-hr-event-exchanges';
+export { listHrEventExchanges as listHrEventExchanges } from './fn/hr-events/list-hr-event-exchanges';
 export type { CancelHrEvent$Params as CancelHrEvent$Params } from './fn/hr-events/cancel-hr-event';
 export { cancelHrEvent as cancelHrEvent } from './fn/hr-events/cancel-hr-event';
 export type { ListExitCases$Params as ListExitCases$Params } from './fn/offboarding/list-exit-cases';

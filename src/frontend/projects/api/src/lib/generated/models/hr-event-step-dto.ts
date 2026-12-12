@@ -9,6 +9,7 @@ export interface HrEventStepDto {
   doneByUserId: (string | null);
   doneOrigin: (string | null);
   dueOn: (string | null);
+  externalRef: (string | null);
   name: string;
   note: string;
   overdue: boolean;
