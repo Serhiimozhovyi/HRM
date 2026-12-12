@@ -397,8 +397,13 @@ public sealed class HrEvent : Entity
         Status = active.Code == HrEventSteps.Confirm ? HrEventStatuses.AwaitingConfirmation : onecDone ? HrEventStatuses.InProgress : HrEventStatuses.Open;
     }
 
-    private void AddLog(DateTimeOffset at, Guid? by, string kind, string? step, object? data) =>
+    /// <summary>Записи однієї дії отримують строго зростаючий час (крок 1 мкс — точність timestamptz), бо історію сортуємо
+    /// за <c>at</c>, а UUIDv7 в межах однієї мілісекунди не впорядкований.</summary>
+    private void AddLog(DateTimeOffset at, Guid? by, string kind, string? step, object? data)
+    {
+        if (_log.Count > 0 && at <= _log[^1].At) at = _log[^1].At.AddTicks(10);
         _log.Add(new HrEventLog(Id, at, by, kind, step, data is null ? "{}" : JsonSerializer.Serialize(data, LogJson)));
+    }
 
     private static readonly JsonSerializerOptions LogJson = new(JsonSerializerDefaults.Web);
 }
