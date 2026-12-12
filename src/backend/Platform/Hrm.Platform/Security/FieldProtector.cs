@@ -67,6 +67,9 @@ public static class BlindIndexPurposes
     /// <summary>Психологія: зв'язок картки психодіагностики з заявкою Recruiting (HMAC від applicationId); ключ домену <c>psych</c>.</summary>
     public const string PsychApplication = "psych-application";
 
+    /// <summary>Психологія: умовний код рядка черги психслужби (F-701, HMAC від applicationId, окреме від <see cref="PsychApplication"/>); ключ домену <c>psych</c>.</summary>
+    public const string PsychQueueCode = "psych-queue-code";
+
     /// <summary>
     /// Психологія: історія кандидата між вакансіями (HMAC від candidateId Recruiting або від нормалізованих ПІБ і дати народження ручної
     /// картки); ключ домену <c>psych</c>.

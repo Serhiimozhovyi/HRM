@@ -6,10 +6,10 @@ export interface PsychAssessmentQueueItemDto {
   applicationId: string;
   assessments: Array<PsychAssessmentRefDto>;
   daysOnStage: (number | string);
-  departmentName: string;
+  enterpriseName: (string | null);
   isOverdue: boolean;
   queueCode: string;
   slaDueAt: (string | null);
   stageEnteredAt: string;
-  vacancyTitle: string;
+  vacancyTitle: (string | null);
 }

@@ -63,12 +63,18 @@ public sealed record PsychAssessmentRefDto(Guid? Id, long? Code, string Activity
 
 /// <summary>
 /// Рядок черги (заявка на етапі <c>psych_check</c>) наживо з Recruiting, без копії в <c>psych</c>. Без ПІБ кандидата й рекрутера (F-701):
-/// рядок до створення картки ідентифікує умовний код <c>QueueCode</c> (<c>PD-XXXXXX</c>, похідний від HMAC заявки, стабільний).
+/// рядок до створення картки ідентифікує умовний код <c>QueueCode</c> (<c>PD-XXXXXXXX</c>, HMAC з окремим призначенням, стабільний).
+/// Підрозділ загрублено до підприємства. Із тоглом <c>psych.names-on-demand</c> вакансія й підприємство — null.
+/// <c>ApplicationId</c> лишається: його приймає створення картки (TDD, «Рішення F-701»).
 /// <c>Assessments</c> — картки служби за цією заявкою (щонайбільше діагностика й співбесіда).
 /// </summary>
 public sealed record PsychAssessmentQueueItemDto(
-    Guid ApplicationId, string QueueCode, string VacancyTitle, string DepartmentName,
-    DateTimeOffset StageEnteredAt, int DaysOnStage, DateTimeOffset? SlaDueAt, bool IsOverdue, IReadOnlyList<PsychAssessmentRefDto> Assessments);
+    Guid ApplicationId, string QueueCode, string? VacancyTitle, string? EnterpriseName,
+    DateTimeOffset StageEnteredAt, int DaysOnStage, DateTimeOffset? SlaDueAt, bool IsOverdue, IReadOnlyList<PsychAssessmentRefDto> Assessments)
+{
+    // ToString записів не друкує ПІБ і тексти (логи, винятки).
+    private bool PrintMembers(StringBuilder builder) => false;
+}
 
 /// <summary>ПІБ кандидата й знімок картки (окремий запит із тоглом <c>psych.names-on-demand</c>).</summary>
 public sealed record PsychAssessmentCandidateDto([property: Sensitive] string FullName, [property: Sensitive] string? Enterprise, [property: Sensitive] string? Department, [property: Sensitive] string? Vacancy, [property: Sensitive] string? Recruiter, string Source)
@@ -101,7 +107,11 @@ public sealed record PsychAssessmentDto(
 /// </summary>
 public sealed record PsychAssessmentListItemDto(
     Guid Id, long Code, string ActivityType, DateOnly HeldOn, Guid StaffId, string StaffName, bool IsMine, string? Conclusion, string Status,
-    int Revision, string? VacancyTitle, string? DepartmentName);
+    int Revision, string? VacancyTitle, string? DepartmentName)
+{
+    // ToString записів не друкує ПІБ і тексти (логи, винятки).
+    private bool PrintMembers(StringBuilder builder) => false;
+}
 
 public sealed record PsychAssessmentPageDto(IReadOnlyList<PsychAssessmentListItemDto> Items, string? NextCursor);
 
@@ -144,10 +154,12 @@ public sealed class AssessmentService(
         var hide = await NamesOnDemand(ct);
         // Fail-closed: до відповіді — рядок list з id показаних карток (id заявок у журнал не пишуться: це дані Recruiting).
         await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.AssessmentQueue, cards.Values.SelectMany(c => c).Select(c => c.Id), ct);
+        IReadOnlyList<EnterpriseInfo> enterprises = hide ? [] : await org.ListEnterprises(ct);
+        string? EnterpriseOf(Guid departmentId) => enterprises.FirstOrDefault(e => e.DepartmentIds.Contains(departmentId))?.Name;
         var now = time.GetUtcNow();
         var today = BookingRules.KyivDate(now);
         return rows.Select(r => new PsychAssessmentQueueItemDto(
-            r.ApplicationId, QueueCode(hashes[r.ApplicationId]), r.VacancyTitle, r.DepartmentName,
+            r.ApplicationId, crypto.QueueCode(r.ApplicationId), hide ? null : r.VacancyTitle, hide ? null : EnterpriseOf(r.DepartmentId),
             r.StageEnteredAt, today.DayNumber - BookingRules.KyivDate(r.StageEnteredAt).DayNumber, r.SlaDueAt, r.SlaDueAt is { } due && due < now,
             cards.TryGetValue(hashes[r.ApplicationId], out var mine)
                 ? mine.OrderBy(c => c.ActivityType).Select(c => !hide || c.StaffId == me.Id || me.IsLead
@@ -155,10 +167,6 @@ public sealed class AssessmentService(
                     : new PsychAssessmentRefDto(null, null, c.ActivityType, c.Status)).ToList()
                 : [])).ToList();
     }
-
-    /// <summary>Умовний код рядка черги: 6 символів HMAC заявки (не зворотний до id чи ПІБ), напр. <c>PD-3FA9C1</c>.</summary>
-    internal static string QueueCode(string applicationHash) =>
-        "PD-" + new string(applicationHash.Where(char.IsLetterOrDigit).Take(6).ToArray()).ToUpperInvariant();
 
     private sealed record CardRef(Guid Id, long Code, string ActivityType, string Status, Guid StaffId, string ApplicationHash);
 

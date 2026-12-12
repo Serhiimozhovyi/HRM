@@ -76,6 +76,10 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         return (await client.Read<JsonNode>(response));
     }
 
+    /// <summary>JSON без \u-екранування кирилиці: рядкова перевірка відсутності ПІБ.</summary>
+    private static string Plain(string json) => JsonNode.Parse(json)!.ToJsonString(
+        new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
     private static uint V(JsonNode card) => card["version"]!.GetValue<uint>();
 
     private static async Task<JsonNode> Ok(HttpResponseMessage response)
@@ -118,7 +122,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var withCard = mine.Single(r => r!["applicationId"]!.GetValue<Guid>() == applicants[0].Application)!;
         withCard["assessments"]!.AsArray().Single()!["id"]!.GetValue<Guid>().ShouldBe(draftId);
         withCard["assessments"]!.AsArray().Single()!["status"]!.GetValue<string>().ShouldBe("draft");
-        withCard["queueCode"]!.GetValue<string>().ShouldMatch("^PD-[A-Z0-9]{6}$");
+        withCard["queueCode"]!.GetValue<string>().ShouldMatch("^PD-[0-9A-F]{8}$");
         withCard["daysOnStage"]!.GetValue<int>().ShouldBeInRange(3649, 3651);
         withCard["isOverdue"]!.GetValue<bool>().ShouldBeFalse();
         mine.Count(r => r!["assessments"]!.AsArray().Count == 0).ShouldBe(2);
@@ -164,7 +168,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         foreach (var (who, client) in readers)
         {
             var response = await client.Get($"{B}/queue");
-            var text = await response.Content.ReadAsStringAsync();
+            var text = Plain(await response.Content.ReadAsStringAsync());
             response.StatusCode.ShouldBe(HttpStatusCode.OK, who);
             foreach (var a in applicants) text.ShouldNotContain(a.Name, customMessage: who);
             text.ShouldNotContain(s.RecruiterEastUser.Name, customMessage: who);
@@ -177,14 +181,14 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
                     obj.ContainsKey(field).ShouldBeFalse($"{who}: {field}");
                 codes.Add(obj["queueCode"]!.GetValue<string>());
             }
-            var dashboard = await (await client.Get($"{PsychHarness.Base}/dashboard")).Content.ReadAsStringAsync();
+            var dashboard = Plain(await (await client.Get($"{PsychHarness.Base}/dashboard")).Content.ReadAsStringAsync());
             foreach (var a in applicants) dashboard.ShouldNotContain(a.Name, customMessage: who);
-            var list = await (await client.Get($"{B}?staffId={p.StaffId}")).Content.ReadAsStringAsync();
+            var list = Plain(await (await client.Get($"{B}?staffId={p.StaffId}")).Content.ReadAsStringAsync());
             list.ShouldNotContain(applicants[0].Name, customMessage: who);
             list.ShouldNotContain("candidateFullName", customMessage: who);
         }
         // Картка: колезі — без кандидата; автору й головному — ПІБ (картку вже створено, перегляд у журналі).
-        var seenByColleague = await (await colleague.Client.Get($"{B}/{cardId}")).Content.ReadAsStringAsync();
+        var seenByColleague = Plain(await (await colleague.Client.Get($"{B}/{cardId}")).Content.ReadAsStringAsync());
         seenByColleague.ShouldNotContain(applicants[0].Name);
         seenByColleague.ShouldNotContain(s.RecruiterEastUser.Name);
         (await Ok(await (await _psych.Lead()).Get($"{B}/{cardId}")))["candidate"]!["fullName"]!.GetValue<string>().ShouldBe(applicants[0].Name);
@@ -192,9 +196,43 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         codes.Take(2).ShouldBe(codes.Skip(2).Take(2), ignoreOrder: true);
         codes.Take(2).Distinct().Count().ShouldBe(2);
 
-        // Рекрутинг не змінено: рекрутер і далі бачить ПІБ кандидата.
-        var candidates = await (await s.RecruiterEast.Get("/api/v1/recruiting/candidates")).Content.ReadAsStringAsync();
+        // Автор бачить кандидата в картці; історія й коментарі — без ПІБ.
+        (await Ok(await p.Client.Get($"{B}/{cardId}")))["candidate"]!["fullName"]!.GetValue<string>().ShouldBe(applicants[0].Name);
+        foreach (var (who, client) in readers)
+        {
+            var history = Plain(await (await client.Get($"{B}/{cardId}/history")).Content.ReadAsStringAsync());
+            history.ShouldNotContain(applicants[0].Name, customMessage: who);
+        }
+        var card = await Ok(await p.Client.Get($"{B}/{cardId}"));
+        await Ok(await p.Client.Put($"{B}/{cardId}/comment", new { comment = CommentText, adaptationNotes = NotesText, version = V(card) }));
+        var comment = Plain(await (await p.Client.Post($"{B}/{cardId}/comment/read", new { })).Content.ReadAsStringAsync());
+        comment.ShouldNotContain(applicants[0].Name);
+        comment.ShouldNotContain(s.RecruiterEastUser.Name);
+
+        // Рядок черги ідентифікує applicationId (для створення картки) і queueCode; вакансія — без тоглу, підрозділ загрублено до підприємства.
+        var queued = (await Ok(await p.Client.Get($"{B}/queue"))).AsArray().First(r => r!["applicationId"]!.GetValue<Guid>() == applicants[1].Application)!.AsObject();
+        queued.ContainsKey("departmentName").ShouldBeFalse();
+        queued["vacancyTitle"].ShouldNotBeNull();
+
+        await fx.Exec("update settings.feature_toggle set enabled = true where key = 'psych.names-on-demand'");
+        try
+        {
+            foreach (var (who, client) in readers)
+            {
+                var hidden = (await Ok(await client.Get($"{B}/queue"))).AsArray().Where(r => applicants.Any(a => a.Application == r!["applicationId"]!.GetValue<Guid>())).ToList();
+                hidden.Count.ShouldBe(2, who);
+                hidden.ShouldAllBe(r => r!["vacancyTitle"] == null && r["enterpriseName"] == null && r["queueCode"] != null, who);
+            }
+            await Fails(await colleague.Client.Post($"{B}/{cardId}/candidate/read"), HttpStatusCode.NotFound, "not_found");
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = false where key = 'psych.names-on-demand'"); }
+
+        // Рекрутинг не змінено: рекрутер і далі бачить ПІБ кандидата (список і карта найму з рекрутером).
+        var candidates = Plain(await (await s.RecruiterEast.Get("/api/v1/recruiting/candidates")).Content.ReadAsStringAsync());
         candidates.ShouldContain(applicants[0].Name);
+        var hiring = await Ok(await s.RecruiterEast.Get($"/api/v1/recruiting/applications/{applicants[0].Application}"));
+        Plain(hiring.ToJsonString()).ShouldContain(applicants[0].Name);
+        hiring["recruiterName"]!.GetValue<string>().ShouldBe(s.RecruiterEastUser.Name);
     }
 
     [Fact]

@@ -34868,7 +34868,7 @@
           "applicationId",
           "queueCode",
           "vacancyTitle",
-          "departmentName",
+          "enterpriseName",
           "stageEnteredAt",
           "daysOnStage",
           "slaDueAt",
@@ -34885,10 +34885,16 @@
             "type": "string"
           },
           "vacancyTitle": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
-          "departmentName": {
-            "type": "string"
+          "enterpriseName": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "stageEnteredAt": {
             "type": "string",
