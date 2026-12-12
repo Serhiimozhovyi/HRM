@@ -6,6 +6,7 @@ import { UiBadgeTone, UiButton, UiDialog, UiStatusBadge, UiToastService } from '
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
+import { quiet } from '../../psych/psych-common';
 
 const TONE: Record<string, UiBadgeTone> = { recommended: 'ok', conditional: 'warn', not_recommended: 'bad' };
 
@@ -20,6 +21,7 @@ const TONE: Record<string, UiBadgeTone> = { recommended: 'ok', conditional: 'war
   template: `
     <section class="card wide" aria-labelledby="psych-concl-h" data-test="psych-block">
       <h2 id="psych-concl-h" #heading tabindex="-1">{{ 'hiring.psych.title' | transloco }}</h2>
+      @if (acceptError(); as ae) { <p class="notice" role="alert" data-test="psych-accept-error">{{ 'hiring.psych.' + ae | transloco }}</p> }
       @if (changed()) { <p class="notice" role="status" data-test="psych-changed">{{ 'hiring.psych.changed' | transloco }}</p> }
       @switch (conclusion().state) {
         @case ('unavailable') { <p class="ui-mute" data-test="psych-unavailable">{{ 'hiring.psych.unavailable' | transloco }}</p> }
@@ -91,6 +93,7 @@ export class PsychConclusionBlock {
   protected readonly confirming = signal<PsychConclusionItemDto | null>(null);
   protected readonly busy = signal(false);
   protected readonly changed = signal(false);
+  protected readonly acceptError = signal<string | null>(null);
   protected tone(c: string): UiBadgeTone { return TONE[c] ?? 'neutral'; }
 
   /** Показати «Є нова редакція» (409 тут або 422 при переході). */
@@ -99,11 +102,12 @@ export class PsychConclusionBlock {
   protected accept(it: PsychConclusionItemDto): void {
     if (this.busy()) return;
     this.busy.set(true);
-    this.api.acceptPsychConclusionResponsibility({ id: this.applicationId(), body: { assessmentId: it.assessmentId, revision: it.revision } }).subscribe({
+    this.api.acceptPsychConclusionResponsibility({ id: this.applicationId(), body: { assessmentId: it.assessmentId, revision: it.revision } }, quiet()).subscribe({
       next: (c) => {
         this.busy.set(false);
         this.confirming.set(null);
         this.changed.set(false);
+        this.acceptError.set(null);
         this.toast.success(this.i18n.translate('hiring.psych.accepted'));
         this.updated.emit(c);
         setTimeout(() => (this.items().find((e) => e.nativeElement.dataset['id'] === it.assessmentId) ?? this.headingRef()[0])?.nativeElement.focus());
@@ -111,7 +115,13 @@ export class PsychConclusionBlock {
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
         this.confirming.set(null);
-        if (e.status === 409 || e.status === 422) { this.changed.set(true); this.stale.emit(); }
+        const code = (e.error as { code?: string } | null)?.code;
+        this.acceptError.set(null);
+        if (e.status === 422 && code === 'psych_conclusion_not_conditional') { this.acceptError.set('acceptNotConditional'); this.stale.emit(); }
+        else if (e.status === 409 || e.status === 422) { this.changed.set(true); this.stale.emit(); }
+        else if (e.status === 503) this.acceptError.set('acceptUnavailable');
+        else if (e.status === 404) this.acceptError.set('acceptNotFound');
+        else this.toast.error((e.error as { title?: string } | null)?.title ?? e.message);
         this.focusHeading();
       },
     });

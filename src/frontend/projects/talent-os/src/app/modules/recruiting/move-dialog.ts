@@ -5,7 +5,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ApplicationDto, LetterPreviewDto, RecruitingService, StageDto } from 'api';
 import { EMPTY, catchError, switchMap, of } from 'rxjs';
-import { UiButton, UiDialog, UiFormField } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiToastService } from 'ui';
+import { HttpContext } from '@angular/common/http';
+import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 
 export const REJECTED_STAGE = 'rejected';
 
@@ -104,6 +106,7 @@ export class MoveDialog implements OnInit {
 
   private readonly api = inject(RecruitingService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly toast = inject(UiToastService);
 
   protected readonly form = new FormGroup({
     stage: new FormControl('', { nonNullable: true }),
@@ -165,9 +168,16 @@ export class MoveDialog implements OnInit {
         sendLetter: canSend && v.sendLetter,
         version: this.version() ?? null,
       },
-    }).subscribe({
+    }, new HttpContext().set(SILENT_ERRORS, true)).subscribe({
       next: (a) => { this.busy.set(false); this.moved.emit(a); },
-      error: (e: HttpErrorResponse) => { this.busy.set(false); this.psychError.set(moveErrorKey(e)); this.failed.emit(e); },
+      error: (e: HttpErrorResponse) => {
+        this.busy.set(false);
+        const key = moveErrorKey(e);
+        this.psychError.set(key);
+        // Пояснені коди — лише в діалозі (без подвійного toast); інші — toast із title, як у перехоплювача.
+        if (!key) this.toast.error((e.error as { title?: string } | null)?.title ?? e.message);
+        this.failed.emit(e);
+      },
     });
   }
 }

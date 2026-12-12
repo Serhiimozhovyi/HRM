@@ -52,7 +52,7 @@ describe('MoveDialog', () => {
     await f.whenStable();
     expect(move).toHaveBeenCalledWith({
       id: 'a1', body: { stage: 'rejected', comment: null, rejectReason: 'Не підійшов', sendLetter: true, version: null },
-    });
+    }, expect.anything());
   });
 
   it('показує прев\'ю листа й передає sendLetter=true за замовчуванням', async () => {
@@ -62,7 +62,7 @@ describe('MoveDialog', () => {
     expect(q(f, '[data-test="letter-preview"]').textContent).toContain('Текст листа');
     q(f, '[data-test="move-confirm"]').click();
     await f.whenStable();
-    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true, version: null } });
+    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true, version: null } }, expect.anything());
   });
 
   it('вимкнений прапорець дає sendLetter=false', async () => {

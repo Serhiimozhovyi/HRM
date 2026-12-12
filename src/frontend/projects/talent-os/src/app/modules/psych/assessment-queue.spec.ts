@@ -31,15 +31,18 @@ function render(live: boolean, api: Partial<Record<string, unknown>> = {}) {
 }
 
 describe('AssessmentQueue (F-607)', () => {
-  it('до F-701 жива черга вимкнена: заглушка, запиту черги немає', async () => {
+  it('до F-701 прапор вимкнено: заглушки, жоден запит із ПІБ (черга, перелік карток) не йде', async () => {
     const { f, svc, el } = render(false);
-    await f.whenStable();
+    await f.whenStable(); f.detectChanges();
     expect(el.querySelector('[data-test="queue-stub"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="list-stub"]')).not.toBeNull();
     expect(svc.listPsychAssessmentQueue).not.toHaveBeenCalled();
+    expect(svc.listPsychAssessments).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="kpi-awaiting"]')?.textContent?.trim()).toBe('3');
   });
 
   it('плитки лічильників і картки за кодом PD-0042 без імен', async () => {
-    const { f, el } = render(false);
+    const { f, el } = render(true);
     await f.whenStable(); f.detectChanges();
     expect(el.querySelector('[data-test="kpi-awaiting"]')?.textContent?.trim()).toBe('3');
     expect(el.querySelector('[data-test="list-row"]')?.textContent).toContain('PD-0042');
@@ -71,7 +74,7 @@ describe('AssessmentQueue (F-607)', () => {
   });
 
   it('тогл psych.assessments вимкнено (404) — нейтральний стан', async () => {
-    const { f, el } = render(false, { listPsychAssessments: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))) });
+    const { f, el } = render(true, { listPsychAssessments: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))) });
     await f.whenStable(); f.detectChanges();
     expect(el.querySelector('[data-test="assessments-off"]')).not.toBeNull();
   });

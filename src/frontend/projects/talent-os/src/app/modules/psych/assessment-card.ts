@@ -77,8 +77,8 @@ type Panel = 'finalize' | 'reason' | 'amend' | null;
           }
           <p class="ui-mute small">{{ 'psych.assessments.card.draftsTtl' | transloco }}</p>
           <div class="row">
-            <button uiButton type="submit" [disabled]="busy()" data-test="save-draft">{{ 'psych.assessments.card.save' | transloco }}</button>
-            <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="askFinalize()" data-test="finalize">{{ 'psych.assessments.card.finalize' | transloco }}</button>
+            <button uiButton type="submit" [disabled]="busy() || auditError()" data-test="save-draft">{{ 'psych.assessments.card.save' | transloco }}</button>
+            <button uiButton variant="primary" type="button" [disabled]="busy() || auditError()" (click)="askFinalize()" data-test="finalize">{{ 'psych.assessments.card.finalize' | transloco }}</button>
           </div>
         </form>
       }
@@ -186,8 +186,11 @@ export class AssessmentCard implements OnInit {
         this.draft.patchValue({ conclusion: a.conclusion ?? null });
         // Автор бачить власний коментар у чернетці; колегам — лише через причину (F-609).
         if (a.isMine && a.hasComment) {
-          this.api.readPsychAssessmentComment({ id: a.id, body: null }).subscribe((c) =>
-            this.draft.patchValue({ comment: c.comment ?? '', notes: c.adaptationNotes ?? '' }));
+          this.api.readPsychAssessmentComment({ id: a.id, body: null }, quiet()).subscribe({
+            next: (c) => this.draft.patchValue({ comment: c.comment ?? '', notes: c.adaptationNotes ?? '' }),
+            // Збій читання: форму блокуємо, щоб «Зберегти» не затерло коментар порожнім.
+            error: () => { this.auditError.set(true); this.draft.disable(); },
+          });
         }
       }
       after?.();
@@ -213,7 +216,7 @@ export class AssessmentCard implements OnInit {
   }
 
   protected save(a: PsychAssessmentDto): void {
-    if (this.busy()) return;
+    if (this.busy() || this.auditError()) return;
     this.busy.set(true);
     this.persist(a).subscribe({
       next: (u) => { this.busy.set(false); this.a.set(u); this.toast.success(this.i18n.translate('psych.assessments.card.saved')); },

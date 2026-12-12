@@ -41,6 +41,16 @@ describe('AssessmentCard (F-607, F-609)', () => {
     expect(el.textContent).not.toContain('НЕ-ПОКАЗУВАТИ');
   });
 
+  it('збій читання власного коментаря в чернетці: форма заблокована, «Зберегти» не затирає коментар', () => {
+    const { el, svc, click } = render(card({ hasComment: true }), ['psych.workspace'],
+      { readPsychAssessmentComment: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 503 }))) });
+    expect(el.querySelector('[data-test="audit-failed"]')).not.toBeNull();
+    expect((el.querySelector('[data-test="draft-comment"]') as HTMLTextAreaElement).disabled).toBe(true);
+    expect((el.querySelector('[data-test="save-draft"]') as HTMLButtonElement).disabled).toBe(true);
+    click('save-draft');
+    expect(svc.updatePsychAssessmentComment).not.toHaveBeenCalled();
+  });
+
   it('висновок у fieldset/legend; без висновку передача не відкривається, помилка через aria-describedby', () => {
     const { el, click } = render(card());
     expect(el.querySelector('[data-test="draft-form"] fieldset legend')).not.toBeNull();

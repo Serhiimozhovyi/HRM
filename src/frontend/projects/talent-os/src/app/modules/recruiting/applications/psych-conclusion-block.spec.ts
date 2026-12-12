@@ -54,7 +54,7 @@ describe('PsychConclusionBlock (F-608, F-702)', () => {
     (el.querySelector('[data-test="psych-accept"]') as HTMLElement).click(); f.detectChanges();
     expect(el.querySelector('ui-dialog')?.textContent).toContain('Прийняти відповідальність за цю редакцію?');
     (el.querySelector('[data-test="psych-accept-confirm"]') as HTMLElement).click(); f.detectChanges();
-    expect(accept).toHaveBeenCalledWith({ id: 'app1', body: { assessmentId: 'd1', revision: 3 } });
+    expect(accept).toHaveBeenCalledWith({ id: 'app1', body: { assessmentId: 'd1', revision: 3 } }, expect.anything());
     expect(spy).toHaveBeenCalledWith(next);
   });
 
@@ -67,6 +67,29 @@ describe('PsychConclusionBlock (F-608, F-702)', () => {
     (el.querySelector('[data-test="psych-accept-confirm"]') as HTMLElement).click(); f.detectChanges();
     expect(stale).toHaveBeenCalled();
     expect(el.querySelector('[data-test="psych-changed"]')?.textContent).toContain('Є нова редакція');
+  });
+
+  for (const [status, code, text] of [
+    [503, null, 'Не вдалося перевірити висновок'], [404, 'not_found', 'Цього висновку вже немає'],
+    [422, 'psych_conclusion_not_conditional', 'більше не «умовно»'],
+  ] as const) {
+    it(`помилка прийняття ${status} ${code ?? ''} — пояснення в блоці з role="alert"`, () => {
+      const err = new HttpErrorResponse({ status, error: code ? { code } : null });
+      const { f, el } = render({ state: 'final', items: [item('d1', 'conditional')] } as PsychConclusionDto, undefined, vi.fn(() => throwError(() => err)));
+      (el.querySelector('[data-test="psych-accept"]') as HTMLElement).click(); f.detectChanges();
+      (el.querySelector('[data-test="psych-accept-confirm"]') as HTMLElement).click(); f.detectChanges();
+      const msg = el.querySelector('[data-test="psych-accept-error"]');
+      expect(msg?.getAttribute('role')).toBe('alert');
+      expect(msg?.textContent).toContain(text);
+    });
+  }
+
+  it('запит прийняття — без загального toast (quiet)', () => {
+    const accept = vi.fn(() => of({ state: 'final', items: [] }));
+    const { f, el } = render({ state: 'final', items: [item('d1', 'conditional')] } as PsychConclusionDto, undefined, accept);
+    (el.querySelector('[data-test="psych-accept"]') as HTMLElement).click(); f.detectChanges();
+    (el.querySelector('[data-test="psych-accept-confirm"]') as HTMLElement).click(); f.detectChanges();
+    expect(accept.mock.calls[0]).toHaveLength(2);
   });
 
   it('стани none і unavailable', () => {

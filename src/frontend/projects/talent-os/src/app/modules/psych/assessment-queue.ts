@@ -66,7 +66,9 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
 
       <section class="card" aria-labelledby="list-h" style="margin-top: 16px">
         <h2 id="list-h">{{ 'psych.assessments.list.title' | transloco }}</h2>
-        @if (items().length) {
+        @if (!live) {
+          <p class="notice" data-test="list-stub">{{ 'psych.assessments.list.stub' | transloco }}</p>
+        } @else if (items().length) {
           <div class="scroll"><table class="t" data-test="list-table">
             <thead><tr>
               <th scope="col">{{ 'psych.assessments.code' | transloco }}</th>
@@ -161,11 +163,13 @@ export class AssessmentQueue implements OnInit {
   /** Перечитує лічильники, чергу (лише жива) і картки — після дії стан «чекають»/«чернетки» актуальний. */
   reload(): void {
     this.api.getPsychDashboard().subscribe({ next: (d) => this.counts.set(d.assessments ?? null), error: () => undefined });
+    // До F-701 перелік і черга віддають ПІБ — під тим самим прапором не запитуємо їх зовсім (Q-240).
+    if (!this.live) return;
     this.api.listPsychAssessments({}, quiet()).subscribe({
       next: (p) => this.items.set(p.items ?? []),
       error: (e: HttpErrorResponse) => { if (e.status === 404) this.off.set(true); },
     });
-    if (this.live) this.api.listPsychAssessmentQueue().subscribe((q) => this.queue.set(q));
+    this.api.listPsychAssessmentQueue().subscribe((q) => this.queue.set(q));
   }
 
   protected startCreate(applicationId: string): void {
