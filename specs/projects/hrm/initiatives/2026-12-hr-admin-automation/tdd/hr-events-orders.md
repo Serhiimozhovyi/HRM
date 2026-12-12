@@ -876,6 +876,25 @@ PR 4:
 | 9 | Інші використання `Handover` | Повтор і повернення передачі в розвиток (`RetryTrainingHandover`, `ReturnHandover`, джоба `hr-requests-sync`) звужено до `Handover = development`: передачу в подію вони не чіпають |
 | 10 | Тести | Тест 13 — два окремі тести. Додано `Cancelled_request_cancels_hr_event_before_onec_and_is_refused_after`. Інтеграційний хост вмикає всі тогли, крім `hr-events.requests`: він змінює виконання погоджених переведень і змін окладу в тестах попередніх зрізів; тести PR 2 вмикають його самі й повертають |
 
+## Відхилення в реалізації PR 3
+
+Реалізація 2026-12-12, гілка `feat/hrm-hr-events-onec` (поверх PR 2).
+
+| # | Що в дизайні | Що зроблено й чому |
+|---|---|---|
+| 1 | Журнал доступу з дією `hr_event_package_export` | Колонка `audit.access_log.action` — `varchar(16)`: дія `export`, деталі `package;system=onec;format=xlsx;salary=0\|1;count=N`. Рядок пишеться до побудови пакета для всіх подій пакета; збій журналу — 503 `access_log_unavailable`, файлу й рядка обміну немає |
+| 2 | Адаптер отримує той самий пакет, що й файл | Адаптер (фаза `adapters`) отримує пакет **без окладу** (`salary_hidden = true`): у фоні немає користувача з `hradmin.hr-event.pay`, а формат реквізитів окладу в ЗУП не підтверджено (Q-206) |
+| 3 | `stub` у Local | Stub-адаптери реєструються лише з `HrAdmin:HrEvents:AllowStub=true`; у `appsettings.Local.json` адаптери лишаються `manual` (прапорець є, щоб перемкнути без зміни коду). Тестовий хост вмикає прапорець, тести підміняють адаптер через `WithWebHostBuilder`. Для тестів збою stub повертає `failed` (`stub_unavailable`) на `Poll` для `ExternalRef` з префіксом `STUB-FAIL`, невідомий `ExternalRef` — `rejected` |
+| 4 | `rejected` / `failed` | `rejected` — крок одразу `failed` (кінцева відмова системи); `failed` — повтор на наступному запуску, після `hr-events.adapter-max-attempts` (5, межі 1–100) — `failed`. Лічильник — нова колонка `hr_event_step.adapter_attempts` (міграція `HrEventExchange`); скидається повтором, поверненням і деактивацією кроку |
+| 5 | Повтор кроку адаптера | Новий ендпоінт `POST /{id}/steps/{code}/retry` (`retryHrEventStep`, `handle`): лише для кроку `failed` (інакше 409 `invalid_step`), крок знову `active`, історія `step_reopened` з `data.retry = true` |
+| 6 | Вхідні дії кроків адаптера | Види `hr-events.adapter-failed` (крок `failed`) і `hr-events.mismatch` (розбіжність звірки) з ключем `{вид}:{eventId}`; подія з кроком `waiting_adapter` у вхідні не потрапляє (чекає системи, а не людини) |
+| 7 | Пакет: `ext_ref` підрозділу, посади, штатної одиниці | Org не віддає `ext_ref` для підрозділів, посад і одиниць через контракти: у пакеті — id HRM і назви. `ext_ref` і `source` особи — з `IEmployeeDirectory.GetContacts`. Окремий контракт Org — до реального адаптера (Q-206) |
+| 8 | Порожній пакетний експорт | 409 `hr_event_package_empty`; кількість подій, що підходять, — заголовок `X-Total-Count` (файл містить до `hr-events.batch-max`) |
+| 9 | Пакетна позначка «внесено в 1С» | `POST /steps/complete-batch` (`completeHrEventSteps`): `Idempotency-Key` необов'язковий (позначка ідемпотентна за `version` кожної події); кожна подія — окремо, з тим самим кодом помилки, що й одиночна дія; один рядок обміну `mark` на запит (`failed` з `no_items_completed`, якщо не закрито жодної) |
+| 10 | Звірка | Вікно ±60 днів. Збіг — історія `step_done` з `done_origin = reconcile`; зняття розбіжності — запис `reconciled`. `hr-events.mismatch` раз на код; `not_found_after_days` (від `hr-events-daily`) події не дає й звіркою не знімається. `salary_change` не звіряється (копія 1С окладу не містить) — лише ручне `confirm`. Переведення: `GetHeldPositions` з датою від `min(дата − 60, сьогодні)` |
+| 11 | `check_run` звірки | `hr-events-nightly` пише рядок завжди; обробник `OrgImported` — лише якщо щось закрито чи знайдено розбіжність |
+| 12 | Картка | Нові поля `actions.canRetry` і `steps[].externalRef` |
+
 ## Зміни API для фронтенду
 
 PR 1 (тег `HrEvents`, усе за тоглом `hr-events`, відповіді `Cache-Control: no-store`):
@@ -912,6 +931,26 @@ PR 2:
   обидва тогли й користувач має `hradmin.hr-event.read`, див. «Зміни після рев'ю PR 2»).
 - `POST /api/v1/hr-requests/{id}/done` з вимкненими тоглами скасовує живу подію запиту до наказу в 1С (`data.reason = "request_done"`).
 - Події з запитів мають `origin = "request"`, `sourceRef = "hradmin.hr_request:{id}"`, `requestId`; `cancelHrEvent` для них — 409 `not_manual_origin`.
+
+PR 3:
+
+- `GET /api/v1/hr-events/{id}/package?system=onec|docnet&format=xlsx|json` (`exportHrEventPackage`, `handle`; за замовчуванням `onec`, `xlsx`) — файл
+  (`Content-Disposition: attachment`, `no-store`). JSON — `snake_case`: `system`, `exported_at`, `count`, `salary_hidden`, `items[]` (`event_id`, `number`, `kind`,
+  `kind_name`, `effective_date`, `temporary_until`, `last_day`, `person` {`person_id`, `source`, `ext_ref`, `full_name`, `person_registered`}, `current`
+  {`employment_id`, `department_id`, `department`, `position`}, `target` {`department_id`, `department`, `position_id`, `position`, `staffing_unit_id`},
+  `order` {`number`, `date`}); `items[].new_salary` — лише з `hradmin.hr-event.pay`, інакше `salary_hidden = true` і колонки «Новий оклад» у `.xlsx` немає. 503
+  `access_log_unavailable`, якщо журнал доступу недоступний; 422 `validation` для невідомої системи чи формату.
+- `GET /api/v1/hr-events/packages?system&format&kind&departmentId` (`exportHrEventPackages`) — пакет подій з активним кроком системи (до
+  `hr-events.batch-max`), заголовок `X-Total-Count`; немає подій — 409 `hr_event_package_empty`.
+- `POST /api/v1/hr-events/steps/complete-batch` (`completeHrEventSteps`, `Idempotency-Key` необов'язковий) `{ code: "onec"|"docnet", items: [{ id, version,
+  reference?, referenceDate?, note? }] }` → `{ completed, failed, items: [{ id, status: "ok"|"error", code, version }] }`; до `batch-max` елементів, без
+  повторів id (інакше 422 `validation`).
+- `POST /api/v1/hr-events/{id}/steps/{code}/retry` (`retryHrEventStep`) `{ version }` — крок `failed` знову `active`; інакше 409 `invalid_step`.
+- `GET /api/v1/hr-events/{id}/exchanges` (`listHrEventExchanges`) → `[{ id, system, adapter, operation (export|submit|poll|mark), format, status,
+  errorCode, externalRef, eventCount, byUserId, byName, at }]`, до 200 останніх.
+- Картка: `actions.canRetry`, `steps[].externalRef`; статуси кроку `waiting_adapter` і `failed`; `doneOrigin` — також `adapter` і `reconcile`.
+- Вхідні: нові дії `hr-events.adapter-failed` і `hr-events.mismatch` (посилання `/hr-events/{id}`); крок `waiting_adapter` у вхідних не показується.
+- Тогл `hr-events` не вмикається (409 `hr_event_adapter_unavailable`), якщо налаштований адаптер не зареєстровано. Новий тогл `hr-events.reconcile`.
 
 ## Зміни після рев'ю PR 1
 
