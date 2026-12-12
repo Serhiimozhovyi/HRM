@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpHeaders, HttpResponse } from '@angular/common/ht
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { HrEventCardDto, HrEventsService } from 'api';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { hrEventCard, hrEventStep, hrExchange, noEventActions } from '../../../testing/hr-event-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { ManagerInbox } from '../manager/manager-common';
@@ -32,7 +32,7 @@ describe('EventPanel', () => {
     });
     const fixture = TestBed.createComponent(EventPanel);
     fixture.componentRef.setInput('id', 'e1');
-    fixture.componentRef.setInput('tab', tab);
+    fixture.componentRef.setInput('tabOverride', tab);
     const changed = vi.fn();
     fixture.componentInstance.changed.subscribe(changed);
     return { fixture, el: fixture.nativeElement as HTMLElement, changed };
@@ -209,14 +209,50 @@ describe('EventPanel', () => {
 
   it('помилка дії без поля: текст у role=alert, кнопка пов\'язана через aria-describedby; дані не змінено', async () => {
     const { fixture, el } = setup(hrEventCard({ actions: { ...noEventActions, canClaim: true } }));
-    api.claimHrEvent.mockReturnValue(problem(409, 'hr_event_closed'));
+    api.claimHrEvent.mockReturnValue(problem(409, 'not_manual_origin'));
     await fixture.whenStable();
     click(el, '[data-test="act-claim"]');
     await fixture.whenStable();
     const err = q(el, '[data-test="action-error"]');
     expect(err?.getAttribute('role')).toBe('alert');
-    expect(err?.textContent).toBe('Подію вже завершено чи скасовано.');
+    expect(err?.textContent).toBe('Скасувати можна лише ручну подію без джерела.');
     expect(q(el, '[data-test="act-claim"]')?.getAttribute('aria-describedby')).toBe('action-error');
+  });
+
+  it('застаріла відповідь load() не перекриває картку нової події', async () => {
+    const { fixture, el } = setup(hrEventCard());
+    const first = new Subject<HrEventCardDto>();
+    api.getHrEvent.mockReset().mockReturnValueOnce(first).mockReturnValueOnce(of(hrEventCard({}, { id: 'e2', number: 'HE-000222' })));
+    fixture.componentRef.setInput('id', 'e1');
+    await fixture.whenStable();
+    fixture.componentRef.setInput('id', 'e2');
+    await fixture.whenStable();
+    first.next(hrEventCard({}, { id: 'e1', number: 'HE-000111' }));
+    await fixture.whenStable();
+    expect(text(el, '[data-test="event-panel"] h2')).toContain('HE-000222');
+  });
+
+  it.each(['version_conflict', 'invalid_step', 'hr_event_closed', 'step_closed_by_source', 'order_already_propagated'])('409 %s: повідомлення про застарілий стан і «Оновити»', async (code) => {
+    const { fixture, el } = setup(hrEventCard({ actions: { ...noEventActions, canClaim: true } }));
+    api.claimHrEvent.mockReturnValue(problem(409, code));
+    await fixture.whenStable();
+    click(el, '[data-test="act-claim"]');
+    await fixture.whenStable();
+    expect(q(el, '[data-test="panel-conflict"]')).not.toBeNull();
+    expect(q(el, '[data-test="panel-refresh"]')).not.toBeNull();
+  });
+
+  it('«Оновити» з помилкою показує її, а не мовчить', async () => {
+    const { fixture, el } = setup(hrEventCard({ actions: { ...noEventActions, canClaim: true } }));
+    api.claimHrEvent.mockReturnValue(problem(409, 'version_conflict'));
+    await fixture.whenStable();
+    click(el, '[data-test="act-claim"]');
+    await fixture.whenStable();
+    api.getHrEvent.mockReturnValue(problem(500, 'x', ''));
+    click(el, '[data-test="panel-refresh"]');
+    await fixture.whenStable();
+    expect(text(el, '[data-test="refresh-error"]')).toBe('Не вдалося виконати дію. Дані не змінено.');
+    expect(q(el, '[data-test="panel-conflict"]')).not.toBeNull();
   });
 
   it('панель — діалог із пасткою фокуса (Tab у циклі) і назвою', async () => {

@@ -33,9 +33,8 @@ type Field = 'kind' | 'person' | 'date' | 'target' | null;
         <fieldset>
           <legend>{{ 'hrEvents.create.personGroup' | transloco }}</legend>
           @if (person(); as p) {
-            <div class="row" data-test="person-chosen"><span><b>{{ p.fullName }}</b> <span class="mute small">{{ p.positionName }} · {{ p.departmentName }}</span></span>
-              <button uiButton variant="ghost" size="sm" type="button" (click)="resetPerson()" data-test="person-change" [attr.aria-invalid]="fieldError() === 'person' ? 'true' : null"
-                [attr.aria-describedby]="fieldError() === 'person' ? 'person-error' : null">{{ 'hrEvents.create.change' | transloco }}</button></div>
+            <div class="row" role="group" [attr.aria-label]="'hrEvents.create.personGroup' | transloco" [attr.aria-describedby]="fieldError() === 'person' ? 'person-error' : null" data-test="person-chosen"><span><b>{{ p.fullName }}</b> <span class="mute small">{{ p.positionName }} · {{ p.departmentName }}</span></span>
+              <button uiButton variant="ghost" size="sm" type="button" (click)="resetPerson()" data-test="person-change">{{ 'hrEvents.create.change' | transloco }}</button></div>
             @if (fieldError() === 'person') { <p class="err" id="person-error" role="alert" data-test="person-error">{{ error() }}</p> }
           } @else if (searchDenied()) {
             <p class="small" data-test="search-denied">{{ 'hrEvents.create.searchDenied' | transloco }}</p>
@@ -152,6 +151,8 @@ export class EventCreate implements OnDestroy {
   protected readonly duplicate = signal(false);
   protected readonly query$ = new Subject<string>();
   private key = newKey();
+  /** Ключ «Все одно створити»: один на появу стану «схожа подія» — повтор того самого натискання не створить другу подію. */
+  private forceKey: string | null = null;
 
   protected readonly needsEmployment = computed(() => this.kind() !== 'hire');
   protected readonly needsTarget = computed(() => this.kind() === 'hire' || this.kind() === 'transfer');
@@ -173,7 +174,7 @@ export class EventCreate implements OnDestroy {
   ngOnDestroy(): void { this.sub.unsubscribe(); }
 
   /** Будь-яка зміна даних — новий ключ ідемпотентності (інше тіло запиту). */
-  protected touch(): void { this.key = newKey(); this.duplicate.set(false); if (this.fieldError()) { this.fieldError.set(null); this.error.set(''); } }
+  protected touch(): void { this.key = newKey(); this.forceKey = null; this.duplicate.set(false); if (this.fieldError()) { this.fieldError.set(null); this.error.set(''); } }
 
   protected setKind(k: string): void {
     this.kind.set(k);
@@ -208,15 +209,15 @@ export class EventCreate implements OnDestroy {
       targetDepartmentId: this.needsTarget() ? this.target() : null, staffingUnitId: this.needsTarget() && this.unit() ? this.unit() : null, targetPositionId: null,
       temporaryUntil: this.kind() === 'transfer' && this.until() ? this.until() : null, note: this.note().trim() || null, force: force || null,
     };
-    if (force) this.key = newKey();
+    const key = force ? (this.forceKey ??= newKey()) : this.key;
     this.busy.set(true);
     this.error.set('');
-    this.api.createHrEvent({ 'Idempotency-Key': this.key, body }, quiet()).subscribe({
+    this.api.createHrEvent({ 'Idempotency-Key': key, body }, quiet()).subscribe({
       next: (card) => { this.busy.set(false); this.created.emit(card); },
       error: (e) => {
         this.busy.set(false);
         const code = problemCode(e);
-        if (code === 'hr_event_duplicate') { this.duplicate.set(true); this.focusSoon('[data-focus="duplicate"]'); return; }
+        if (code === 'hr_event_duplicate') { this.duplicate.set(true); this.forceKey = newKey(); this.focusSoon('[data-focus="duplicate"]'); return; }
         this.error.set(errorText(e, this.i18n));
         if (code === 'hr_event_person_not_found') this.fieldError.set('person');
         this.focusSoon(this.fieldError() ? '[aria-invalid="true"]' : '#create-error');

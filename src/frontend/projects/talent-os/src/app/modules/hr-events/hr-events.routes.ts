@@ -17,9 +17,16 @@ export const HR_EVENT_ROUTES: Routes = [
       { path: '', pathMatch: 'full', children: [] },
       { path: 'new', canActivate: handle, loadComponent: () => import('./event-create').then((m) => m.EventCreate) },
       { path: 'batch', canActivate: handle, loadComponent: () => import('./event-batch').then((m) => m.EventBatch) },
-      { path: ':id', loadComponent: () => import('./event-panel').then((m) => m.EventPanel), data: { tab: 'steps' } },
-      { path: ':id/reconcile', loadComponent: () => import('./event-panel').then((m) => m.EventPanel), data: { tab: 'reconcile' } },
-      { path: ':id/exchanges', canActivate: handle, loadComponent: () => import('./event-panel').then((m) => m.EventPanel), data: { tab: 'exchanges' } },
+      {
+        // Вкладки панелі — дочірні маршрути одного `:id`, тож панель (drawer) не перестворюється, а фокус лишається на посиланні вкладки.
+        path: ':id',
+        loadComponent: () => import('./event-panel').then((m) => m.EventPanel),
+        children: [
+          { path: '', pathMatch: 'full', children: [] },
+          { path: 'reconcile', children: [] },
+          { path: 'exchanges', canActivate: handle, children: [] },
+        ],
+      },
     ],
   },
 ];

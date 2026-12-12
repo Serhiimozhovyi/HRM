@@ -167,6 +167,22 @@ describe('Журнал кадрових подій', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it('перемикання вкладок не перестворює панель: той самий drawer, картка не перечитується, фокус лишається на посиланні вкладки', async () => {
+    const { harness, el, router } = await open('/hr-events/e1');
+    const drawer = q(el, '[data-test="event-panel"]');
+    api.getHrEvent.mockClear();
+    const link = q(el, '[data-test="tab-reconcile"]') as HTMLAnchorElement;
+    link.focus();
+    link.click();
+    await harness.fixture.whenStable();
+    expect(router.url).toBe('/hr-events/e1/reconcile');
+    expect(q(el, '[data-test="event-panel"]')).toBe(drawer);
+    expect(api.getHrEvent).not.toHaveBeenCalled();
+    expect(q(el, '[data-test="tab-reconcile"]')?.getAttribute('aria-current')).toBe('page');
+    expect(q(el, '[data-test="reconcile"]')).not.toBeNull();
+    expect(document.activeElement).toBe(q(el, '[data-test="tab-reconcile"]'));
+  });
+
   describe('прямі маршрути без права .handle', () => {
     it.each(['/hr-events/e1/exchanges', '/hr-events/new', '/hr-events/batch'])('%s для читача (HRBP, C&B) закритий: /forbidden', async (url) => {
       const { router } = await open(url, READ);

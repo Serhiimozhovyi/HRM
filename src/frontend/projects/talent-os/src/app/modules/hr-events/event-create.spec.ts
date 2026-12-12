@@ -91,6 +91,22 @@ describe('EventCreate (ручна подія)', () => {
     expect(created).toHaveBeenCalledTimes(1);
   });
 
+  it('«Все одно створити»: ключ один на появу стану «схожа подія» — повтор після збою йде з тим самим ключем', async () => {
+    const { fixture, el } = setup();
+    events.createHrEvent.mockReturnValueOnce(problem(409, 'hr_event_duplicate')).mockReturnValueOnce(problem(500, 'x')).mockReturnValueOnce(of(hrEventCard()));
+    await fixture.whenStable();
+    await fill(fixture, el);
+    (q(el, '[data-test="create-submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (q(el, '[data-test="force"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (q(el, '[data-test="force"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const keys = events.createHrEvent.mock.calls.map((c) => c[0]['Idempotency-Key']);
+    expect(keys[1]).toBe(keys[2]);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it('особа поза областю (404): помилка біля поля пошуку; зміна даних ховає «схожу подію»', async () => {
     const { fixture, el } = setup();
     events.createHrEvent.mockReturnValueOnce(problem(409, 'hr_event_duplicate')).mockReturnValueOnce(problem(404, 'hr_event_person_not_found'));
@@ -105,7 +121,9 @@ describe('EventCreate (ручна подія)', () => {
     await fixture.whenStable();
     expect(q(el, '[data-test="person-chosen"]')).not.toBeNull();
     expect(q(el, '[data-test="person-error"]')?.textContent).toContain('Працівника не знайдено');
-    expect(q(el, '[data-test="person-change"]')?.getAttribute('aria-describedby')).toBe('person-error');
+    expect(q(el, '[data-test="person-chosen"]')?.getAttribute('aria-describedby')).toBe('person-error');
+    expect(q(el, '[data-test="person-change"]')?.hasAttribute('aria-describedby')).toBe(false);
+    expect(q(el, '[data-test="person-change"]')?.hasAttribute('aria-invalid')).toBe(false);
   });
 
   it('прийом: цільовий підрозділ обов\'язковий, трудові відносини не потрібні; пошук недоступний (403) — введення ідентифікатора', async () => {

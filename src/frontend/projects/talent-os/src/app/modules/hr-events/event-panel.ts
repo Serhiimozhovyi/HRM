@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrEventCardDto, HrEventStepDto, HrEventsService } from 'api';
-import { Observable } from 'rxjs';
+import { Observable, filter, map, startWith } from 'rxjs';
 import { UiButton, UiDrawer, UiFormField, UiStatusBadge } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
@@ -14,6 +15,8 @@ import {
 } from './hr-events-common';
 import { CompleteForm, CompleteValue } from './step-forms';
 
+/** Коди 409 «стан застарів»: показуємо повідомлення з «Оновити», а не просто помилку. */
+const STALE = ['version_conflict', 'invalid_step', 'hr_event_closed', 'step_closed_by_source', 'order_already_propagated'];
 type Pending = 'complete' | 'skip' | 'reopen' | 'cancel' | null;
 export type PanelTab = 'steps' | 'reconcile' | 'exchanges';
 
@@ -49,7 +52,8 @@ export type PanelTab = 'steps' | 'reconcile' | 'exchanges';
           <div class="notice ok" role="status" tabindex="-1" data-focus="result" data-test="panel-result">{{ result() }}</div>
         }
         @if (conflict()) {
-          <div class="notice bad" role="alert" id="panel-conflict" data-test="panel-conflict">{{ 'hrEvents.errors.version_conflict' | transloco }}
+          <div class="notice bad" role="alert" id="panel-conflict" data-test="panel-conflict">{{ 'hrEvents.errors.' + conflict() | transloco }}
+            @if (refreshError()) { <span class="err" data-test="refresh-error">{{ refreshError() }}</span> }
             <button uiButton size="sm" type="button" (click)="refresh()" data-test="panel-refresh">{{ 'hrEvents.refresh' | transloco }}</button></div>
         }
 
@@ -211,9 +215,9 @@ export type PanelTab = 'steps' | 'reconcile' | 'exchanges';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class EventPanel {
-  /** З маршруту (`withComponentInputBinding`): параметр `:id` і дані `tab`. */
+  /** З маршруту (`withComponentInputBinding`): параметр `:id`. Вкладка — з дочірнього маршруту; вхід `tabOverride` (тести, вбудування) її перекриває. */
   readonly id = input.required<string>();
-  readonly tab = input<PanelTab>('steps');
+  readonly tabOverride = input<PanelTab | null>(null);
   /** Картка змінилась (дія виконана): журнал перечитує рядки й плитки. */
   readonly changed = output<void>();
   readonly closed = output<void>();
@@ -224,6 +228,14 @@ export class EventPanel {
   private readonly inbox = inject(ManagerInbox);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly routeTab = toSignal(this.router.events.pipe(
+    filter((e) => e instanceof NavigationEnd), startWith(null),
+    map((): PanelTab => { const path = this.route.firstChild?.snapshot.routeConfig?.path; return path === 'reconcile' || path === 'exchanges' ? path : 'steps'; }),
+  ), { initialValue: 'steps' as PanelTab });
+  protected readonly tab = computed<PanelTab>(() => this.tabOverride() ?? this.routeTab());
+  private seq = 0;
 
   protected readonly card = signal<HrEventCardDto | null>(null);
   protected readonly state = signal<'loading' | 'ready' | 'notfound' | 'error'>('loading');
@@ -231,7 +243,9 @@ export class EventPanel {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly field = signal<string | null>(null);
-  protected readonly conflict = signal(false);
+  /** Код застарілого стану (409): повідомлення й «Оновити». */
+  protected readonly conflict = signal<string | null>(null);
+  protected readonly refreshError = signal('');
   protected readonly result = signal('');
   protected readonly reason = signal('');
 
@@ -257,19 +271,31 @@ export class EventPanel {
   }
 
   protected load(): void {
+    const seq = ++this.seq;
     this.state.set('loading');
     this.api.getHrEvent({ id: this.id() }, quiet()).subscribe({
-      next: (c) => { this.card.set(c); this.state.set('ready'); this.conflict.set(false); },
-      error: (e) => this.state.set(e?.status === 404 || e?.status === 403 ? 'notfound' : 'error'),
+      next: (c) => { if (seq !== this.seq) return; this.card.set(c); this.state.set('ready'); this.conflict.set(null); },
+      error: (e) => { if (seq !== this.seq) return; this.state.set(e?.status === 404 || e?.status === 403 ? 'notfound' : 'error'); },
     });
   }
 
   protected refresh(): void {
-    this.conflict.set(false);
-    this.error.set('');
+    const seq = ++this.seq;
+    this.refreshError.set('');
     this.api.getHrEvent({ id: this.id() }, quiet()).subscribe({
-      next: (c) => { this.card.set(c); this.changed.emit(); this.focusSoon('[data-focus="result"]', 'h2'); },
-      error: () => undefined,
+      next: (c) => {
+        if (seq !== this.seq) return;
+        this.conflict.set(null);
+        this.error.set('');
+        this.card.set(c);
+        this.changed.emit();
+        this.focusSoon('[data-focus="result"]', 'h2');
+      },
+      error: (e) => {
+        if (seq !== this.seq) return;
+        this.refreshError.set(errorText(e, this.i18n));
+        this.focusSoon('[data-test="refresh-error"]', '[data-test="panel-refresh"]');
+      },
     });
   }
 
@@ -306,7 +332,7 @@ export class EventPanel {
   }
 
   // ---- дії ----
-  private reset(): void { this.pending.set(null); this.error.set(''); this.field.set(null); this.conflict.set(false); this.reason.set(''); this.busy.set(false); }
+  private reset(): void { this.pending.set(null); this.error.set(''); this.field.set(null); this.conflict.set(null); this.reason.set(''); this.busy.set(false); }
   protected cancelPending(): void { this.reset(); this.focusSoon('[data-test="actions"] button', '[data-test="recon-confirm"]', 'h2'); }
   protected start(p: Pending): void { this.reset(); this.pending.set(p); this.result.set(''); this.focusSoon('fieldset textarea', 'fieldset button'); }
   protected startComplete(): void { this.reset(); this.pending.set('complete'); this.result.set(''); }
@@ -346,7 +372,7 @@ export class EventPanel {
       error: (e) => {
         this.busy.set(false);
         const code = problemCode(e);
-        if (code === 'version_conflict') { this.conflict.set(true); this.focusSoon('#panel-conflict'); return; }
+        if (code && STALE.includes(code)) { this.conflict.set(code); this.focusSoon('#panel-conflict'); return; }
         if (code === 'hr_event_not_found') { this.state.set('notfound'); return; }
         this.error.set(errorText(e, this.i18n));
         this.field.set(errorField(code));
@@ -357,6 +383,7 @@ export class EventPanel {
 
   /** Нова картка від сервера: замінює стару (наступний крок і строк — з відповіді), «Вхідні» й журнал оновлюються. */
   protected applyCard(next: HrEventCardDto, messageKey: string): void {
+    this.seq++; // відповідь застарілого читання вже не перекриє нову картку
     this.card.set(next);
     this.result.set(this.i18n.translate(messageKey));
     this.changed.emit();
