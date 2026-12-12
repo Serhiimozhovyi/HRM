@@ -7,14 +7,20 @@ import { PERMISSIONS } from '../../core/permissions';
 import { ManagerInbox, ManagerScope } from '../manager/manager-common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
 import { RecruiterHome } from './recruiter-home';
+import { HomeQueue } from '../home/home-queue';
+import { HomeSources } from '../home/home-sources';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome],
+  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="'dashboard.subtitle' | transloco" />
     @if (showRecruiter()) { <app-recruiter-home /> }
+    @if (showCabinet()) { <app-home-queue [config]="managerQueue" /> }
+    @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
+    @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
+    @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
     @if (showCabinet()) {
       <section class="my-plan" data-test="home-manager">
         <div>
@@ -38,7 +44,7 @@ import { RecruiterHome } from './recruiter-home';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet() && !showRecruiter()) {
+    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -60,5 +66,14 @@ export class Dashboard {
   /** «Мій план» на головній новачка й наставника: за дозволом і тоглом `onboarding.newcomer-cabinet`. */
   /** Робочий день рекрутера: черги SLA / нові відгуки / short list, воронка й вакансії — за дозволом читати кандидатів. */
   protected readonly showRecruiter = computed(() => this.auth.hasPermission(PERMISSIONS.candidateRead) && this.auth.hasPermission(PERMISSIONS.vacancyRead));
+  private readonly sources = inject(HomeSources);
+  protected readonly managerQueue = this.sources.manager();
+  protected readonly psychQueue = this.sources.psychToday();
+  protected readonly militaryQueue = this.sources.militaryDeadlines();
+  protected readonly cnbQueue = this.sources.cnbAlerts();
+  /** Власні черги ролей без окремої головної (F-007): розклад психолога, строки бронювання, алерти HR-метрик. */
+  protected readonly showPsych = computed(() => this.auth.hasPermission(PERMISSIONS.psychWorkspace));
+  protected readonly showMilitary = computed(() => this.auth.hasPermission(PERMISSIONS.militaryRead));
+  protected readonly showCnb = computed(() => this.auth.hasPermission(PERMISSIONS.hrMetricAlertRead));
   protected readonly showMyPlan = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingMyPlan) && this.features.cabinetOn());
 }

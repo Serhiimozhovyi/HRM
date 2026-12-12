@@ -74,6 +74,7 @@ export const PERMISSIONS = {
   militaryRead: 'hradmin.military.read',
   militaryHandle: 'hradmin.military.handle',
   militaryImport: 'hradmin.military.import',
+  hrMetricAlertRead: 'reports.alert.read',
   processRunManage: 'processes.run.manage',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',

@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { routes } from '../../app.routes';
 import { ManagerCabinetService } from 'api';
 import { of, throwError } from 'rxjs';
 import {
@@ -21,7 +22,7 @@ type Api = Partial<Record<keyof ManagerCabinetService, unknown>>;
 
 async function mount<T>(component: new () => T, api: Api, permissions = ['manager.cabinet.read', 'manager.team.read']) {
   TestBed.configureTestingModule({
-    providers: [provideTestI18n(), provideRouter([]), provideFakeAuth(permissions), { provide: ManagerCabinetService, useValue: api }],
+    providers: [provideTestI18n(), provideRouter(routes), provideFakeAuth(permissions), { provide: ManagerCabinetService, useValue: api }],
   });
   const scope = TestBed.inject(ManagerScope);
   if (api['getManagerScope']) await scope.load();
