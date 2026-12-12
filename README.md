@@ -5,6 +5,7 @@ HR-платформа: рекрутинг і ATS, онбординг і офбо
 
 | Тека | Що |
 |---|---|
+| [`HANDOFF.md`](HANDOFF.md) | передача роботи новому агенту: стан, правила, наступні кроки, стартовий промпт |
 | [`specs/`](specs/README.md) | вимоги й рішення (BRD, RFC, ADR, SDR, TDD) за процесом `agrichain.specs`; згодом `specs/projects/hrm/` переїде в `agrichainkyiv/agrichain.specs` |
 | [`src/backend/`](src/backend/CLAUDE.md) | .NET 10: модульний моноліт (ADR-0010), хости Web, Worker, Migrator |
 | [`src/frontend/`](src/frontend/CLAUDE.md) | Angular 22: застосунок `talent-os`, дизайн-система `ui`, згенерований клієнт `api` |
