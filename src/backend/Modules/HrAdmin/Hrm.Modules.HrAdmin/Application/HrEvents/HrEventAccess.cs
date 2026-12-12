@@ -29,6 +29,10 @@ internal sealed class HrEventAccess(HrAdminDbContext db, IDataScope scope, ICurr
         return new HrEventScopes(me, await Of(HrEventPermissionCodes.Read), await Of(HrEventPermissionCodes.Handle));
     }
 
+    /// <summary>Область <c>hradmin.hr-event.pay</c> (новий оклад у пакеті для 1С); без дозволу — порожня.</summary>
+    public async Task<DepartmentScope> PayScope(CancellationToken ct) =>
+        user.Has(HrEventPermissionCodes.Pay) ? await scope.DepartmentIds(HrEventPermissionCodes.Pay, ct) : DepartmentScope.None;
+
     public IQueryable<HrEvent> Visible(DepartmentScope s)
     {
         if (s.Unrestricted) return db.HrEvents;

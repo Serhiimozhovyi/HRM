@@ -167,15 +167,29 @@ internal sealed class HrEventService(
     public async Task<HrEventCardDto> Complete(Guid id, string code, HrEventCompleteBody body, CancellationToken ct)
     {
         var (s, e) = await Load(id, body.Version, ct);
+        await CompleteCore(e, s, code, body, await HrEventConfig.Load(settings, ct), ct);
+        return await ToCard(e, s, ct);
+    }
+
+    /// <summary>
+    /// Ручне закриття кроку без побудови картки (спільне для <see cref="Complete"/> і <see cref="CompleteBatch"/>): повертає нову версію події.
+    /// Крок, що чекає адаптера (<c>waiting_adapter</c>), закривається лише з приміткою (422 <c>note_required</c>): система ще може зареєструвати наказ, і
+    /// кадровик має пояснити, чому не чекає (ризик подвійного наказу — TDD «Зміни після рев'ю PR 3»).
+    /// </summary>
+    private async Task<uint> CompleteCore(HrEvent e, HrEventScopes s, string code, HrEventCompleteBody body, HrEventConfig cfg, CancellationToken ct)
+    {
         if (body.Note is { Length: > MaxNote }) throw Invalid($"Примітка до {MaxNote} символів.");
         if (code == HrEventSteps.Confirm && e.MismatchCode is not null && string.IsNullOrWhiteSpace(body.Note))
             throw new AppException("note_required", "Звірка не знайшла зміну в копії 1С: опишіть, чому крок закривається вручну.", 422);
-        var cfg = await HrEventConfig.Load(settings, ct);
+        if (e.IsLive && e.Active is { Status: HrEventStepStatuses.WaitingAdapter } waiting && waiting.Code == code && string.IsNullOrWhiteSpace(body.Note))
+            throw new AppException("note_required",
+                "Крок чекає відповіді системи: вона ще може зареєструвати документ. Перевірте в системі й опишіть, чому крок закривається вручну.", 422);
         var reference = code is HrEventSteps.OneC or HrEventSteps.DocNet ? body.Reference?.Trim() : null;
         var referenceDate = code == HrEventSteps.OneC ? body.ReferenceDate : null;
         e.CompleteStep(code, HrEventDoneOrigins.Manual, s.Me, time.GetUtcNow(), Kyiv.Today(time), cfg.Terms, string.IsNullOrEmpty(reference) ? null : reference, referenceDate,
             crypto.Protect(HrEventCrypto.StepContext(e.Id, code, "note"), body.Note));
-        return await Commit(e, s, ct);
+        await Persist(e, ct);
+        return db.Entry(e).Property<uint>("xmin").CurrentValue;
     }
 
     public async Task<HrEventCardDto> Skip(Guid id, string code, HrEventReasonBody body, CancellationToken ct)
@@ -201,6 +215,76 @@ internal sealed class HrEventService(
         if (body.Reason is { Length: > MaxNote }) throw Invalid($"Причина до {MaxNote} символів.");
         e.Cancel(s.Me, time.GetUtcNow(), crypto.Protect(HrEventCrypto.Context(e.Id, "cancel_reason"), body.Reason));
         return await Commit(e, s, ct);
+    }
+
+    /// <summary>Повтор кроку <c>onec</c>/<c>docnet</c>, на якому адаптер не впорався (<c>failed</c>): крок знову активний, фаза <c>adapters</c> передасть його ще раз.</summary>
+    public async Task<HrEventCardDto> Retry(Guid id, string code, uint? version, CancellationToken ct)
+    {
+        var (s, e) = await Load(id, version, ct);
+        e.RetryAdapter(code, s.Me, time.GetUtcNow());
+        return await Commit(e, s, ct);
+    }
+
+    /// <summary>
+    /// Пакетна позначка (PR 3): «внесено в 1С» чи «підписано в DocNet» для до <c>hr-events.batch-max</c> подій. Кожен елемент — окрема транзакція з тими
+    /// самими правилами, що й <see cref="Complete"/>; відповідь — результат по кожному. Один рядок журналу обмінів (<c>mark</c>) з id успішних.
+    /// </summary>
+    public async Task<HrEventBatchResultDto> CompleteBatch(HrEventBatchCompleteBody body, CancellationToken ct)
+    {
+        var s = await access.Scopes(ct);
+        if (!s.Handle.Unrestricted && s.Handle.DepartmentIds.Count == 0) throw new ForbiddenException();
+        var code = body.Code ?? "";
+        if (code is not (HrEventSteps.OneC or HrEventSteps.DocNet)) throw Invalid("Пакетно позначаються лише кроки onec і docnet.");
+        var cfg = await HrEventConfig.Load(settings, ct);
+        var items = body.Items ?? [];
+        if (items.Count == 0) throw Invalid("Вкажіть події (items).");
+        if (items.Count > cfg.BatchMax) throw Invalid($"Не більше {cfg.BatchMax} подій за раз.");
+        if (items.Where(i => i.Id is not null).GroupBy(i => i.Id).Any(g => g.Count() > 1)) throw Invalid("Подія повторюється в пакеті.");
+
+        var results = new List<HrEventBatchItemResultDto>();
+        foreach (var item in items)
+        {
+            if (item.Id is not { } id)
+            {
+                results.Add(new HrEventBatchItemResultDto(null, "error", "validation", null));
+                continue;
+            }
+            try
+            {
+                // Область і налаштування — один раз на пакет; картка не будується (лише нова версія).
+                var e = await LoadIn(s, id, item.Version, ct);
+                var version = await CompleteCore(e, s, code, new HrEventCompleteBody(item.Version, item.Reference, item.ReferenceDate, item.Note), cfg, ct);
+                results.Add(new HrEventBatchItemResultDto(id, "ok", null, version));
+            }
+            catch (AppException ex)
+            {
+                results.Add(new HrEventBatchItemResultDto(id, "error", ex.Code, null));
+            }
+            finally
+            {
+                // Невдалий елемент не повинен потрапити в збереження наступного.
+                db.ChangeTracker.Clear();
+            }
+        }
+        var ok = results.Where(r => r.Status == "ok").Select(r => r.Id!.Value).ToList();
+        db.HrEventExchanges.Add(new HrEventExchange(ok, false, code, HrEventAdapters.Manual, HrEventExchangeOperations.Mark, null,
+            ok.Count > 0 ? HrEventExchangeStatuses.Ok : HrEventExchangeStatuses.Failed, ok.Count > 0 ? null : "no_items_completed", null, s.Me, time.GetUtcNow()));
+        await db.SaveChangesAsync(ct);
+        return new HrEventBatchResultDto(ok.Count, results.Count - ok.Count, results);
+    }
+
+    /// <summary>Журнал обмінів події (експорти, виклики адаптерів, позначки): лише коди, без ПД. Потрібен <c>handle</c> в області події.</summary>
+    public async Task<IReadOnlyList<HrEventExchangeDto>> Exchanges(Guid id, CancellationToken ct)
+    {
+        var s = await access.Scopes(ct);
+        if (!await access.Visible(s.Handle).AnyAsync(e => e.Id == id, ct)) throw HrEventAccess.NotFound();
+        // event_ids @> array[id]: так працює GIN-індекс (= any(event_ids) його не використовує); рядок однієї події теж має event_ids = [id].
+        var rows = await db.HrEventExchanges.FromSql($"select *, xmin from hradmin.hr_event_exchange where event_ids @> array[{id}]::uuid[]").AsNoTracking()
+            .OrderByDescending(x => x.At).ThenByDescending(x => x.Id).Take(200).ToListAsync(ct);
+        var users = (await directory.GetUsers(rows.Where(r => r.ByUserId != null).Select(r => r.ByUserId!.Value).Distinct().ToList(), ct)).ToDictionary(u => u.UserId, u => u.Name);
+        // Кількість подій пакетного рядка — лише автору пакета: пакет міг містити події поза областю того, хто дивиться.
+        return rows.Select(r => new HrEventExchangeDto(r.Id, r.System, r.Adapter, r.Operation, r.Format, r.Status, r.ErrorCode, r.ExternalRef,
+            r.EventId is not null ? 1 : r.ByUserId == s.Me ? r.EventIds.Length : null, r.ByUserId, r.ByUserId is { } b ? users.GetValueOrDefault(b) : null, r.At)).ToList();
     }
 
     /// <summary>
@@ -230,21 +314,31 @@ internal sealed class HrEventService(
     private async Task<(HrEventScopes, HrEvent)> Load(Guid id, uint? version, CancellationToken ct)
     {
         var s = await access.Scopes(ct);
+        return (s, await LoadIn(s, id, version, ct));
+    }
+
+    private async Task<HrEvent> LoadIn(HrEventScopes s, Guid id, uint? version, CancellationToken ct)
+    {
         var e = await access.Visible(s.Handle).Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw HrEventAccess.NotFound();
         // version обов'язковий у кожній дії (оптимістична конкуренція): без нього — 422, після перевірки області (чужа подія — однаковий 404).
         if (version is not { } v) throw Invalid("Вкажіть версію події (version).");
         db.Entry(e).Property<uint>("xmin").OriginalValue = v;
-        return (s, e);
+        return e;
     }
 
     private async Task<HrEventCardDto> Commit(HrEvent e, HrEventScopes s, CancellationToken ct)
+    {
+        await Persist(e, ct);
+        return await ToCard(e, s, ct);
+    }
+
+    private async Task Persist(HrEvent e, CancellationToken ct)
     {
         db.Touch(e);
         db.TrackNewLog(e);
         // Подія з запиту HR виконана — запит стає виконаним у тій самій транзакції (CompleteByHrEvent).
         await requests.AfterChange(e, ct);
         await Save(ct);
-        return await ToCard(e, s, ct);
     }
 
     private async Task Save(CancellationToken ct)
@@ -288,7 +382,7 @@ internal sealed class HrEventService(
         var actors = (await directory.GetUsers(actorIds, ct)).ToDictionary(u => u.UserId, u => u.Name);
         var stepDtos = steps.Select(x => new HrEventStepDto(x.Code, HrEventCatalog.StepName(x.Code), x.Seq, x.Status, x.ActivatedAt, x.DueOn, live && x.IsOverdue(today), x.DoneAt,
             x.DoneBy, x.DoneBy is { } d ? actors.GetValueOrDefault(d) : null, x.DoneOrigin, x.Reference, x.ReferenceDate,
-            crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "note"), x.Note), crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "skip_reason"), x.SkipReason)))
+            crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "note"), x.Note), crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "skip_reason"), x.SkipReason), x.ExternalRef))
             .ToList();
         var history = log.Select(l => new HrEventLogDto(l.Kind, l.Step, l.ByUserId, l.ByUserId is { } b ? actors.GetValueOrDefault(b) : null, l.At, LogData(l.DataJson))).ToList();
         var canHandle = HrEventAccess.Allows(s.Handle, e);
@@ -301,7 +395,8 @@ internal sealed class HrEventService(
             canHandle && live && e.HandlerUserId != s.Me, canHandle && live && active is not null, canHandle && live && active?.Code == HrEventSteps.DocNet, reopen,
             canHandle && live && e.Origin == HrEventOrigins.Manual && e.SourceRef is null,
             live && active?.Code is HrEventSteps.OneC or HrEventSteps.DocNet, live && active?.Code == HrEventSteps.OneC,
-            live && active?.Code == HrEventSteps.Confirm && e.MismatchCode is not null);
+            live && active?.Code == HrEventSteps.Confirm && e.MismatchCode is not null,
+            canHandle && live && active?.Status == HrEventStepStatuses.Failed);
         return new HrEventCardDto(item, e.SourceRef, e.RequestId, e.EmploymentId, e.StaffingUnitId, e.TemporaryUntil, crypto.Unprotect(HrEventCrypto.Context(e.Id, "note"), e.Note),
             crypto.Unprotect(HrEventCrypto.Context(e.Id, "cancel_reason"), e.CancelReason), e.DoneAt, e.CancelledAt, stepDtos, history, actions,
             db.Entry(e).Property<uint>("xmin").CurrentValue);

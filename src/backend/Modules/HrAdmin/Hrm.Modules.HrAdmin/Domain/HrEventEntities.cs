@@ -58,6 +58,9 @@ public static class HrEventLogKinds
     public const string StepSkipped = "step_skipped";
     public const string StepReopened = "step_reopened";
     public const string Mismatch = "mismatch";
+    public const string AdapterSubmitted = "adapter_submitted";
+    public const string AdapterFailed = "adapter_failed";
+    public const string Reconciled = "reconciled";
     public const string Cancelled = "cancelled";
     public const string Done = "done";
 }
@@ -327,19 +330,26 @@ public sealed class HrEvent : Entity
         string code, string origin, Guid? by, DateTimeOffset now, DateOnly today, HrEventTerms terms, string? reference, DateOnly? referenceDate, string noteCipher)
     {
         var step = CurrentOf(code);
-        if (code == HrEventSteps.OneC && origin != HrEventDoneOrigins.Source && (string.IsNullOrWhiteSpace(reference) || referenceDate is null))
-            throw new AppException("reference_required", "Вкажіть номер і дату наказу.", 422);
-        if (code == HrEventSteps.DocNet && string.IsNullOrWhiteSpace(reference))
-            throw new AppException("reference_required", "Вкажіть номер документа DocNet.", 422);
-        if (reference is not null && !HrEventReference.IsValid(reference))
-            throw new AppException("validation", "Номер: до 64 символів — літери, цифри, пробіл, «№», «/», «-», «.» і хоча б одна цифра.", 422);
-        if (referenceDate is { } rd && origin != HrEventDoneOrigins.Source && !HrEventReference.DateIsPlausible(rd, EffectiveDate, today))
-            throw new AppException("validation",
-                $"Дата наказу має бути не раніше ніж за {HrEventReference.MaxDateYears} рік до дати події й не пізніше ніж через {HrEventReference.MaxDateYears} рік від сьогодні.", 422);
+        if (ReferenceProblem(code, origin, reference, referenceDate, today) is { } problem) throw problem;
         step.Complete(origin, by, now, reference, referenceDate, noteCipher);
         if (code == HrEventSteps.Confirm) MismatchCode = null;
         AddLog(now, by, HrEventLogKinds.StepDone, code, new { origin, referenceDate });
         Advance(now, today, terms, by);
+    }
+
+    /// <summary>Номер і дата закриття кроку не проходять правил <see cref="CompleteStep"/>: помилка (не кидається) або null. Адаптер перевіряє відповідь до змін.</summary>
+    public AppException? ReferenceProblem(string code, string origin, string? reference, DateOnly? referenceDate, DateOnly today)
+    {
+        if (code == HrEventSteps.OneC && origin != HrEventDoneOrigins.Source && (string.IsNullOrWhiteSpace(reference) || referenceDate is null))
+            return new AppException("reference_required", "Вкажіть номер і дату наказу.", 422);
+        if (code == HrEventSteps.DocNet && string.IsNullOrWhiteSpace(reference))
+            return new AppException("reference_required", "Вкажіть номер документа DocNet.", 422);
+        if (reference is not null && !HrEventReference.IsValid(reference))
+            return new AppException("validation", "Номер: до 64 символів — літери, цифри, пробіл, «№», «/», «-», «.» і хоча б одна цифра.", 422);
+        if (referenceDate is { } rd && origin != HrEventDoneOrigins.Source && !HrEventReference.DateIsPlausible(rd, EffectiveDate, today))
+            return new AppException("validation",
+                $"Дата наказу має бути не раніше ніж за {HrEventReference.MaxDateYears} рік до дати події й не пізніше ніж через {HrEventReference.MaxDateYears} рік від сьогодні.", 422);
+        return null;
     }
 
     /// <summary>Пропуск активного кроку з причиною (лише <c>docnet</c>).</summary>
@@ -419,6 +429,63 @@ public sealed class HrEvent : Entity
         return true;
     }
 
+    /// <summary>
+    /// Розбіжність з копією 1С від звірки (<c>date_differs</c>, <c>position_differs</c>): позначка й подія <c>hr-events.mismatch</c> раз на код.
+    /// </summary>
+    public bool FlagReconcileMismatch(string code, DateTimeOffset now)
+    {
+        if (!FlagMismatch(code, now)) return false;
+        Raise(new HrEventMismatch(Id, code, DepartmentId, HandlerUserId));
+        return true;
+    }
+
+    /// <summary>Наступна звірка вже не бачить розбіжності (<c>date_differs</c>, <c>position_differs</c>): позначку знято. <c>not_found_after_days</c> не знімається.</summary>
+    public bool ClearReconcileMismatch(DateTimeOffset now)
+    {
+        if (MismatchCode is not (HrEventMismatchCodes.DateDiffers or HrEventMismatchCodes.PositionDiffers)) return false;
+        var code = MismatchCode;
+        MismatchCode = null;
+        AddLog(now, null, HrEventLogKinds.Reconciled, CurrentStep, new { cleared = code });
+        return true;
+    }
+
+    /// <summary>Звірка з копією 1С знайшла зміну: <c>confirm</c> закривається з <c>done_origin = reconcile</c>, подія — <c>done</c>.</summary>
+    public void ConfirmByReconcile(DateTimeOffset now, DateOnly today, HrEventTerms terms) =>
+        CompleteStep(HrEventSteps.Confirm, HrEventDoneOrigins.Reconcile, null, now, today, terms, null, null, "");
+
+    /// <summary>Адаптер прийняв наказ (<c>accepted</c>): крок чекає відповіді (<c>waiting_adapter</c>) з id у зовнішній системі.</summary>
+    public void AdapterAccepted(string code, string? externalRef, DateTimeOffset now)
+    {
+        var step = CurrentOf(code);
+        step.WaitForAdapter(externalRef);
+        AddLog(now, null, HrEventLogKinds.AdapterSubmitted, code, null);
+    }
+
+    /// <summary>Адаптер зареєстрував наказ (документ): крок <c>done</c> з <c>done_origin = adapter</c>, номером і датою від адаптера.</summary>
+    public void AdapterRegistered(string code, string? reference, DateOnly? referenceDate, DateTimeOffset now, DateOnly today, HrEventTerms terms) =>
+        CompleteStep(code, HrEventDoneOrigins.Adapter, null, now, today, terms, reference, referenceDate ?? today, "");
+
+    /// <summary>
+    /// Невдала спроба адаптера: <paramref name="terminal"/> (відмова) чи вичерпано <paramref name="maxAttempts"/> — крок <c>failed</c> (вхідна дія кадровику,
+    /// ручне закриття лишається). Повертає true, якщо крок став <c>failed</c>.
+    /// </summary>
+    public bool AdapterAttemptFailed(string code, string? errorCode, bool terminal, int maxAttempts, DateTimeOffset now)
+    {
+        var step = CurrentOf(code);
+        if (!step.AttemptFailed(terminal, maxAttempts)) return false;
+        AddLog(now, null, HrEventLogKinds.AdapterFailed, code, new { error = errorCode });
+        return true;
+    }
+
+    /// <summary>Повтор кроку, на якому адаптер не впорався: крок знову активний, лічильник спроб — з нуля.</summary>
+    public void RetryAdapter(string code, Guid? by, DateTimeOffset now)
+    {
+        var step = CurrentOf(code);
+        if (step.Status != HrEventStepStatuses.Failed) throw new AppException("invalid_step", "Повторити можна лише крок, на якому адаптер не впорався.", 409);
+        step.ResetAdapter();
+        AddLog(now, by, HrEventLogKinds.StepReopened, code, new { retry = true });
+    }
+
     public void RaiseOverdue(HrEventStep step) => Raise(new HrEventStepOverdue(Id, step.Code, DepartmentId, HandlerUserId, step.ActivatedAt));
 
     private void Advance(DateTimeOffset now, DateOnly today, HrEventTerms terms, Guid? by)
@@ -481,6 +548,9 @@ public sealed class HrEventStep : Entity
     /// <summary>Коли повідомили про прострочення (раз на активацію; повернення кроку скидає).</summary>
     public DateOnly? OverdueNotifiedOn { get; private set; }
 
+    /// <summary>Невдалі спроби адаптера 1С/DocNet поспіль (Settings <c>hr-events.adapter-max-attempts</c>); активація кроку скидає.</summary>
+    public int AdapterAttempts { get; private set; }
+
     private HrEventStep() { }
 
     public HrEventStep(Guid eventId, string code, int seq)
@@ -499,6 +569,31 @@ public sealed class HrEventStep : Entity
         ActivatedAt = now;
         DueOn = dueOn;
         OverdueNotifiedOn = null;
+        AdapterAttempts = 0;
+        ExternalRef = null;
+    }
+
+    public void WaitForAdapter(string? externalRef)
+    {
+        Status = HrEventStepStatuses.WaitingAdapter;
+        ExternalRef = string.IsNullOrWhiteSpace(externalRef) ? null : externalRef.Trim();
+        AdapterAttempts = 0;
+    }
+
+    /// <summary>Спроба адаптера не вдалася: відмова чи вичерпано спроби — <c>failed</c> (true); інакше крок лишається, де був.</summary>
+    public bool AttemptFailed(bool terminal, int maxAttempts)
+    {
+        AdapterAttempts++;
+        if (!terminal && AdapterAttempts < Math.Max(1, maxAttempts)) return false;
+        Status = HrEventStepStatuses.Failed;
+        return true;
+    }
+
+    public void ResetAdapter()
+    {
+        Status = HrEventStepStatuses.Active;
+        AdapterAttempts = 0;
+        ExternalRef = null;
     }
 
     public void Deactivate()
@@ -507,6 +602,8 @@ public sealed class HrEventStep : Entity
         ActivatedAt = null;
         DueOn = null;
         OverdueNotifiedOn = null;
+        AdapterAttempts = 0;
+        ExternalRef = null;
     }
 
     public void Complete(string origin, Guid? by, DateTimeOffset now, string? reference, DateOnly? referenceDate, string noteCipher)

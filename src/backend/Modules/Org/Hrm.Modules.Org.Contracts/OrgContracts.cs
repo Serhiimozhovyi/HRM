@@ -109,6 +109,9 @@ public interface IEmployeeDirectory
     /// <summary>Трудові відносини за id (null, якщо немає).</summary>
     Task<EmploymentInfo?> GetEmployment(Guid employmentId, CancellationToken ct = default);
 
+    /// <summary>Трудові відносини за id пакетом, одним запитом (відсутні пропускаються); без окладу й перевірки прав.</summary>
+    Task<IReadOnlyList<EmploymentInfo>> GetEmploymentsByIds(IReadOnlyCollection<Guid> employmentIds, CancellationToken ct = default);
+
     /// <summary>Особи джерела за зовнішнім ключем (<c>person.source</c>, <c>person.ext_ref</c>); відсутні в результаті пропускаються.</summary>
     Task<IReadOnlyList<PersonRef>> FindPersonsByExtRef(string source, IReadOnlyCollection<string> extRefs, CancellationToken ct = default);
 

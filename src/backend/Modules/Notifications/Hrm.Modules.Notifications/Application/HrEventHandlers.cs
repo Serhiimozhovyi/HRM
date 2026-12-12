@@ -11,6 +11,15 @@ public static class HrEventNoticeCodes
 {
     public const string Opened = "hr-events.opened";
     public const string StepOverdue = "hr-events.step-overdue";
+    public const string Mismatch = "hr-events.mismatch";
+
+    /// <summary>Текст розбіжності з копією 1С за кодом (без дат і посад: лише що саме розходиться).</summary>
+    public static string MismatchText(string code) => code switch
+    {
+        "date_differs" => "дата в копії 1С відрізняється від дати події",
+        "position_differs" => "посада в копії 1С відрізняється від посади події",
+        _ => "зміну не знайдено в копії 1С"
+    };
 }
 
 /// <summary>
@@ -67,6 +76,26 @@ internal sealed class HrEventStepOverdueHandler(NotificationsDbContext db, HrEve
             var activation = evt.ActivatedAt is { } at ? at.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
             await notifier.Send(recipients, HrEventNoticeCodes.StepOverdue, HrEventNotifier.Model(n, step),
                 $"{HrEventNoticeCodes.StepOverdue}:{n.EventId}:{step.Code}:{activation}:{step.DueOn:yyyy-MM-dd}", ct, email: true);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>
+/// Розбіжність з копією 1С (раз на код) — виконавцю, якщо він досі має <c>hradmin.hr-event.handle</c> в області події, інакше кадровикам області: лист і в
+/// застосунку. Ключ — подія й код.
+/// </summary>
+internal sealed class HrEventMismatchHandler(NotificationsDbContext db, HrEventNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<HrEventMismatch>
+{
+    public async Task Handle(HrEventMismatch evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Notice(evt.EventId, ct) is { } n)
+        {
+            var handler = n.HandlerUserId ?? evt.HandlerUserId;
+            IReadOnlyList<Guid> recipients = handler is { } h && n.Handlers.Contains(h) ? [h] : n.Handlers;
+            var model = HrEventNotifier.Model(n, n.Steps.FirstOrDefault(s => s.Code == n.CurrentStep));
+            model["mismatch"] = HrEventNoticeCodes.MismatchText(evt.Code);
+            await notifier.Send(recipients, HrEventNoticeCodes.Mismatch, model, $"{HrEventNoticeCodes.Mismatch}:{n.EventId}:{evt.Code}", ct, email: true);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

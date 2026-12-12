@@ -62,10 +62,14 @@ public sealed class HrAdminModule : ModuleBase
         HrEventFeatureKeys.Requests, "—", "Кадрові події з запитів HR",
         "Погоджений запит на переведення чи зміну окладу відкриває кадрову подію в тій самій транзакції (ручне рішення, AI BPMS, звірка джобою); запит виконує подія, ручне «Виконано» — 409 use_hr_event; фаза requests джоби hr-events-sync відкриває події для погоджених раніше запитів. Потребує тоглу hr-events. Вимкнено — запити виконуються вручну, як до зрізу.");
 
+    public static readonly FeatureDefinition HrEventReconcileFeature = new(
+        HrEventFeatureKeys.Reconcile, "—", "Звірка кадрових подій з копією 1С",
+        "Після імпорту Org і щоночі (джоба hr-events-nightly, 03:25) закриває крок «Зміна в копії 1С» прийому, переведення й звільнення, якщо копія 1С показує зміну з датою події; інша дата чи посада — позначка розбіжності й повідомлення кадровику без закриття. Потребує тоглу hr-events. Вимкнено — крок закривається лише вручну.");
+
     public override IReadOnlyList<FeatureDefinition> Features =>
     [
         ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, HrEventsFeature,
-        HrEventRequestsFeature
+        HrEventRequestsFeature, HrEventReconcileFeature
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -86,7 +90,7 @@ public sealed class HrAdminModule : ModuleBase
         new(HrControlPermissionCodes.MilitaryImport, "Військовий облік: імпорт знімка з файлу й журнал обмінів з 1С (повний знімок джерела)"),
         new(HrControlPermissionCodes.MilitaryEscalation, "Військовий облік: повідомлення відповідальному за 7 днів до кінця строку й після нього"),
         new(HrEventPermissionCodes.Read, "Кадрові події: журнал, картка, історія й плитки в області підрозділу"),
-        new(HrEventPermissionCodes.Handle, "Кадрові події: створення вручну, взяти, позначки кроків (наказ у 1С, DocNet, підтвердження), пропуск, повернення й скасування"),
+        new(HrEventPermissionCodes.Handle, "Кадрові події: створення вручну, взяти, позначки кроків (наказ у 1С, DocNet, підтвердження) одиночно й пакетом, пропуск, повернення, скасування, пакети наказів і журнал обмінів"),
         new(HrEventPermissionCodes.Pay, "Кадрові події: новий оклад у пакеті наказу для 1С (кожне вивантаження з окладом пишеться в журнал доступу)")
     ];
 
@@ -109,7 +113,7 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<IHrTrainingRequests, HrTrainingRequests>();
         services.AddScoped<IHrRequestJobs, HrRequestJobs>();
         AddControl(services, configuration);
-        AddHrEvents(services);
+        AddHrEvents(services, configuration);
         services.AddScoped<IPendingActionSource, HrAdminActionSource>();
         services.AddHandlersFrom(typeof(HrAdminModule).Assembly);
     }
@@ -122,8 +126,23 @@ public sealed class HrAdminModule : ModuleBase
     }
 
     /// <summary>Кадрові події: журнал обробки наказу (TDD «hr-events-orders», ADR-0025).</summary>
-    private static void AddHrEvents(IServiceCollection services)
+    private static void AddHrEvents(IServiceCollection services, IConfiguration configuration)
     {
+        // Порти 1С і DocNet (ADR-0025): manual завжди; заглушка — лише з HrAdmin:HrEvents:AllowStub=true, а HrEventAdapterStartupCheck не дає хосту
+        // стартувати з нею поза Local/CI/Testing і зі зарезервованими onec/docnet.
+        services.AddScoped<IOneCWriter, ManualOneCWriter>();
+        services.AddScoped<IDocNetGateway, ManualDocNetGateway>();
+        if (HrEventAdapters.AllowStubFlag(configuration))
+        {
+            services.AddSingleton<HrEventStubLedger>();
+            services.AddScoped<IOneCWriter, StubOneCWriter>();
+            services.AddScoped<IDocNetGateway, StubDocNetGateway>();
+        }
+        services.AddScoped<HrEventAdapterSet>();
+        services.AddScoped<IFeatureGuard, HrEventFeatureGuard>();
+        services.AddHostedService<HrEventAdapterStartupCheck>();
+        services.AddScoped<HrEventPackageBuilder>();
+        services.AddScoped<HrEventPackages>();
         services.AddScoped<HrEventAccess>();
         services.AddScoped<HrEventCrypto>();
         services.AddScoped<HrEventService>();
