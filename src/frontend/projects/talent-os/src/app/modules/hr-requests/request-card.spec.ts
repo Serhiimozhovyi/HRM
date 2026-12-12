@@ -34,7 +34,7 @@ describe('RequestCard', () => {
   const click = (el: HTMLElement, sel: string) => (el.querySelector(sel) as HTMLButtonElement).click();
 
   it('ініціатор: шапка, поля форми (сума «12 345,00 грн»), історія; лише «Скасувати» за прапорцями; без внутрішніх нотаток', async () => {
-    const { fixture, el } = setup(hrCard({ actions: { ...noActions, canCancel: true, canComment: true }, comments: [comment()] }));
+    const { fixture, el } = setup(hrCard({ actions: { ...noActions, canCancel: true, canComment: true, canCopy: true, canEdit: true }, comments: [comment()] }));
     await fixture.whenStable();
     expect(el.querySelector('[data-test="request-title"]')?.textContent).toContain('HR-000001');
     expect(el.querySelector('[data-test="request-status"]')?.textContent).toContain('На погодженні');
@@ -58,7 +58,7 @@ describe('RequestCard', () => {
     expect(el.querySelector('[data-test="comment"].internal')?.textContent).toContain('Внутрішня нотатка (лише HR)');
     click(el, '[data-test="act-claim"]');
     await fixture.whenStable();
-    expect(api.claimHrRequest).toHaveBeenCalledWith({ id: 'r1' });
+    expect(api.claimHrRequest).toHaveBeenCalledWith({ id: 'r1' }, expect.anything());
     expect(el.querySelector('[data-test="act-claim"]')).toBeNull();
     expect(el.querySelector('[data-test="act-approve"]')).not.toBeNull();
   });
@@ -77,7 +77,7 @@ describe('RequestCard', () => {
     text.dispatchEvent(new Event('input'));
     click(el, '[data-test="dialog-confirm"]');
     await fixture.whenStable();
-    expect(api.decideHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { approve: false, comment: 'Немає бюджету' } });
+    expect(api.decideHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { approve: false, comment: 'Немає бюджету' } }, expect.anything());
     expect(el.querySelector('[data-test="decision-comment"]')?.textContent).toContain('Немає бюджету');
     expect(el.querySelector('[data-test="request-status"]')?.textContent).toContain('Відхилено');
   });
@@ -122,7 +122,7 @@ describe('RequestCard', () => {
     note.dispatchEvent(new Event('input'));
     click(el, '[data-test="dialog-confirm"]');
     await fixture.whenStable();
-    expect(api.completeHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { note: 'Наказ 1', fileIds: ['f1'] } });
+    expect(api.completeHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { note: 'Наказ 1', fileIds: ['f1'] } }, expect.anything());
     expect(el.querySelector('[data-test="done-note"]')?.textContent).toContain('Наказ 1');
   });
 

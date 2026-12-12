@@ -10,6 +10,8 @@ import { RecruiterHome } from './recruiter-home';
 import { HomeQueue } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
 import { HrbpHome } from '../home/hrbp-home';
+import { HANDLER_PERMISSIONS } from '../hr-requests/hr-requests-common';
+import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 
 @Component({
   selector: 'app-dashboard',
@@ -20,6 +22,8 @@ import { HrbpHome } from '../home/hrbp-home';
     @if (showRecruiter()) { <app-recruiter-home /> }
     @if (showHrbp()) { <app-hrbp-home /> }
     @if (showCabinet()) { <app-home-queue [config]="managerQueue" /> }
+    @if (showHrDecisions()) { <app-home-queue [config]="hrDecisionsQueue" /> }
+    @if (showMyRequests()) { <app-home-queue [config]="myRequestsQueue" /> }
     @if (showExits()) { <app-home-queue [config]="exitsQueue" /> }
     @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="learningRequests" /> }
     @if (has(perms.learningRuleManage)) { <app-home-queue [config]="learningRuns" /> }
@@ -57,7 +61,7 @@ import { HrbpHome } from '../home/hrbp-home';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showLearning() && !showVeterans()) {
+    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showHrDecisions() && !showMyRequests() && !showLearning() && !showVeterans()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -90,6 +94,14 @@ export class Dashboard {
   protected readonly exitsQueue = this.sources.exitsThisWeek();
   /** Навчання (F-108): запити → пакети автопризначень → ІПР на перегляд, кожна черга за своїм правом. */
   protected readonly perms = PERMISSIONS;
+  private readonly hrRequests = inject(HrRequestsFeatures);
+  constructor() { void this.hrRequests.load(); }
+  protected readonly hrDecisionsQueue = this.sources.hrDecisions();
+  protected readonly myRequestsQueue = this.sources.myHrRequests();
+  /** Рішення по запитах до HR з панелі (F-601): за правом вирішувати чи виконувати; керівник бачить їх у «Чекає мого рішення». */
+  protected readonly showHrDecisions = computed(() => this.hrRequests.moduleOn() && !this.showCabinet() && HANDLER_PERMISSIONS.some((p) => this.auth.hasPermission(p)));
+  /** «Мої запити» ініціатора (F-602): за правом створювати запити. */
+  protected readonly showMyRequests = computed(() => this.hrRequests.moduleOn() && this.auth.hasPermission(PERMISSIONS.hrRequestCreate));
   protected readonly learningRequests = this.sources.learningRequests();
   protected readonly learningRuns = this.sources.learningRuns();
   protected readonly learningPlans = this.sources.learningPlans();

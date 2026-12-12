@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -10,7 +10,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
-import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet } from './hr-requests-common';
+import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 
 type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
@@ -31,7 +31,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
       <header class="head">
         <div class="grow">
           <div class="crumbs"><a routerLink="/hr-requests">{{ 'hrRequests.list.title' | transloco }}</a> / <span class="ui-mono">{{ c.number }}</span></div>
-          <h1 data-test="request-title">{{ 'hrRequests.card.title' | transloco: { number: c.number, type: typeName() } }}</h1>
+          <h1 tabindex="-1" data-test="request-title">{{ 'hrRequests.card.title' | transloco: { number: c.number, type: typeName() } }}</h1>
           <p class="sub">
             @if (c.subjectName) { {{ c.subjectName }} · {{ c.positionName }} · }{{ c.departmentName }}
             @if (c.visibility === 'restricted') { · <span class="chip" data-test="restricted-chip"><ui-icon name="shield" [size]="11" /> {{ 'hrRequests.card.restricted' | transloco }}</span> }
@@ -42,7 +42,10 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
         @if (c.awaiting !== 'none') { <span class="chip warn" data-test="request-awaiting">{{ 'hrRequests.awaiting.' + c.awaiting | transloco }}</span> }
       </header>
 
-      <div class="actions row" data-test="request-actions">
+      @if (conflict()) {
+        <p class="notice warn" id="request-conflict" role="alert" tabindex="-1" data-test="request-conflict"><ui-icon name="alert" [size]="14" /> {{ 'hrRequests.conflict' | transloco }}</p>
+      }
+      <div class="actions row" data-test="request-actions" [attr.aria-describedby]="conflict() ? 'request-conflict' : null">
         @if (c.actions.canSubmit) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()" data-test="act-submit">{{ 'hrRequests.actions.submit' | transloco }}</button> }
         @if (c.actions.canEdit) { <a uiButton [routerLink]="['/hr-requests', c.id, 'edit']" data-test="act-edit">{{ 'hrRequests.actions.edit' | transloco }}</a> }
         @if (c.actions.canClaim) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="claim()" data-test="act-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
@@ -97,7 +100,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
         <section class="card">
           <h2>{{ 'hrRequests.card.form' | transloco }}</h2>
           <dl data-test="form-values">
-            @for (f of fields(); track f.key) {
+            @for (f of shownFields(); track f.key) {
               <dt>{{ 'hrRequests.fields.' + f.key | transloco }}</dt>
               <dd [attr.data-test]="'value-' + f.key">{{ display(f, c.form[f.key]) }}</dd>
             } @empty { <dd class="mute">—</dd> }
@@ -179,7 +182,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
             [danger]="true" [confirmLabel]="'hrRequests.actions.cancel' | transloco" (confirmed)="cancel($event)" (closed)="dialog.set(null)" />
         }
         @case ('delete') {
-          <app-request-dialog [title]="'hrRequests.dialog.deleteTitle' | transloco" [message]="'hrRequests.dialog.deleteText' | transloco" [withText]="false" [danger]="true"
+          <app-request-dialog [title]="'hrRequests.dialog.deleteTitle' | transloco" [message]="'hrRequests.dialog.deleteText' | transloco" [withText]="false" [danger]="true" [focusCancel]="true"
             [confirmLabel]="'hrRequests.actions.delete' | transloco" (confirmed)="remove()" (closed)="dialog.set(null)" />
         }
       }
@@ -217,10 +220,12 @@ export class RequestCard implements OnInit {
   private readonly i18n = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly realtime = inject(RealtimeService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly card = signal<HrRequestCardDto | null>(null);
   protected readonly notFound = signal(false);
   protected readonly busy = signal(false);
+  protected readonly conflict = signal(false);
   protected readonly dialog = signal<Dialog | null>(null);
   protected readonly commentText = signal('');
   protected readonly commentKind = signal('question');
@@ -228,6 +233,15 @@ export class RequestCard implements OnInit {
   private readonly departments = signal<DepartmentDto[]>([]);
 
   protected readonly fields = computed<readonly FieldDef[]>(() => REQUEST_FIELDS[this.card()?.typeCode ?? ''] ?? []);
+  /**
+   * Оклад — лише ініціатору (ROLE-FLOWS 3.13.1; Q-210, Q-228). Ознаки «я ініціатор» у картці немає; на сервері лише ініціатор має
+   * `canEdit`/`canCopy` (RequestQueries.cs), тому за ними й судимо. Закритий запит без дій оклад не показує нікому.
+   */
+  protected readonly shownFields = computed<readonly FieldDef[]>(() => {
+    const a = this.card()?.actions;
+    const initiator = !!a && (a.canEdit || a.canCopy);
+    return initiator ? this.fields() : this.fields().filter((f) => f.key !== 'newSalary');
+  });
   protected readonly tone = computed(() => REQUEST_STATUS_TONE[this.card()?.status ?? ''] ?? 'neutral');
   protected readonly typeName = computed(() => {
     const c = this.card();
@@ -308,21 +322,39 @@ export class RequestCard implements OnInit {
     this.busy.set(true);
     try {
       this.applyCard(await firstValueFrom(call));
+      this.conflict.set(false);
       if (doneKey) this.toast.success(this.i18n.translate(doneKey));
+      // Діалог закрито — фокус на заголовку картки (запасна ціль), щоб не губився на <body>.
+      setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('[data-test="request-title"]')?.focus());
       return true;
-    } catch { return false; /* помилку показав interceptor */ } finally { this.busy.set(false); this.dialog.set(null); }
+    } catch (e) {
+      await this.onFailure(e);
+      return false;
+    } finally { this.busy.set(false); this.dialog.set(null); }
   }
 
-  protected submit(): void { void this.run(this.api.submitHrRequest({ id: this.id() }), 'hrRequests.toast.sent'); }
-  protected claim(): void { void this.run(this.api.claimHrRequest({ id: this.id() }), 'hrRequests.toast.claimed'); }
+  /** 409 — «Запит змінився. Перегляньте актуальний стан» і перечитування картки; решта помилок — toast з ProblemDetails. */
+  private async onFailure(e: unknown): Promise<void> {
+    if (!(e instanceof HttpErrorResponse)) return;
+    if (e.status === 409) {
+      this.conflict.set(true);
+      this.load();
+      setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('[data-test="request-conflict"]')?.focus());
+      return;
+    }
+    showProblem(this.toast, this.i18n, e);
+  }
+
+  protected submit(): void { void this.run(this.api.submitHrRequest({ id: this.id() }, quiet()), 'hrRequests.toast.sent'); }
+  protected claim(): void { void this.run(this.api.claimHrRequest({ id: this.id() }, quiet()), 'hrRequests.toast.claimed'); }
   protected decide(approve: boolean, comment: string): void {
-    void this.run(this.api.decideHrRequest({ id: this.id(), body: { approve, comment: comment || null } }), approve ? 'hrRequests.toast.approved' : 'hrRequests.toast.rejected');
+    void this.run(this.api.decideHrRequest({ id: this.id(), body: { approve, comment: comment || null } }, quiet()), approve ? 'hrRequests.toast.approved' : 'hrRequests.toast.rejected');
   }
   protected done(note: string): void {
     const fileIds = (this.card()?.files ?? []).filter((f) => f.kind === 'fulfilment').map((f) => f.fileId);
-    void this.run(this.api.completeHrRequest({ id: this.id(), body: { note: note || null, fileIds: fileIds.length ? fileIds : null } }), 'hrRequests.toast.done');
+    void this.run(this.api.completeHrRequest({ id: this.id(), body: { note: note || null, fileIds: fileIds.length ? fileIds : null } }, quiet()), 'hrRequests.toast.done');
   }
-  protected cancel(reason: string): void { void this.run(this.api.cancelHrRequest({ id: this.id(), body: { reason: reason || null } }), 'hrRequests.toast.cancelled'); }
+  protected cancel(reason: string): void { void this.run(this.api.cancelHrRequest({ id: this.id(), body: { reason: reason || null } }, quiet()), 'hrRequests.toast.cancelled'); }
 
   protected comment(): void {
     const c = this.card();

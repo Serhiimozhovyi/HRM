@@ -8,7 +8,7 @@ import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom
 import { UiButton, UiEmptyState, UiFormField, UiIcon, UiPageHeader, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
-import { EMPLOYMENT_TYPES, HR_STYLES, REQUEST_FIELDS, cleanForm, missingFields, num, quiet } from './hr-requests-common';
+import { EMPLOYMENT_TYPES, HR_STYLES, REQUEST_FIELDS, cleanForm, missingFields, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 import { RequestFields } from './request-fields';
 
@@ -100,9 +100,12 @@ import { RequestFields } from './request-fields';
           } @else { <span class="mute small" data-test="files-hint">{{ 'hrRequests.form.filesAfterSave' | transloco }}</span> }
         </section>
 
+        @if (conflict()) {
+          <p class="notice warn" id="form-conflict" role="alert" tabindex="-1" data-test="form-conflict"><ui-icon name="alert" [size]="14" /> {{ 'hrRequests.conflict' | transloco }}</p>
+        }
         <div class="row">
-          <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()" data-test="form-submit">{{ 'hrRequests.form.submit' | transloco }}</button>
-          <button uiButton type="button" [disabled]="busy()" (click)="saveDraft()" data-test="form-save">{{ 'hrRequests.form.saveDraft' | transloco }}</button>
+          <button uiButton variant="primary" type="button" [disabled]="busy()" [attr.aria-describedby]="conflict() ? 'form-conflict' : null" (click)="submit()" data-test="form-submit">{{ 'hrRequests.form.submit' | transloco }}</button>
+          <button uiButton type="button" [disabled]="busy()" [attr.aria-describedby]="conflict() ? 'form-conflict' : null" (click)="saveDraft()" data-test="form-save">{{ 'hrRequests.form.saveDraft' | transloco }}</button>
           <a uiButton variant="ghost" routerLink="/hr-requests">{{ 'app.cancel' | transloco }}</a>
         </div>
       </div>
@@ -110,7 +113,7 @@ import { RequestFields } from './request-fields';
 
     @if (confirming()) {
       <app-request-dialog [title]="'hrRequests.form.dismissalConfirmTitle' | transloco" [message]="'hrRequests.form.dismissalWarning' | transloco"
-        [withText]="false" [confirmLabel]="'hrRequests.form.submit' | transloco" (confirmed)="confirmDismissal()" (closed)="confirming.set(false)" />
+        [withText]="false" [focusCancel]="true" [danger]="true" [confirmLabel]="'hrRequests.form.submit' | transloco" (confirmed)="confirmDismissal()" (closed)="confirming.set(false)" />
     }
   `,
   styles: `${HR_STYLES}
@@ -160,6 +163,8 @@ export class RequestForm implements OnInit {
   protected readonly busy = signal(false);
   protected readonly missingKeys = signal<string[]>([]);
   protected readonly confirming = signal(false);
+  /** Чернетку змінили в іншому місці (409): показуємо «Запит змінився…» і перечитуємо актуальний стан. */
+  protected readonly conflict = signal(false);
   protected readonly query$ = new Subject<string>();
   protected readonly hits = signal<HrRequestPersonDto[]>([]);
   protected readonly asked = signal(false);
@@ -266,8 +271,8 @@ export class RequestForm implements OnInit {
     const departmentId = !subject && this.departmentId() ? this.departmentId() : null;
     const id = this.draftId();
     const card = id
-      ? await firstValueFrom(this.api.updateHrRequest({ id, body: { version: this.version, subjectEmploymentId: employmentId, departmentId, form } }))
-      : await firstValueFrom(this.api.createHrRequest({ body: { type: code, subjectEmploymentId: employmentId, departmentId, form } }));
+      ? await firstValueFrom(this.api.updateHrRequest({ id, body: { version: this.version, subjectEmploymentId: employmentId, departmentId, form } }, quiet()))
+      : await firstValueFrom(this.api.createHrRequest({ body: { type: code, subjectEmploymentId: employmentId, departmentId, form } }, quiet()));
     this.applyCard(card);
     this.draftId.set(card.id);
     return card.id;
@@ -276,12 +281,26 @@ export class RequestForm implements OnInit {
   protected async saveDraft(): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
+    this.conflict.set(false);
     try {
       const first = !this.draftId();
       const id = await this.persist();
       this.toast.success(this.i18n.translate('hrRequests.form.saved'));
       if (first) void this.router.navigate(['/hr-requests', id, 'edit'], { replaceUrl: true });
-    } catch { /* помилку показує interceptor */ } finally { this.busy.set(false); }
+    } catch (e) { await this.onFailure(e); } finally { this.busy.set(false); }
+  }
+
+  /** 409 — «Запит змінився» і перечитування чернетки; інші помилки (тихі запити) — toast з ProblemDetails. */
+  private async onFailure(e: unknown): Promise<void> {
+    if (e instanceof HttpErrorResponse && e.status === 409) {
+      this.conflict.set(true);
+      const id = this.draftId();
+      // Введене не стираємо: оновлюємо лише версію й стан чернетки, щоб повторне збереження пройшло.
+      if (id) { try { this.applyCard(await firstValueFrom(this.api.getHrRequest({ id }, quiet()))); } catch { /* лишаємо як є */ } }
+      setTimeout(() => document.getElementById('form-conflict')?.focus());
+      return;
+    }
+    showProblem(this.toast, this.i18n, e);
   }
 
   protected submit(): void {
@@ -302,12 +321,13 @@ export class RequestForm implements OnInit {
 
   private async send(): Promise<void> {
     this.busy.set(true);
+    this.conflict.set(false);
     try {
       const id = await this.persist();
-      await firstValueFrom(this.api.submitHrRequest({ id }));
+      await firstValueFrom(this.api.submitHrRequest({ id }, quiet()));
       this.toast.success(this.i18n.translate('hrRequests.form.sent'));
       void this.router.navigate(['/hr-requests', id]);
-    } catch { /* помилку показує interceptor; чернетка збережена */ } finally { this.busy.set(false); }
+    } catch (e) { await this.onFailure(e); } finally { this.busy.set(false); }
   }
 
   protected async upload(input: HTMLInputElement): Promise<void> {

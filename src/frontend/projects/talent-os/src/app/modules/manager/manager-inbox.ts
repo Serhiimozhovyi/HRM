@@ -3,10 +3,11 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { InboxDto, InboxItemDto, ManagerCabinetService } from 'api';
 import { HttpErrorResponse } from '@angular/common/http';
-import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
+import { UiDrawer, UiEmptyState, UiFormField, UiPageHeader } from 'ui';
+import { HrRequestAction } from '../home/hr-request-action';
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { PERMISSIONS } from '../../core/permissions';
-import { InboxItems } from './manager-tables';
+import { InboxItems, InboxReview } from './manager-tables';
 import { MANAGER_STYLES, ManagerInbox, addDays, kyivToday, num, quiet } from './manager-common';
 
 export type InboxGroupKey = 'overdue' | 'week' | 'later';
@@ -30,7 +31,7 @@ export function groupInbox(items: readonly InboxItemDto[], today: string): { key
  */
 @Component({
   selector: 'app-manager-inbox-page',
-  imports: [UiPageHeader, UiFormField, UiEmptyState, InboxItems, RouterLink, TranslocoPipe, HasPermissionDirective],
+  imports: [UiPageHeader, UiFormField, UiEmptyState, UiDrawer, HrRequestAction, InboxItems, RouterLink, TranslocoPipe, HasPermissionDirective],
   template: `
     <ui-page-header [title]="'manager.inbox.title' | transloco" [subtitle]="'manager.inbox.subtitle' | transloco">
       <a *hasPermission="perms.managerCabinetRead" routerLink="/manager" data-test="to-cabinet">{{ 'manager.title' | transloco }}</a>
@@ -61,11 +62,16 @@ export function groupInbox(items: readonly InboxItemDto[], today: string): { key
           @for (g of groups(); track g.key) {
             <section class="card" [attr.data-test]="'group-' + g.key">
               <h2>{{ 'manager.inbox.groups.' + g.key | transloco }} <span class="chip" [class.bad]="g.key === 'overdue'">{{ g.items.length }}</span></h2>
-              <app-inbox-items [items]="g.items" />
+              <app-inbox-items [items]="g.items" (review)="review.set($event)" />
             </section>
           }
         </div>
       }
+    }
+    @if (review(); as r) {
+      <ui-drawer [title]="r.title" [subtitle]="r.subject" [closeLabel]="'peek.close' | transloco" (closed)="closeReview()">
+        <app-hr-request-action [requestId]="r.id" (changed)="load()" />
+      </ui-drawer>
     }
   `,
   styles: MANAGER_STYLES,
@@ -81,6 +87,7 @@ export class ManagerInboxPage implements OnInit {
   protected readonly off = signal(false);
   protected readonly failed = signal(false);
   protected readonly module = signal('');
+  protected readonly review = signal<InboxReview | null>(null);
   /** Перелік модулів для фільтра береться з відповіді без фільтра (з фільтром лишився б один модуль). */
   protected readonly modules = signal<InboxDto['modules']>([]);
   protected readonly groups = computed(() => groupInbox(this.data()?.items ?? [], kyivToday()));
@@ -94,12 +101,19 @@ export class ManagerInboxPage implements OnInit {
     this.load();
   }
 
+  /** Закриття панелі: фокус на кнопці пункту, а якщо його вже немає в переліку (запит вирішено) — на таблиці. */
+  protected closeReview(): void {
+    const key = this.review()?.key;
+    this.review.set(null);
+    setTimeout(() => (document.querySelector<HTMLElement>(`[data-test="inbox-review"][data-key="${key}"]`) ?? document.querySelector<HTMLElement>('[data-test="inbox-table"]'))?.focus());
+  }
+
   protected setModule(m: string): void {
     this.module.set(m);
     this.load();
   }
 
-  private load(): void {
+  protected load(): void {
     const module = this.module() || undefined;
     this.api.getManagerInbox({ module }, quiet()).subscribe({
       next: (r) => {
