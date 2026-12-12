@@ -106,6 +106,10 @@ internal static class LocalSeeder
         await SeedAbsences(sp, ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
         await SeedPsychology(sp, ct);
+        // Групові заняття служби (зріз 3 психології): вигадані заняття й учасники «Психолога Тестового».
+        if (await sp.GetRequiredService<AccessDbContext>().Users.AsNoTracking().Where(u => u.KeycloakId == PsychologistSubject)
+                .Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct) is { } psychologistUser)
+            await PsychGroupsSeed.Run(sp, psychologistUser, ct);
         await SeedPoltavaWork(sp, ct);
         await SeedStand(sp, ct);
         if (sales is { } root) await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), root, sp.GetRequiredService<TimeProvider>(), ct);
