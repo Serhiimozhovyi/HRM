@@ -6,7 +6,7 @@ status: draft
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: ["https://github.com/Serhiimozhovyi/HRM/pull/45"]
+pr: ["https://github.com/Serhiimozhovyi/HRM/pull/45", "https://github.com/Serhiimozhovyi/HRM/pull/49"]
 created: 2026-12-12
 updated: 2026-12-12
 ---
