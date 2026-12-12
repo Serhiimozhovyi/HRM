@@ -24,6 +24,10 @@ import { HrbpHome } from '../home/hrbp-home';
     @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="learningRequests" /> }
     @if (has(perms.learningRuleManage)) { <app-home-queue [config]="learningRuns" /> }
     @if (has(perms.learningIdpManage)) { <app-home-queue [config]="learningPlans" /> }
+    @if (has(perms.veteransSuggestionHandle)) { <app-home-queue [config]="veteranSuggestions" /> }
+    @if (has(perms.veteransCaseWrite)) { <app-home-queue [config]="veteranActions" /> }
+    @if (has(perms.veteransCaseAssign)) { <app-home-queue [config]="veteranHandover" /> }
+    @if (has(perms.veteransPostReview)) { <app-home-queue [config]="veteranPosts" /> }
     @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
     @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
     @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
@@ -53,7 +57,7 @@ import { HrbpHome } from '../home/hrbp-home';
           @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
         </div>
       </section>
-    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showLearning()) {
+    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showLearning() && !showVeterans()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -91,6 +95,12 @@ export class Dashboard {
   protected readonly learningPlans = this.sources.learningPlans();
   protected has(p: string): boolean { return this.auth.hasPermission(p); }
   protected readonly showLearning = computed(() => [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p)));
+  /** Ветеранський напрям (F-109): пропозиції, наступні дії, справи до передачі й матеріали — окремі черги за правом. */
+  protected readonly veteranSuggestions = this.sources.veteranSuggestions();
+  protected readonly veteranActions = this.sources.veteranActions();
+  protected readonly veteranHandover = this.sources.veteranHandover();
+  protected readonly veteranPosts = this.sources.veteranPosts();
+  protected readonly showVeterans = computed(() => [PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle, PERMISSIONS.veteransPostReview].some((p) => this.auth.hasPermission(p)));
   /** Кадровик: «Звільнення цього тижня» (F-203). */
   protected readonly showExits = computed(() => this.auth.hasPermission(PERMISSIONS.offboardingCaseManage));
   /** HRBP: ризики призначених підрозділів — вакансії, адаптація, плинність (F-102). */

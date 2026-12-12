@@ -125,7 +125,9 @@ export class Shell {
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
         ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),
         ...(!this.auth.hasPermission(PERMISSIONS.psychBookingSelf) && !this.auth.hasPermission(PERMISSIONS.psychWorkspace) ? [off('heart', 'psychology')] : []),
-        off('medal', 'veterans'),
+        // Супровід ветеранів (F-109): черги координатора й керівника напряму; іншим — неактивний пункт.
+        ...([PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle, PERMISSIONS.veteransPostReview].some((p) => this.auth.hasPermission(p))
+          ? [{ label: t('nav.items.veterans'), icon: 'medal' as const, link: '/veterans' }] : [off('medal', 'veterans')]),
       ]),
       g('analytics', [
         off('chart', 'reports'),

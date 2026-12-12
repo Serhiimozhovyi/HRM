@@ -11,7 +11,8 @@ import { CompleteDialog } from '../onboarding/dialogs/complete-dialog';
 import { DecisionAction } from './decision-action';
 import { MeetingAction } from './meeting-action';
 import { LearningAssignAction, LearningReviewAction, LearningRunAction } from '../development/learning-actions';
-import { LearningTriggerRunDto } from 'api';
+import { LearningTriggerRunDto, VeteranSuggestionDto } from 'api';
+import { VeteranAcceptAction, VeteranApproveAction, VeteranHandOverAction, VeteranNextAction } from '../veterans/veteran-actions';
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
 export interface HomeRow {
@@ -71,7 +72,11 @@ export type HomeAction =
   | { kind: 'meeting'; checkpointId: string }
   | { kind: 'learningAssign'; requestId: string; dueOn: string | null }
   | { kind: 'learningRun'; run: LearningTriggerRunDto }
-  | { kind: 'learningReview'; planId: string; version: number | string };
+  | { kind: 'learningReview'; planId: string; version: number | string }
+  | { kind: 'veteranAccept'; suggestion: VeteranSuggestionDto }
+  | { kind: 'veteranNextAction'; caseId: string }
+  | { kind: 'veteranHandOver'; caseId: string }
+  | { kind: 'veteranApprove'; postId: string };
 
 type Failure = 'error' | 'forbidden' | 'off';
 
@@ -81,7 +86,8 @@ type Failure = 'error' | 'forbidden' | 'off';
  */
 @Component({
   selector: 'app-home-queue',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog, LearningAssignAction, LearningRunAction, LearningReviewAction],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog, LearningAssignAction, LearningRunAction, LearningReviewAction,
+    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction],
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
@@ -191,6 +197,10 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('learningReview') {
             <app-learning-review [planId]="$any(actionOf(r)).planId" [version]="$any(actionOf(r)).version" (done)="onDone()" />
           }
+          @case ('veteranAccept') { <app-veteran-accept [suggestion]="$any(actionOf(r)).suggestion" (accepted)="onKept()" /> }
+          @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
+          @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" /> }
+          @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" /> }
           @default {
             @switch (target(r).state) {
               @case ('open') {
@@ -266,7 +276,14 @@ export class HomeQueue {
     return p && p.startsWith(prefix) ? p.slice(prefix.length) : null;
   });
   protected readonly peekIndex = computed(() => this.visible().findIndex((r) => r.key === this.peekKey()));
-  protected readonly peekRow = computed(() => this.visible()[this.peekIndex()] ?? null);
+  /** Пункт, на якому лишається панель після дії, що змінила чергу (F-109/1): рядок міг вийти з відкритих, а результат дії ще на екрані. */
+  private readonly held = signal<HomeRow | null>(null);
+  protected readonly peekRow = computed(() => {
+    const row = this.visible()[this.peekIndex()];
+    if (row) return row;
+    const h = this.held();
+    return h && h.key === this.peekKey() ? h : null;
+  });
   protected readonly position = computed(() => (this.peekIndex() < 0 ? null : `${this.peekIndex() + 1} / ${this.visible().length}`));
   protected readonly allTarget = computed<InboxTarget | null>(() => {
     const all = this.config().all;
@@ -280,6 +297,7 @@ export class HomeQueue {
   }
 
   private reset(): void {
+    this.held.set(null);
     this.active.set(this.config().tiles[0] ?? { key: '' });
     this.page.set(null);
     this.loadedKey = null;
@@ -337,6 +355,7 @@ export class HomeQueue {
   }
 
   protected open(r: HomeRow): void {
+    if (this.held()?.key !== r.key) this.held.set(null);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: `${this.config().role}:${r.key}` }, queryParamsHandling: 'merge',
       replaceUrl: !!this.peekKey() });
   }
@@ -348,6 +367,7 @@ export class HomeQueue {
 
   protected closePeek(focus = true): void {
     const key = this.peekKey();
+    this.held.set(null);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: null }, queryParamsHandling: 'merge', replaceUrl: true }).then(() => {
       if (focus) setTimeout(() => this.rowEl(key)?.focus());
     });
@@ -361,6 +381,12 @@ export class HomeQueue {
     this.reload();
     if (neighbour) this.open(neighbour); else this.closePeek(false);
     setTimeout(() => (neighbour ? this.rowEl(neighbour.key) : null)?.focus());
+  }
+
+  /** Дію виконано, але панель лишається на результаті (повернута справа, нова позиція звернення): лише перечитати чергу. */
+  protected onKept(): void {
+    this.held.set(this.peekRow());
+    this.reload();
   }
 
   private rowEl(key: string | null): HTMLElement | null {
