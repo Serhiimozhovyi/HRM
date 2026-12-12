@@ -275,7 +275,10 @@ public sealed class GroupService(
             throw new AppException("group_not_started", "Захід ще не почався: відвідування позначається після початку.");
         if (e.Status == GroupStatuses.Held && request.Version is null)
             throw new AppException("concurrency", "Підсумок уже збережено: оновіть картку й повторіть.", StatusCodes.Status409Conflict);
-        if (request.Version is { } version) db.Entry(e).Property<uint>("xmin").OriginalValue = version;
+        // Явне порівняння з xmin заблокованого рядка: якщо змінено лише позначки учасників, UPDATE заходу може не піти, і перевірка
+        // EF не спрацювала б — застаріла версія мовчки перезаписала б чужі позначки.
+        if (request.Version is { } version && version != db.Entry(e).Property<uint>("xmin").CurrentValue)
+            throw new AppException("concurrency", "Захід змінено в іншому вікні: оновіть картку й повторіть.", StatusCodes.Status409Conflict);
 
         var ids = items.Select(i => i.ParticipantId).ToList();
         var rows = await db.GroupParticipants.Where(p => p.EventId == e.Id && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
@@ -287,6 +290,8 @@ public sealed class GroupService(
         }
         var attended = await db.GroupParticipants.CountAsync(p => p.EventId == e.Id && p.Status == GroupParticipantStatuses.Attended && !ids.Contains(p.Id), ct)
                        + items.Count(i => i.Attended);
+        if (request.HeldCount is { } count && count < attended)
+            throw new AppException("held_count_below_attended", $"Фактична кількість не може бути меншою за позначених «був» ({attended}).");
         e.MarkHeld(request.HeldCount ?? attended, crypto.ProtectOrNull("group_event", e.Id, "summary", summary));
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.GroupParticipant, ids.Append(e.Id));
         await db.SaveChangesAsync(ct);

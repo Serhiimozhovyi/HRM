@@ -92,7 +92,7 @@ public sealed class StatsService(
 
     /// <summary>
     /// Розділ <c>groups</c>: проведені заходи (дата — день початку за Києвом) з учасниками «був» підприємств області. Підприємство з
-    /// унікальними учасниками менше порогу (чи з підперіодом, що виводиться відніманням) не показується; види — клітинки з додатковим
+    /// унікальними учасниками менше порогу (чи з підперіодом, що виводиться відніманням) або без учасників показується однаковим прихованим рядком; види — клітинки з додатковим
     /// приховуванням. Заходи без списку (лише <c>held_count</c>) у розріз за підприємством не потрапляють.
     /// </summary>
     private async Task<List<EnterpriseGroupStatsDto>> GroupStats(
@@ -115,9 +115,9 @@ public sealed class StatsService(
         foreach (var e in visible.OrderBy(e => e.Name))
         {
             var mine = rows.Where(r => r.EnterpriseId == e.Id).ToList();
-            if (mine.Count == 0) continue;
             var check = new SmallCellSuppression<GroupStatRow>(period, start, min, r => r.ClientId, r => r.HeldOn);
-            if (check.Hidden(mine)) { result.Add(new(e.Id, e.Name, true, "< порогу", null, null, null)); continue; }
+            // Як у консультаціях: «нікого» й «мало» дають однаковий прихований рядок — відсутність рядка не відрізняється від малої групи.
+            if (mine.Count == 0 || check.Hidden(mine)) { result.Add(new(e.Id, e.Name, true, "< порогу", null, null, null)); continue; }
             var cells = check.Cells(mine, r => r.Kind);
             var byKind = cells.ToDictionary(c => c.Key, c => c.Value.Suppressed
                 ? new GroupKindStatDto(null, null, true)

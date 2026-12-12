@@ -78,7 +78,9 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
     public async Task<int> CountExpired(CancellationToken ct)
     {
         var cutoff = BookingRules.KyivDate(time.GetUtcNow()).AddYears(-await settings.Years(ct));
-        return await db.Consultations.CountAsync(c => c.HeldOn < cutoff, ct) + await db.Assessments.CountAsync(a => a.HeldOn < cutoff, ct);
+        var groupCutoff = time.GetUtcNow().AddYears(-await settings.GroupsRetentionYears(ct));
+        return await db.Consultations.CountAsync(c => c.HeldOn < cutoff, ct) + await db.Assessments.CountAsync(a => a.HeldOn < cutoff, ct)
+               + await db.GroupEvents.CountAsync(e => e.EndsAt < groupCutoff && db.GroupParticipants.Any(p => p.EventId == e.Id), ct);
     }
 
     public async Task<RetentionResult> RunRetention(CancellationToken ct)
@@ -173,7 +175,8 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
         {
             var batch = await db.GroupEvents
                 .Where(e => e.EndsAt < cutoff && (e.SummaryProtected != null || e.MeetingLinkProtected != null || e.CancelledReasonProtected != null
-                    || e.Description != null || e.Goal != null || e.Location != null || db.GroupParticipants.Any(p => p.EventId == e.Id)))
+                    || e.Description != null || e.Goal != null || e.Location != null || e.HostExternal != null
+                    || db.GroupParticipants.Any(p => p.EventId == e.Id)))
                 .OrderBy(e => e.Id).Take(100).ToListAsync(ct);
             if (batch.Count == 0) break;
             var batchIds = batch.Select(e => e.Id).ToList();
@@ -331,11 +334,23 @@ public sealed class PsychReadService(
             .Where(c => c.HeldOn >= cutoff && c.HeldOn < cutoff.AddDays(notice)).OrderBy(c => c.HeldOn).Take(500).ToListAsync(ct);
         var cards = await db.Assessments.AsNoTracking()
             .Where(a => a.HeldOn >= cutoff && a.HeldOn < cutoff.AddDays(notice)).OrderBy(a => a.HeldOn).Take(500).ToListAsync(ct);
+        // Заходи: учасники й зміст видаляються через psych.groups.retention-years після ends_at (лише картка, без учасників).
+        var groupYears = await settings.GroupsRetentionYears(ct);
+        var groupFrom = time.GetUtcNow().AddYears(-groupYears);
+        var groups = await db.GroupEvents.AsNoTracking()
+            .Where(e => e.EndsAt >= groupFrom && e.EndsAt < groupFrom.AddDays(notice) && db.GroupParticipants.Any(p => p.EventId == e.Id))
+            .OrderBy(e => e.EndsAt).Take(500).ToListAsync(ct);
         if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Consultation, rows.Select(r => r.Id), ct);
         if (cards.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Assessment, cards.Select(r => r.Id), ct);
         return rows.Select(r => new PendingRetentionDto(r.Id, r.StaffId, r.HeldOn, r.HeldOn.AddYears(years), r.Status, r.TopicCode, r.StaffId == me.Id))
             .Concat(cards.Select(a => new PendingRetentionDto(a.Id, a.StaffId, a.HeldOn, a.HeldOn.AddYears(years), a.Status, null, a.StaffId == me.Id,
                 AccessEntityTypes.Assessment, a.Code)))
+            .Concat(groups.Select(e =>
+            {
+                var owner = e.HostStaffId ?? e.CreatedBy ?? Guid.Empty;
+                var held = BookingRules.KyivDate(e.EndsAt);
+                return new PendingRetentionDto(e.Id, owner, held, held.AddYears(groupYears), e.Status, null, owner == me.Id, AccessEntityTypes.GroupEvent);
+            }))
             .OrderBy(r => r.HeldOn).ToList();
     }
 

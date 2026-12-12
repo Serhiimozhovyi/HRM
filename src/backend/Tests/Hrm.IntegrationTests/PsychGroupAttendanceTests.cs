@@ -74,6 +74,21 @@ public class PsychGroupAttendanceTests(HrmFixture fx)
         again["heldCount"]!.GetValue<int>().ShouldBe(30);
         (await host.Client.Post($"{B}/{id}/attendance", new { heldCount = 31, summary = "Ще інша", version })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
+        // Застаріла версія, змінено лише позначки (heldCount і нотатка ті самі) — теж 409, позначки не перезаписано.
+        var fresh = again["version"]!.GetValue<uint>();
+        var stale = await host.Client.Post($"{B}/{id}/attendance",
+            new { items = new[] { new { participantId = p1, attended = false } }, heldCount = 30, summary = "Інша нотатка", version });
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await stale.Code()).ShouldBe("concurrency");
+        (await fx.Sql<string>($"select status from psych.group_participant where id = '{p1}'")).ShouldBe("attended");
+
+        // Фактична кількість не менша за позначених «був»; без heldCount — кількість «був», а не попереднє значення.
+        var below = await host.Client.Post($"{B}/{id}/attendance", new { items = new[] { new { participantId = p2, attended = true } }, heldCount = 1, version = fresh });
+        below.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await below.Code()).ShouldBe("held_count_below_attended");
+        var recount = await Ok(await host.Client.Post($"{B}/{id}/attendance", new { summary = "Інша нотатка", version = fresh }));
+        recount["heldCount"]!.GetValue<int>().ShouldBe(1);
+
         // Головний теж зберігає підсумок.
         var lead = await _psych.Lead();
         var leadEvent = await Event(host, Minute(DateTimeOffset.UtcNow.AddHours(-1)));
@@ -118,8 +133,10 @@ public class PsychGroupAttendanceTests(HrmFixture fx)
         var items = new List<object>();
         for (var i = 0; i < 4; i++)
             items.Add(new { participantId = await Add(host, id, $"Учасник Вигаданий Статистика{i}", enterprise), attended = true });
-        // Не проведений захід не рахується.
-        (Mine(await Ok(await hr.Get(query)))).ShouldBeNull();
+        // Не проведений захід не рахується; підприємство без учасників — той самий прихований рядок, що й мала група.
+        var none = Mine(await Ok(await hr.Get(query)))!;
+        none["suppressed"]!.GetValue<bool>().ShouldBeTrue();
+        none["participants"].ShouldBeNull();
 
         (await host.Client.Post($"{B}/{id}/attendance", new { items })).StatusCode.ShouldBe(HttpStatusCode.OK);
         var small = Mine(await Ok(await hr.Get(query)))!;
@@ -154,6 +171,20 @@ public class PsychGroupAttendanceTests(HrmFixture fx)
         await fx.Exec($"update psych.group_event set starts_at = now() - interval '4 years', ends_at = now() - interval '4 years' + interval '1 hour' where id = '{id}'");
         await fx.Exec($"update psych.client set created_at = now() - interval '4 years' where id = '{clientId}'");
 
+        var external = await Ok(await host.Client.Post(B, new
+        {
+            kind = "lecture", title = "Тестова лекція", description = (string?)null, goal = (string?)null, hostStaffId = (Guid?)null, hostExternal = "Зовнішній Тестовий",
+            startsAt = Minute(DateTimeOffset.UtcNow.AddHours(-2)), endsAt = Minute(DateTimeOffset.UtcNow.AddHours(-1)), format = "online", location = (string?)null,
+            meetingLink = (string?)null, capacity = (int?)null, audienceEnterpriseIds = Array.Empty<Guid>(), selfRegistration = false,
+            registrationClosesAt = (DateTimeOffset?)null, version = (uint?)null
+        }), HttpStatusCode.Created);
+        var externalId = external["id"]!.GetValue<Guid>();
+        (await host.Client.Post($"{B}/{externalId}/attendance", new { heldCount = 40 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await fx.Exec($"update psych.group_event set starts_at = now() - interval '4 years', ends_at = now() - interval '4 years' + interval '1 hour' where id = '{externalId}'");
+
+        var draft = await Event(host, Minute(DateTimeOffset.UtcNow.AddDays(3)));
+        await fx.Exec($"update psych.group_event set starts_at = now() - interval '200 days', ends_at = now() - interval '200 days' + interval '1 hour' where id = '{draft}'");
+
         var cancelled = await Event(host, Minute(DateTimeOffset.UtcNow.AddDays(3)));
         (await host.Client.Post($"{B}/{cancelled}/cancel", new { reason = "Тестова причина" })).StatusCode.ShouldBe(HttpStatusCode.OK);
         await fx.Exec($"update psych.group_event set cancelled_at = now() - interval '200 days' where id = '{cancelled}'");
@@ -169,6 +200,14 @@ public class PsychGroupAttendanceTests(HrmFixture fx)
         (await fx.Sql<int>($"select held_count from psych.group_event where id = '{id}'")).ShouldBe(7);
         (await fx.Sql<string>($"select kind from psych.group_event where id = '{id}'")).ShouldBe("support_group");
         (await fx.Sql<int>($"select count(*)::int from psych.group_event where id = '{cancelled}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from psych.group_event where id = '{draft}'")).ShouldBe(0);
+        (await fx.Sql<bool>($"select host_external is null and held_count = 40 from psych.group_event where id = '{externalId}'")).ShouldBeTrue();
+
+        // Ідемпотентність: повторний прогін не чіпає вже очищені заходи й не пише про них новий purge.
+        var updatedAt = await fx.Sql<string>($"select updated_at::text from psych.group_event where id = '{id}'");
+        await _psych.Jobs(j => j.RunRetention(CancellationToken.None));
+        (await fx.Sql<string>($"select updated_at::text from psych.group_event where id = '{id}'")).ShouldBe(updatedAt);
+        (await fx.Sql<int>($"select held_count from psych.group_event where id = '{id}'")).ShouldBe(7);
         (await fx.Sql<int>($"select count(*)::int from psych.access_log where action = 'purge' and entity_type = 'group_event' and '{id}' = any(entity_ids)"))
             .ShouldBe(1);
     }

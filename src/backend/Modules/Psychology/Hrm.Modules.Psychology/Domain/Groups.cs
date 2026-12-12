@@ -176,10 +176,10 @@ public sealed class GroupEvent : Entity
 
     /// <summary>
     /// Ретенція (<c>psych.groups.retention-years</c> після <c>ends_at</c>): лишаються вид, назва, дати, аудиторія, ведучий, <c>held_count</c>
-    /// і агрегати опитування; нотатка, посилання, причина скасування, опис, мета й місце — видаляються.
+    /// і агрегати опитування; нотатка, посилання, причина скасування, опис, мета, місце й ім'я зовнішнього ведучого — видаляються.
     /// </summary>
     public bool HasRetainedContent => SummaryProtected is not null || MeetingLinkProtected is not null || CancelledReasonProtected is not null
-                                      || Description is not null || Goal is not null || Location is not null;
+                                      || Description is not null || Goal is not null || Location is not null || HostExternal is not null;
 
     public void PurgeContent()
     {
@@ -189,6 +189,7 @@ public sealed class GroupEvent : Entity
         Description = null;
         Goal = null;
         Location = null;
+        HostExternal = null;
     }
 
     /// <summary>Хто бачить і змінює учасників: ведучий, для зовнішнього ведучого — автор картки, і головний (ADR-0026).</summary>
