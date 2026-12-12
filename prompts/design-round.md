@@ -5,14 +5,14 @@
 
 > Виконай поточне коло дизайну з `prompts/design-round.md` за правилами `AGENTS.md`.
 
-## Зараз: коло 7 — флоу нових модулів (запити до HR і процеси, кадрові події, психслужба зріз 2), чекає ChatGPT
+## Зараз: коло 8 — рев'ю клікабельних прототипів нових модулів, чекає ChatGPT
 
 | | |
 |---|---|
-| Промпт | [`prompts/chatgpt-role-flows-v5.md`](chatgpt-role-flows-v5.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
-| Що дивитися | «Рішення Claude» в кінці [`prompts/ui-ux/06-role-flows.md`](ui-ux/06-role-flows.md); спільний документ [`design/flows/ROLE-FLOWS.md`](../design/flows/ROLE-FLOWS.md): розділ **3.13** (чернетка Claude для трьох модулів), J-6 і J-7 у розділі 4, F-601…F-610 у розділі 5; ADR-0016, ADR-0024, ADR-0025 і TDD `manager-requests.md`, `hr-events-orders.md`, `candidate-assessments.md` у `specs/projects/hrm/`; код модулів HrAdmin (запити, кадрові події), Processes, Psychology (оцінки кандидатів) і API `src/backend/openapi/hrm.json` |
-| Куди писати | `prompts/ui-ux/07-new-modules.md` + «Пропозиції GPT» у 3.13.1–3.13.3, рядки F-7xx і питання R7-n у `design/flows/ROLE-FLOWS.md`; гілка `docs/hrm-design-round-7`, PR у `main` |
-| Далі | Claude дописує «Рішення Claude» в `07-new-modules.md`, переносить прийняте в `ROLE-FLOWS.md` і робить клікабельний прототип флоу кожного модуля — один самодостатній HTML на модуль у `design/flows/proto/<модуль>.html` (стиль `design/ui-v4`, вигадані дані); промпт кола 8 — рев'ю прототипів |
+| Промпт | [`prompts/chatgpt-role-flows-v6.md`](chatgpt-role-flows-v6.md) (текст між `--- ПОЧАТОК ---` і `--- КІНЕЦЬ ---`) |
+| Що дивитися | Прототипи [`design/flows/proto/`](../design/flows/proto/index.html): `hr-requests.html`, `hr-events.html`, `psych-assessments.html` (відкриваються без мережі; перевірка — `node --test design/flows/proto/check.js`); «Рішення Claude» в кінці [`prompts/ui-ux/07-new-modules.md`](ui-ux/07-new-modules.md); [`design/flows/ROLE-FLOWS.md`](../design/flows/ROLE-FLOWS.md): розділ **3.13** (погоджені флоу), J-6 і J-7, F-601…F-704; стиль `design/ui-v4/` |
+| Куди писати | `prompts/ui-ux/08-prototypes.md` + за бажання рядок журналу й питання R8-n у `design/flows/ROLE-FLOWS.md`; гілка `docs/hrm-design-round-8`, PR у `main` |
+| Далі | Claude дописує «Рішення Claude» в `08-prototypes.md` і виправляє прототипи в `design/flows/proto/` — останній, 5-й хід перехресного кола |
 
 Перехресне коло нових модулів — п'ять ходів: Claude (рішення кола 6, чернетка 3.13, цей промпт) → GPT (коло 7) → Claude (рішення,
 прототипи) → GPT (коло 8, рев'ю прототипів) → Claude (рішення кола 8, виправлені прототипи). Паралельно Claude верстає PR 1–8 флоу
@@ -39,6 +39,7 @@
 | 4 | погоджені флоу `ROLE-FLOWS.md`, «Рішення Claude» кола 3 | `prompts/ui-ux/04-role-flows.md` (PR 42) | Рішення в кінці `04-role-flows.md`: ~25 тверджень звірено з кодом (4 неточності, 1 моя помилка кола 3 — джерело Reports), F-301…F-303 прийнято, F-304/F-305 Claude (джерела Reports і Processes у «Вхідних»); у `ROLE-FLOWS.md` розділ 3.11 «Стани й тексти головної»; критерії PR 1–3 прийнято з двома уточненнями; промпт кола 5 |
 | 5 | `ROLE-FLOWS.md` 3.1–3.11, «Рішення Claude» кола 4 | `prompts/ui-ux/05-role-flows.md` (PR 46) | Рішення в кінці `05-role-flows.md`: ~20 тверджень звірено з кодом (3 неточності GPT, 1 моя помилка кола 3 — адресати порогів бронювання); P1 дизайну немає, лишились P1 до API / R3-n (F-004, F-010/F-013, F-301, F-014, F-104, F-401); у `ROLE-FLOWS.md` розділ 3.12, виправлено 3.9, колонка «Після PR 1–8»; критерії PR 4–8 і тексти прийнято з уточненнями; промпт кола 6 |
 | 6 | `ROLE-FLOWS.md` 3.9, 3.12, «Рішення Claude» кола 5 | `prompts/ui-ux/06-role-flows.md` (PR 48) | Рішення в кінці `06-role-flows.md`: 10 тверджень звірено з кодом (неточностей по суті немає, 3 зміщені рядки); вердикт «P1 дизайну немає» прийнято — **дизайн флоу 13 ролей закрито**; F-401 — контракт §3.2 і проміжний флоу (3.9, беклог); розділ 3.13 з чернеткою трьох нових модулів, J-6, J-7, F-601…F-610; промпт кола 7 |
-| 7 | `ROLE-FLOWS.md` 3.13, J-6, J-7, F-601…F-610 | очікується `prompts/ui-ux/07-new-modules.md` | — |
+| 7 | `ROLE-FLOWS.md` 3.13, J-6, J-7, F-601…F-610 | `prompts/ui-ux/07-new-modules.md` (PR 54) | Рішення в кінці `07-new-modules.md`: 10 тверджень звірено з кодом (неточностей GPT немає; виправлено мою застарілу чернетку про порти 1С/DocNet і `.pay`); флоу 3.13.1–3.13.3 погоджено, J-6/J-7 — «Після…», F-601…F-704 (F-702 частково — Q-196); клікабельні прототипи `design/flows/proto/` (3 модулі + зміст, `check.js`); промпт кола 8 |
+| 8 | прототипи `design/flows/proto/*.html`, «Рішення Claude» кола 7 | очікується `prompts/ui-ux/08-prototypes.md` | — |
 
 **2026-12-12 — верстку флоу ролей завершено.** Погоджені флоу кіл 3–6 зверстано в Angular-застосунку: PR 1–8 (#52, #55, #56, #58, #59, #60, #62, #63), критерії `04-role-flows.md` §4 і `05-role-flows.md` §4 покрито тестами Vitest.
