@@ -214,11 +214,11 @@ internal sealed class RequestWorkflow(
 
     /// <summary>
     /// Застосовує результат. <paramref name="toHrEvent"/> (з <see cref="HrEventOn"/>) — погоджений запит передається в кадрову подію, і подія додається в той
-    /// самий контекст: викликач робить єдиний <c>SaveChanges</c>. Повтор рішення повертає false — другої події не буде (унікальний <c>source_ref</c> — другий запобіжник).
+    /// самий контекст: викликач робить єдиний <c>SaveChanges</c>. <paramref name="backfilled"/> — подія наздоганяння (рішення старше за добу, звірка). Повтор рішення повертає false — другої події не буде (унікальний <c>source_ref</c> — другий запобіжник).
     /// </summary>
     public bool Apply(
         HrRequest r, RequestType type, string outcome, Guid? decidedBy, DateTimeOffset decidedAt, string? comment, Guid? runId, bool toDevelopment = false,
-        HrEventSeed? toHrEvent = null)
+        HrEventSeed? toHrEvent = null, bool backfilled = false)
     {
         if (outcome is not (HrRequestOutcomes.Approved or HrRequestOutcomes.Rejected)) return false;
         var dismissal = type.Fulfilment == RequestFulfilment.Offboarding;
@@ -232,20 +232,32 @@ internal sealed class RequestWorkflow(
             db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Done, HrRequestStatuses.Approved, HrRequestStatuses.Done, null, decidedAt, new { handedOver = "offboarding" }));
         if (r.Handover == RequestHandovers.Development)
             db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.HandedToDevelopment, HrRequestStatuses.Approved, HrRequestStatuses.Approved, null, decidedAt));
-        if (r.Handover == RequestHandovers.HrEvent && toHrEvent is not null) hrEvents.Open(r, toHrEvent, time.GetUtcNow(), false);
+        if (r.Handover == RequestHandovers.HrEvent && toHrEvent is not null) hrEvents.Open(r, toHrEvent, time.GetUtcNow(), backfilled);
         return true;
     }
 
     /// <summary>
     /// Звіряє запит із запуском: результат, який не дійшов подією (втрачена подія, збій між двома збереженнями). Повертає true, якщо щось застосовано.
+    /// Рішення, старше за добу, відкриває подію наздоганяння (<c>backfilled</c>, без повідомлень про прострочення), як фаза <c>requests</c> у <c>hr-events-sync</c>.
+    /// Подію з цього запиту паралельно вже відкрив інший шлях (унікальний <c>source_ref</c>) — результат уже застосовано: false.
     /// </summary>
     public async Task<bool> Reconcile(HrRequest r, RequestType type, ProcessRunInfo info, CancellationToken ct)
     {
         if (info.Status != ProcessRunStatuses.Completed || info.Outcome is null) return false;
         if (await ApprovalBlocked(type, info.Outcome, ct)) return false;
-        if (!Apply(r, type, info.Outcome, info.DecidedByUserId, info.DecidedAt ?? info.CompletedAt ?? time.GetUtcNow(), info.DecisionComment, info.RunId, await HandoverOn(type, ct),
-                await HrEventOn(r, type, info.Outcome, ct))) return false;
-        await db.SaveChangesAsync(ct);
+        var now = time.GetUtcNow();
+        var decidedAt = info.DecidedAt ?? info.CompletedAt ?? now;
+        if (!Apply(r, type, info.Outcome, info.DecidedByUserId, decidedAt, info.DecisionComment, info.RunId, await HandoverOn(type, ct),
+                await HrEventOn(r, type, info.Outcome, ct), decidedAt < now - HrEventSettings.BackfillAge)) return false;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DecisionRules.IsHrEventDuplicate(ex))
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
         return true;
     }
 }

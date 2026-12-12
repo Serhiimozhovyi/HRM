@@ -66,6 +66,9 @@ public static class HrEventLogKinds
 public static class HrEventCancelCodes
 {
     public const string RequestCancelled = "request_cancelled";
+
+    /// <summary>Запит закрито вручну «Виконано» (тогли вимкнено) до наказу в 1С.</summary>
+    public const string RequestDone = "request_done";
 }
 
 public static class HrEventMismatchCodes
@@ -394,7 +397,7 @@ public sealed class HrEvent : Entity
     /// Погоджений запит HR скасовано: подія з цього запиту скасовується, поки наказ не внесено в 1С; після — 409 <c>hr_event_registered</c>
     /// (наказ треба скасувати в 1С, сама подія цього не робить). Причина — лише код в історії (текст причини лишається в запиті). Закрита подія — без змін (false).
     /// </summary>
-    public bool CancelByRequest(Guid? by, DateTimeOffset now)
+    public bool CancelByRequest(Guid? by, DateTimeOffset now, string reason = HrEventCancelCodes.RequestCancelled)
     {
         if (!IsLive) return false;
         if (OrderRegistered)
@@ -403,7 +406,7 @@ public sealed class HrEvent : Entity
         Status = HrEventStatuses.Cancelled;
         CancelledAt = now;
         CurrentStep = null;
-        AddLog(now, by, HrEventLogKinds.Cancelled, null, new { reason = HrEventCancelCodes.RequestCancelled });
+        AddLog(now, by, HrEventLogKinds.Cancelled, null, new { reason });
         return true;
     }
 

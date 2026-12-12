@@ -908,7 +908,9 @@ PR 2:
 - `POST /api/v1/hr-requests/{id}/cancel` — 409 `hr_event_registered`, якщо наказ події вже внесено в 1С; інакше подія скасовується разом із запитом
   (у її історії `cancelled` з `data.reason = "request_cancelled"`).
 - `POST /api/v1/hr-events/sync` (`runHrEventsSync`, `handle`) → `{ opened, at }`; 429 `hr_events_sync_too_soon`, 409 `hr_events_sync_running`.
-- `GET /api/v1/hr-control/summary`: нові поля `unfinishedProcesses`, `overdueProcesses`; `overdueRequests` без запитів, переданих у подію.
+- `GET /api/v1/hr-control/summary`: нові поля `unfinishedProcesses`, `overdueProcesses`; `overdueRequests` без запитів, переданих у подію (поки ввімкнено
+  обидва тогли й користувач має `hradmin.hr-event.read`, див. «Зміни після рев'ю PR 2»).
+- `POST /api/v1/hr-requests/{id}/done` з вимкненими тоглами скасовує живу подію запиту до наказу в 1С (`data.reason = "request_done"`).
 - Події з запитів мають `origin = "request"`, `sourceRef = "hradmin.hr_request:{id}"`, `requestId`; `cancelHrEvent` для них — 409 `not_manual_origin`.
 
 ## Зміни після рев'ю PR 1
@@ -928,3 +930,18 @@ PR 2:
 | m7 | Вид вхідної дії відрізнявся від дизайну без запису | Рядок 15 у «Відхилення в реалізації PR 1» |
 | m9 | LocalSeeder рахував «сьогодні» вручну | `Kyiv.Today(time)` HR Admin |
 | m11 | Дата наказу без меж | `referenceDate` у межах `[effective_date − 1 рік, сьогодні + 1 рік]` (крім закриття з джерела): ловить описку в році, не забороняючи наказів «заднім числом» до року; інакше 422 `validation` |
+
+## Зміни після рев'ю PR 2
+
+Рев'ю коду 2026-12-12, гілка `feat/hrm-hr-events-requests`. Контракти API не змінилися (OpenAPI той самий).
+
+| # | Зауваження | Що змінено |
+|---|---|---|
+| 1 | Гонка рішення в HRM, події `processes.completed` і звірки: друга вставка події падала на унікальному `ix_hr_event_source_ref` (500 чи повтор обробника), а не на `xmin` запиту | `DecisionRules.TrySave` обробляє порушення саме цього індексу як конфлікт паралельності (`ChangeTracker.Clear()`, false — картка перечитується). `ProcessCompletedHandler`, `RequestWorkflow.Reconcile` і наздоганяння `HrEventWorker.OpenFromRequest` вважають його «уже застосовано». Тест `Hr_event_already_opened_by_parallel_path_is_treated_as_applied` (подія з тим самим `source_ref` уже є) |
+| 2 | Підготовка події (Org, Settings, форма) йшла після `IManualApprovals.Decide`: збій лишав завершений запуск і незастосоване рішення; збій підготовки валив рішення; підготовка виконувалась і для вже застосованого результату | Для ручного рішення все асинхронне (`HandoverOn`, `HrEventOn`) обчислюється до `Decide`. `HrEventOpener.Prepare` м'який: збій (крім скасування) — у журнал без ПД (id запиту, тип винятку), null — запит погоджується з `Handover = null`, подію пізніше відкриє фаза `requests` джоби `hr-events-sync`. Запит не в `submitted`/`in_approval` — `Prepare` одразу null (подія рушія чи звірка для вже вирішеного запиту не ходить в Org). Тест `Failed_hr_event_preparation_approves_request_without_handover_and_sync_opens_it_later` |
+| 3 | Звірка (`hr-requests-sync`) відкривала подію як звичайну навіть для давнього рішення | `Reconcile` передає `backfilled = decidedAt < now − 24 год` (як наздоганяння): без повідомлень про прострочення. Тест 12 перевіряє обидва випадки |
+| 4 | Ручне «Виконано» запиту з `Handover = hr_event` (тогли вимкнено) лишало живу подію | Жива подія скасовується в тій самій транзакції з кодом `request_done` в історії, поки `onec` не виконано. Наказ уже в 1С — подія лишається: кадровик доводить її кроки, її завершення запиту вже не змінює. Тести `Manual_done_with_toggles_off_cancels_live_hr_event_before_onec` і `Complete_by_hr_event_is_noop_for_done_request` |
+| 5 | Плитки й вхідні по-різному визначали, хто веде процес: `/hr-control/summary` виключав передані запити за самим `hr-events`, а вхідні — за обома тоглами; подія з запиту давала `hr-events.step` і з вимкненим `hr-events.requests` | Одне правило: процес з запиту веде подія, лише поки ввімкнено `hr-events` і `hr-events.requests`. Вхідні: тоді є лише `hr-events.step`, інакше лише `hr-requests.fulfil` (кроки подій з `origin = request` не показуються) — ніколи обидві. Плитки: запит виключається, лише коли ввімкнено обидва тогли **і** користувач має `hradmin.hr-event.read` (інакше подію він не бачить і процес загубився б); з вимкненим `hr-events.requests` події з запитів не рахуються, рахується запит |
+| 6 | `hr-requests-daily` не позначав простроченим запит з `Handover = hr_event` і з вимкненими тоглами | Фільтр `Handover == null \|\| (!eventsOn && Handover == hr_event)`: поки тогли ввімкнено, прострочення веде подія (`hr-events-daily`) |
+| 7 | `hr-events-sync` (раз на 15 хв) писав рядок `check_run` і з вимкненою фазою, і з порожнім результатом | Вимкнена фаза `requests` — ні роботи, ні рядка. Плановий запуск пише рядок, лише якщо щось знайдено чи збій; ручний — завжди (на ньому тримається пауза 60 с). Ретенція `check_run` лишається запобіжником |
+| 8 | Тести | Додано: 409 `hr_events_sync_running` (advisory lock тримає окреме з'єднання); плановий запуск без рядка; прострочення запиту з подією за тоглами; регресія передачі в розвиток з увімкненими тоглами подій (`handed_to_development`, жодної події). Тест плиток рахує приріст від стану до тесту й перевіряє вимкнений `hr-events.requests`. У тесті наздоганяння пояснено, що фаза `requests` зачіпає запити інших тестів і що це прибирає `DisposeAsync` |

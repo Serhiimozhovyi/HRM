@@ -89,41 +89,44 @@ internal sealed class HrEventJobs(
         finally { await db.Database.CloseConnectionAsync(); }
     }
 
+    /// <summary>
+    /// Рядок <c>check_run</c> пишеться, лише коли фаза працювала й є що записати: ручний запуск (на ньому тримається пауза 60 с), знайдені запити чи збій.
+    /// Вимкнені фази й порожні планові запуски (раз на 15 хв) рядків не пишуть.
+    /// </summary>
     private async Task<int> RunSync(bool manual, CancellationToken ct)
     {
+        // PR 2 має одну фазу (requests); вимкнено — нічого не робимо й нічого не пишемо.
+        if (!await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct)) return 0;
         var now = time.GetUtcNow();
         var run = new CheckRun(CheckJobs.HrEventsSync, now, manual);
         int found = 0, done = 0, failed = 0;
         string? error = null;
         try
         {
-            if (await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct))
+            // Фаза requests: погоджені переведення й зміни окладу без передачі (погоджено, коли тогл був вимкнений).
+            var types = new[] { HrRequestTypes.Transfer, HrRequestTypes.SalaryChange };
+            var after = long.MinValue;
+            while (true)
             {
-                // Фаза requests: погоджені переведення й зміни окладу без передачі (погоджено, коли тогл був вимкнений).
-                var types = new[] { HrRequestTypes.Transfer, HrRequestTypes.SalaryChange };
-                var after = long.MinValue;
-                while (true)
+                var page = await db.Requests.AsNoTracking()
+                    .Where(r => r.Number > after && types.Contains(r.TypeCode) && r.Status == HrRequestStatuses.Approved && r.Handover == null && r.PurgedAt == null)
+                    .OrderBy(r => r.Number).Select(r => new { r.Id, r.Number }).Take(Batch).ToListAsync(ct);
+                foreach (var row in page)
                 {
-                    var page = await db.Requests.AsNoTracking()
-                        .Where(r => r.Number > after && types.Contains(r.TypeCode) && r.Status == HrRequestStatuses.Approved && r.Handover == null && r.PurgedAt == null)
-                        .OrderBy(r => r.Number).Select(r => new { r.Id, r.Number }).Take(Batch).ToListAsync(ct);
-                    foreach (var row in page)
+                    found++;
+                    try
                     {
-                        found++;
-                        try
-                        {
-                            await using var scope = scopes.CreateAsyncScope();
-                            if (await scope.ServiceProvider.GetRequiredService<HrEventWorker>().OpenFromRequest(row.Id, ct)) done++;
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            failed++;
-                            logger.LogWarning("Запит {RequestId} не передано в кадрову подію ({ErrorType}); наступний запуск спробує знову", row.Id, ex.GetType().Name);
-                        }
+                        await using var scope = scopes.CreateAsyncScope();
+                        if (await scope.ServiceProvider.GetRequiredService<HrEventWorker>().OpenFromRequest(row.Id, ct)) done++;
                     }
-                    if (page.Count < Batch) break;
-                    after = page[^1].Number;
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        failed++;
+                        logger.LogWarning("Запит {RequestId} не передано в кадрову подію ({ErrorType}); наступний запуск спробує знову", row.Id, ex.GetType().Name);
+                    }
                 }
+                if (page.Count < Batch) break;
+                after = page[^1].Number;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -131,6 +134,7 @@ internal sealed class HrEventJobs(
             error = "job_failed";
             logger.LogError("Джоба hr-events-sync не завершилась ({ErrorType})", ex.GetType().Name);
         }
+        if (!manual && found == 0 && error is null) return done;
         run.Finish(time.GetUtcNow(), found, done, 0, failed, error ?? (failed > 0 ? "item_failed" : null));
         db.CheckRuns.Add(run);
         await db.SaveChangesAsync(ct);
@@ -153,7 +157,16 @@ internal sealed class HrEventWorker(HrAdminDbContext db, HrEventOpener opener, T
         if (seed is null || !r.HandOverToHrEvent(now)) return false;
         opener.Open(r, seed, now, (r.DecidedAt ?? r.CreatedAt) < now - HrEventSettings.BackfillAge);
         db.Touch(r);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DecisionRules.IsHrEventDuplicate(ex))
+        {
+            // Подію паралельно відкрив інший шлях (рішення, звірка): нічого не відкрито.
+            db.ChangeTracker.Clear();
+            return false;
+        }
         return true;
     }
 

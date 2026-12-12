@@ -138,11 +138,14 @@ internal sealed class HrRequestJobs(
         var now = time.GetUtcNow();
         var today = Kyiv.Today(time);
         var done = 0;
+        // Запит, переданий у кадрову подію, прострочується як подія (hr-events-daily), поки ввімкнено тогли; вимкнули — він знову в кадровика, як до зрізу.
+        var eventsOn = await availability.HrEventsOn(ct);
+        var hrEvent = RequestHandovers.HrEvent;
 
         await foreach (var page in Pages((after, c) => db.Requests.AsNoTracking()
                            .Where(r => r.Number > after
                                        && (r.Status == HrRequestStatuses.Submitted || r.Status == HrRequestStatuses.InApproval || r.Status == HrRequestStatuses.Approved)
-                                       && r.Handover == null
+                                       && (r.Handover == null || (!eventsOn && r.Handover == hrEvent))
                                        && r.DueOn < today && !db.Events.Any(e => e.RequestId == r.Id && e.Kind == RequestEventKinds.Overdue))
                            .OrderBy(r => r.Number).Select(r => new Row(r.Id, r.Number)).Take(Batch).ToListAsync(c), ct))
             foreach (var row in page) done += await Each(row.Id, (w, c) => w.OverdueOne(row.Id, c), ct);

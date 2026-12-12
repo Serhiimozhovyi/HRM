@@ -4,6 +4,7 @@ using Hrm.Modules.HrAdmin.Infrastructure;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.HrAdmin.Application;
 
@@ -43,7 +44,8 @@ internal sealed record HrEventSeed(
 /// Оклад з форми в подію не переноситься: лише цільові підрозділ і посада, дати.
 /// </summary>
 internal sealed class HrEventOpener(
-    HrAdminDbContext db, RequestAvailability availability, RequestCrypto crypto, IEmployeeDirectory people, HrEventChecker checker, ISettings settings, TimeProvider time)
+    HrAdminDbContext db, RequestAvailability availability, RequestCrypto crypto, IEmployeeDirectory people, HrEventChecker checker, ISettings settings, TimeProvider time,
+    ILogger<HrEventOpener> logger)
 {
     public static string? KindOf(string requestType) => requestType switch
     {
@@ -52,12 +54,27 @@ internal sealed class HrEventOpener(
         _ => null
     };
 
-    /// <summary>Null, якщо подію не відкриваємо: рішення не «погоджено», вид не переведення чи зміна окладу або вимкнено <c>hr-events</c> чи <c>hr-events.requests</c>.</summary>
+    /// <summary>
+    /// Null, якщо подію не відкриваємо: рішення не «погоджено», запит уже не чекає рішення (результат застосовано — <c>Apply</c> нічого не змінить), вид не
+    /// переведення чи зміна окладу, вимкнено <c>hr-events</c> чи <c>hr-events.requests</c>. Збій підготовки (Org, Settings, форма) рішення не зупиняє:
+    /// запит погоджується без передачі (<c>Handover = null</c>), подію відкриє наздоганяння <c>hr-events-sync</c>.
+    /// </summary>
     public async Task<HrEventSeed?> Prepare(HrRequest r, string typeCode, string? outcome, CancellationToken ct)
     {
         if (outcome != HrRequestOutcomes.Approved || KindOf(typeCode) is not { } kind) return null;
+        if (r.Status is not (HrRequestStatuses.Submitted or HrRequestStatuses.InApproval)) return null;
         if (!await availability.HrEventsOn(ct)) return null;
-        return await Seed(r, kind, ct);
+        try
+        {
+            return await Seed(r, kind, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Без ПД: лише id запиту й тип винятку (повідомлення може містити дані форми).
+            logger.LogWarning("Кадрову подію для запиту {RequestId} не підготовлено ({ErrorType}); запит погоджується без передачі, подію відкриє hr-events-sync",
+                r.Id, ex.GetType().Name);
+            return null;
+        }
     }
 
     /// <summary>Те саме без перевірки тоглів і рішення (наздоганяння вже перевірило їх саме).</summary>
@@ -116,6 +133,20 @@ internal sealed class HrEventRequestLink(HrAdminDbContext db, TimeProvider time)
         var sourceRef = HrEvent.RequestSourceRef(r.Id);
         var e = await db.HrEvents.Include(x => x.Steps).FirstOrDefaultAsync(x => x.SourceRef == sourceRef, ct);
         if (e is null || !e.CancelByRequest(by, time.GetUtcNow())) return;
+        db.Touch(e);
+        db.TrackNewLog(e);
+    }
+
+    /// <summary>
+    /// Запит, переданий у подію, закрито вручну «Виконано» (тогли вимкнено): жива подія скасовується з кодом <c>request_done</c>, поки наказ не внесено
+    /// в 1С. Наказ уже в 1С — подія лишається: кадровик доводить її кроки вручну (її завершення запиту вже не змінить). Без збереження.
+    /// </summary>
+    public async Task OnRequestDone(HrRequest r, Guid? by, CancellationToken ct)
+    {
+        if (r.Handover != RequestHandovers.HrEvent) return;
+        var sourceRef = HrEvent.RequestSourceRef(r.Id);
+        var e = await db.HrEvents.Include(x => x.Steps).FirstOrDefaultAsync(x => x.SourceRef == sourceRef, ct);
+        if (e is null || !e.IsLive || e.OrderRegistered || !e.CancelByRequest(by, time.GetUtcNow(), HrEventCancelCodes.RequestDone)) return;
         db.Touch(e);
         db.TrackNewLog(e);
     }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Modules.Processes.Contracts;
+using Hrm.Platform.Features;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Hrm.IntegrationTests;
@@ -161,22 +162,92 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
     public async Task Reconcile_job_approval_opens_hr_event()
     {
         await using var w = await NewWorld();
-        var e = await NewEmployee(w);
-        var sent = await Sent(w.Manager, "salary_change", SalaryForm(), e.Employment.Id);
+        var sent = await Sent(w.Manager, "salary_change", SalaryForm(), (await NewEmployee(w)).Employment.Id);
         var id = IdOf(sent);
         var runId = sent["process"]!["runId"]!.GetValue<Guid>();
-        // Результат запуску не дійшов подією: його застосовує hr-requests-sync.
+        var oldSent = await Sent(w.Manager, "salary_change", SalaryForm(), (await NewEmployee(w)).Employment.Id);
+        var old = IdOf(oldSent);
+        // Результат запуску не дійшов подією: його застосовує hr-requests-sync. Рішення дводенної давнини дає подію наздоганяння.
         await fx.Exec($"update proc.process_run set status = 'completed', outcome = 'approved', decided_by_user_id = '{w.HrUser.Id}', decided_at = now(), completed_at = now() where id = '{runId}'");
-        (await Sync()).ShouldBeGreaterThanOrEqualTo(1);
+        await fx.Exec($"update proc.process_run set status = 'completed', outcome = 'approved', decided_by_user_id = '{w.HrUser.Id}', decided_at = now() - interval '2 days', completed_at = now() - interval '2 days' where id = '{oldSent["process"]!["runId"]!.GetValue<Guid>()}'");
+        (await Sync()).ShouldBeGreaterThanOrEqualTo(2);
         var card = await Card(w.Hr, id);
         StatusOf(card).ShouldBe("approved");
         card["hrEvent"]!["status"]!.GetValue<string>().ShouldBe("open");
         (await EventsOf(id)).ShouldBe(1);
         var ev = await w.Hr.GetJson($"{Events}/{EventIdOf(card)}");
         ev["event"]!["kind"]!.GetValue<string>().ShouldBe("salary_change");
+        ev["event"]!["backfilled"]!.GetValue<bool>().ShouldBeFalse();
         ev["steps"]!.AsArray().Select(s => s!["code"]!.GetValue<string>()).ShouldBe(["prepare", "onec", "docnet"]);
+        (await fx.Sql<bool>($"select backfilled as \"Value\" from hradmin.hr_event where request_id = '{old}'")).ShouldBeTrue();
         await Sync();
         (await EventsOf(id)).ShouldBe(1);
+        (await EventsOf(old)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Hr_event_already_opened_by_parallel_path_is_treated_as_applied()
+    {
+        await using var w = await NewWorld();
+        var template = EventIdOf(await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr));
+        var sent = await Sent(w.Manager, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id);
+        var id = IdOf(sent);
+        // Паралельний шлях (подія рушія, звірка) уже вставив подію з тим самим source_ref, а запит ще не зберіг: вставка рішення впирається
+        // в унікальний ix_hr_event_source_ref. Копія чужої події з source_ref цього запиту імітує цей стан детерміновано.
+        var parallel = Guid.NewGuid();
+        await fx.Exec($"""
+            create temp table hr_event_copy on commit drop as select * from hradmin.hr_event where id = '{template}';
+            update hr_event_copy set id = '{parallel}', number = nextval('hradmin.hr_event_number_seq'), request_id = '{id}', source_ref = 'hradmin.hr_request:{id}';
+            insert into hradmin.hr_event select * from hr_event_copy;
+            """);
+        try
+        {
+            // Рішення в HRM: не 500, другої події немає; запит лишається на погодженні (застосування довершить той, хто вставив подію, або звірка).
+            var decided = await Decide(w.Hr, id, true);
+            decided.StatusCode.ShouldBe(HttpStatusCode.OK, await decided.Content.ReadAsStringAsync());
+            (await EventsOf(id)).ShouldBe(1);
+            // Подія рушія й звірка з тим самим станом — «уже застосовано», без винятку й без другої події.
+            await Deliver(new ProcessCompleted(sent["process"]!["runId"]!.GetValue<Guid>(), "HrAdmin", "hr-requests.transfer", id, "approved", w.HrUser.Id, DateTimeOffset.UtcNow));
+            await Sync();
+            (await EventsOf(id)).ShouldBe(1);
+            StatusOf(await Card(w.Hr, id)).ShouldBe("in_approval");
+        }
+        finally { await fx.Exec($"delete from hradmin.hr_event where id = '{parallel}'"); }
+        // Імітацію прибрано: звірка застосовує результат і відкриває рівно одну подію.
+        await Sync();
+        StatusOf(await Card(w.Hr, id)).ShouldBe("approved");
+        (await EventsOf(id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Failed_hr_event_preparation_approves_request_without_handover_and_sync_opens_it_later()
+    {
+        await using var w = await NewWorld();
+        var sent = await Sent(w.Manager, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id);
+        var id = IdOf(sent);
+        // Налаштування кроків недоступні лише в цій фабриці: підготовка події падає, рішення — ні.
+        var factory = With(services => Decorate<ISettings>(services, (_, inner) => new FailingSettings(inner, "hr-events.sla-days")));
+        var decided = await ClientOn(factory, w.HrUser).Post($"{Api}/{id}/decision", new { approve = true });
+        decided.StatusCode.ShouldBe(HttpStatusCode.OK, await decided.Content.ReadAsStringAsync());
+        var card = await Card(w.Hr, id);
+        StatusOf(card).ShouldBe("approved");
+        card["hrEvent"].ShouldBeNull();
+        card["actions"]!["canDone"]!.GetValue<bool>().ShouldBeTrue();
+        (await fx.Sql<string?>($"select handover as \"Value\" from hradmin.hr_request where id = '{id}'")).ShouldBeNull();
+        (await EventsOf(id)).ShouldBe(0);
+
+        // Наздоганяння відкриває подію пізніше (звичайну: погоджено щойно).
+        await using (var scope = fx.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IHrEventJobs>().Sync();
+        (await EventsOf(id)).ShouldBe(1);
+        (await fx.Sql<string>($"select handover from hradmin.hr_request where id = '{id}'")).ShouldBe("hr_event");
+        (await fx.Sql<bool>($"select backfilled as \"Value\" from hradmin.hr_event where request_id = '{id}'")).ShouldBeFalse();
+    }
+
+    private sealed class FailingSettings(ISettings inner, string key) : ISettings
+    {
+        public Task<T> Get<T>(string k, T defaultConstant, CancellationToken ct = default) where T : IParsable<T> =>
+            k == key ? throw new InvalidOperationException("Вигаданий збій Settings") : inner.Get(k, defaultConstant, ct);
     }
 
     [Fact]
@@ -205,7 +276,11 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         var e = await NewEmployee(w);
         var card = await Approved(w, "salary_change", SalaryForm(), e.Employment.Id, w.Manager, w.Hr);
         var id = IdOf(card);
-        // Тогл вимкнули — кадровик закрив запит вручну; подія лишилася й, завершившись, запиту вже не змінює.
+        var eventId = EventIdOf(card);
+        var ev = await w.Hr.GetJson($"{Events}/{eventId}");
+        ev = await Act(w.Hr, eventId, "steps/prepare/complete", new { version = ev["version"]!.GetValue<uint>() });
+        ev = await Act(w.Hr, eventId, "steps/onec/complete", new { version = ev["version"]!.GetValue<uint>(), reference = "17-ос", referenceDate = Today() });
+        // Тогл вимкнули — кадровик закрив запит вручну. Наказ уже в 1С, тож подія лишається (її кроки доводять вручну) і, завершившись, запиту не змінює.
         await SetToggle("hr-events.requests", false);
         try
         {
@@ -213,9 +288,32 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
             (await w.Hr.Post($"{Api}/{id}/done", new { note = "Вигадано: наказ оформлено вручну" })).StatusCode.ShouldBe(HttpStatusCode.OK);
         }
         finally { await SetToggle("hr-events.requests", true); }
-        (await CompleteSalaryEvent(w.Hr, EventIdOf(card)))["event"]!["status"]!.GetValue<string>().ShouldBe("done");
+        ev = await w.Hr.GetJson($"{Events}/{eventId}");
+        ev["event"]!["status"]!.GetValue<string>().ShouldBe("in_progress");
+        (await Act(w.Hr, eventId, "steps/docnet/complete", new { version = ev["version"]!.GetValue<uint>(), reference = "DN-0043" }))["event"]!["status"]!.GetValue<string>()
+            .ShouldBe("done");
         (await fx.Sql<Guid?>($"select done_by as \"Value\" from hradmin.hr_request where id = '{id}'")).ShouldBe(w.HrUser.Id);
         (await Outbox("hr-requests.done", id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Manual_done_with_toggles_off_cancels_live_hr_event_before_onec()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var id = IdOf(card);
+        await SetToggle("hr-events.requests", false);
+        try
+        {
+            var done = await w.Hr.Post($"{Api}/{id}/done", new { note = "Вигадано: оформлено вручну" });
+            done.StatusCode.ShouldBe(HttpStatusCode.OK, await done.Content.ReadAsStringAsync());
+        }
+        finally { await SetToggle("hr-events.requests", true); }
+        StatusOf(await Card(w.Hr, id)).ShouldBe("done");
+        var ev = await w.Hr.GetJson($"{Events}/{EventIdOf(card)}");
+        ev["event"]!["status"]!.GetValue<string>().ShouldBe("cancelled");
+        ev["history"]!.AsArray().Last()!["data"]!["reason"]!.GetValue<string>().ShouldBe("request_done");
+        ev.ToJsonString().ShouldNotContain("Вигадано");
     }
 
     [Fact]
@@ -235,7 +333,10 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         await SetToggle("hr-events.requests", false);
         try
         {
-            (await InboxKeys(w.Hr)).ShouldContain($"hr-requests.fulfil:{id}");
+            // Той самий процес — лише одна вхідна: запиту, не кроку події.
+            var keys = await InboxKeys(w.Hr);
+            keys.ShouldContain($"hr-requests.fulfil:{id}");
+            keys.ShouldNotContain($"hr-events.step:{EventIdOf(card)}");
             var done = await w.Hr.Post($"{Api}/{id}/done", new { note = "Вигадано" });
             done.StatusCode.ShouldBe(HttpStatusCode.OK, await done.Content.ReadAsStringAsync());
         }
@@ -267,6 +368,10 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         (await w.Hr.GetJson($"{Events}/{eventId}"))["event"]!["status"]!.GetValue<string>().ShouldBe("in_progress");
     }
 
+    /// <summary>
+    /// Фаза requests працює по всій БД: передає в події й погоджені переведення та зміни окладу інших тестів (спільна БД колекції). Це прибирає
+    /// DisposeAsync: такі запити повертаються до стану без передачі, події, відкриті за час тесту, видаляються.
+    /// </summary>
     [Fact]
     public async Task Sync_backfills_approved_requests_when_toggle_enabled_later_without_overdue_notifications()
     {
@@ -319,32 +424,114 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
     }
 
     [Fact]
+    public async Task Sync_while_another_run_holds_the_lock_is_409_and_writes_nothing()
+    {
+        await using var w = await NewWorld();
+        // Пауза 60 с рахується за ручними запусками: чужий ручний запуск дав би 429 замість 409.
+        await fx.Exec("delete from hradmin.check_run where job = 'hr-events-sync' and manual");
+        await using var holder = new Npgsql.NpgsqlConnection(fx.AdminConnectionString);
+        await holder.OpenAsync();
+        await using (var take = new Npgsql.NpgsqlCommand("select pg_advisory_lock(hashtext('hradmin.hr-events-sync'))", holder)) await take.ExecuteScalarAsync();
+        try
+        {
+            var runs = await fx.Sql<int>("select count(*)::int from hradmin.check_run where job = 'hr-events-sync'");
+            var busy = await w.Hr.Post($"{Events}/sync");
+            busy.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await busy.Code()).ShouldBe("hr_events_sync_running");
+            (await fx.Sql<int>("select count(*)::int from hradmin.check_run where job = 'hr-events-sync'")).ShouldBe(runs);
+        }
+        finally
+        {
+            await using var release = new Npgsql.NpgsqlCommand("select pg_advisory_unlock(hashtext('hradmin.hr-events-sync'))", holder);
+            await release.ExecuteScalarAsync();
+        }
+        (await w.Hr.Post($"{Events}/sync")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Scheduled_sync_writes_no_run_when_phase_is_off_or_finds_nothing()
+    {
+        var runs = await fx.Sql<int>("select count(*)::int from hradmin.check_run where job = 'hr-events-sync'");
+        await SetToggle("hr-events.requests", false);
+        try
+        {
+            await using var scope = fx.Factory.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IHrEventJobs>().Sync()).ShouldBe(0);
+        }
+        finally { await SetToggle("hr-events.requests", true); }
+        (await fx.Sql<int>("select count(*)::int from hradmin.check_run where job = 'hr-events-sync'")).ShouldBe(runs);
+        // Увімкнено: запуск, що нічого не знайшов, рядка не пише (раз на 15 хв це засмічувало б check_run); рядок лише з found > 0.
+        await using (var scope = fx.Factory.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<IHrEventJobs>().Sync();
+        await using (var scope = fx.Factory.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<IHrEventJobs>().Sync();
+        (await fx.Sql<int>($"select count(*)::int from hradmin.check_run where job = 'hr-events-sync' and not manual and found = 0 and started_at >= '{_since}'::timestamptz"))
+            .ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Overdue_request_with_hr_event_is_left_to_the_event_while_toggles_are_on()
+    {
+        await using var w = await NewWorld();
+        var id = IdOf(await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr));
+        await fx.Exec($"update hradmin.hr_request set due_on = '{Today().AddDays(-3):yyyy-MM-dd}' where id = '{id}'");
+        var overdue = $"select count(*)::int from hradmin.hr_request_event where request_id = '{id}' and kind = 'overdue'";
+        await Daily(KyivAt(Today(), 9, 0));
+        (await fx.Sql<int>(overdue)).ShouldBe(0);
+        // Вимкнули тогл — запит знову веде кадровик, і прострочення рахується як у запиту.
+        await SetToggle("hr-events.requests", false);
+        try { await Daily(KyivAt(Today(), 9, 0)); }
+        finally { await SetToggle("hr-events.requests", true); }
+        (await fx.Sql<int>(overdue)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Training_approval_still_hands_over_to_development_with_hr_events_on()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "training", TrainingForm(), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hrbp);
+        var id = IdOf(card);
+        await fx.Drain();
+        (await fx.Sql<string>($"select handover from hradmin.hr_request where id = '{id}'")).ShouldBe("development");
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_request_event where request_id = '{id}' and kind = 'handed_to_development'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_request_event where request_id = '{id}' and kind = 'handed_to_hr_event'")).ShouldBe(0);
+        (await EventsOf(id)).ShouldBe(0);
+        (await Card(w.Hr, id))["hrEvent"].ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Hr_control_summary_counts_request_with_hr_event_once()
     {
         await using var w = await NewWorld();
-        var summary = await w.Hr.GetJson("/api/v1/hr-control/summary");
-        summary["unfinishedProcesses"]!.GetValue<int>().ShouldBe(0);
+        // Спільна БД: усе — приріст від стану до тесту.
+        var baseline = await w.Hr.GetJson("/api/v1/hr-control/summary");
+        var eventsBaseline = await w.Hr.GetJson($"{Events}/summary");
+        async Task Expect(int unfinished, int overdue, int overdueRequests)
+        {
+            var now = await w.Hr.GetJson("/api/v1/hr-control/summary");
+            (now["unfinishedProcesses"]!.GetValue<int>() - baseline["unfinishedProcesses"]!.GetValue<int>()).ShouldBe(unfinished);
+            (now["overdueProcesses"]!.GetValue<int>() - baseline["overdueProcesses"]!.GetValue<int>()).ShouldBe(overdue);
+            (now["overdueRequests"]!.GetValue<int>() - baseline["overdueRequests"]!.GetValue<int>()).ShouldBe(overdueRequests);
+        }
 
         var withEvent = IdOf(await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr));
-        summary = await w.Hr.GetJson("/api/v1/hr-control/summary");
-        summary["unfinishedProcesses"]!.GetValue<int>().ShouldBe(1);
+        await Expect(1, 0, 0);
 
         Guid manual;
         await SetToggle("hr-events.requests", false);
         try { manual = IdOf(await Approved(w, "salary_change", SalaryForm(), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr)); }
         finally { await SetToggle("hr-events.requests", true); }
-        summary = await w.Hr.GetJson("/api/v1/hr-control/summary");
-        summary["unfinishedProcesses"]!.GetValue<int>().ShouldBe(2);
+        await Expect(2, 0, 0);
 
         // Прострочені і запит з подією, і крок його події: рахується один раз (як крок події); запит без події — як запит.
         await fx.Exec($"update hradmin.hr_request set due_on = current_date - 2 where id in ('{withEvent}', '{manual}')");
         await fx.Exec($"update hradmin.hr_event_step set due_on = current_date - 2 where status = 'active' and event_id in (select id from hradmin.hr_event where request_id = '{withEvent}')");
-        summary = await w.Hr.GetJson("/api/v1/hr-control/summary");
-        summary["overdueRequests"]!.GetValue<int>().ShouldBe(1);
-        summary["overdueProcesses"]!.GetValue<int>().ShouldBe(2);
-        summary["unfinishedProcesses"]!.GetValue<int>().ShouldBe(2);
+        await Expect(2, 2, 1);
         var events = await w.Hr.GetJson($"{Events}/summary");
-        events["unfinished"]!.GetValue<int>().ShouldBe(1);
-        events["overdueSteps"]!.GetValue<int>().ShouldBe(1);
+        (events["unfinished"]!.GetValue<int>() - eventsBaseline["unfinished"]!.GetValue<int>()).ShouldBe(1);
+        (events["overdueSteps"]!.GetValue<int>() - eventsBaseline["overdueSteps"]!.GetValue<int>()).ShouldBe(1);
+
+        // Тогл hr-events.requests вимкнено: процес з подією знову рахується як запит, а його подія — ні (як у вхідних); подвійного рахунку немає.
+        await SetToggle("hr-events.requests", false);
+        try { await Expect(2, 2, 2); }
+        finally { await SetToggle("hr-events.requests", true); }
     }
 }

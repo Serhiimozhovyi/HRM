@@ -57,7 +57,8 @@ internal sealed class HrAdminActionSource(
         var parts = new List<(IEnumerable<PendingAction> Items, int Total, int Overdue)>();
         if (await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) await RequestParts(parts, me, today, max, ct);
         await ControlParts(parts, me, today, max, ct);
-        if (user.Has(HrEventPermissionCodes.Handle) && await toggles.IsEnabled(HrEventFeatureKeys.Module, ct)) parts.Add(await HrEventPart(me, today, max, ct));
+        if (user.Has(HrEventPermissionCodes.Handle) && await toggles.IsEnabled(HrEventFeatureKeys.Module, ct))
+            parts.Add(await HrEventPart(me, today, max, await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct), ct));
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 
@@ -142,14 +143,16 @@ internal sealed class HrAdminActionSource(
 
     /// <summary>
     /// Кадрові події (TDD «Вхідні»): активні кроки, де я виконавець, і кроки подій без виконавця в моїй області. Лише номер, вид, крок і підрозділ — без ПІБ.
+    /// Подія з запиту HR дає вхідну, лише поки ввімкнено <c>hr-events.requests</c>: вимкнено — той самий процес веде вхідна запиту <c>hr-requests.fulfil</c>
+    /// (ніколи обидві).
     /// </summary>
-    private async Task<(IEnumerable<PendingAction>, int, int)> HrEventPart(Guid me, DateOnly today, int max, CancellationToken ct)
+    private async Task<(IEnumerable<PendingAction>, int, int)> HrEventPart(Guid me, DateOnly today, int max, bool requestsOn, CancellationToken ct)
     {
         var s = await hrEvents.Scopes(ct);
         var current = HrEventStepStatuses.Current.ToList();
         var query = hrEvents.Visible(s.Handle).AsNoTracking()
             .Where(e => (e.Status == HrEventStatuses.Open || e.Status == HrEventStatuses.InProgress || e.Status == HrEventStatuses.AwaitingConfirmation)
-                        && (e.HandlerUserId == me || e.HandlerUserId == null))
+                        && (e.HandlerUserId == me || e.HandlerUserId == null) && (requestsOn || e.Origin != HrEventOrigins.Request))
             .SelectMany(e => e.Steps.Where(x => current.Contains(x.Status)), (e, x) => new { e.Id, e.Number, e.Kind, e.DepartmentId, x.Code, x.DueOn });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(r => r.DueOn < today, ct);

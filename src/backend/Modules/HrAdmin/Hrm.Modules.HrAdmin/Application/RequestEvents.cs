@@ -29,7 +29,15 @@ internal sealed class ProcessCompletedHandler(HrAdminDbContext db, RequestWorkfl
         if (!workflow.Apply(r, type, evt.Outcome, evt.DecidedByUserId, evt.CompletedAt, info?.DecisionComment, evt.RunId, await workflow.HandoverOn(type, ct),
                 await workflow.HrEventOn(r, type, evt.Outcome, ct))) return;
         db.Touch(r);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DecisionRules.IsHrEventDuplicate(ex))
+        {
+            // Подію з цього запиту вже відкрив паралельний шлях (рішення в HRM, звірка): результат застосовано, повтор нічого не змінює.
+            db.ChangeTracker.Clear();
+        }
     }
 }
 

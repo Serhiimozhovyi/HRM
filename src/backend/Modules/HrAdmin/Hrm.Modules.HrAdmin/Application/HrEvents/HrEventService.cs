@@ -43,11 +43,13 @@ internal sealed class HrEventService(
     /// Лічильники для загальних плиток <c>/hr-control/summary</c>: незавершені події й події з простроченим кроком в області <c>hradmin.hr-event.read</c> —
     /// ті самі запити, що в <see cref="Summary"/>.
     /// </summary>
-    public async Task<(int Unfinished, int Overdue)> Counts(CancellationToken ct)
+    /// <param name="requestOrigin">Рахувати й події з запитів HR: false, коли <c>hr-events.requests</c> вимкнено — тоді такий процес рахується як запит.</param>
+    public async Task<(int Unfinished, int Overdue)> Counts(bool requestOrigin, CancellationToken ct)
     {
         var s = await access.Scopes(ct);
         var today = Kyiv.Today(time);
         var live = Live(access.Visible(s.Read)).AsNoTracking();
+        if (!requestOrigin) live = live.Where(e => e.Origin != HrEventOrigins.Request);
         var current = HrEventStepStatuses.Current.ToList();
         return (await live.CountAsync(ct), await live.CountAsync(e => e.Steps.Any(x => current.Contains(x.Status) && x.DueOn < today), ct));
     }
