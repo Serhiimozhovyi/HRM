@@ -57,6 +57,12 @@ public interface IRecruitingJobs
 public static class RecruitingStages
 {
     public const string SecurityCheck = "security_check";
+
+    /// <summary>«Перевірка психолога»: заявки на цьому етапі — черга психологів служби (<see cref="IPsychCheckDirectory"/>).</summary>
+    public const string PsychCheck = "psych_check";
+
+    /// <summary>«Офер»: перехід сюди (і на <see cref="Hired"/>) заявки з переданою карткою психолога перевіряє висновок (ADR-0024).</summary>
+    public const string Offer = "offer";
     public const string Hired = "hired";
     public const string Rejected = "rejected";
 
@@ -106,6 +112,129 @@ public sealed record QuestionnaireStatusInfo(
 public interface IQuestionnaireStatusSource
 {
     Task<QuestionnaireStatusInfo?> Get(Guid applicationId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Заявка в черзі психологів служби (етап <see cref="RecruitingStages.PsychCheck"/>): ПІБ кандидата, вакансія, підрозділ, рекрутер і SLA етапу.
+/// <see cref="Status"/> — значення <see cref="ApplicationStatuses"/>. <see cref="ReachedPsychCheck"/> — заявка зараз на етапі
+/// <see cref="RecruitingStages.PsychCheck"/> чи пройшла через нього (історія етапів). Без контактів, резюме й інших даних кандидата.
+/// </summary>
+public sealed record PsychCheckCandidate(
+    Guid ApplicationId, Guid CandidateId, string CandidateFullName, Guid VacancyId, string VacancyTitle, Guid DepartmentId,
+    string DepartmentName, Guid? RecruiterId, DateTimeOffset StageEnteredAt, DateTimeOffset? SlaDueAt, string Status, bool ReachedPsychCheck)
+{
+    // ToString не друкує ПІБ кандидата (логи, винятки).
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(nameof(ApplicationId)).Append(" = ").Append(ApplicationId).Append(", ")
+            .Append(nameof(Status)).Append(" = ").Append(Status);
+        return true;
+    }
+}
+
+/// <summary>
+/// Черга психологів служби (ADR-0024, TDD «Психологія, зріз 2»), реалізує Recruiting. Прав не перевіряє: доступ дає викликач
+/// (Psychology — дозвіл <c>psych.workspace</c> і рядок складу служби). Психологія нічого з цього не копіює в Recruiting і не пише назад.
+/// </summary>
+public interface IPsychCheckDirectory
+{
+    /// <summary>Активні заявки на етапі <paramref name="stageCode"/>, від найстаріших за входом на етап, не більше <paramref name="take"/>.</summary>
+    Task<IReadOnlyList<PsychCheckCandidate>> ListAtStage(string stageCode, int take, CancellationToken ct = default);
+
+    /// <summary>Одна заявка будь-якого етапу й статусу; null, якщо її немає.</summary>
+    Task<PsychCheckCandidate?> Get(Guid applicationId, CancellationToken ct = default);
+}
+
+// ---- Висновок психолога в карті найму (ADR-0024, TDD «Психологія, зріз 2», PR 2) ----
+
+/// <summary>
+/// Одна передана картка психодіагностики чи співбесіди заявки: id картки, код висновку (<see cref="PsychConclusionCodes"/>), вид, дати, редакція
+/// й прийняття відповідальності. <see cref="AdaptationNotes"/> — рекомендації для адаптації, лише з тоглом <c>psych.assessments.adaptation-notes</c>;
+/// єдиний вільний текст. Коментаря психолога тут немає ніколи.
+/// </summary>
+public sealed record PsychConclusionInfo(
+    Guid AssessmentId, string Conclusion, string ActivityType, DateOnly HeldOn, DateTimeOffset FinalizedAt, int Revision, DateTimeOffset? AmendedAt,
+    Guid? ResponsibilityBy, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent,
+    [property: Hrm.Platform.Domain.Sensitive] string? AdaptationNotes)
+{
+    // ToString не друкує висновок і рекомендації (логи, винятки).
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(nameof(AssessmentId)).Append(" = ").Append(AssessmentId).Append(", ").Append(nameof(Revision)).Append(" = ").Append(Revision);
+        return true;
+    }
+}
+
+/// <summary>
+/// Висновок психолога для карти найму: <see cref="State"/> — <see cref="PsychConclusionStates"/>; <see cref="Items"/> — усі передані картки заявки
+/// (щонайбільше діагностика й співбесіда), від пізнішої; порожній для <c>none</c> і <c>unavailable</c>.
+/// </summary>
+public sealed record PsychHiringConclusion(string State, IReadOnlyList<PsychConclusionInfo> Items)
+{
+    public static PsychHiringConclusion None { get; } = new(PsychConclusionStates.None, []);
+    public static PsychHiringConclusion Unavailable { get; } = new(PsychConclusionStates.Unavailable, []);
+}
+
+/// <summary>Значення <see cref="PsychHiringConclusion.State"/>.</summary>
+public static class PsychConclusionStates
+{
+    public const string None = "none";
+    public const string Final = "final";
+    public const string Unavailable = "unavailable";
+}
+
+/// <summary>Коди висновку (<see cref="PsychConclusionInfo.Conclusion"/>).</summary>
+public static class PsychConclusionCodes
+{
+    public const string Recommended = "recommended";
+
+    /// <summary>«Умовно рекомендовано під відповідальність керівника»: перехід на офер чи найм — лише з прийнятою відповідальністю за поточну редакцію.</summary>
+    public const string Conditional = "conditional";
+    public const string NotRecommended = "not_recommended";
+}
+
+/// <summary>Чи є в заявки передана картка — без висновку (для 403 і масової дії).</summary>
+public enum PsychFinalPresence { None, Present, Unavailable }
+
+/// <summary>Результат перевірки окремого переходу на офер чи найм, що залежить від висновку.</summary>
+public enum PsychTransitionVerdict { Allowed, ResponsibilityRequired, Unavailable }
+
+/// <summary>
+/// Порт висновку психолога (ADR-0024), реалізує Psychology: Recruiting читає висновок наживо, без копії в <c>recruit</c>. Прав не перевіряє — викликач
+/// (Recruiting) сам перевіряє дозвіл <c>recruiting.psych-conclusion.read</c> і область заявки, як і для <see cref="IApplicationDirectory"/>.
+/// Тогли <c>psych</c> і <c>psych.assessments</c> порт не вимикають: уже передані висновки й перевірка «умовно» діють далі.
+/// <c>null</c> — Psychology у цьому середовищі не розгорнуто (немає <c>ConnectionStrings:HrmPsych</c>). Споживають порт лише карта найму, перехід
+/// заявки й прийняття відповідальності (архітектурний тест).
+/// </summary>
+public interface IPsychAssessmentStatusSource
+{
+    /// <summary>Показ у карті найму: рядок <c>view_status</c> у журналі психолога до розшифрування рекомендацій; збій журналу — <c>unavailable</c>.</summary>
+    Task<PsychHiringConclusion?> Get(Guid applicationId, CancellationToken ct = default);
+
+    /// <summary>Лише «чи є передана картка», без висновку й без журналу.</summary>
+    Task<PsychFinalPresence?> HasFinal(Guid applicationId, CancellationToken ct = default);
+
+    /// <summary>Перевірка переходу, що залежить від висновку: рядок <c>transition_check</c> до відповіді, збій журналу — <c>Unavailable</c>.</summary>
+    Task<PsychTransitionVerdict?> CheckTransition(Guid applicationId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Прийняття відповідальності за «умовно» картки <paramref name="assessmentId"/> заявки за її редакцією <paramref name="revision"/>. Картки немає, вона
+    /// чернетка, ручна чи іншої заявки — 404 <c>not_found</c>; не «умовно» — 422 <c>psych_conclusion_not_conditional</c>; редакція не поточна (зокрема
+    /// паралельна зміна висновку) — 409 <c>psych_conclusion_changed</c> з <c>currentRevision</c>; модуль недоступний — 503 <c>psych_status_unavailable</c>.
+    /// Повтор з тією самою парою нічого не змінює.
+    /// </summary>
+    Task<PsychHiringConclusion> AcceptResponsibility(Guid applicationId, Guid assessmentId, int revision, CancellationToken ct = default);
+}
+
+/// <summary>Коди помилок висновку психолога, спільні для Recruiting і реалізації порту.</summary>
+public static class PsychConclusionErrors
+{
+    public const string StatusUnavailable = "psych_status_unavailable";
+    public const string Changed = "psych_conclusion_changed";
+    public const string NotConditional = "psych_conclusion_not_conditional";
+    public const string PermissionRequired = "psych_conclusion_permission_required";
+    public const string ResponsibilityRequired = "psych_responsibility_required";
+    public const string SingleMoveRequired = "psych_single_move_required";
 }
 
 /// <summary>Ключі тоглів Recruiting, потрібні споживачам Contracts (кабінет керівника не показує розділ вимкненого модуля).</summary>

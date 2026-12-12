@@ -64,12 +64,18 @@ internal sealed class Visibility(RecruitingDbContext db, IDataScope scope, ICurr
     public async Task<JobApplication> Application(Guid id, string permission, CancellationToken ct)
     {
         var application = await db.Applications.FirstOrDefaultAsync(a => a.Id == id, ct);
-        var allowed = await scope.DepartmentIds(permission, ct);
-        var visible = application is not null && (allowed.Allows(application.DepartmentId)
-            || (allowed.Own && user.UserId is { } me && application.CreatedBy == me));
-        if (!visible) throw new NotFoundException("application_not_found", "Заявку кандидата не знайдено.");
-        return application!;
+        if (application is null || !await Allows(application, permission, ct)) throw ApplicationNotFound();
+        return application;
     }
+
+    /// <summary>Заявка лежить в області саме цього дозволу (той самий розрахунок, що й <see cref="Application"/>), без винятку.</summary>
+    public async Task<bool> Allows(JobApplication application, string permission, CancellationToken ct)
+    {
+        var allowed = await scope.DepartmentIds(permission, ct);
+        return allowed.Allows(application.DepartmentId) || (allowed.Own && user.UserId is { } me && application.CreatedBy == me);
+    }
+
+    public static NotFoundException ApplicationNotFound() => new("application_not_found", "Заявку кандидата не знайдено.");
 
     public async Task<Vacancy> Vacancy(Guid id, string permission, CancellationToken ct)
     {

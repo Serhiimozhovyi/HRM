@@ -36,6 +36,7 @@ internal static class PsychEndpoints
         MapSelf(g.MapGroup("/my"));
         MapWorkspace(g);
         MapStaff(g);
+        MapAssessments(g.MapGroup("/assessments"));
 
         g.MapGet("/stats", (string? period, DateOnly? from, StatsService s, CancellationToken ct) => s.Get(period, from, ct))
             .WithName("getPsychStats")
@@ -156,7 +157,8 @@ internal static class PsychEndpoints
         g.MapGet("/clients/{id:guid}/history", (Guid id, ConsultationService s, CancellationToken ct) => s.ClientHistory(id, ct))
             .WithName("getPsychClientHistory").RequirePermission(perm).RequirePsych();
 
-        g.MapGet("/access-log", (DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, PsychReadService s, CancellationToken ct) => s.AccessLog(from, to, entityId, ct))
+        g.MapGet("/access-log", (DateTimeOffset? from, DateTimeOffset? to, Guid? entityId, string? entityType, PsychReadService s, CancellationToken ct) =>
+                s.AccessLog(from, to, entityId, entityType, ct))
             .WithName("listPsychAccessLog").RequirePermission(perm).RequirePsych();
         g.MapGet("/retention/pending", (PsychReadService s, CancellationToken ct) => s.PendingRetention(ct))
             .WithName("listPsychRetentionPending").RequirePermission(perm).RequirePsych();
@@ -190,5 +192,88 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("deactivatePsychStaff").RequirePermission(perm).RequirePsych();
+    }
+
+    /// <summary>
+    /// Картки психодіагностики й співбесід кандидатів (TDD «Психологія, зріз 2», PR 1): дозвіл psych.workspace, тогли psych і psych.assessments,
+    /// <see cref="PsychGate"/>. Без ідемпотентності (IdempotencyRules): дублі відсікають унікальний індекс, xmin і стани.
+    /// </summary>
+    private static void MapAssessments(RouteGroupBuilder g)
+    {
+        const string perm = PsychologyPermissions.Workspace;
+        var feature = PsychologyModule.Assessments.Key;
+
+        g.MapGet("/queue", (AssessmentService s, CancellationToken ct) => s.Queue(ct))
+            .WithName("listPsychAssessmentQueue")
+            .WithDescription("Заявки на етапі «Перевірка психолога» (наживо з Recruiting) з картками служби. Рядок list (assessment_queue, id карток) " +
+                             "зберігається до відповіді: збій журналу — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("", async (CreatePsychAssessmentRequest r, AssessmentService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/assessments/{created.Id}", created);
+            })
+            .WithName("createPsychAssessment")
+            .WithDescription("Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — " +
+                             "картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), " +
+                             "application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("", (DateOnly? from, DateOnly? to, string? status, string? conclusion, string? activityType, Guid? staffId, string? cursor,
+                AssessmentService s, CancellationToken ct) => s.List(from, to, status, conclusion, activityType, staffId, cursor, ct))
+            .WithName("listPsychAssessments")
+            .WithDescription("Картки служби, від пізніших, сторінками по 50 (nextCursor). Із тоглом psych.names-on-demand — без ПІБ і знімка.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/{id:guid}", (Guid id, AssessmentService s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getPsychAssessment")
+            .WithDescription("Картка без коментаря й рекомендацій (будь-який психолог служби). Рядок view до розшифрування.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPut("/{id:guid}", (Guid id, UpdatePsychAssessmentRequest r, AssessmentService s, CancellationToken ct) => s.Update(id, r, ct))
+            .WithName("updatePsychAssessment")
+            .WithDescription("Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; " +
+                             "clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; " +
+                             "422 held_on_in_future, held_on_too_old, validation.")
+            .RequirePermission(perm).RequirePsych(feature);
+        // POST з тілом: причина перегляду чужого коментаря не потрапляє в URL.
+        g.MapPost("/{id:guid}/comment/read", (Guid id, ReadPsychAssessmentCommentRequest? r, AssessmentService s, CancellationToken ct) =>
+                s.ReadComment(id, r?.Reason, ct))
+            .WithName("readPsychAssessmentComment")
+            .WithDescription("Коментар і рекомендації для адаптації: автор; головний — з причиною ≥ 10 символів (422 reason_required); іншим — 404. " +
+                             "Рядок view_notes зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPut("/{id:guid}/comment", (Guid id, UpdatePsychAssessmentCommentRequest r, AssessmentService s, CancellationToken ct) => s.UpdateComment(id, r, ct))
+            .WithName("updatePsychAssessmentComment")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/finalize", (Guid id, PsychAssessmentVersionRequest r, AssessmentService s, CancellationToken ct) => s.Finalize(id, r.Version, ct))
+            .WithName("finalizePsychAssessment")
+            .WithDescription("Передати висновок: 422 conclusion_required, comment_required (для conditional і not_recommended); після передачі картку не редагують.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/amend", (Guid id, AmendPsychAssessmentRequest r, AssessmentService s, CancellationToken ct) => s.Amend(id, r, ct))
+            .WithName("amendPsychAssessment")
+            .WithDescription("Змінити переданий висновок (автор і головний): нова редакція, причина ≥ 10 символів у журнал (422 reason_required); " +
+                             "409 assessment_not_final — висновок ще не передано; 422 nothing_changed — висновок і рекомендації ті самі (редакція не створюється). " +
+                             "Прийнята за попередньою редакцією відповідальність втрачає силу.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapDelete("/{id:guid}", async (Guid id, uint version, AssessmentService s, CancellationToken ct) =>
+            {
+                await s.Delete(id, version, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("deletePsychAssessment")
+            .WithDescription("Видалити чернетку (автор і головний), version — xmin картки в query; 409 assessment_final для переданої, 409 concurrency — стара версія.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/candidate/read", (Guid id, AssessmentService s, CancellationToken ct) => s.ReadCandidate(id, ct))
+            .WithName("readPsychAssessmentCandidate")
+            .WithDescription("ПІБ кандидата й знімок окремим запитом (тогл psych.names-on-demand; вимкнено — 404): автор і головний, іншим — 404. " +
+                             "Рядок view_name до розшифрування: збій журналу — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature, PsychologyModule.NamesOnDemand.Key);
+        g.MapGet("/{id:guid}/history", (Guid id, AssessmentService s, CancellationToken ct) => s.History(id, ct))
+            .WithName("listPsychCandidateAssessments")
+            .WithDescription("Інші картки того самого кандидата (дата, вид, висновок, стан; без коментарів). Рядок list до відповіді.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
     }
 }

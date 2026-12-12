@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Psychology.Infrastructure;
@@ -6,6 +8,20 @@ namespace Hrm.Modules.Psychology.Infrastructure;
 public sealed record ClientIdentity(Guid? UserId, Guid? PersonId);
 
 public sealed record OrgSnapshot(string? Enterprise, string? Department, string? Position, string Source);
+
+/// <summary>Ідентичність картки кандидата (шифротекст <c>identity_protected</c>); для ручної картки усі id — null.</summary>
+public sealed record AssessmentIdentity(Guid? ApplicationId, Guid? CandidateId, Guid? VacancyId)
+{
+    // ToString записів не друкує ПІБ і тексти (логи, винятки).
+    private bool PrintMembers(StringBuilder builder) => false;
+}
+
+/// <summary>Знімок картки кандидата на момент створення (шифротекст <c>snapshot_protected</c>); <c>Source</c> — <c>recruiting</c> чи <c>manual</c>.</summary>
+public sealed record AssessmentSnapshot([property: Sensitive] string? Enterprise, [property: Sensitive] string? Department, [property: Sensitive] string? Vacancy, [property: Sensitive] string? Recruiter, string Source)
+{
+    // ToString записів не друкує ПІБ і тексти (логи, винятки).
+    private bool PrintMembers(StringBuilder builder) => false;
+}
 
 /// <summary>
 /// Шифрування полів Psychology ключем домену <c>psych</c> (окремі секрети, HKDF) з AAD <c>psych.{таблиця}:{id}:{поле}</c>:
@@ -43,6 +59,22 @@ public sealed class PsychCrypto
     public string UserHash(Guid userId) => Protector.BlindIndex(BlindIndexPurposes.PsychUser, userId.ToString("D"));
 
     public string PersonHash(Guid personId) => Protector.BlindIndex(BlindIndexPurposes.PsychPerson, personId.ToString("D"));
+
+    /// <summary>Зв'язок картки кандидата з заявкою Recruiting: HMAC від applicationId (відкритого id заявки в <c>psych</c> немає).</summary>
+    public string ApplicationHash(Guid applicationId) => Protector.BlindIndex(BlindIndexPurposes.PsychApplication, applicationId.ToString("D"));
+
+    /// <summary>Історія кандидата між вакансіями: HMAC від candidateId Recruiting.</summary>
+    public string CandidateHash(Guid candidateId) => Protector.BlindIndex(BlindIndexPurposes.PsychCandidate, "recruiting:" + candidateId.ToString("D"));
+
+    /// <summary>
+    /// Ручна картка (кандидат поза воронкою HRM): HMAC від нормалізованого ПІБ і дати народження. Дата народження ніде не зберігається —
+    /// лише вхід хешу; без неї хешу немає (одне ПІБ не відрізняє людей).
+    /// </summary>
+    public string? ManualCandidateHash(string fullName, DateOnly? birthDate) =>
+        birthDate is { } born
+            ? Protector.BlindIndex(BlindIndexPurposes.PsychCandidate,
+                $"manual:{string.Join(' ', fullName.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries))}:{born:yyyy-MM-dd}")
+            : null;
 
     /// <summary>HMAC sub із конфігурації (bootstrap головного психолога): у журналі видно, що діяла конфігурація, без самого sub.</summary>
     public string SubjectHash(string subject) => Protector.BlindIndex(BlindIndexPurposes.PsychSubject, subject);

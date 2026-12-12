@@ -97,7 +97,7 @@ public sealed class SelfBookingService(
         BookingRules.EnsureActiveLimit(await ActiveCount(client.Id, null, now, ct), limits.MaxActive);
 
         var booking = NewBooking(slot, client, request.Format, request.Request, null);
-        log.Add(PsychAccessLogger.ClientKind, AccessActions.Create, "booking", [booking.Id]);
+        log.Add(PsychAccessLogger.ClientKind, AccessActions.Create, AccessEntityTypes.Booking, [booking.Id]);
         await SaveBooking(ct);
         await tx.CommitAsync(ct);
         return ToDto(booking, staff, now, limits);
@@ -126,7 +126,7 @@ public sealed class SelfBookingService(
         var requestText = crypto.UnprotectOrNull("booking", old.Id, "request", old.RequestProtected);
         old.Cancel("client", now);
         var booking = NewBooking(slot, client, old.Format, requestText, old.Id);
-        log.Add(PsychAccessLogger.ClientKind, AccessActions.Update, "booking", [old.Id, booking.Id]);
+        log.Add(PsychAccessLogger.ClientKind, AccessActions.Update, AccessEntityTypes.Booking, [old.Id, booking.Id]);
         await SaveBooking(ct);
         await tx.CommitAsync(ct);
         return ToDto(booking, staff, now, limits);
@@ -141,7 +141,7 @@ public sealed class SelfBookingService(
         if (!booking.IsActive) throw new AppException("booking_not_active", "Запис уже не активний.", StatusCodes.Status409Conflict);
         BookingRules.EnsureCanChange(booking.StartsAt, now, limits.CancelMinHours);
         booking.Cancel("client", now);
-        log.Add(PsychAccessLogger.ClientKind, AccessActions.Cancel, "booking", [booking.Id]);
+        log.Add(PsychAccessLogger.ClientKind, AccessActions.Cancel, AccessEntityTypes.Booking, [booking.Id]);
         await db.SaveChangesAsync(ct);
     }
 

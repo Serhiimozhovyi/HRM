@@ -5,6 +5,7 @@ namespace Hrm.Modules.Recruiting.Domain;
 public static class StageCodes
 {
     public const string Received = "received";
+    public const string Offer = "offer";
     public const string Hired = "hired";
     public const string Rejected = "rejected";
 

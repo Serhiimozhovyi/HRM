@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Hrm.Modules.Psychology.Domain;
+using Hrm.Platform.Analytics;
 using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
@@ -97,15 +98,15 @@ public class PsychologyBookingRulesTests
     [InlineData(5, false)]
     [InlineData(12, false)]
     public void Aggregates_below_the_minimum_group_are_suppressed(int clients, bool suppressed) =>
-        AggregateThreshold.Suppressed(clients, 5).ShouldBe(suppressed);
+        SmallCellSuppression.Suppressed(clients, 5).ShouldBe(suppressed);
 
     [Fact]
     public void Periods_start_on_calendar_boundaries()
     {
-        AggregateThreshold.Period("month", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 5, 1), new DateOnly(2027, 6, 1)));
-        AggregateThreshold.Period("quarter", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 4, 1), new DateOnly(2027, 7, 1)));
-        AggregateThreshold.Period("year", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 1, 1), new DateOnly(2028, 1, 1)));
-        Should.Throw<AppException>(() => AggregateThreshold.Period("week", new DateOnly(2027, 5, 17)));
+        SmallCellSuppression.Period("month", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 5, 1), new DateOnly(2027, 6, 1)));
+        SmallCellSuppression.Period("quarter", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 4, 1), new DateOnly(2027, 7, 1)));
+        SmallCellSuppression.Period("year", new DateOnly(2027, 5, 17)).ShouldBe((new DateOnly(2027, 1, 1), new DateOnly(2028, 1, 1)));
+        Should.Throw<AppException>(() => SmallCellSuppression.Period("week", new DateOnly(2027, 5, 17)));
     }
 }
 

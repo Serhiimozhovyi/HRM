@@ -43,7 +43,7 @@ public sealed class ScheduleService(
         // Fail-closed: рядок журналу з усіма показаними записами зберігається (коміт) до розшифрування імен клієнтів; окрема транзакція
         // не потрібна, бо читання нічого не змінює.
         if (bookings.Count > 0)
-            await log.Write(me.Kind, AccessActions.List, "booking", bookings.Select(b => b.Id), ct);
+            await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Booking, bookings.Select(b => b.Id), ct);
         var clientIds = bookings.Select(b => b.ClientId).Distinct().ToList();
         var clientRows = await db.Clients.AsNoTracking().Where(c => clientIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
         var consultations = await db.Consultations.AsNoTracking()
@@ -78,7 +78,7 @@ public sealed class ScheduleService(
             throw new AppException("slot_overlap", "Слот перетинається з наявним.", StatusCodes.Status409Conflict);
         var slot = new Slot(target.Id, request.StartsAt, request.EndsAt, formats);
         db.Slots.Add(slot);
-        log.Add(me.Kind, AccessActions.Create, "slot", [slot.Id]);
+        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Slot, [slot.Id]);
         await db.SaveChangesAsync(ct);
         return slot;
     }
@@ -103,7 +103,7 @@ public sealed class ScheduleService(
             created.Add(new Slot(target.Id, start, end, formats));
         }
         db.Slots.AddRange(created);
-        if (created.Count > 0) log.Add(me.Kind, AccessActions.Create, "slot", created.Select(s => s.Id));
+        if (created.Count > 0) log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Slot, created.Select(s => s.Id));
         await db.SaveChangesAsync(ct);
         return new PatternResult(created.Count, planned.Count - created.Count);
     }
@@ -118,7 +118,7 @@ public sealed class ScheduleService(
         // Слот з історією (скасовані, проведені записи) не видаляється фізично: блокується й зникає з вибору.
         if (await db.Bookings.AnyAsync(b => b.SlotId == slot.Id, ct)) slot.Block();
         else db.Slots.Remove(slot);
-        log.Add(me.Kind, AccessActions.Update, "slot", [slot.Id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Slot, [slot.Id]);
         await db.SaveChangesAsync(ct);
     }
 
@@ -127,7 +127,7 @@ public sealed class ScheduleService(
         var me = await gate.RequireStaff(ct);
         var booking = await Load(bookingId, me, ct);
         booking.Cancel("staff", time.GetUtcNow());
-        log.Add(me.Kind, AccessActions.Cancel, "booking", [booking.Id]);
+        log.Add(me.Kind, AccessActions.Cancel, AccessEntityTypes.Booking, [booking.Id]);
         await db.SaveChangesAsync(ct);
     }
 
@@ -137,7 +137,7 @@ public sealed class ScheduleService(
         var booking = await Load(bookingId, me, ct);
         if (booking.StartsAt > time.GetUtcNow()) throw new AppException("too_early", "Запис ще не розпочався.");
         booking.MarkNoShow();
-        log.Add(me.Kind, AccessActions.Update, "booking", [booking.Id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Booking, [booking.Id]);
         await db.SaveChangesAsync(ct);
     }
 
@@ -150,7 +150,7 @@ public sealed class ScheduleService(
             && (link.Length > 500 || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
             throw PsychErrors.Invalid("Посилання на зустріч — https-адреса до 500 символів.");
         booking.SetMeetingLink(crypto.ProtectOrNull("booking", booking.Id, "meeting_link", link));
-        log.Add(me.Kind, AccessActions.Update, "booking", [booking.Id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Booking, [booking.Id]);
         await db.SaveChangesAsync(ct);
     }
 

@@ -1547,7 +1547,7 @@
           "Recruiting"
         ],
         "summary": "Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.",
-        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
+        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
         "operationId": "runCandidateBulkAction",
         "parameters": [
           {
@@ -2110,7 +2110,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.",
+        "description": "Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested. Перехід на offer чи hired заявки, що проходила psych_check і має передану картку психолога: без recruiting.psych-conclusion.read в області заявки — 403 psych_conclusion_permission_required (однаково для будь-якого висновку); висновок conditional без прийнятої відповідальності за поточну редакцію хоч однієї картки — 422 psych_responsibility_required; Psychology недоступна — 503 psych_status_unavailable.",
         "operationId": "moveApplication",
         "parameters": [
           {
@@ -2144,8 +2144,121 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/psych-conclusion/accept-responsibility": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "summary": "Прийняти відповідальність за висновок психолога «умовно рекомендовано» (за поточною редакцією картки).",
+        "description": "Потрібні recruiting.decision.write і recruiting.psych-conclusion.read, заявка — в області обох (інакше 404 application_not_found). assessmentId — id переданої картки з psychConclusion.items карти найму, revision — її поточна редакція. Відповідь — psychConclusion (state, items). Картки немає, вона чернетка, ручна чи іншої заявки — 404 not_found; висновок не conditional — 422 psych_conclusion_not_conditional; редакція не поточна (психолог змінив висновок) — 409 psych_conclusion_changed з currentRevision; Psychology недоступна — 503 psych_status_unavailable. Повтор з тією самою парою повертає 200 і нічого не змінює (без Idempotency-Key). Прийняття не є рішенням approve: його керівник ухвалює окремо.",
+        "operationId": "acceptPsychConclusionResponsibility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptPsychConclusionResponsibilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychConclusionDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4186,6 +4299,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "entityType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4475,6 +4595,532 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StatsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/queue": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Заявки на етапі «Перевірка психолога» (наживо з Recruiting) з картками служби. Рядок list (assessment_queue, id карток) зберігається до відповіді: збій журналу — 503 access_log_unavailable.",
+        "operationId": "listPsychAssessmentQueue",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PsychAssessmentQueueItemDto"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.",
+        "operationId": "createPsychAssessment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePsychAssessmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Картки служби, від пізніших, сторінками по 50 (nextCursor). Із тоглом psych.names-on-demand — без ПІБ і знімка.",
+        "operationId": "listPsychAssessments",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conclusion",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "activityType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "staffId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentPageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Картка без коментаря й рекомендацій (будь-який психолог служби). Рядок view до розшифрування.",
+        "operationId": "getPsychAssessment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.",
+        "operationId": "updatePsychAssessment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePsychAssessmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Видалити чернетку (автор і головний), version — xmin картки в query; 409 assessment_final для переданої, 409 concurrency — стара версія.",
+        "operationId": "deletePsychAssessment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}/comment/read": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Коментар і рекомендації для адаптації: автор; головний — з причиною ≥ 10 символів (422 reason_required); іншим — 404. Рядок view_notes зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.",
+        "operationId": "readPsychAssessmentComment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReadPsychAssessmentCommentRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentCommentDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}/comment": {
+      "put": {
+        "tags": [
+          "Psychology"
+        ],
+        "operationId": "updatePsychAssessmentComment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePsychAssessmentCommentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}/finalize": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Передати висновок: 422 conclusion_required, comment_required (для conditional і not_recommended); після передачі картку не редагують.",
+        "operationId": "finalizePsychAssessment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PsychAssessmentVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}/amend": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Змінити переданий висновок (автор і головний): нова редакція, причина ≥ 10 символів у журнал (422 reason_required); 409 assessment_not_final — висновок ще не передано; 422 nothing_changed — висновок і рекомендації ті самі (редакція не створюється). Прийнята за попередньою редакцією відповідальність втрачає силу.",
+        "operationId": "amendPsychAssessment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendPsychAssessmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}/candidate/read": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "ПІБ кандидата й знімок окремим запитом (тогл psych.names-on-demand; вимкнено — 404): автор і головний, іншим — 404. Рядок view_name до розшифрування: збій журналу — 503 access_log_unavailable.",
+        "operationId": "readPsychAssessmentCandidate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentCandidateDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/assessments/{id}/history": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Інші картки того самого кандидата (дата, вид, висновок, стан; без коментарів). Рядок list до відповіді.",
+        "operationId": "listPsychCandidateAssessments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PsychAssessmentHistoryItemDto"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -15634,6 +16280,27 @@
           }
         }
       },
+      "AcceptPsychConclusionResponsibilityRequest": {
+        "required": [
+          "assessmentId",
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "assessmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "AccessLogDto": {
         "required": [
           "id",
@@ -15683,6 +16350,12 @@
           "occurredAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16229,6 +16902,43 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "AmendPsychAssessmentRequest": {
+        "required": [
+          "conclusion",
+          "adaptationNotes",
+          "reason",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "adaptationNotes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },
@@ -19197,6 +19907,58 @@
           }
         }
       },
+      "CreatePsychAssessmentRequest": {
+        "required": [
+          "applicationId",
+          "manualCandidate",
+          "activityType",
+          "heldOn",
+          "consent"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "manualCandidate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManualCandidateRequest"
+              }
+            ]
+          },
+          "activityType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "consent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PsychCandidateConsentRequest"
+              }
+            ]
+          }
+        }
+      },
       "CreateRequisitionRequest": {
         "required": [
           "staffingUnitId",
@@ -19340,6 +20102,16 @@
             "items": {
               "$ref": "#/components/schemas/TodayItemDto"
             }
+          },
+          "assessments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PsychAssessmentCountsDto"
+              }
+            ]
           }
         }
       },
@@ -22097,6 +22869,16 @@
               },
               {
                 "$ref": "#/components/schemas/QuestionnaireStatusInfo"
+              }
+            ]
+          },
+          "psychConclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PsychConclusionDto"
               }
             ]
           }
@@ -27736,6 +28518,63 @@
           }
         }
       },
+      "ManualCandidateRequest": {
+        "required": [
+          "fullName",
+          "birthDate",
+          "enterprise",
+          "department",
+          "vacancy",
+          "recruiter"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "birthDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "enterprise": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vacancy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recruiter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "ManualClientRequest": {
         "required": [
           "fullName",
@@ -29750,6 +30589,19 @@
           },
           "isMine": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "default": "consultation"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -30461,6 +31313,551 @@
           }
         }
       },
+      "PsychAssessmentCandidateDto": {
+        "required": [
+          "fullName",
+          "enterprise",
+          "department",
+          "vacancy",
+          "recruiter",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "enterprise": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vacancy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recruiter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "PsychAssessmentCommentDto": {
+        "required": [
+          "comment",
+          "adaptationNotes"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "adaptationNotes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PsychAssessmentConsentDto": {
+        "required": [
+          "version",
+          "at",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "PsychAssessmentCountsDto": {
+        "required": [
+          "awaiting",
+          "myDrafts",
+          "finalizedThisMonth"
+        ],
+        "type": "object",
+        "properties": {
+          "awaiting": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "myDrafts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "finalizedThisMonth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PsychAssessmentDto": {
+        "required": [
+          "id",
+          "code",
+          "fromRecruiting",
+          "candidate",
+          "enterpriseId",
+          "activityType",
+          "heldOn",
+          "staffId",
+          "staffName",
+          "isMine",
+          "consent",
+          "conclusion",
+          "status",
+          "finalizedAt",
+          "revision",
+          "amendedAt",
+          "hasComment",
+          "hasAdaptationNotes",
+          "responsibilityAt",
+          "responsibilityRevision",
+          "responsibilityCurrent",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "fromRecruiting": {
+            "type": "boolean"
+          },
+          "candidate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PsychAssessmentCandidateDto"
+              }
+            ]
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "activityType": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/PsychAssessmentConsentDto"
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "finalizedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "amendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hasComment": {
+            "type": "boolean"
+          },
+          "hasAdaptationNotes": {
+            "type": "boolean"
+          },
+          "responsibilityAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "responsibilityRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "responsibilityCurrent": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "adaptationNotesShared": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "PsychAssessmentHistoryItemDto": {
+        "required": [
+          "id",
+          "code",
+          "heldOn",
+          "activityType",
+          "conclusion",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "activityType": {
+            "type": "string"
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "PsychAssessmentListItemDto": {
+        "required": [
+          "id",
+          "code",
+          "activityType",
+          "heldOn",
+          "staffId",
+          "staffName",
+          "isMine",
+          "conclusion",
+          "status",
+          "revision",
+          "candidateFullName",
+          "vacancyTitle",
+          "departmentName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "activityType": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "candidateFullName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vacancyTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PsychAssessmentPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychAssessmentListItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PsychAssessmentQueueItemDto": {
+        "required": [
+          "applicationId",
+          "candidateFullName",
+          "vacancyTitle",
+          "departmentName",
+          "recruiterName",
+          "stageEnteredAt",
+          "daysOnStage",
+          "slaDueAt",
+          "isOverdue",
+          "assessments"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "candidateFullName": {
+            "type": "string"
+          },
+          "vacancyTitle": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "recruiterName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stageEnteredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "daysOnStage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "slaDueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isOverdue": {
+            "type": "boolean"
+          },
+          "assessments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychAssessmentRefDto"
+            }
+          }
+        }
+      },
+      "PsychAssessmentRefDto": {
+        "required": [
+          "id",
+          "code",
+          "activityType",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "code": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "activityType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "PsychAssessmentVersionRequest": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "PsychCandidateConsentRequest": {
+        "required": [
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PsychClientNameDto": {
         "required": [
           "fullName",
@@ -30486,6 +31883,115 @@
             ]
           },
           "position": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PsychConclusionDto": {
+        "required": [
+          "state",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychConclusionItemDto"
+            }
+          }
+        }
+      },
+      "PsychConclusionItemDto": {
+        "required": [
+          "assessmentId",
+          "conclusion",
+          "activityType",
+          "heldOn",
+          "finalizedAt",
+          "revision",
+          "amendedAt",
+          "responsibilityBy",
+          "responsibilityByName",
+          "responsibilityAt",
+          "responsibilityRevision",
+          "responsibilityCurrent",
+          "adaptationNotes"
+        ],
+        "type": "object",
+        "properties": {
+          "assessmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conclusion": {
+            "type": "string"
+          },
+          "activityType": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "finalizedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "amendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "responsibilityBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "responsibilityByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "responsibilityAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "responsibilityRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "responsibilityCurrent": {
+            "type": "boolean"
+          },
+          "adaptationNotes": {
             "type": [
               "null",
               "string"
@@ -31145,6 +32651,20 @@
         }
       },
       "ReadNotesRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ReadPsychAssessmentCommentRequest": {
         "required": [
           "reason"
         ],
@@ -35684,6 +37204,78 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "UpdatePsychAssessmentCommentRequest": {
+        "required": [
+          "comment",
+          "adaptationNotes",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "adaptationNotes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "UpdatePsychAssessmentRequest": {
+        "required": [
+          "activityType",
+          "heldOn",
+          "conclusion",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "activityType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "clearConclusion": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

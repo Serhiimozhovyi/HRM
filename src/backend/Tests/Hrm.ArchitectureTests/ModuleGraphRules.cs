@@ -29,7 +29,8 @@ public class ModuleGraphRules
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],
         // Psychology → Org (картка працівника, пошук), Access (видача ролей психологам), Notifications (сигнали без змісту).
         // Ні Audit, ні Files, ні AiTasks, ні Calendar: власні журнали й жодних документів/агентів (ADR-0014).
-        ["Psychology"] = ["Org", "Access", "Notifications"],
+        // → Recruiting (ADR-0024, зріз 2): лише Contracts — черга кандидатів psych_check (IPsychCheckDirectory); на Psychology не посилається ніхто.
+        ["Psychology"] = ["Org", "Access", "Notifications", "Recruiting"],
         // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
         // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
         // Сповіщення — лише через події: Onboarding не посилається на Notifications.
@@ -310,11 +311,15 @@ public class ModuleGraphRules
     [Fact]
     public void Small_cell_suppression_lives_in_platform()
     {
-        // Спільний алгоритм порогу малих груп — у Platform: Onboarding бере його звідти, а не з Psychology (Psychology переходить окремим PR).
+        // Спільний алгоритм порогу малих груп — у Platform: Onboarding і Psychology беруть його звідти, власних копій немає
+        // (Psychology перейшла в PR 1 зрізу 2 психології; StatsSuppression і AggregateThreshold видалено).
         typeof(Hrm.Platform.Analytics.SmallCellSuppression).Assembly.GetName().Name.ShouldBe("Hrm.Platform");
-        Modules.All.Single(m => m.Name == "Onboarding").Implementation.GetTypes()
-            .Where(t => t.Name.Contains("SmallCell", StringComparison.Ordinal) && t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true)
-            .ShouldBeEmpty();
+        foreach (var name in new[] { "Onboarding", "Psychology" })
+            Modules.All.Single(m => m.Name == name).Implementation.GetTypes()
+                .Where(t => t.Namespace?.StartsWith("Hrm.Modules.", StringComparison.Ordinal) == true
+                            && (t.Name.Contains("SmallCell", StringComparison.Ordinal) || t.Name.Contains("Suppression", StringComparison.Ordinal)
+                                || t.Name.Contains("AggregateThreshold", StringComparison.Ordinal)))
+                .ShouldBeEmpty(name);
     }
 
     [Fact]

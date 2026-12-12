@@ -612,6 +612,9 @@ internal static class LocalSeeder
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
         var stand = !string.IsNullOrEmpty(sp.GetRequiredService<IConfiguration>()["StandSeed:Vacancies"]);
         await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), !stand, ct);
+        // Психодіагностика кандидатів (зріз 2 психології): вигадані вакансії, заявки на «Перевірка психолога» й картки. На стенді — ні.
+        if (!stand && await Id(PsychologistSubject) is { } psychologist)
+            await PsychCandidatesSeed.Run(sp, manager, hr, await Id(RecruiterSubject), psychologist, ct);
     }
 
     /// <summary>Тестовий стенд (deploy/stand): реальні вакансії й публічні резюме, якщо задано StandSeed:Vacancies; області ролей на компанію стенду.</summary>
