@@ -264,4 +264,29 @@ public class HrEventTests
         HrEventReference.IsValid("1" + new string('а', 63)).ShouldBeTrue();
         HrEventReference.IsValid("1" + new string('а', 64)).ShouldBeFalse();
     }
+
+    [Fact]
+    public void Request_cancellation_cancels_the_event_before_onec_and_is_refused_after()
+    {
+        var e = Open(HrEventKinds.Transfer, Monday.AddDays(30));
+        e.CancelByRequest(User, Now).ShouldBeTrue();
+        e.Status.ShouldBe(HrEventStatuses.Cancelled);
+        e.CurrentStep.ShouldBeNull();
+        e.Steps.ShouldAllBe(x => x.Status == HrEventStepStatuses.Pending && x.DueOn == null);
+        e.CancelByRequest(User, Now).ShouldBeFalse();
+
+        var registered = Open(HrEventKinds.SalaryChange, Monday.AddDays(30));
+        registered.CompleteStep(HrEventSteps.Prepare, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, null, null, "");
+        registered.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос", Monday, "");
+        registered.OrderRegistered.ShouldBeTrue();
+        Should.Throw<AppException>(() => registered.CancelByRequest(User, Now)).Code.ShouldBe("hr_event_registered");
+        registered.Status.ShouldBe(HrEventStatuses.InProgress);
+    }
+
+    [Fact]
+    public void Request_source_ref_is_stable()
+    {
+        var id = Guid.CreateVersion7();
+        HrEvent.RequestSourceRef(id).ShouldBe($"hradmin.hr_request:{id}");
+    }
 }

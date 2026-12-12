@@ -169,6 +169,41 @@ public class HrRequestRulesTests
     }
 
     [Fact]
+    public void Approved_request_handed_to_hr_event_is_completed_only_by_the_event_once()
+    {
+        var r = Submitted();
+        r.ProcessStarted(Guid.NewGuid(), "manual", HrRequestTypes.SalaryChange, HrAdminPermissionCodes.RequestDecidePay);
+        var now = DateTimeOffset.UtcNow;
+        r.ApplyOutcome(HrRequestOutcomes.Approved, Guid.NewGuid(), now, "", false, "", null, toHrEvent: true).ShouldBeTrue();
+        r.Status.ShouldBe(HrRequestStatuses.Approved);
+        r.Handover.ShouldBe(RequestHandovers.HrEvent);
+        // Передача в розвиток і повернення кадровику подію не стосуються.
+        r.CompleteByDevelopment(now, Guid.NewGuid()).ShouldBeFalse();
+        r.ReturnHandover().ShouldBeFalse();
+        r.HandOverToHrEvent(now).ShouldBeFalse();
+
+        r.CompleteByHrEvent(now).ShouldBeTrue();
+        r.Status.ShouldBe(HrRequestStatuses.Done);
+        r.DoneBy.ShouldBeNull();
+        r.DoneNote.ShouldBe("");
+        r.CompleteByHrEvent(now).ShouldBeFalse();
+        r.IntegrationEvents.OfType<HrRequestDone>().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void Complete_by_hr_event_is_noop_for_a_request_without_handover_or_cancelled()
+    {
+        var r = Submitted();
+        r.ProcessStarted(Guid.NewGuid(), "manual", HrRequestTypes.SalaryChange, HrAdminPermissionCodes.RequestDecidePay);
+        r.ApplyOutcome(HrRequestOutcomes.Approved, Guid.NewGuid(), DateTimeOffset.UtcNow, "", false, "", null).ShouldBeTrue();
+        r.CompleteByHrEvent(DateTimeOffset.UtcNow).ShouldBeFalse();
+        r.HandOverToHrEvent(DateTimeOffset.UtcNow).ShouldBeTrue();
+        r.Cancel(Guid.NewGuid(), DateTimeOffset.UtcNow, false, "");
+        r.CompleteByHrEvent(DateTimeOffset.UtcNow).ShouldBeFalse();
+        r.Status.ShouldBe(HrRequestStatuses.Cancelled);
+    }
+
+    [Fact]
     public void Approved_dismissal_is_handed_over_and_done_at_once()
     {
         var r = Submitted(HrRequestTypes.Dismissal);
