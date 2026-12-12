@@ -1,10 +1,12 @@
 import { HttpErrorResponse, HttpHeaders, HttpResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { HrEventCardDto, HrEventsService } from 'api';
 import { Subject, of, throwError } from 'rxjs';
 import { hrEventCard, hrEventStep, hrExchange, noEventActions } from '../../../testing/hr-event-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
+import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 import { ManagerInbox } from '../manager/manager-common';
 import { EventPanel, PanelTab } from './event-panel';
 
@@ -28,6 +30,7 @@ describe('EventPanel', () => {
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
         { provide: HrEventsService, useValue: api }, { provide: ManagerInbox, useValue: { refresh } },
+        { provide: HrRequestsFeatures, useValue: { moduleOn: signal(true) } },
       ],
     });
     const fixture = TestBed.createComponent(EventPanel);

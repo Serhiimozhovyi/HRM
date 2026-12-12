@@ -11,6 +11,7 @@ import { inboxFx } from '../../../testing/manager-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { ControlFeatures } from '../hr-control/control-features';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
+import { RequestSync } from '../hr-requests/request-sync';
 import { ManagerInboxPage } from '../manager/manager-inbox';
 import { ManagerInbox, ManagerScope } from '../manager/manager-common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
@@ -198,17 +199,38 @@ describe('Запити до HR: панель рішення, «Мої запит
     getHrRequest.mockReturnValue(of(hrCard({ status: 'approved', hrEvent: ev })));
     const a = await mount(decisions, '/?peek=hrDecisions:k1');
     await a.stable();
-    const line = $(document.body, '[data-test="hra-event"]')!;
+    const line = $(document.body, '[data-test="request-event"]')!;
     expect(line.textContent).toContain('Передано в кадрову подію HE-000001');
     expect(line.textContent).toContain('крок: Наказ у 1С');
-    expect($(line, '[data-test="hra-event-link"]')).toBeNull(); // маршруту /hr-events ще немає
+    expect($(line, '[data-test="request-event-link"]')).toBeNull(); // розділу /hr-events ще не відкрито
 
     TestBed.resetTestingModule();
-    setup(undefined, [{ path: 'hr-events', loadChildren: lazy }]);
+    setup(['hradmin.request.read', 'hradmin.request.decide', 'hradmin.hr-event.read'], [{ path: 'hr-events', loadChildren: lazy }]);
     getHrRequest.mockReturnValue(of(hrCard({ status: 'approved', hrEvent: ev })));
     const b = await mount(decisions, '/?peek=hrDecisions:k1');
     await b.stable();
-    expect($(document.body, '[data-test="hra-event-link"]')?.getAttribute('href')).toBe('/hr-events/e1');
+    expect($(document.body, '[data-test="request-event-link"]')?.getAttribute('href')).toBe('/hr-events/e1');
+  });
+
+  it('J-6: закриття події (RequestSync) перечитує панель відкритого запиту й «Вхідні»: статус стає «Виконано»', async () => {
+    const ev = { id: 'e1', number: 'HE-000001', status: 'in_progress', currentStep: 'onec' };
+    setup();
+    getHrRequest.mockReturnValue(of(hrCard({ status: 'approved', hrEvent: ev })));
+    const { stable } = await mount(decisions, '/?peek=hrDecisions:k1');
+    await stable();
+    expect($(document.body, '[data-test="hra-status"]')!.textContent).toContain('Погоджено');
+    const reads = getHrRequest.mock.calls.length;
+    const inbox = refresh.mock.calls.length;
+    TestBed.inject(RequestSync).notify('r-other');
+    await stable();
+    expect(getHrRequest.mock.calls.length).toBe(reads);
+    getHrRequest.mockReturnValue(of(hrCard({ status: 'done', hrEvent: { ...ev, status: 'done', currentStep: null } })));
+    TestBed.inject(RequestSync).notify('r1');
+    await stable();
+    expect(getHrRequest.mock.calls.length).toBe(reads + 1);
+    expect(refresh.mock.calls.length).toBeGreaterThan(inbox);
+    expect($(document.body, '[data-test="hra-status"]')!.textContent).toContain('Виконано');
+    expect($(document.body, '[data-test="request-event-status"]')!.textContent).toContain('Виконана');
   });
 
   it('F-601/8: панель керівника на головній також відкриває рішення по запиту (рядок hr-requests у «Чекає мого рішення»)', async () => {
