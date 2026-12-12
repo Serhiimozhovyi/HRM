@@ -2,11 +2,11 @@
 type: tdd
 title: Психологія, зріз 3 — групові заняття, тренінги й вебінари психологічної служби з участю в схемі psych, самозаписом, листом очікування й анонімним опитуванням
 project: hrm
-status: draft
+status: in-dev
 owners: [Serhii Mozhovyi]
 prd:
 jira: []
-pr: []
+pr: [https://github.com/Serhiimozhovyi/HRM/pull/71]
 created: 2026-12-12
 updated: 2026-12-12
 ---

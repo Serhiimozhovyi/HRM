@@ -1,0 +1,213 @@
+using Hrm.Platform.Domain;
+using Hrm.Platform.Security;
+
+namespace Hrm.Modules.Psychology.Domain;
+
+/// <summary>Вид групового заходу психслужби (ADR-0026). Індивідуальний сеанс БСТ — консультація, не захід.</summary>
+public static class GroupKinds
+{
+    public const string BstGroup = "bst_group";
+    public const string Training = "training";
+    public const string Webinar = "webinar";
+    public const string Lecture = "lecture";
+    public const string SupportGroup = "support_group";
+
+    public static readonly IReadOnlyList<string> All = [BstGroup, Training, Webinar, Lecture, SupportGroup];
+}
+
+public static class GroupFormats
+{
+    public static readonly IReadOnlyList<string> All = [Formats.InPerson, Formats.Online];
+}
+
+public static class GroupStatuses
+{
+    public const string Draft = "draft";
+    public const string Announced = "announced";
+    public const string Held = "held";
+    public const string Cancelled = "cancelled";
+
+    public static readonly IReadOnlyList<string> All = [Draft, Announced, Held, Cancelled];
+}
+
+public static class GroupParticipantStatuses
+{
+    public const string Registered = "registered";
+    public const string Waitlisted = "waitlisted";
+    public const string Offered = "offered";
+    public const string Cancelled = "cancelled";
+    public const string Attended = "attended";
+    public const string NoShow = "no_show";
+
+    /// <summary>Статуси, що займають місце (лічильник <c>taken</c>).</summary>
+    public static bool TakesSeat(string status) => status is Registered or Offered or Attended or NoShow;
+}
+
+public static class GroupParticipantSources
+{
+    public const string Self = "self";
+    public const string Staff = "staff";
+}
+
+/// <summary>
+/// Груповий захід психслужби (TDD «Психологія, зріз 3»). Анонс (назва, дата, формат, місткість) не чутливий; посилання на зустріч,
+/// підсумок і причина скасування — шифротекст ключа Psychology. <c>CreatedBy</c> — id психолога-автора (<c>psych.staff.id</c>).
+/// </summary>
+public sealed class GroupEvent : Entity
+{
+    public string Kind { get; private set; } = GroupKinds.Training;
+    public string Title { get; private set; } = "";
+    public string? Description { get; private set; }
+    public string? Goal { get; private set; }
+    public Guid? HostStaffId { get; private set; }
+    public string? HostExternal { get; private set; }
+    public DateTimeOffset StartsAt { get; private set; }
+    public DateTimeOffset EndsAt { get; private set; }
+    public string Format { get; private set; } = Formats.InPerson;
+    public string? Location { get; private set; }
+    [Sensitive] public string? MeetingLinkProtected { get; private set; }
+    public int? Capacity { get; private set; }
+    public List<Guid> AudienceEnterpriseIds { get; private set; } = [];
+    public bool SelfRegistration { get; private set; }
+    public DateTimeOffset? RegistrationClosesAt { get; private set; }
+    public string Status { get; private set; } = GroupStatuses.Draft;
+    public int? HeldCount { get; private set; }
+    [Sensitive] public string? SummaryProtected { get; private set; }
+    [Sensitive] public string? CancelledReasonProtected { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>Зайняті місця; змінюється лише під <c>SELECT … FOR UPDATE</c> рядка.</summary>
+    public int Taken { get; private set; }
+
+    /// <summary>Наступний номер у листі очікування (PR 4).</summary>
+    public int WaitlistNext { get; private set; } = 1;
+
+    public int FeedbackCount { get; private set; }
+    public decimal? FeedbackAvg { get; private set; }
+
+    private GroupEvent() { }
+
+    public GroupEvent(string kind, string title) => Update(kind, title);
+
+    private void Update(string kind, string title)
+    {
+        Kind = kind;
+        Title = title;
+    }
+
+    public bool IsDraft => Status == GroupStatuses.Draft;
+    public bool IsOpen => Status is GroupStatuses.Draft or GroupStatuses.Announced;
+
+    public void EnsureOpen()
+    {
+        if (!IsOpen) throw new AppException("group_closed", "Захід проведено або скасовано: змінювати його не можна.", StatusCodes.Status409Conflict);
+    }
+
+    public void SetCard(string kind, string title, string? description, string? goal, Guid? hostStaffId, string? hostExternal,
+        DateTimeOffset startsAt, DateTimeOffset endsAt, string format, string? location, int? capacity, IEnumerable<Guid> audience,
+        bool selfRegistration, DateTimeOffset? registrationClosesAt)
+    {
+        EnsureOpen();
+        if (capacity is { } c && c < Taken)
+            throw new AppException("capacity_below_taken", $"Місткість не може бути меншою за кількість учасників ({Taken}).", StatusCodes.Status409Conflict,
+                new Dictionary<string, object?> { ["taken"] = Taken });
+        Update(kind, title);
+        Description = description;
+        Goal = goal;
+        HostStaffId = hostStaffId;
+        HostExternal = hostExternal;
+        StartsAt = startsAt;
+        EndsAt = endsAt;
+        Format = format;
+        Location = location;
+        Capacity = capacity;
+        AudienceEnterpriseIds = audience.Distinct().ToList();
+        SelfRegistration = selfRegistration;
+        RegistrationClosesAt = registrationClosesAt;
+    }
+
+    public void SetMeetingLink(string? protectedLink)
+    {
+        EnsureOpen();
+        MeetingLinkProtected = protectedLink;
+    }
+
+    public void Announce()
+    {
+        if (!IsDraft) throw new AppException("group_not_draft", "Анонсувати можна лише чернетку.", StatusCodes.Status409Conflict);
+        Status = GroupStatuses.Announced;
+    }
+
+    public void Cancel(string protectedReason, DateTimeOffset now)
+    {
+        EnsureOpen();
+        Status = GroupStatuses.Cancelled;
+        CancelledReasonProtected = protectedReason;
+        CancelledAt = now;
+    }
+
+    public bool HasFreeSeat => Capacity is null || Taken < Capacity;
+
+    /// <summary>Займає місце; викликати лише під блокуванням рядка.</summary>
+    public void TakeSeat()
+    {
+        EnsureOpen();
+        if (!HasFreeSeat) throw new AppException("group_full", "Вільних місць немає.", StatusCodes.Status409Conflict);
+        Taken++;
+    }
+
+    public void ReleaseSeat()
+    {
+        if (Taken > 0) Taken--;
+    }
+
+    /// <summary>Хто бачить і змінює учасників: ведучий, для зовнішнього ведучого — автор картки, і головний (ADR-0026).</summary>
+    public bool ManagesParticipants(Staff staff) =>
+        staff.IsLead || (HostStaffId is { } host ? host == staff.Id : CreatedBy == staff.Id);
+
+    /// <summary>Хто змінює картку: ведучий, автор і головний.</summary>
+    public bool CanEdit(Staff staff) => staff.IsLead || HostStaffId == staff.Id || CreatedBy == staff.Id;
+}
+
+/// <summary>Учасник заходу — клієнт служби (<c>psych.client</c>). Відкриті лише статуси й дати; ідентичність — у клієнті (шифротекст).</summary>
+public sealed class GroupParticipant : Entity
+{
+    public Guid EventId { get; private set; }
+    public Guid ClientId { get; private set; }
+    public string Status { get; private set; } = GroupParticipantStatuses.Registered;
+    public string Source { get; private set; } = GroupParticipantSources.Staff;
+    public int? WaitlistSeq { get; private set; }
+    public DateTimeOffset? OfferExpiresAt { get; private set; }
+    public DateTimeOffset? RemindedDayAt { get; private set; }
+    public DateTimeOffset? Reminded2hAt { get; private set; }
+    public int ConsentVersion { get; private set; }
+    public string ConsentSource { get; private set; } = ConsentSources.Psychologist;
+
+    private GroupParticipant() { }
+
+    public GroupParticipant(Guid eventId, Guid clientId, string source, int consentVersion, string consentSource)
+    {
+        EventId = eventId;
+        ClientId = clientId;
+        Source = source;
+        ConsentVersion = consentVersion;
+        ConsentSource = consentSource;
+    }
+
+    public bool TakesSeat => GroupParticipantStatuses.TakesSeat(Status);
+
+    /// <summary>Повторне додавання того, хто раніше скасував участь (унікальний <c>(event_id, client_id)</c>).</summary>
+    public void Reactivate(string source, int consentVersion, string consentSource)
+    {
+        Status = GroupParticipantStatuses.Registered;
+        Source = source;
+        ConsentVersion = consentVersion;
+        ConsentSource = consentSource;
+        WaitlistSeq = null;
+        OfferExpiresAt = null;
+        RemindedDayAt = null;
+        Reminded2hAt = null;
+    }
+
+    public void Cancel() => Status = GroupParticipantStatuses.Cancelled;
+}

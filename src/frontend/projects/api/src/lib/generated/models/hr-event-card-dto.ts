@@ -15,7 +15,10 @@ export interface HrEventCardDto {
   history: Array<HrEventLogDto>;
   note: string;
   requestId: (string | null);
+  sourceAttachedAt: (string | null);
   sourceRef: (string | null);
+  sourceStatus: (string | null);
+  sourceSyncedAt: (string | null);
   staffingUnitId: (string | null);
   steps: Array<HrEventStepDto>;
   temporaryUntil: (string | null);

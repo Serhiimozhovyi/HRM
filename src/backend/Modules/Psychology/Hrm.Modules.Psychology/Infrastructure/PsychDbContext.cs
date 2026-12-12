@@ -49,6 +49,8 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Consultation> Consultations => Set<Consultation>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
+    public DbSet<GroupEvent> GroupEvents => Set<GroupEvent>();
+    public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
 
     public const string ClientCodeSequence = "client_code";
@@ -157,6 +159,38 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasIndex(x => new { x.StaffId, x.Status });
             b.HasIndex(x => new { x.EnterpriseId, x.HeldOn });
         });
+        // Групові заходи (TDD «Психологія, зріз 3», ADR-0026): учасники — клієнти служби, відкриті лише статуси й дати.
+        modelBuilder.Entity<GroupEvent>(b =>
+        {
+            b.ToTable("group_event");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Title).HasMaxLength(200);
+            b.Property(x => x.Description).HasMaxLength(4000);
+            b.Property(x => x.Goal).HasMaxLength(1000);
+            b.Property(x => x.HostExternal).HasMaxLength(200);
+            b.Property(x => x.Format).HasMaxLength(16);
+            b.Property(x => x.Location).HasMaxLength(300);
+            b.Property(x => x.MeetingLinkProtected).HasColumnType("text");
+            b.Property(x => x.SummaryProtected).HasColumnType("text");
+            b.Property(x => x.CancelledReasonProtected).HasColumnType("text");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.AudienceEnterpriseIds).HasColumnType("uuid[]");
+            b.Property(x => x.FeedbackAvg).HasPrecision(3, 2);
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.HostStaffId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.Status, x.StartsAt });
+            b.HasIndex(x => x.StartsAt);
+        });
+        modelBuilder.Entity<GroupParticipant>(b =>
+        {
+            b.ToTable("group_participant");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Source).HasMaxLength(16);
+            b.Property(x => x.ConsentSource).HasMaxLength(16);
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Client>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.EventId, x.ClientId }).IsUnique().HasDatabaseName(GroupParticipantIndex);
+            b.HasIndex(x => x.ClientId);
+        });
         modelBuilder.Entity<PsychAccessLogEntry>(b =>
         {
             b.ToTable("access_log");
@@ -173,6 +207,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
         });
     }
 
+    public const string GroupParticipantIndex = "ux_group_participant_event_client";
     public const string BookingSlotIndex = "ux_booking_slot_booked";
 }
 

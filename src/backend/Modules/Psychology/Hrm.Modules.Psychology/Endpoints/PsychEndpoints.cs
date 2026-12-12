@@ -37,6 +37,7 @@ internal static class PsychEndpoints
         MapWorkspace(g);
         MapStaff(g);
         MapAssessments(g.MapGroup("/assessments"));
+        MapGroups(g.MapGroup("/groups"));
 
         g.MapGet("/stats", (string? period, DateOnly? from, StatsService s, CancellationToken ct) => s.Get(period, from, ct))
             .WithName("getPsychStats")
@@ -274,6 +275,72 @@ internal static class PsychEndpoints
             .WithName("listPsychCandidateAssessments")
             .WithDescription("Інші картки того самого кандидата (дата, вид, висновок, стан; без коментарів). Рядок list до відповіді.")
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+    }
+
+    /// <summary>Групові заходи (TDD «Психологія, зріз 3», PR 1): psych.workspace, тогли psych і psych.groups, <see cref="PsychGate"/>.</summary>
+    private static void MapGroups(RouteGroupBuilder g)
+    {
+        const string perm = PsychologyPermissions.Workspace;
+        var feature = PsychologyModule.Groups.Key;
+
+        g.MapGet("", (DateTimeOffset? from, DateTimeOffset? to, string? status, string? kind, GroupService s, CancellationToken ct) => s.List(from, to, status, kind, ct))
+            .WithName("listPsychGroups")
+            .WithDescription("Заходи служби (картки бачить кожен психолог; учасників — ні). Без посилання на зустріч і причини скасування.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("", async (GroupEventRequest r, GroupService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/groups/{created.Id}", created);
+            })
+            .WithName("createPsychGroup")
+            .WithDescription("Чернетка заходу. 422 validation.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/{id:guid}", (Guid id, GroupService s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getPsychGroup")
+            .WithDescription("Картка заходу; посилання й причину скасування бачать ведучий, автор і головний.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPut("/{id:guid}", (Guid id, GroupEventRequest r, GroupService s, CancellationToken ct) => s.Update(id, r, ct))
+            .WithName("updatePsychGroup")
+            .WithDescription("Зміна картки (ведучий, автор, головний; іншим — 404). 409 capacity_below_taken, group_closed, concurrency.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/copy", async (Guid id, GroupService s, CancellationToken ct) =>
+            {
+                var created = await s.Copy(id, ct);
+                return TypedResults.Created($"/api/v1/psych/groups/{created.Id}", created);
+            })
+            .WithName("copyPsychGroup")
+            .WithDescription("Копія заходу як чернетка без учасників і посилання.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/announce", (Guid id, GroupService s, CancellationToken ct) => s.Announce(id, ct))
+            .WithName("announcePsychGroup")
+            .WithDescription("Анонс чернетки. 409 group_not_draft; 422 group_in_past.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/cancel", (Guid id, CancelGroupEventRequest r, GroupService s, CancellationToken ct) => s.Cancel(id, r, ct))
+            .WithName("cancelPsychGroup")
+            .WithDescription("Скасування з причиною (шифрується). 422 reason_required; 409 group_closed.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/{id:guid}/participants", (Guid id, GroupService s, CancellationToken ct) => s.Participants(id, ct))
+            .WithName("listPsychGroupParticipants")
+            .WithDescription("Учасники: ведучий (для зовнішнього ведучого — автор картки) і головний; іншим — 404. Рядок list з id учасників " +
+                             "зберігається до відповіді: збій журналу — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/participants", async (Guid id, AddGroupParticipantRequest r, GroupService s, CancellationToken ct) =>
+            {
+                var created = await s.AddParticipant(id, r, ct);
+                return TypedResults.Created($"/api/v1/psych/groups/{id}/participants/{created.Id}", created);
+            })
+            .WithName("addPsychGroupParticipant")
+            .WithDescription("Додати учасника (clientId | personId | manualClient). 409 group_full, participant_exists, group_closed; 422 consent_required.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapDelete("/{id:guid}/participants/{participantId:guid}", async (Guid id, Guid participantId, GroupService s, CancellationToken ct) =>
+            {
+                await s.RemoveParticipant(id, participantId, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("removePsychGroupParticipant")
             .RequirePermission(perm).RequirePsych(feature);
     }
 }

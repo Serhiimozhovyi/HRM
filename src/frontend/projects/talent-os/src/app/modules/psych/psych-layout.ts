@@ -22,6 +22,7 @@ import { PsychFeatures } from './psych-features';
         <a routerLink="/psych" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ 'psych.nav.home' | transloco }}</a>
         <a routerLink="/psych/schedule" routerLinkActive="on">{{ 'psych.nav.schedule' | transloco }}</a>
         <a routerLink="/psych/consultations" routerLinkActive="on">{{ 'psych.nav.consultations' | transloco }}</a>
+        <a routerLink="/psych/groups" routerLinkActive="on" data-test="tab-groups">{{ 'psych.nav.groups' | transloco }}</a>
         <a routerLink="/psych/access-log" routerLinkActive="on">{{ 'psych.nav.accessLog' | transloco }}</a>
         <a routerLink="/psych/profile" routerLinkActive="on">{{ 'psych.nav.profile' | transloco }}</a>
         <a *hasPermission="perms.psychStaffManage" routerLink="/psych/staff" routerLinkActive="on" data-test="tab-staff">{{ 'psych.nav.staff' | transloco }}</a>

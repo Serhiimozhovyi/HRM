@@ -28,6 +28,19 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     public const string QueueMaxKey = "psych.assessments.queue-max";
     public const string DraftRetentionDaysKey = "psych.assessments.draft-retention-days";
     public const int DefaultQueueMax = 200;
+
+    // Групові заходи (TDD «Психологія, зріз 3»). Решта ключів зрізу (offer-hours, feedback-*, retention) читають PR 2–5.
+    public const string GroupsMaxCapacityKey = "psych.groups.max-capacity";
+    public const string GroupsOfferHoursKey = "psych.groups.offer-hours";
+    public const string GroupsCancelMinHoursKey = "psych.groups.cancel-min-hours";
+    public const string GroupsFeedbackDaysKey = "psych.groups.feedback-days";
+    public const string GroupsFeedbackCommentsMinKey = "psych.groups.feedback-comments-min";
+    public const string GroupsRetentionYearsKey = "psych.groups.retention-years";
+    public const string GroupsDraftRetentionDaysKey = "psych.groups.draft-retention-days";
+    public const string GroupsCancelSpreadMinutesKey = "psych.groups.cancel-spread-minutes";
+
+    /// <summary>Найбільша місткість заходу: 1…10000, типово 200.</summary>
+    public async Task<int> GroupsMaxCapacity(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsMaxCapacityKey, 200, ct), 1, 10000);
     public const int DraftRetentionDaysFloor = 30;
 
     public async Task<BookingLimits> Booking(CancellationToken ct) => new(

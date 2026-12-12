@@ -115,6 +115,12 @@ public static class AccessEntityTypes
 
     /// <summary>Черга кандидатів на етапі <c>psych_check</c>: <c>entity_ids</c> — лише id карток, показаних у черзі (id заявок не пишуться).</summary>
     public const string AssessmentQueue = "assessment_queue";
+
+    /// <summary>Груповий захід (картка): анонс не чутливий, журнал — на зміни.</summary>
+    public const string GroupEvent = "group_event";
+
+    /// <summary>Учасник заходу: <c>entity_ids</c> — id рядків <c>group_participant</c>.</summary>
+    public const string GroupParticipant = "group_participant";
 }
 
 /// <summary>Стан картки кандидата: чернетка або передана (висновок видно назовні).</summary>
