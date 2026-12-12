@@ -46,9 +46,12 @@ public static class HrEventSteps
 [IntegrationEvent("hr-events.opened")]
 public sealed record HrEventOpened(Guid EventId, string Kind, Guid DepartmentId, string? SourceRef) : IIntegrationEvent;
 
-/// <summary>Активний крок прострочено (раз на крок і активацію; не для подій наздоганяння): виконавцю або кадровикам області — лист і в застосунку.</summary>
+/// <summary>
+/// Активний крок прострочено (раз на крок і активацію; не для подій наздоганяння): виконавцю або кадровикам області — лист і в застосунку.
+/// <see cref="ActivatedAt"/> — момент активації кроку: з ним ключ дедуплікації повідомлень різний для кожної активації.
+/// </summary>
 [IntegrationEvent("hr-events.step-overdue")]
-public sealed record HrEventStepOverdue(Guid EventId, string Step, Guid DepartmentId, Guid? HandlerUserId) : IIntegrationEvent;
+public sealed record HrEventStepOverdue(Guid EventId, string Step, Guid DepartmentId, Guid? HandlerUserId, DateTimeOffset? ActivatedAt = null) : IIntegrationEvent;
 
 /// <summary>
 /// Дані події для повідомлень: номер, назва виду, активний крок і його термін, підрозділ і посилання. Адресати — id користувачів: виконавець

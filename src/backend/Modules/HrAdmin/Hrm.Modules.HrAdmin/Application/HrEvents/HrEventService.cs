@@ -51,7 +51,8 @@ internal sealed class HrEventService(
         if (!string.IsNullOrWhiteSpace(step)) q = q.Where(e => e.CurrentStep == step);
         if (departmentId is { } dep) q = q.Where(e => e.DepartmentId == dep || e.TargetDepartmentId == dep);
         var current = HrEventStepStatuses.Current.ToList();
-        if (overdue) q = q.Where(e => e.Steps.Any(x => current.Contains(x.Status) && x.DueOn < today));
+        // Прострочення буває лише в живої події (у закритої кроків, що виконуються, немає; фільтр — і про всяк випадок).
+        if (overdue) q = Live(q).Where(e => e.Steps.Any(x => current.Contains(x.Status) && x.DueOn < today));
         if (mismatch) q = q.Where(e => e.MismatchCode != null);
         var me = s.Me;
         if (mine) q = q.Where(e => e.HandlerUserId == me);
@@ -83,43 +84,47 @@ internal sealed class HrEventService(
         if (body.TemporaryUntil is not null && kind != HrEventKinds.Transfer) throw Invalid("Тимчасовість буває лише в переведенні.");
         if (body.Note is { Length: > MaxNote }) throw Invalid($"Примітка до {MaxNote} символів.");
 
-        // Особа поза Org і поза областю — однаковий 404 (не розкриваємо, чи особа існує).
-        if (await people.GetCard(personId, ct) is null) throw PersonNotFound();
-        EmploymentInfo? employment = null;
-        if (HrEventCatalog.NeedsEmployment(kind))
-        {
-            if (body.EmploymentId is not { } employmentId) throw Invalid("Вкажіть трудові відносини (employmentId).");
-            employment = await people.GetEmployment(employmentId, ct);
-            if (employment is null || employment.PersonId != personId) throw PersonNotFound();
-        }
-        else if (body.EmploymentId is not null) throw Invalid("Для прийому трудових відносин ще немає: employmentId не вказується.");
-
+        // Особа поза Org і поза областю — однаковий 404 (не розкриваємо, чи особа існує). Область перевіряємо одразу після того, як відомі трудові
+        // відносини й цільовий підрозділ, — до решти валідації, щоб відповідь для чужої особи не залежала від інших полів.
         var placement = kind is HrEventKinds.Hire or HrEventKinds.Transfer;
         if (!placement && (body.TargetDepartmentId ?? body.TargetPositionId ?? body.StaffingUnitId) is not null)
             throw Invalid("Цільові підрозділ, посада й штатна одиниця вказуються лише для прийому й переведення.");
-        var targetDepartment = body.TargetDepartmentId;
-        var targetPosition = body.TargetPositionId;
-        if (body.StaffingUnitId is { } unitId)
+        if (!HrEventCatalog.NeedsEmployment(kind) && body.EmploymentId is not null) throw Invalid("Для прийому трудових відносин ще немає: employmentId не вказується.");
+        if (HrEventCatalog.NeedsEmployment(kind) && body.EmploymentId is null) throw Invalid("Вкажіть трудові відносини (employmentId).");
+
+        if (await people.GetCard(personId, ct) is null) throw PersonNotFound();
+        EmploymentInfo? employment = null;
+        if (body.EmploymentId is { } employmentId)
         {
-            var unit = await org.GetStaffingUnit(unitId, ct) ?? throw Invalid("Штатну одиницю не знайдено.");
-            if (targetDepartment is { } td && td != unit.DepartmentId) throw Invalid("Штатна одиниця з іншого підрозділу.");
+            employment = await people.GetEmployment(employmentId, ct);
+            if (employment is null || employment.PersonId != personId) throw PersonNotFound();
+        }
+        var unit = body.StaffingUnitId is { } unitId ? await org.GetStaffingUnit(unitId, ct) : null;
+        var targetDepartment = body.TargetDepartmentId ?? unit?.DepartmentId;
+        if (kind == HrEventKinds.Hire && targetDepartment is null)
+            throw body.StaffingUnitId is null ? Invalid("Вкажіть цільовий підрозділ (targetDepartmentId) або штатну одиницю.") : Invalid("Штатну одиницю не знайдено.");
+        var department = kind == HrEventKinds.Hire ? targetDepartment!.Value : employment!.DepartmentId;
+        var allowed = s.Handle.Allows(department) || (kind == HrEventKinds.Transfer && targetDepartment is { } t2 && s.Handle.Allows(t2));
+        if (!allowed) throw PersonNotFound();
+
+        if (body.StaffingUnitId is not null && unit is null) throw Invalid("Штатну одиницю не знайдено.");
+        var targetPosition = body.TargetPositionId;
+        if (unit is not null)
+        {
+            if (body.TargetDepartmentId is { } td && td != unit.DepartmentId) throw Invalid("Штатна одиниця з іншого підрозділу.");
             if (targetPosition is { } tp && unit.PositionId is { } up && tp != up) throw Invalid("Штатна одиниця іншої посади.");
-            targetDepartment = unit.DepartmentId;
             targetPosition ??= unit.PositionId;
         }
         if (placement && targetDepartment is null) throw Invalid("Вкажіть цільовий підрозділ (targetDepartmentId) або штатну одиницю.");
         if (targetDepartment is { } target && !await org.DepartmentExists(target, ct)) throw Invalid("Цільовий підрозділ не знайдено.");
         if (targetPosition is { } position && await org.GetPositionName(position, ct) is null) throw Invalid("Посаду не знайдено.");
 
-        var department = kind == HrEventKinds.Hire ? targetDepartment!.Value : employment!.DepartmentId;
-        var allowed = s.Handle.Allows(department) || (kind == HrEventKinds.Transfer && targetDepartment is { } t2 && s.Handle.Allows(t2));
-        if (!allowed) throw PersonNotFound();
-
         if (body.Force != true)
         {
             var from = effective.AddDays(-HrEventSettings.DuplicateWindowDays);
             var to = effective.AddDays(HrEventSettings.DuplicateWindowDays);
-            if (await Live(db.HrEvents).AnyAsync(e => e.PersonId == personId && e.Kind == kind && e.EffectiveDate >= from && e.EffectiveDate <= to, ct))
+            // Дубль шукаємо лише серед подій, які користувач бачить: 409 не розкриває подій поза його областю.
+            if (await Live(access.Visible(s.Read)).AnyAsync(e => e.PersonId == personId && e.Kind == kind && e.EffectiveDate >= from && e.EffectiveDate <= to, ct))
                 throw new AppException("hr_event_duplicate", "Для цієї особи вже є відкрита подія того самого виду з близькою датою. Щоб створити ще одну, передайте force = true.", 409);
         }
 
@@ -157,7 +162,8 @@ internal sealed class HrEventService(
     public async Task<HrEventCardDto> Claim(Guid id, uint? version, CancellationToken ct)
     {
         var (s, e) = await Load(id, version, ct);
-        e.Claim(s.Me, time.GetUtcNow());
+        // Уже мій виконавець — нічого не змінюємо: ні запису в історії, ні нової версії.
+        if (!e.Claim(s.Me, time.GetUtcNow())) return await ToCard(e, s, ct);
         return await Commit(e, s, ct);
     }
 
@@ -213,7 +219,9 @@ internal sealed class HrEventService(
     {
         var s = await access.Scopes(ct);
         var e = await access.Visible(s.Handle).Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw HrEventAccess.NotFound();
-        if (version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
+        // version обов'язковий у кожній дії (оптимістична конкуренція): без нього — 422, після перевірки області (чужа подія — однаковий 404).
+        if (version is not { } v) throw Invalid("Вкажіть версію події (version).");
+        db.Entry(e).Property<uint>("xmin").OriginalValue = v;
         return (s, e);
     }
 
@@ -244,7 +252,8 @@ internal sealed class HrEventService(
         return events.Select(e =>
         {
             var card = e.PersonId is { } p && cards.TryGetValue(p, out var c) ? c : null;
-            var active = e.Active;
+            // Закрита подія не має кроку, що виконується: термін і прострочення не показуємо.
+            var active = e.IsLive ? e.Active : null;
             return new HrEventItemDto(e.Id, HrEventNumber.Format(e.Number), e.Kind, HrEventCatalog.KindName(e.Kind), e.Origin, e.Status, e.CurrentStep,
                 e.CurrentStep is { } cs ? HrEventCatalog.StepName(cs) : null, active?.DueOn, active?.IsOverdue(today) == true, e.PersonId, card?.FullName, card?.PositionName,
                 e.DepartmentId, departments.GetValueOrDefault(e.DepartmentId), e.TargetDepartmentId,
@@ -260,23 +269,25 @@ internal sealed class HrEventService(
         var item = (await Items([e], s.Me, today, ct))[0];
         var log = await db.HrEventLogs.AsNoTracking().Where(l => l.EventId == e.Id).OrderBy(l => l.At).ThenBy(l => l.Id).ToListAsync(ct);
         var steps = e.Steps.OrderBy(x => x.Seq).ToList();
+        var live = e.IsLive;
         var actorIds = log.Where(l => l.ByUserId != null).Select(l => l.ByUserId!.Value).Concat(steps.Where(x => x.DoneBy != null).Select(x => x.DoneBy!.Value)).Distinct().ToList();
         var actors = (await directory.GetUsers(actorIds, ct)).ToDictionary(u => u.UserId, u => u.Name);
-        var stepDtos = steps.Select(x => new HrEventStepDto(x.Code, HrEventCatalog.StepName(x.Code), x.Seq, x.Status, x.ActivatedAt, x.DueOn, x.IsOverdue(today), x.DoneAt,
+        var stepDtos = steps.Select(x => new HrEventStepDto(x.Code, HrEventCatalog.StepName(x.Code), x.Seq, x.Status, x.ActivatedAt, x.DueOn, live && x.IsOverdue(today), x.DoneAt,
             x.DoneBy, x.DoneBy is { } d ? actors.GetValueOrDefault(d) : null, x.DoneOrigin, x.Reference, x.ReferenceDate,
             crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "note"), x.Note), crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "skip_reason"), x.SkipReason)))
             .ToList();
         var history = log.Select(l => new HrEventLogDto(l.Kind, l.Step, l.ByUserId, l.ByUserId is { } b ? actors.GetValueOrDefault(b) : null, l.At, LogData(l.DataJson))).ToList();
         var canHandle = HrEventAccess.Allows(s.Handle, e);
-        var live = e.IsLive;
-        var active = e.Active;
+        var active = live ? e.Active : null;
         var lastClosed = steps.Where(x => HrEventStepStatuses.IsClosed(x.Status)).LastOrDefault();
         var reopen = canHandle && live && lastClosed is not null && !(lastClosed.Code == HrEventSteps.OneC && lastClosed.DoneOrigin == HrEventDoneOrigins.Source)
             ? lastClosed.Code : null;
+        // Кожен прапорець — лише для живої події (active == null для закритої).
         var actions = new HrEventActionsDto(
-            canHandle && live && e.HandlerUserId != s.Me, canHandle && active is not null, canHandle && active?.Code == HrEventSteps.DocNet, reopen,
+            canHandle && live && e.HandlerUserId != s.Me, canHandle && live && active is not null, canHandle && live && active?.Code == HrEventSteps.DocNet, reopen,
             canHandle && live && e.Origin == HrEventOrigins.Manual && e.SourceRef is null,
-            active?.Code is HrEventSteps.OneC or HrEventSteps.DocNet, active?.Code == HrEventSteps.OneC, active?.Code == HrEventSteps.Confirm && e.MismatchCode is not null);
+            live && active?.Code is HrEventSteps.OneC or HrEventSteps.DocNet, live && active?.Code == HrEventSteps.OneC,
+            live && active?.Code == HrEventSteps.Confirm && e.MismatchCode is not null);
         return new HrEventCardDto(item, e.SourceRef, e.RequestId, e.EmploymentId, e.StaffingUnitId, e.TemporaryUntil, crypto.Unprotect(HrEventCrypto.Context(e.Id, "note"), e.Note),
             crypto.Unprotect(HrEventCrypto.Context(e.Id, "cancel_reason"), e.CancelReason), e.DoneAt, e.CancelledAt, stepDtos, history, actions,
             db.Entry(e).Property<uint>("xmin").CurrentValue);

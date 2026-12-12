@@ -14,7 +14,7 @@ internal static class HrEventEndpoints
 {
     private const string Codes =
         "Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; " +
-        "422 validation, reference_required, reason_required, note_required.";
+        "422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.";
 
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -54,28 +54,29 @@ internal static class HrEventEndpoints
             .WithDescription("Ручна кадрова подія для особи з Org (Idempotency-Key обов'язковий, ADR-0019). employmentId — для переведення, зміни окладу й звільнення; " +
                              "для прийому й переведення — цільовий підрозділ чи штатна одиниця (посада необов'язкова). Область — підрозділ трудових відносин " +
                              "(для прийому — цільовий). Коди: 404 hr_event_person_not_found (особа поза областю чи немає), 409 hr_event_duplicate (відкрита подія тієї " +
-                             "самої особи й виду з датою ±30 днів; force = true створює), 422 validation.")
+                             "самої особи й виду з датою ±30 днів серед подій, видимих користувачу; force = true створює), 422 validation.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequirePermission(HrEventPermissionCodes.Handle)
             .WithIdempotency(required: true);
 
-        g.MapPost("/{id:guid}/claim", (Guid id, HrEventVersionBody? body, HrEventService s, CancellationToken ct) => s.Claim(id, body?.Version, ct))
-            .WithName("claimHrEvent").WithDescription("Стати виконавцем події. " + Codes).RequirePermission(HrEventPermissionCodes.Handle);
+        g.MapPost("/{id:guid}/claim", (Guid id, HrEventVersionBody body, HrEventService s, CancellationToken ct) => s.Claim(id, body.Version, ct))
+            .WithName("claimHrEvent").WithDescription("Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). " + Codes).RequirePermission(HrEventPermissionCodes.Handle);
 
         g.MapPost("/{id:guid}/steps/{code}/complete", (Guid id, string code, HrEventCompleteBody body, HrEventService s, CancellationToken ct) => s.Complete(id, code, body, ct))
             .WithName("completeHrEventStep")
             .WithDescription("Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після " +
-                             "розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. " + Codes)
+                             "розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. " +
+                             "Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
         g.MapPost("/{id:guid}/steps/{code}/skip", (Guid id, string code, HrEventReasonBody body, HrEventService s, CancellationToken ct) => s.Skip(id, code, body, ct))
             .WithName("skipHrEventStep").WithDescription("Пропустити активний крок docnet з причиною (лише його). " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 
-        g.MapPost("/{id:guid}/steps/{code}/reopen", (Guid id, string code, HrEventVersionBody? body, HrEventService s, CancellationToken ct) =>
-                s.Reopen(id, code, body?.Version, ct))
+        g.MapPost("/{id:guid}/steps/{code}/reopen", (Guid id, string code, HrEventVersionBody body, HrEventService s, CancellationToken ct) =>
+                s.Reopen(id, code, body.Version, ct))
             .WithName("reopenHrEventStep").WithDescription("Повернути останній виконаний крок, поки подію не завершено. " + Codes)
             .RequirePermission(HrEventPermissionCodes.Handle);
 

@@ -174,7 +174,7 @@ internal static class LocalSeeder
         if (employments.Count < 3) return;
         var time = sp.GetRequiredService<TimeProvider>();
         var now = time.GetUtcNow();
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+        var today = Hrm.Modules.HrAdmin.Application.Kyiv.Today(time);
         var terms = HrEventTerms.Default;
         var target = subtree.FirstOrDefault(d => d != employments[0].DepartmentId);
         HrEvent Open(string kind, ActiveEmployment e, DateOnly date, Guid? targetDepartment) =>

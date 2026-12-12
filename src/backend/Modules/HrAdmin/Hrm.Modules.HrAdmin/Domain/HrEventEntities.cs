@@ -182,6 +182,13 @@ public static partial class HrEventReference
 
     public static bool IsValid(string? value) =>
         value is { Length: > 0 and <= MaxLength } && Allowed().IsMatch(value) && value.Any(char.IsAsciiDigit) && value.Trim().Length > 0;
+
+    /// <summary>Межа правдоподібності дати наказу (роки): не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік.</summary>
+    public const int MaxDateYears = 1;
+
+    /// <summary>Дата наказу в межах <c>[дата події − 1 рік, сьогодні + 1 рік]</c>: ловить описки в році, не забороняючи наказів «заднім числом».</summary>
+    public static bool DateIsPlausible(DateOnly referenceDate, DateOnly effectiveDate, DateOnly today) =>
+        referenceDate >= effectiveDate.AddYears(-MaxDateYears) && referenceDate <= today.AddYears(MaxDateYears);
 }
 
 /// <summary>Факти для попереджень (рахує сервіс застосунку з Org): правила — чисті.</summary>
@@ -288,11 +295,14 @@ public sealed class HrEvent : Entity
         if (!IsLive) throw new AppException("hr_event_closed", "Подію вже закрито.", 409);
     }
 
-    public void Claim(Guid userId, DateTimeOffset now)
+    /// <summary>Стати виконавцем. Повторне взяття своєю ж подією нічого не змінює (без запису в історії): повертає <c>false</c>.</summary>
+    public bool Claim(Guid userId, DateTimeOffset now)
     {
         EnsureLive();
+        if (HandlerUserId == userId) return false;
         HandlerUserId = userId;
         AddLog(now, userId, HrEventLogKinds.Claimed, null, null);
+        return true;
     }
 
     private HrEventStep CurrentOf(string code)
@@ -314,6 +324,9 @@ public sealed class HrEvent : Entity
             throw new AppException("reference_required", "Вкажіть номер документа DocNet.", 422);
         if (reference is not null && !HrEventReference.IsValid(reference))
             throw new AppException("validation", "Номер: до 64 символів — літери, цифри, пробіл, «№», «/», «-», «.» і хоча б одна цифра.", 422);
+        if (referenceDate is { } rd && origin != HrEventDoneOrigins.Source && !HrEventReference.DateIsPlausible(rd, EffectiveDate, today))
+            throw new AppException("validation",
+                $"Дата наказу має бути не раніше ніж за {HrEventReference.MaxDateYears} рік до дати події й не пізніше ніж через {HrEventReference.MaxDateYears} рік від сьогодні.", 422);
         step.Complete(origin, by, now, reference, referenceDate, noteCipher);
         if (code == HrEventSteps.Confirm) MismatchCode = null;
         AddLog(now, by, HrEventLogKinds.StepDone, code, new { origin, referenceDate });
@@ -339,7 +352,12 @@ public sealed class HrEvent : Entity
         if (last is null || last.Code != code) throw new AppException("invalid_step", "Повернути можна лише останній виконаний крок.", 409);
         if (last.Code == HrEventSteps.OneC && last.DoneOrigin == HrEventDoneOrigins.Source)
             throw new AppException("step_closed_by_source", "Наказ оформлено в джерелі: виправте його там.", 409);
-        Active?.Deactivate();
+        if (Active is { } current)
+        {
+            // Розбіжність стосується саме кроку confirm: повернули попередній — звірка почнеться заново.
+            if (current.Code == HrEventSteps.Confirm) MismatchCode = null;
+            current.Deactivate();
+        }
         last.Reopen(now, today, terms.DueOn(last.Code, today, EffectiveDate));
         AddLog(now, by, HrEventLogKinds.StepReopened, code, null);
         Recalc(now);
@@ -351,6 +369,8 @@ public sealed class HrEvent : Entity
         if (Origin != HrEventOrigins.Manual || SourceRef is not null)
             throw new AppException("not_manual_origin", "Скасувати вручну можна лише ручну подію без джерела.", 409);
         if (string.IsNullOrEmpty(reasonCipher)) throw new AppException("reason_required", "Вкажіть причину скасування.", 422);
+        // Поточний крок більше не виконується: термін і прострочення для закритої події не діють.
+        Active?.Deactivate();
         Status = HrEventStatuses.Cancelled;
         CancelledAt = now;
         CancelReason = reasonCipher;
@@ -367,7 +387,7 @@ public sealed class HrEvent : Entity
         return true;
     }
 
-    public void RaiseOverdue(HrEventStep step) => Raise(new HrEventStepOverdue(Id, step.Code, DepartmentId, HandlerUserId));
+    public void RaiseOverdue(HrEventStep step) => Raise(new HrEventStepOverdue(Id, step.Code, DepartmentId, HandlerUserId, step.ActivatedAt));
 
     private void Advance(DateTimeOffset now, DateOnly today, HrEventTerms terms, Guid? by)
     {
@@ -465,7 +485,7 @@ public sealed class HrEventStep : Entity
         DoneAt = now;
         Reference = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
         ReferenceDate = referenceDate;
-        if (!string.IsNullOrEmpty(noteCipher)) Note = noteCipher;
+        Note = noteCipher;
     }
 
     public void Skip(string origin, Guid? by, DateTimeOffset now, string reasonCipher)
@@ -483,6 +503,9 @@ public sealed class HrEventStep : Entity
         DoneBy = null;
         DoneAt = null;
         SkipReason = "";
+        Reference = null;
+        ReferenceDate = null;
+        Note = "";
         Activate(now, today, dueOn);
     }
 

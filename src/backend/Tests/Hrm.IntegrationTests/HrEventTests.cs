@@ -223,6 +223,9 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
         (await (await s.Hr.Post($"{Api}/{id}/steps/onec/complete", new { version = Version(card), reference = "Іваненко Петро", referenceDate = Iso(Today()) })).Code())
             .ShouldBe("validation");
         (await (await s.Hr.Post($"{Api}/{id}/steps/prepare/skip", new { version = Version(card), reason = "x" })).Code()).ShouldBe("invalid_step");
+        // Дата наказу поза межами правдоподібності (сьогодні + рік) — 422.
+        (await (await s.Hr.Post($"{Api}/{id}/steps/onec/complete", new { version = Version(card), reference = "15-ос", referenceDate = Iso(Today().AddYears(1).AddDays(1)) })).Code())
+            .ShouldBe("validation");
         card = await Act(s.Hr, $"{Api}/{id}/steps/onec/complete", new { version = Version(card), reference = "№ 12/в", referenceDate = Iso(Today()) });
         Status(card).ShouldBe("in_progress");
         Step(card, "onec")["reference"]!.GetValue<string>().ShouldBe("№ 12/в");
@@ -324,7 +327,7 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
             var r = await s.ForeignHr.Get($"{Api}/{id}");
             r.StatusCode.ShouldBe(HttpStatusCode.NotFound);
             (await r.Code()).ShouldBe("hr_event_not_found");
-            (await s.ForeignHr.Post($"{Api}/{id}/claim", new { })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await s.ForeignHr.Post($"{Api}/{id}/claim", new { version = Version(transfer) })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         }
         (await s.ForeignHr.GetJson($"{Api}?status=all&limit=100"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(t);
         // Створити для особи поза областю не можна (404, як неіснуюча особа).
@@ -335,7 +338,7 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
 
         // HRBP: журнал читає, дій немає.
         (await s.Hrbp.Get($"{Api}/{t}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await s.Hrbp.Post($"{Api}/{t}/claim", new { })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await s.Hrbp.Post($"{Api}/{t}/claim", new { version = Version(transfer) })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var summary = await s.Hrbp.GetJson($"{Api}/summary");
         summary["unfinished"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(2);
     }
@@ -419,7 +422,7 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
         (await s.Hr.Get($"{Api}/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await s.Hr.Get(Api)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await s.Hr.Get($"{Api}/summary")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await s.Hr.Post($"{Api}/{id}/claim", new { })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await s.Hr.Post($"{Api}/{id}/claim", new { version = Version(card) })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await PostCreate(s.Hr, new { kind = "dismissal", personId = s.P2.Id, employmentId = s.E2.Id, effectiveDate = Iso(Today()) }, Guid.NewGuid().ToString("N")))
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await Daily()).ShouldBe(0);
@@ -459,5 +462,87 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
             (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where dedupe_key like 'hr-events.%:{id}%' and (subject like '%{marker}%' or body like '%{marker}%')")).ShouldBe(0, marker);
             (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where type like 'hr-events.%' and payload->>'EventId' = '{id}' and payload::text like '%{marker}%'")).ShouldBe(0, marker);
         }
+    }
+
+    // Рев'ю PR 1: M1, m1, m4
+    [Fact]
+    public async Task Cancelled_event_has_no_due_date_overdue_or_actions_version_is_required_and_repeat_claim_changes_nothing()
+    {
+        await using var s = await Build();
+        var card = await Create(s.Hr, new { kind = "dismissal", personId = s.P1.Id, employmentId = s.E1.Id, effectiveDate = Iso(Today().AddDays(30)) });
+        var id = Id(card);
+
+        // version обов'язковий у кожній дії.
+        foreach (var (url, body) in new (string, object)[]
+                 {
+                     ($"{Api}/{id}/claim", new { }), ($"{Api}/{id}/steps/prepare/complete", new { note = "x" }), ($"{Api}/{id}/steps/docnet/skip", new { reason = "x" }),
+                     ($"{Api}/{id}/steps/prepare/reopen", new { }), ($"{Api}/{id}/cancel", new { reason = "x" })
+                 })
+        {
+            var r = await s.Hr.Post(url, body);
+            r.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, url);
+            (await r.Code()).ShouldBe("validation", url);
+        }
+
+        // Повторне взяття своєю ж подією: та сама версія, без нового запису в історії.
+        card = await Act(s.Hr, $"{Api}/{id}/claim", new { version = Version(card) });
+        var again = await Act(s.Hr, $"{Api}/{id}/claim", new { version = Version(card) });
+        Version(again).ShouldBe(Version(card));
+        again["history"]!.AsArray().Count(h => h!["kind"]!.GetValue<string>() == "claimed").ShouldBe(1);
+        again["actions"]!["canClaim"]!.GetValue<bool>().ShouldBeFalse();
+
+        await fx.Exec($"update hradmin.hr_event_step set due_on = '{Iso(Today().AddDays(-1))}' where event_id = '{id}' and code = 'prepare'");
+        card = await s.Hr.GetJson($"{Api}/{id}");
+        card["event"]!["overdue"]!.GetValue<bool>().ShouldBeTrue();
+        card = await Act(s.Hr, $"{Api}/{id}/cancel", new { version = Version(card), reason = "Вигадана причина" });
+        Status(card).ShouldBe("cancelled");
+        Current(card).ShouldBeNull();
+        card["event"]!["currentStepDueOn"].ShouldBeNull();
+        card["event"]!["overdue"]!.GetValue<bool>().ShouldBeFalse();
+        foreach (var step in card["steps"]!.AsArray())
+        {
+            step!["overdue"]!.GetValue<bool>().ShouldBeFalse();
+            step["status"]!.GetValue<string>().ShouldNotBe("active");
+        }
+        foreach (var (name, value) in card["actions"]!.AsObject())
+            (value is null || value.GetValueKind() == System.Text.Json.JsonValueKind.False).ShouldBeTrue(name);
+
+        (await s.Hr.GetJson($"{Api}?overdue=true&status=all&limit=100"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(id);
+        (await s.Hr.GetJson($"{Api}?status=cancelled&limit=100"))["items"]!.AsArray().Single(i => i!["id"]!.GetValue<Guid>() == id)!["overdue"]!.GetValue<bool>()
+            .ShouldBeFalse();
+        await Daily();
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where type = 'hr-events.step-overdue' and payload->>'EventId' = '{id}'")).ShouldBe(0);
+        (await s.Hr.GetJson("/api/v1/manager/inbox?limit=200"))["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>()).ShouldNotContain($"hr-events.step:{id}");
+    }
+
+    // Рев'ю PR 1: m2, m3
+    [Fact]
+    public async Task Duplicate_check_and_validation_do_not_reveal_out_of_scope_data()
+    {
+        await using var s = await Build();
+        // Подія переведення в Dept → Target: кадровик чужого відділу її не бачить.
+        var existing = await Create(s.Hr, Transfer(s, s.P1, s.E1, Today().AddDays(20)));
+        (await s.ForeignHr.Get($"{Api}/{Id(existing)}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        // Переведення тієї самої особи у відділ кадровика чужого відділу дозволене (цільова область), і 409 не розкриває невидиму подію.
+        await Create(s.ForeignHr, new { kind = "transfer", personId = s.P1.Id, employmentId = s.E1.Id, effectiveDate = Iso(Today().AddDays(22)), targetDepartmentId = s.Foreign.Id });
+        // А для видимої події дубль ловиться.
+        var dup = await PostCreate(s.Hr, Transfer(s, s.P1, s.E1, Today().AddDays(25)), Guid.NewGuid().ToString("N"));
+        dup.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await dup.Code()).ShouldBe("hr_event_duplicate");
+
+        // Поза областю — той самий 404, навіть коли решта полів недійсна (неіснуюча посада, чужий цільовий підрозділ).
+        var bad = await PostCreate(s.TargetHr, new
+        {
+            kind = "salary_change", personId = s.P2.Id, employmentId = s.E2.Id, effectiveDate = Iso(Today().AddDays(5))
+        }, Guid.NewGuid().ToString("N"));
+        bad.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await bad.Code()).ShouldBe("hr_event_person_not_found");
+        var badPosition = await PostCreate(s.ForeignHr, new
+        {
+            kind = "transfer", personId = s.P2.Id, employmentId = s.E2.Id, effectiveDate = Iso(Today().AddDays(5)), targetDepartmentId = s.Target.Id,
+            targetPositionId = Guid.NewGuid()
+        }, Guid.NewGuid().ToString("N"));
+        badPosition.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await badPosition.Code()).ShouldBe("hr_event_person_not_found");
     }
 }

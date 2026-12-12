@@ -6896,7 +6896,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Ручна кадрова подія для особи з Org (Idempotency-Key обов'язковий, ADR-0019). employmentId — для переведення, зміни окладу й звільнення; для прийому й переведення — цільовий підрозділ чи штатна одиниця (посада необов'язкова). Область — підрозділ трудових відносин (для прийому — цільовий). Коди: 404 hr_event_person_not_found (особа поза областю чи немає), 409 hr_event_duplicate (відкрита подія тієї самої особи й виду з датою ±30 днів; force = true створює), 422 validation.",
+        "description": "Ручна кадрова подія для особи з Org (Idempotency-Key обов'язковий, ADR-0019). employmentId — для переведення, зміни окладу й звільнення; для прийому й переведення — цільовий підрозділ чи штатна одиниця (посада необов'язкова). Область — підрозділ трудових відносин (для прийому — цільовий). Коди: 404 hr_event_person_not_found (особа поза областю чи немає), 409 hr_event_duplicate (відкрита подія тієї самої особи й виду з датою ±30 днів серед подій, видимих користувачу; force = true створює), 422 validation.",
         "operationId": "createHrEvent",
         "parameters": [
           {
@@ -6998,7 +6998,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Стати виконавцем події. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation, reference_required, reason_required, note_required.",
+        "description": "Стати виконавцем події. Уже виконавець — картка без змін (версія та сама, без запису в історії). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "claimHrEvent",
         "parameters": [
           {
@@ -7015,17 +7015,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/HrEventVersionBody"
-                  }
-                ]
+                "$ref": "#/components/schemas/HrEventVersionBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -7046,7 +7040,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation, reference_required, reason_required, note_required.",
+        "description": "Закрити активний крок. onec — номер (reference) і дата наказу (referenceDate) обов'язкові; docnet — номер документа; confirm після розбіжності — примітка. Номер: до 64 символів, літери, цифри, пробіл, «№», «/», «-», «.», хоча б одна цифра. Дата наказу — не раніше за дату події мінус рік і не пізніше за сьогодні плюс рік (інакше 422 validation). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "completeHrEventStep",
         "parameters": [
           {
@@ -7096,7 +7090,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation, reference_required, reason_required, note_required.",
+        "description": "Пропустити активний крок docnet з причиною (лише його). Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "skipHrEventStep",
         "parameters": [
           {
@@ -7146,7 +7140,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation, reference_required, reason_required, note_required.",
+        "description": "Повернути останній виконаний крок, поки подію не завершено. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "reopenHrEventStep",
         "parameters": [
           {
@@ -7171,17 +7165,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/HrEventVersionBody"
-                  }
-                ]
+                "$ref": "#/components/schemas/HrEventVersionBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -7202,7 +7190,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Скасувати ручну подію без джерела з причиною. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation, reference_required, reason_required, note_required.",
+        "description": "Скасувати ручну подію без джерела з причиною. Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, not_manual_origin; 422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.",
         "operationId": "cancelHrEvent",
         "parameters": [
           {

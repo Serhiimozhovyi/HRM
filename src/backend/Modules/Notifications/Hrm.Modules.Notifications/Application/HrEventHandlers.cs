@@ -51,7 +51,10 @@ internal sealed class HrEventOpenedHandler(NotificationsDbContext db, HrEventNot
     }
 }
 
-/// <summary>Прострочений крок — виконавцю, а без виконавця кадровикам області: лист і в застосунку. Ключ — подія, крок і термін (раз на активацію).</summary>
+/// <summary>
+/// Прострочений крок — виконавцю, якщо він досі має <c>hradmin.hr-event.handle</c> в області події, інакше кадровикам області: лист і в застосунку.
+/// Ключ — подія, крок, момент активації й термін (раз на активацію: повернутий крок з тим самим терміном повідомить знову).
+/// </summary>
 internal sealed class HrEventStepOverdueHandler(NotificationsDbContext db, HrEventNotifier notifier, IRealtimePublisher realtime)
     : IIntegrationEventHandler<HrEventStepOverdue>
 {
@@ -59,9 +62,11 @@ internal sealed class HrEventStepOverdueHandler(NotificationsDbContext db, HrEve
     {
         if (await notifier.Enabled(ct) && await notifier.Notice(evt.EventId, ct) is { } n && n.Steps.FirstOrDefault(s => s.Code == evt.Step) is { } step)
         {
-            IReadOnlyList<Guid> recipients = evt.HandlerUserId is { } handler ? [handler] : n.Handlers;
+            var handler = n.HandlerUserId ?? evt.HandlerUserId;
+            IReadOnlyList<Guid> recipients = handler is { } h && n.Handlers.Contains(h) ? [h] : n.Handlers;
+            var activation = evt.ActivatedAt is { } at ? at.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
             await notifier.Send(recipients, HrEventNoticeCodes.StepOverdue, HrEventNotifier.Model(n, step),
-                $"{HrEventNoticeCodes.StepOverdue}:{n.EventId}:{step.Code}:{step.DueOn:yyyy-MM-dd}", ct, email: true);
+                $"{HrEventNoticeCodes.StepOverdue}:{n.EventId}:{step.Code}:{activation}:{step.DueOn:yyyy-MM-dd}", ct, email: true);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

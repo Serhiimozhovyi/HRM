@@ -143,10 +143,75 @@ public class HrEventTests
         Should.Throw<AppException>(() => e.Cancel(User, Now, "")).Code.ShouldBe("reason_required");
         e.Cancel(User, Now, "v1:cipher");
         e.Status.ShouldBe(HrEventStatuses.Cancelled);
+        // Поточний крок більше не виконується: ні активного кроку, ні терміну, ні прострочення.
+        e.CurrentStep.ShouldBeNull();
+        e.Active.ShouldBeNull();
+        e.Steps.ShouldAllBe(x => !x.IsCurrent && x.DueOn == null);
+        e.Steps.Single(x => x.Code == HrEventSteps.Prepare).IsOverdue(Monday.AddDays(365)).ShouldBeFalse();
         Should.Throw<AppException>(() => e.Claim(User, Now)).Code.ShouldBe("hr_event_closed");
         var fromRequest = HrEvent.Open(HrEventKinds.Transfer, HrEventOrigins.Request, "hradmin.hr_request:1", Guid.CreateVersion7(), Guid.CreateVersion7(), null,
             Guid.CreateVersion7(), null, null, null, Monday, null, HrEventConfig.Default.StepsFor(HrEventKinds.Transfer), [], false, null, Now, Monday, HrEventTerms.Default);
         Should.Throw<AppException>(() => fromRequest.Cancel(User, Now, "v1:x")).Code.ShouldBe("not_manual_origin");
+    }
+
+    [Fact]
+    public void Reopen_clears_reference_date_and_note_and_complete_replaces_note()
+    {
+        var e = Open(HrEventKinds.Transfer, Monday.AddDays(30));
+        e.CompleteStep(HrEventSteps.Prepare, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, null, null, "v1:note-1");
+        e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос", Monday, "v1:note-2");
+        var onec = e.Steps.Single(s => s.Code == HrEventSteps.OneC);
+        e.ReopenStep(HrEventSteps.OneC, User, Now, Monday, HrEventTerms.Default);
+        onec.Reference.ShouldBeNull();
+        onec.ReferenceDate.ShouldBeNull();
+        onec.Note.ShouldBe("");
+        onec.DoneOrigin.ShouldBeNull();
+        // Повторне закриття без примітки не лишає старої.
+        e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "16-ос", Monday, "");
+        onec.Note.ShouldBe("");
+        onec.Reference.ShouldBe("16-ос");
+    }
+
+    [Fact]
+    public void Reopening_the_step_before_confirm_clears_mismatch()
+    {
+        var e = Open(HrEventKinds.Dismissal, Monday.AddDays(10));
+        e.CompleteStep(HrEventSteps.Prepare, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, null, null, "");
+        e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос", Monday, "");
+        e.CompleteStep(HrEventSteps.DocNet, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "DN-1", null, "");
+        e.CurrentStep.ShouldBe(HrEventSteps.Confirm);
+        e.FlagMismatch(HrEventMismatchCodes.NotFoundAfterDays, Now).ShouldBeTrue();
+        e.ReopenStep(HrEventSteps.DocNet, User, Now, Monday, HrEventTerms.Default);
+        e.MismatchCode.ShouldBeNull();
+        e.Steps.Single(s => s.Code == HrEventSteps.Confirm).Status.ShouldBe(HrEventStepStatuses.Pending);
+    }
+
+    [Fact]
+    public void Claim_by_current_handler_changes_nothing()
+    {
+        var e = Open(HrEventKinds.Dismissal, Monday.AddDays(10));
+        e.Claim(User, Now).ShouldBeTrue();
+        var log = e.Log.Count;
+        e.Claim(User, Now).ShouldBeFalse();
+        e.Log.Count.ShouldBe(log);
+        e.Claim(Guid.CreateVersion7(), Now).ShouldBeTrue();
+        e.Log.Count.ShouldBe(log + 1);
+    }
+
+    [Fact]
+    public void Order_date_must_be_within_a_year_of_event_and_today()
+    {
+        var effective = Monday.AddDays(10);
+        var e = Open(HrEventKinds.SalaryChange, effective);
+        e.CompleteStep(HrEventSteps.Prepare, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, null, null, "");
+        Should.Throw<AppException>(() => e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос",
+            Monday.AddYears(1).AddDays(1), "")).Code.ShouldBe("validation");
+        Should.Throw<AppException>(() => e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос",
+            effective.AddYears(-1).AddDays(-1), "")).Code.ShouldBe("validation");
+        HrEventReference.DateIsPlausible(effective.AddYears(-1), effective, Monday).ShouldBeTrue();
+        HrEventReference.DateIsPlausible(Monday.AddYears(1), effective, Monday).ShouldBeTrue();
+        e.CompleteStep(HrEventSteps.OneC, HrEventDoneOrigins.Manual, User, Now, Monday, HrEventTerms.Default, "15-ос", Monday.AddDays(-20), "");
+        e.CurrentStep.ShouldBe(HrEventSteps.DocNet);
     }
 
     [Fact]
@@ -160,7 +225,9 @@ public class HrEventTests
         step.IsOverdue(Monday.AddDays(30)).ShouldBeTrue();
         step.IsOverdue(Monday).ShouldBeFalse();
         e.RaiseOverdue(step);
-        e.IntegrationEvents.OfType<HrEventStepOverdue>().Single().Step.ShouldBe(HrEventSteps.Prepare);
+        var overdue = e.IntegrationEvents.OfType<HrEventStepOverdue>().Single();
+        overdue.Step.ShouldBe(HrEventSteps.Prepare);
+        overdue.ActivatedAt.ShouldBe(step.ActivatedAt);
     }
 
     [Fact]
