@@ -180,7 +180,7 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
     .side { display: flex; flex-direction: column; gap: 12px; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 12px 14px; font-size: 13px; }
     ul { list-style: none; margin: 0; padding: 0; }
-    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 140px 56px auto; gap: 10px; align-items: center; text-align: left; min-height: 48px;
+    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 140px 104px auto; gap: 10px; align-items: center; text-align: left; min-height: 48px;
       border: 0; border-bottom: 1px solid var(--ui-line); background: none; padding: 6px 4px; cursor: pointer; font: 13px var(--ui-sans); color: var(--ui-ink); }
     .row:hover, .row.active { background: var(--ui-bg-2); }
     .who { display: flex; flex-direction: column; min-width: 0; } .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,7 +193,7 @@ const count = (r: CandidateSearchResult | null, field: string, value: string) =>
     .foot { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
     .state { padding: 16px 4px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
     .state p { margin: 0; }
-    .na { font-size: 11px; }
+    .na { font-size: 11px; white-space: nowrap; }
     .fr { display: grid; grid-template-columns: 130px 1fr 36px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px; }
     .fl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fb { height: 8px; background: var(--ui-bg-2); border-radius: 4px; } .fb span { display: block; height: 100%; min-width: 2px; background: var(--ui-acc); border-radius: 4px; }
