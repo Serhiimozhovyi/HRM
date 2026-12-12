@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRM · Прототипи флоу нових модулів</title>
+<style>
+:root{--ui-bg:#fff;--ui-bg-3:#f4f4f5;--ui-line:#e4e4e7;--ui-ink:#18181b;--ui-mute:#60606b;--ui-acc:#4f46e5;--ui-acc-2:#eef2ff;--ui-acc-ink:#4338ca;--ui-warn-2:#fffbeb;--ui-warn-ink:#b45309;
+--ui-sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ui-r-lg:12px;--ui-shadow-1:0 1px 2px rgba(16,24,40,.06);--ui-focus:0 0 0 2px #fff,0 0 0 4px #4f46e5}
+*{box-sizing:border-box}
+body{margin:0;font:14px/20px var(--ui-sans);color:var(--ui-ink);background:var(--ui-bg-3)}
+header{height:52px;display:flex;align-items:center;gap:12px;padding:0 24px;background:var(--ui-bg);border-bottom:1px solid var(--ui-line)}
+header b{font-size:16px}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--ui-warn-2);color:var(--ui-warn-ink)}
+main{max-width:960px;margin:24px auto;padding:0 24px}
+h1{font-size:24px;line-height:32px;margin:0 0 4px}
+p.sub{color:var(--ui-mute);margin:0 0 20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+a.card{display:block;text-decoration:none;color:inherit;background:var(--ui-bg);border:1px solid var(--ui-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-1);padding:16px 20px}
+a.card:hover{border-color:var(--ui-acc)} a.card:focus-visible{outline:none;box-shadow:var(--ui-focus)}
+a.card h2{font-size:16px;line-height:24px;margin:0 0 4px;color:var(--ui-acc-ink)}
+a.card p{margin:0 0 8px;color:var(--ui-mute);font-size:13px}
+a.card ul{margin:0;padding-left:18px;font-size:13px}
+.note{margin-top:20px;font-size:13px;color:var(--ui-mute)}
+</style>
+</head>
+<body>
+<header><b>AgriChain HRM</b><span>Прототипи флоу нових модулів</span><span class="badge">Прототип · вигадані дані</span></header>
+<main>
+<h1>Флоу нових модулів: клікабельні прототипи</h1>
+<p class="sub">Коло дизайну 7–8. Кожна сторінка відкривається без збирання й мережі. Угорі — перемикач ролі і стану екрана, під ним — кроки щоденного флоу ролі (К/П — кліки й переходи сторінки).</p>
+<div class="grid">
+<a class="card" href="hr-requests.html"><h2>Запити до HR і процеси</h2><p>Подання, погодження в панелі, уточнення, виконання, ручне погодження після збою процесу.</p><ul><li>Керівник, HRBP — ініціатори</li><li>C&amp;B, HRBP, кадровик — погоджувачі</li><li>Кадровик — виконавець</li></ul></a>
+<a class="card" href="hr-events.html"><h2>Кадрові події й накази</h2><p>Журнал подій, кроки наказу (дані → 1С → DocNet → копія 1С), пакети й обміни, звірка розбіжностей.</p><ul><li>Кадровик — веде кроки</li><li>HRBP, C&amp;B — читачі</li><li>Ініціатор запиту — бачить рух</li></ul></a>
+<a class="card" href="psych-assessments.html"><h2>Психслужба: висновок про кандидата</h2><p>Черга служби, картка зі згодою, передача висновку, редакції, відповідальність у карті найму. Без імен і змісту.</p><ul><li>Психолог, головний психолог</li><li>Рекрутер, керівник, що наймає</li></ul></a>
+</div>
+<p class="note">Рішення, на яких побудовано прототипи, — «Рішення Claude» в prompts/ui-ux/07-new-modules.md і розділ 3.13 design/flows/ROLE-FLOWS.md. Перевірка без браузера: node design/flows/proto/check.js.</p>
+</main>
+</body>
+</html>
