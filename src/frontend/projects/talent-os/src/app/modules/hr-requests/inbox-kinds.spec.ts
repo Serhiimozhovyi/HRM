@@ -1,12 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { routes } from '../../app.routes';
 import { inboxItem } from '../../../testing/manager-fixtures';
 import { provideTestI18n } from '../../../testing/test-providers';
 import { InboxItems } from '../manager/manager-tables';
 
 describe('Вхідні: дії запитів до HR', () => {
   it('нові види мають людські назви й посилання на запит', async () => {
-    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n()] });
+    TestBed.configureTestingModule({ providers: [provideRouter(routes), provideTestI18n()] });
     const fixture = TestBed.createComponent(InboxItems);
     const kinds: [string, string, string][] = [
       ['processes.approval', 'Processes', 'Погодження запиту до HR'], ['processes.attention', 'Processes', 'Процес: потрібна увага'],

@@ -4,6 +4,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { InboxItemDto, NewcomerRowDto, VacancyRowDto } from 'api';
 import { UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { InboxRoutes } from '../home/inbox-routes';
 import { MANAGER_STYLES, has, int, num } from './manager-common';
 
 /** Внутрішній маршрут SPA з відповіді бекенду; сторонні посилання (`//host`, `http:`) не пропускаємо. */
@@ -19,11 +20,11 @@ export function safeLink(link: string | null | undefined): string | null {
     <table class="t fixed" data-test="inbox-table">
       <thead>
         <tr>
-          <th scope="col" style="width: 24%">{{ 'manager.inbox.columns.action' | transloco }}</th>
-          <th scope="col" style="width: 32%">{{ 'manager.inbox.columns.subject' | transloco }}</th>
-          <th scope="col" style="width: 20%">{{ 'manager.inbox.columns.department' | transloco }}</th>
-          <th scope="col" style="width: 16%">{{ 'manager.inbox.columns.due' | transloco }}</th>
-          <th scope="col" style="width: 8%"><span class="ui-sr-only">{{ 'manager.inbox.open' | transloco }}</span></th>
+          <th scope="col" style="width: 22%">{{ 'manager.inbox.columns.action' | transloco }}</th>
+          <th scope="col" style="width: 30%">{{ 'manager.inbox.columns.subject' | transloco }}</th>
+          <th scope="col" style="width: 18%">{{ 'manager.inbox.columns.department' | transloco }}</th>
+          <th scope="col" style="width: 14%">{{ 'manager.inbox.columns.due' | transloco }}</th>
+          <th scope="col" style="width: 16%"><span class="ui-sr-only">{{ 'manager.inbox.open' | transloco }}</span></th>
         </tr>
       </thead>
       <tbody>
@@ -40,7 +41,11 @@ export function safeLink(link: string | null | undefined): string | null {
               @if (it.overdue) { <ui-status-badge tone="bad" data-test="overdue">{{ 'manager.inbox.overdue' | transloco }}</ui-status-badge> }
             </td>
             <td>
-              @if (link(it); as l) { <a [routerLink]="l" data-test="inbox-open">{{ 'manager.inbox.open' | transloco }}</a> }
+              @switch (target(it).state) {
+                @case ('open') { <a [routerLink]="link(it)" data-test="inbox-open">{{ 'manager.inbox.open' | transloco }}</a> }
+                @case ('off') { <span class="mute small" data-test="inbox-section-off">{{ 'home.queue.common.sectionOff' | transloco }}</span> }
+                @default { <span class="mute small" data-test="inbox-section-closed">{{ 'home.queue.common.sectionClosed' | transloco }}</span> }
+              }
             </td>
           </tr>
         }
@@ -53,10 +58,13 @@ export function safeLink(link: string | null | undefined): string | null {
 export class InboxItems {
   readonly items = input.required<readonly InboxItemDto[]>();
   protected readonly link = (it: InboxItemDto) => safeLink(it.link);
+  private readonly routes = inject(InboxRoutes);
+  /** Пункт без екрана чи з вимкненою функцією лишається в переліку й лічильнику, але без переходу (F-201). */
+  protected readonly target = (it: InboxItemDto) => this.routes.resolve(it.link);
   private readonly i18n = inject(TranslocoService);
   /** Кадрові строки, помилки даних і військовий облік мають власні назви: модуль HrAdmin у вхідних один, а вид дії різний. */
   protected readonly moduleKey = (it: InboxItemDto) =>
-    it.kind.startsWith('hr-military.') ? 'militaryrecords' : it.kind.startsWith('hr-deadlines.') || it.kind.startsWith('hr-data.') ? 'hrcontrol' : it.module.toLowerCase();
+    it.kind.startsWith('hr-military.') ? 'militaryrecords' : it.kind.startsWith('hr-events.') ? 'hrevents' : it.kind.startsWith('hr-deadlines.') || it.kind.startsWith('hr-data.') ? 'hrcontrol' : it.module.toLowerCase();
   protected readonly kindLabel = (it: InboxItemDto) => (KIND_LABELS.has(it.kind) ? this.i18n.translate(`manager.kind.${it.kind}`) : it.title);
 }
 

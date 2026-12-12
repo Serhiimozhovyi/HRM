@@ -1,0 +1,331 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable } from 'rxjs';
+import { UiButton, UiDrawer, UiEmptyState, UiStatusBadge } from 'ui';
+import { KyivDatePipe } from '../../core/format/format.pipes';
+import { InboxRoutes, InboxTarget } from './inbox-routes';
+import { DecisionAction } from './decision-action';
+
+/** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
+export interface HomeRow {
+  key: string;
+  title: string;
+  subject?: string | null;
+  meta?: string | null;
+  dueOn?: string | null;
+  overdue?: boolean;
+  link?: string | null;
+  kind?: string | null;
+  module?: string | null;
+}
+
+/** Відповідь джерела. `total`/`overdueTotal` — серверні підсумки всього джерела (лише для його області). */
+export interface HomePage {
+  rows: HomeRow[];
+  total?: number | null;
+  overdueTotal?: number | null;
+  truncated?: boolean;
+}
+
+/**
+ * Плитка-фільтр. `param` — серверний фільтр (новий запит), `local` — фільтр уже отриманої вибірки
+ * (вид дії, прострочення): тоді число на плитці підписане «У показаних: N» (F-302), бо повного підсумку немає.
+ * `count` — серверне число для плитки, якщо воно є.
+ */
+export interface HomeTile {
+  key: string;
+  param?: unknown;
+  local?: (r: HomeRow) => boolean;
+  count?: (p: HomePage) => number | null | undefined;
+}
+
+export interface HomeQueueConfig {
+  /** Ключ текстів `home.queue.<role>.*`. */
+  role: string;
+  tiles: readonly HomeTile[];
+  load: (tile: HomeTile) => Observable<HomePage>;
+  /** Перехід «до всіх»: «Вхідні» з фільтром модуля або власний реєстр джерела (за доступом, F-201). */
+  all?: { kind: 'inbox' | 'registry'; url: string; queryParams?: Record<string, string> };
+  /** Відомий стан тогла: функцію вимкнено — без запиту. */
+  off?: () => boolean;
+  /** Ліміт прев'ю на головній. */
+  limit?: number;
+  /** Рядки, які можна вирішити прямо в панелі (F-006). */
+  decide?: (r: HomeRow) => string | null;
+}
+
+type Failure = 'error' | 'forbidden' | 'off';
+
+/**
+ * Віджет черги на головній (каркас PR 2): плитки-фільтри, стани, панель 640 px з дією за правом.
+ * Спершу фільтр, потім ліміт; запізнілі відповіді попереднього фільтра ігноруються.
+ */
+@Component({
+  selector: 'app-home-queue',
+  imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction],
+  template: `
+    @let c = config();
+    @let t = 'home.queue.' + c.role;
+    <section class="hq card" [attr.data-test]="'home-queue-' + c.role" [attr.aria-label]="t + '.title' | transloco">
+      <header class="hd">
+        <h2>{{ t + '.title' | transloco }}</h2>
+        @if (page()?.truncated && page(); as p) {
+          <span class="ui-mute small" data-test="hq-truncated">{{ 'home.queue.common.truncated' | transloco: { shown: p.rows.length, total: p.total ?? p.rows.length } }}</span>
+        }
+      </header>
+
+      @if (c.tiles.length > 1) {
+        <div class="tiles" role="group" [attr.aria-label]="t + '.title' | transloco">
+          @for (tile of c.tiles; track tile.key) {
+            <button type="button" class="tile" [class.on]="active().key === tile.key" [attr.aria-pressed]="active().key === tile.key"
+                    (click)="setTile(tile)" [attr.data-test]="'hq-tile-' + tile.key">
+              <span class="l">{{ t + '.filters.' + tile.key | transloco }}</span>
+              @if (tileCount(tile); as n) {
+                @if (n.shown) {
+                  <span class="n ui-mute" data-test="hq-tile-shown">{{ 'home.queue.common.shownCount' | transloco: { n: n.value } }}</span>
+                } @else {
+                  <span class="n ui-mono" data-test="hq-tile-count">{{ n.value }}</span>
+                }
+              }
+            </button>
+          }
+        </div>
+      }
+
+      @if (failure(); as f) {
+        <div class="state" [attr.role]="f === 'error' ? 'alert' : null" [attr.data-test]="'hq-' + f">
+          <p>{{ t + '.' + f | transloco }}</p>
+          @if (f === 'error') { <button uiButton size="sm" type="button" (click)="reload()" data-test="hq-retry">{{ 'home.queue.common.retry' | transloco }}</button> }
+        </div>
+      } @else if (loading() && !page()) {
+        <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
+      } @else {
+        <ul [class.busy]="loading()">
+          @for (r of visible(); track r.key; let i = $index) {
+            <li>
+              <button type="button" class="row" [class.active]="peekKey() === r.key" [attr.data-key]="r.key" (click)="open(r)"
+                      aria-haspopup="dialog" data-test="hq-row">
+                <span class="who"><strong>{{ r.title }}</strong>
+                  @if (r.subject) { <span class="ui-mute">{{ r.subject }}</span> }</span>
+                <span class="meta ui-mute">{{ r.meta ?? '' }}</span>
+                <span class="due ui-mono">
+                  @if (r.dueOn) { {{ r.dueOn | kyivDate }} }
+                  @if (r.overdue) { <ui-status-badge tone="bad">{{ 'home.queue.common.overdue' | transloco }}</ui-status-badge> }
+                </span>
+                <span class="closed ui-mute">
+                  @if (target(r).state !== 'open') {
+                    <span data-test="hq-row-closed">{{ (target(r).state === 'off' ? 'home.queue.common.sectionOff' : 'home.queue.common.sectionClosed') | transloco }}</span>
+                  }
+                </span>
+              </button>
+            </li>
+          } @empty {
+            @if (noMatchShown()) {
+              <ui-empty-state icon="search" [title]="'home.queue.common.noMatchShown' | transloco" data-test="hq-no-match" />
+            } @else if (isDefault()) {
+              <ui-empty-state icon="circle-check" [title]="t + '.firstDay' | transloco" data-test="hq-first-day" />
+            } @else {
+              <ui-empty-state icon="circle-check" [title]="t + '.empty' | transloco" data-test="hq-empty" />
+            }
+          }
+        </ul>
+        @if (c.all; as all) {
+          <div class="foot">
+            @if (allTarget(); as at) {
+              @if (at.state === 'open') {
+                <a [routerLink]="all.url" [queryParams]="all.queryParams ?? null" data-test="hq-all">
+                  {{ (all.kind === 'inbox' ? 'home.queue.common.showAllInbox' : 'home.queue.common.showAllRegistry') | transloco }}</a>
+              } @else {
+                <span class="ui-mute" data-test="hq-all-closed">{{ 'home.queue.common.registryClosed' | transloco }}</span>
+              }
+            }
+          </div>
+        }
+      }
+    </section>
+
+    @if (peekRow(); as r) {
+      <ui-drawer [title]="r.title" [subtitle]="r.subject ?? null" [position]="position()" [canPrev]="peekIndex() > 0"
+                 [canNext]="peekIndex() >= 0 && peekIndex() < visible().length - 1"
+                 [closeLabel]="'peek.close' | transloco" [prevLabel]="'home.queue.common.prev' | transloco" [nextLabel]="'home.queue.common.next' | transloco"
+                 (closed)="closePeek()" (prev)="step(-1)" (next)="step(1)">
+        <dl class="facts" data-test="hq-detail">
+          @if (r.meta) { <dt>{{ 'home.queue.common.where' | transloco }}</dt><dd>{{ r.meta }}</dd> }
+          @if (r.dueOn) { <dt>{{ 'home.queue.common.due' | transloco }}</dt><dd>{{ r.dueOn | kyivDate }}
+            @if (r.overdue) { <ui-status-badge tone="bad">{{ 'home.queue.common.overdue' | transloco }}</ui-status-badge> }</dd> }
+        </dl>
+        @if (decideId(r); as appId) {
+          <app-decision-action [applicationId]="appId" [fullLink]="target(r).state === 'open' ? r.link! : null" (done)="onDone()" />
+        } @else {
+          @switch (target(r).state) {
+            @case ('open') {
+              <a uiButton variant="primary" [routerLink]="r.link!" data-test="hq-open">{{ 'home.queue.common.open' | transloco }}</a>
+            }
+            @case ('off') { <p class="ui-mute" data-test="hq-section-off">{{ 'home.queue.common.sectionOff' | transloco }}</p> }
+            @default { <p class="ui-mute" data-test="hq-section-closed">{{ 'home.queue.common.sectionClosed' | transloco }}</p> }
+          }
+        }
+      </ui-drawer>
+    }
+  `,
+  styles: `
+    .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 12px 14px; font-size: 13px; margin-bottom: 12px; }
+    .hd { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+    h2 { font-size: 14px; font-weight: 600; margin: 0; }
+    .small { font-size: 12px; }
+    .tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .tile { display: inline-flex; gap: 8px; align-items: baseline; border: 1px solid var(--ui-line); background: var(--ui-bg); border-radius: 999px;
+      padding: 5px 12px; cursor: pointer; font: 500 12px var(--ui-sans); color: var(--ui-ink); min-height: 32px; }
+    .tile:hover { border-color: var(--ui-line-2); }
+    .tile.on { border-color: var(--ui-acc); background: var(--ui-acc-2); color: var(--ui-acc); }
+    .n { font-size: 12px; }
+    ul { list-style: none; margin: 0; padding: 0; } ul.busy { opacity: .6; }
+    .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 180px) 210px 150px; gap: 10px; align-items: center; text-align: left;
+      min-height: 48px; border: 0; border-bottom: 1px solid var(--ui-line); background: none; padding: 6px 4px; cursor: pointer; font: 13px var(--ui-sans); color: var(--ui-ink); }
+    .row:hover, .row.active { background: var(--ui-bg-2); }
+    .who, .meta { display: flex; flex-direction: column; min-width: 0; } .who > *, .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meta { font-size: 12px; display: block; }
+    .due { font-size: 12px; display: flex; gap: 6px; align-items: center; }
+    .closed { font-size: 11px; white-space: nowrap; text-align: right; }
+    .foot { margin-top: 8px; font-size: 12px; }
+    .state { padding: 16px 4px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; } .state p { margin: 0; }
+    .skel { display: flex; flex-direction: column; gap: 8px; } .skel span { height: 40px; background: var(--ui-bg-2); border-radius: var(--ui-r); }
+    .facts { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0 0 16px; font-size: 13px; }
+    dt { color: var(--ui-mute); } dd { margin: 0; display: flex; gap: 8px; align-items: center; }
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class HomeQueue {
+  readonly config = input.required<HomeQueueConfig>();
+
+  private readonly routes = inject(InboxRoutes);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly host = inject(ElementRef<HTMLElement>);
+
+  protected readonly active = signal<HomeTile>({ key: '' });
+  protected readonly page = signal<HomePage | null>(null);
+  protected readonly loading = signal(true);
+  protected readonly failure = signal<Failure | null>(null);
+  /** Відкритий пункт (`?peek=<роль>:<ключ>`): адресу можна передати, «Назад» закриває панель. */
+  private readonly peekParam = signal<string | null>(null);
+  private seq = 0;
+  private loadedKey: string | null = null;
+
+  protected readonly isDefault = computed(() => this.active().key === this.config().tiles[0]?.key);
+  protected readonly visible = computed(() => {
+    const rows = this.page()?.rows ?? [];
+    const f = this.active().local;
+    return (f ? rows.filter(f) : rows).slice(0, this.config().limit ?? 50);
+  });
+  /** Обрізана вибірка не містить збігів за локальним фільтром — це не «нуль» усього джерела. */
+  protected readonly noMatchShown = computed(() => !!this.active().local && (this.page()?.rows.length ?? 0) > 0 && this.visible().length === 0);
+  protected readonly peekKey = computed(() => {
+    const p = this.peekParam();
+    const prefix = `${this.config().role}:`;
+    return p && p.startsWith(prefix) ? p.slice(prefix.length) : null;
+  });
+  protected readonly peekIndex = computed(() => this.visible().findIndex((r) => r.key === this.peekKey()));
+  protected readonly peekRow = computed(() => this.visible()[this.peekIndex()] ?? null);
+  protected readonly position = computed(() => (this.peekIndex() < 0 ? null : `${this.peekIndex() + 1} / ${this.visible().length}`));
+  protected readonly allTarget = computed<InboxTarget | null>(() => {
+    const all = this.config().all;
+    return all ? this.routes.resolve(all.url) : null;
+  });
+
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((m) => this.peekParam.set(m.get('peek')));
+    // Конфігурація змінилась (інший користувач чи область) — усе з нуля, без старих рядків і лічильників.
+    effect(() => { this.config(); untracked(() => this.reset()); });
+  }
+
+  private reset(): void {
+    this.active.set(this.config().tiles[0] ?? { key: '' });
+    this.page.set(null);
+    this.loadedKey = null;
+    this.load();
+  }
+
+  protected target(r: HomeRow): InboxTarget { return this.routes.resolve(r.link); }
+  protected decideId(r: HomeRow): string | null { return this.config().decide?.(r) ?? null; }
+
+  protected tileCount(tile: HomeTile): { value: number; shown: boolean } | null {
+    const p = this.page();
+    if (!p) return null;
+    const server = tile.count?.(p);
+    if (server !== null && server !== undefined) return { value: server, shown: false };
+    if (tile.local) return { value: p.rows.filter(tile.local).length, shown: true };
+    return null;
+  }
+
+  protected setTile(tile: HomeTile): void {
+    if (this.active().key === tile.key) return;
+    this.active.set(tile);
+    if (this.keyOf(tile) !== this.loadedKey) this.load();
+  }
+
+  reload(): void { this.loadedKey = null; this.load(); }
+
+  private keyOf(tile: HomeTile): string { return JSON.stringify(tile.param ?? null); }
+
+  private load(): void {
+    const c = this.config();
+    const tile = this.active();
+    const mine = ++this.seq;
+    this.failure.set(null);
+    if (c.off?.()) { this.loading.set(false); this.page.set(null); this.failure.set('off'); return; }
+    this.loading.set(true);
+    c.load(tile).subscribe({
+      next: (p) => {
+        if (mine !== this.seq) return;
+        this.page.set(p);
+        this.loadedKey = this.keyOf(tile);
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        if (mine !== this.seq) return;
+        this.loading.set(false);
+        // Втрата доступу чи збій: старі рядки, панель і лічильники не лишаються.
+        this.page.set(null);
+        const status = e instanceof HttpErrorResponse ? e.status : 0;
+        this.failure.set(status === 403 ? 'forbidden' : status === 404 ? 'off' : 'error');
+        if (this.peekKey()) this.closePeek(false);
+      },
+    });
+  }
+
+  protected open(r: HomeRow): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: `${this.config().role}:${r.key}` }, queryParamsHandling: 'merge',
+      replaceUrl: !!this.peekKey() });
+  }
+
+  protected step(d: number): void {
+    const r = this.visible()[this.peekIndex() + d];
+    if (r) this.open(r);
+  }
+
+  protected closePeek(focus = true): void {
+    const key = this.peekKey();
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: null }, queryParamsHandling: 'merge', replaceUrl: true }).then(() => {
+      if (focus) setTimeout(() => this.rowEl(key)?.focus());
+    });
+  }
+
+  /** Дію виконано в панелі: перечитати поточний фільтр і перейти до наступного (або попереднього) пункту. */
+  protected onDone(): void {
+    const i = this.peekIndex();
+    const before = this.visible();
+    const neighbour = before[i + 1] ?? before[i - 1] ?? null;
+    this.reload();
+    if (neighbour) this.open(neighbour); else this.closePeek(false);
+    setTimeout(() => (neighbour ? this.rowEl(neighbour.key) : null)?.focus());
+  }
+
+  private rowEl(key: string | null): HTMLElement | null {
+    if (!key) return null;
+    return [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-test="hq-row"]')].find((e) => e.dataset['key'] === key) ?? null;
+  }
+}

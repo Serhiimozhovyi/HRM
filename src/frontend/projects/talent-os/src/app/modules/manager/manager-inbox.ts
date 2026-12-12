@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { InboxDto, InboxItemDto, ManagerCabinetService } from 'api';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -85,7 +85,14 @@ export class ManagerInboxPage implements OnInit {
   protected readonly modules = signal<InboxDto['modules']>([]);
   protected readonly groups = computed(() => groupInbox(this.data()?.items ?? [], kyivToday()));
 
-  ngOnInit(): void { this.load(); }
+  private readonly route = inject(ActivatedRoute);
+
+  /** «Показати всі у Вхідних» з головної передає підтриманий фільтр модуля (`?module=`). */
+  ngOnInit(): void {
+    const m = this.route.snapshot.queryParamMap.get('module');
+    if (m) this.module.set(m);
+    this.load();
+  }
 
   protected setModule(m: string): void {
     this.module.set(m);

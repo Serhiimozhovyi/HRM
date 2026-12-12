@@ -1,12 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { routes } from '../../app.routes';
 import { inboxItem } from '../../../testing/manager-fixtures';
 import { provideTestI18n } from '../../../testing/test-providers';
 import { InboxItems } from '../manager/manager-tables';
 
 describe('Вхідні: строки, помилки даних і військовий облік', () => {
   it('нові види показують заголовок із сервера, власну назву модуля й посилання на задачу', async () => {
-    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n()] });
+    TestBed.configureTestingModule({ providers: [provideRouter(routes), provideTestI18n()] });
     const fixture = TestBed.createComponent(InboxItems);
     const items = [
       inboxItem({ key: 'a', kind: 'hr-deadlines.task', module: 'HrAdmin', title: 'Закінчується строковий договір · 30 дн', link: '/hr-control/tasks/t1' }),
