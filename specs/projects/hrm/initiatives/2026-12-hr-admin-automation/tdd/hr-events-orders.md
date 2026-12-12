@@ -399,7 +399,7 @@ ADR-0021, [SDR-0001](../../../sdr/0001-sensitive-data-protection.md). Нове:
 internal interface IOneCWriter
 {
     string Name { get; }                                   // manual, stub, onec
-    Task<ExchangeResult> Submit(HrOrderPackage package, CancellationToken ct);
+    Task<ExchangeResult> Submit(HrOrderPackage package, string idempotencyKey, CancellationToken ct);
     Task<ExchangeResult> Poll(string externalRef, CancellationToken ct);
 }
 internal interface IDocNetGateway { /* те саме: manual, stub, docnet */ }
@@ -416,11 +416,20 @@ ExchangeResult(string Status /* manual_required, accepted, registered, rejected,
 - **`manual`.** `Submit` повертає `manual_required`. Крок чекає ручної позначки, пакет вивантажує кадровик.
 - **`stub`.** `Submit` → `accepted` з `STUB-{number}`, перший `Poll` → `registered` з номером `{number}-к` і датою
   сьогодні. Реєструється лише з `HrAdmin:HrEvents:AllowStub=true` (є в `appsettings.Local.json` і тестовому хості).
+  Передачі дедуплікує за ключем (`HrEventStubLedger`, singleton процесу).
+- **Ідемпотентність `Submit` (рев'ю PR 3).** Ключ — `{eventId}:{step}:{activated_at, тіки UTC}:{повернень кроку з цієї
+  активації}`. Збій збереження після успішної передачі (конфлікт версії, збій БД) дає наступній спробі той самий ключ.
+  **Кожен адаптер зобов'язаний дедуплікувати за ключем**: повернути результат першої передачі, а не створити другий
+  наказ чи картку. `retry` і `reopen` дають новий ключ. Це уточнення контракту порту ADR-0025 (сам ADR не
+  переписуємо): справжні `onec` / `docnet` без дедуплікації не реалізуються.
 - **Цикл.** Коли крок `onec`/`docnet` стає активним і адаптер не `manual`, фаза `adapters` джоби `hr-events-sync`
   викликає `Submit` (крок → `waiting_adapter`), далі `Poll` до `registered` (крок `done`, `done_origin = adapter`) або
   `rejected` / `failed`. Після `hr-events.adapter-max-attempts` (5) крок стає `failed` з вхідною дією кадровику.
-  Кадровик завжди може закрити крок вручну (запасний шлях ADR-0011).
-- **Журнал.** Кожен `Submit`/`Poll`/експорт/позначка — рядок `hr_event_exchange`.
+  `accepted` без `ExternalRef` — одразу `failed` (`adapter_no_ref`); `accepted` на опитування («ще обробляється») довше за
+  `hr-events.adapter-wait-days` (5 календарних днів від останньої передачі) — `failed` (`adapter_wait_timeout`).
+  Кадровик завжди може закрити крок вручну (запасний шлях ADR-0011); крок `waiting_adapter` — лише з приміткою.
+- **Журнал.** Кожен `Submit`/`Poll`/експорт/позначка — рядок `hr_event_exchange`. Рядок виклику адаптера пишеться
+  окремим збереженням до змін події: виклик відбувся, навіть якщо подію зберегти не вдалося.
 
 **Пакет наказу** (`HrOrderPackage`, той самий DTO для файлу й адаптерів). Поля:
 
@@ -437,12 +446,16 @@ ExchangeResult(string Status /* manual_required, accepted, registered, rejected,
 ### Звірка з копією 1С (PR 3)
 
 Обробник `OrgImported` і нічна джоба `hr-events-nightly` (тогл `hr-events.reconcile`) проходять події з активним
-`confirm` (keyset, сторінки по 200):
+`confirm` (keyset, сторінки по 200) по черзі — під session-level advisory lock `hradmin.hr-events-reconcile` (запуск,
+що прийшов під час іншого, чекає, а не пропускає: після імпорту має бути звірка зі свіжою копією):
 
 - `hire` — `IEmployeeDirectory.GetEmployments(person_id)`: є відносини з `StartDate == effective_date` (і в підрозділі
   події, якщо він відомий). Інша дата в межах 60 днів — `date_differs`.
 - `transfer` — `IEmploymentFacts.GetHeldPositions([person_id])`: місце з `DepartmentId == target_department_id` (і
-  `PositionId == target_position_id`, якщо вказано) і `StartDate == effective_date`. Інша посада — `position_differs`.
+  `PositionId == target_position_id`, якщо вказано) і `StartDate == effective_date`. Місце, що було до події
+  (трудові відносини-джерело події, початі раніше за дату, чи місце, що закінчилось до дати), не рахується: переведення
+  в межах свого підрозділу не дає хибних розбіжностей. Місце з датою події на іншій посаді — `position_differs`; на
+  цільовій посаді з іншою датою в межах 60 днів — `date_differs`; інші і посада, і дата — не результат події (чекаємо).
 - `dismissal` — `GetEmployment(employment_id).EndDate == effective_date`. З PR 4 для подій зі справою звільнення
   джерело дати — `OrgEndDate` зі стрічки (Onboarding уже знімає його щодня), прямий виклик — лише для ручних подій
   без джерела. Інша дата — `date_differs`.
@@ -521,6 +534,7 @@ Settings (код містить ті самі значення як запасн
 | `hr-events.confirm-kinds` | `["hire","transfer","dismissal"]` | 1 |
 | `hr-events.batch-max` | `200` | 1 |
 | `hr-events.adapter-max-attempts` | `5` | 3 |
+| `hr-events.adapter-wait-days` | `5` (межі 1–60) | 3 |
 | `hr-events.sync-lookback-days` | `90` | 4 |
 | `hr-events.retention-days` | `1095` (Q-208) | 4 |
 
@@ -542,6 +556,10 @@ Settings (код містить ті самі значення як запасн
 
 - примітки, причини скасування й пропуску стираються, `person_id`/`employment_id` лишаються;
 - журнал обмінів і лог лишаються без змін (у них немає ПД);
+- `hr_event_exchange` росте без межі: рядок на кожен експорт, позначку й **кожне опитування** адаптера (раз на 15 хв на
+  крок, що чекає, — до ~480 рядків за 5 днів очікування). PR 4 додає до фази `retention` видалення рядків журналу
+  обмінів старших за `hr-events.retention-days` (і рядків `poll` зі статусом `ok` — раніше, напр. через 90 днів), щоб
+  таблиця й GIN-індекс `event_ids` не росли безмежно;
 - подія `hr-events.purged`.
 
 Номер і дати наказу лишаються: це не ПД.
@@ -892,7 +910,7 @@ PR 4:
 | 8 | Порожній пакетний експорт | 409 `hr_event_package_empty`; кількість подій, що підходять, — заголовок `X-Total-Count` (файл містить до `hr-events.batch-max`) |
 | 9 | Пакетна позначка «внесено в 1С» | `POST /steps/complete-batch` (`completeHrEventSteps`): `Idempotency-Key` необов'язковий (позначка ідемпотентна за `version` кожної події); кожна подія — окремо, з тим самим кодом помилки, що й одиночна дія; один рядок обміну `mark` на запит (`failed` з `no_items_completed`, якщо не закрито жодної) |
 | 10 | Звірка | Вікно ±60 днів. Збіг — історія `step_done` з `done_origin = reconcile`; зняття розбіжності — запис `reconciled`. `hr-events.mismatch` раз на код; `not_found_after_days` (від `hr-events-daily`) події не дає й звіркою не знімається. `salary_change` не звіряється (копія 1С окладу не містить) — лише ручне `confirm`. Переведення: `GetHeldPositions` з датою від `min(дата − 60, сьогодні)` |
-| 11 | `check_run` звірки | `hr-events-nightly` пише рядок завжди; обробник `OrgImported` — лише якщо щось закрито чи знайдено розбіжність |
+| 11 | `check_run` звірки | `hr-events-nightly` пише рядок завжди (коли обидва тогли ввімкнено); обробник `OrgImported` — лише якщо були події з активним `confirm` чи збій (рядок `hr-events-nightly` з `manual = false`). Запуски — по черзі під advisory lock (рев'ю PR 3) |
 | 12 | Картка | Нові поля `actions.canRetry` і `steps[].externalRef` |
 
 ## Зміни API для фронтенду
@@ -939,7 +957,8 @@ PR 3:
   `kind_name`, `effective_date`, `temporary_until`, `last_day`, `person` {`person_id`, `source`, `ext_ref`, `full_name`, `person_registered`}, `current`
   {`employment_id`, `department_id`, `department`, `position`}, `target` {`department_id`, `department`, `position_id`, `position`, `staffing_unit_id`},
   `order` {`number`, `date`}); `items[].new_salary` — лише з `hradmin.hr-event.pay`, інакше `salary_hidden = true` і колонки «Новий оклад» у `.xlsx` немає. 503
-  `access_log_unavailable`, якщо журнал доступу недоступний; 422 `validation` для невідомої системи чи формату.
+  `access_log_unavailable`, якщо журнал доступу недоступний; 422 `validation` для невідомої системи чи формату. Лише для живої події з активним кроком
+  системи (`onec` / `docnet`), інакше 409 `hr_event_package_not_applicable` (рев'ю PR 3). У `.xlsx` — колонка «Оклад приховано» (так/ні).
 - `GET /api/v1/hr-events/packages?system&format&kind&departmentId` (`exportHrEventPackages`) — пакет подій з активним кроком системи (до
   `hr-events.batch-max`), заголовок `X-Total-Count`; немає подій — 409 `hr_event_package_empty`.
 - `POST /api/v1/hr-events/steps/complete-batch` (`completeHrEventSteps`, `Idempotency-Key` необов'язковий) `{ code: "onec"|"docnet", items: [{ id, version,
@@ -947,7 +966,9 @@ PR 3:
   повторів id (інакше 422 `validation`).
 - `POST /api/v1/hr-events/{id}/steps/{code}/retry` (`retryHrEventStep`) `{ version }` — крок `failed` знову `active`; інакше 409 `invalid_step`.
 - `GET /api/v1/hr-events/{id}/exchanges` (`listHrEventExchanges`) → `[{ id, system, adapter, operation (export|submit|poll|mark), format, status,
-  errorCode, externalRef, eventCount, byUserId, byName, at }]`, до 200 останніх.
+  errorCode, externalRef, eventCount, byUserId, byName, at }]`, до 200 останніх. `eventCount` — `int?`: рядок однієї події — 1; пакетний рядок — кількість
+  подій лише автору пакета, іншим `null` (рев'ю PR 3).
+- `completeHrEventStep` і елементи `completeHrEventSteps`: крок `waiting_adapter` — лише з `note`, інакше 422 `note_required` (рев'ю PR 3).
 - Картка: `actions.canRetry`, `steps[].externalRef`; статуси кроку `waiting_adapter` і `failed`; `doneOrigin` — також `adapter` і `reconcile`.
 - Вхідні: нові дії `hr-events.adapter-failed` і `hr-events.mismatch` (посилання `/hr-events/{id}`); крок `waiting_adapter` у вхідних не показується.
 - Тогл `hr-events` не вмикається (409 `hr_event_adapter_unavailable`), якщо налаштований адаптер не зареєстровано. Новий тогл `hr-events.reconcile`.
@@ -984,3 +1005,23 @@ PR 3:
 | 6 | `hr-requests-daily` не позначав простроченим запит з `Handover = hr_event` і з вимкненими тоглами | Фільтр `Handover == null \|\| (!eventsOn && Handover == hr_event)`: поки тогли ввімкнено, прострочення веде подія (`hr-events-daily`) |
 | 7 | `hr-events-sync` (раз на 15 хв) писав рядок `check_run` і з вимкненою фазою, і з порожнім результатом | Вимкнена фаза `requests` — ні роботи, ні рядка. Плановий запуск пише рядок, лише якщо щось знайдено чи збій; ручний — завжди (на ньому тримається пауза 60 с). Ретенція `check_run` лишається запобіжником |
 | 8 | Тести | Додано: 409 `hr_events_sync_running` (advisory lock тримає окреме з'єднання); плановий запуск без рядка; прострочення запиту з подією за тоглами; регресія передачі в розвиток з увімкненими тоглами подій (`handed_to_development`, жодної події). Тест плиток рахує приріст від стану до тесту й перевіряє вимкнений `hr-events.requests`. У тесті наздоганяння пояснено, що фаза `requests` зачіпає запити інших тестів і що це прибирає `DisposeAsync` |
+
+## Зміни після рев'ю PR 3
+
+Рев'ю коду 2026-12-12, гілка `feat/hrm-hr-events-onec`. Зміни API — у «Зміни API для фронтенду», PR 3.
+
+| # | Зауваження | Що змінено |
+|---|---|---|
+| 1 | Подвійна передача: адаптер прийняв пакет, а збереження події впало (конфлікт версії, збій БД) — наступний запуск передав би ще раз | `IHrEventAdapter.Submit(package, idempotencyKey, ct)`; ключ — `HrEventAdapterRules.SubmitKey` (подія, крок, `activated_at`, повернення кроку з активації). Адаптери зобов'язані дедуплікувати (розділ «Порти»); `stub` — через `HrEventStubLedger`. Рядок обміну — окремим збереженням до змін події. `DbUpdateConcurrencyException` після успішного виклику — подія перечитується, і відповідь застосовується знову, якщо крок, статус, `external_ref` і ключ ті самі. Тест `Adapter_submit_is_idempotent_and_survives_failed_or_concurrent_save` (тимчасові тригери БД лише на подію тесту) і юніт-тест дедуплікації |
+| 2 | Крок міг застрягти в `waiting_adapter`: `accepted` без `ExternalRef` і нескінченне «ще обробляється» | `accepted` без id — `failed` (`adapter_no_ref`), так само крок `waiting_adapter` без `external_ref`. «Ще обробляється» довше за `hr-events.adapter-wait-days` (5, межі 1–60; від останнього `adapter_submitted`) — `failed` (`adapter_wait_timeout`) і вхідна дія `hr-events.adapter-failed`. Розбір відповіді — чиста функція `HrEventAdapterRules.Classify` (юніт-тест); інтеграційний тест обох шляхів (`STUB-WAIT` — «ще обробляється» заглушки) |
+| 3 | N+1: пакетна позначка будувала повну картку на кожен елемент; пакетний експорт читав трудові відносини по одному | `CompleteCore` повертає нову версію без картки; область і налаштування — раз на пакет. Новий метод Org `IEmployeeDirectory.GetEmploymentsByIds` — один запит на пакет |
+| 4 | Не перевірено, що текст з `=`, `@`, `+`, `-` на початку не стає формулою в `.xlsx` | Юніт-тест `Xlsx_stores_formula_like_text_as_text`: клітинка — текст, без формули (значення пишуться як `XLCellValue`, не `FormulaA1`) |
+| 5 | Пакетний рядок журналу обмінів показував кількість подій усім, хто бачить одну з них | Обрано «лише автору»: `eventCount` пакетного рядка — автору, іншим `null` (пакет міг містити події поза їхньою областю); рядок однієї події — 1 |
+| 6 | `EventIds.Contains(id)` дає `= any(event_ids)` без GIN-індексу | `FromSql(... where event_ids @> array[{id}]::uuid[])`; рядок однієї події теж має `event_ids = [id]`, окремої умови на `event_id` не треба |
+| 7 | Звірка без блокування: нічна джоба й кілька `OrgImported` паралельно; відхилення 11 розходилось з кодом | Session-level advisory lock `hradmin.hr-events-reconcile` (чекає, а не пропускає). Відхилення 11 виправлено: рядок `check_run` після імпорту — якщо були події з активним `confirm` чи збій |
+| 8 | Переведення в межах підрозділу давало хибні `date_differs` / `position_differs` від старого місця | Старе місце (відносини-джерело, початі до дати, чи місце, що закінчилось до дати) не рахується; `position_differs` — лише для місця з датою події. Тести: юніт (той самий підрозділ, `position_differs`, межа вікна 60/61 день), інтеграційний (`salary_change` не звіряється, `position_differs`, повторний `OrgImported` не змінює закриту подію) |
+| 9 | Одиночний експорт пакета для будь-якої події (закритої, на `prepare`) | Лише жива подія з активним кроком системи, інакше 409 `hr_event_package_not_applicable` |
+| 10 | У `.xlsx` не видно, що оклад приховано | Колонка «Оклад приховано» (так/ні), завжди |
+| 11 | Ручне закриття кроку, що чекає адаптера | Лише з приміткою (422 `note_required`), і в пакетній позначці. Ризик: система ще може зареєструвати документ — тоді в 1С два накази; примітка фіксує, що кадровик перевірив систему. Опитування після ручного закриття не буде (крок уже `done`) |
+| 12 | Тести залежали від інших подій у БД (результат `RunNightly`) | Перевірки — лише на id подій тесту; `RunNightly()` = 0 перевіряється лише з вимкненим тоглом. Прибирання рядків обміну — і за `event_ids` подій тесту |
+| 13 | Ріст журналу обмінів | Записано в «Ретенція» для PR 4 |
