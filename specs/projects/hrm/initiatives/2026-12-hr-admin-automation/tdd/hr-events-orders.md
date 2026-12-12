@@ -850,13 +850,14 @@ PR 4:
 | 5 | `staffing_unit_occupied` | Рахується з `IOrgOverview.GetStaffing` за підрозділом і посадою одиниці (вільна ставка ≤ 0): контракт Org не дає зайнятості окремої одиниці |
 | 6 | `IHrEventNoticeDirectory.Get` | `HrEventNotice` несе всі кроки з назвами й термінами (щоб `step-overdue` назвав саме прострочений крок) і адресатів, яких рахує HR Admin: виконавця й кадровиків з `handle` в обох областях переведення |
 | 7 | `hr-events.opened` | Не отримує той, хто подію відкрив. Пропуск подій наздоганяння — за `Backfilled` у довіднику, а не полем події (сигнатура події як у дизайні) |
-| 8 | `claimHrEvent`, `version` | Взяти можна й подію іншого виконавця (як задачі контролю). `version` у тілах необов'язковий, як у задачах контролю: без нього версія не перевіряється |
+| 8 | `claimHrEvent`, `version` | Взяти можна й подію іншого виконавця (як задачі контролю). ~~`version` у тілах необов'язковий~~ — після рев'ю PR 1 `version` обов'язковий у кожній дії, як у дизайні (див. «Зміни після рев'ю PR 1», m1) |
 | 9 | «`confirm` вручну вимагає примітку, якщо звірка не знайшла зміну» | У PR 1 — коли в події є `mismatch_code` (поки лише `not_found_after_days` від джоби) |
 | 10 | `hr-events-daily` | Пише рядок `check_run` (`job = hr-events-daily`) для моніторингу |
 | 11 | Архітектурні тести | `Hr_event_ports_are_internal_to_hr_admin` — у PR 3 разом з портами. У наявному тесті подій HR Admin до дозволених рядкових полів додано коди `Step` і `SourceRef` |
 | 12 | Settings | JSON-значення `sla-days`/`lead-days` розбираються поштучно: невідомий крок чи значення поза 0..120 ігнорується, решта береться з коду |
 | 13 | LocalSeeder | Три вигадані ручні події для працівників зразка: переведення (крок «Дані й документи»), зміна окладу з наказом у 1С, звільнення |
 | 14 | Історія | Записи однієї дії отримують строго зростаючий `at` (крок 1 мкс), бо історія сортується за `at`, а UUIDv7 в межах мілісекунди не впорядкований; окремої колонки порядку немає |
+| 15 | Вхідні: вид `hradmin.hr-event` | Вид дії — `hr-events.step` (ключ `hr-events.step:{eventId}`), за зразком наявних видів HR Admin (`hr-requests.*`, `hr-deadlines.task`, `hr-military.task`): префікс — напрям, а не модуль. Пізніші дії подій (PR 3–4: `failed`-кроки, розбіжності, «скасуйте наказ у 1С») отримають свої види `hr-events.*` |
 
 ## Зміни API для фронтенду
 
@@ -873,7 +874,27 @@ PR 1 (тег `HrEvents`, усе за тоглом `hr-events`, відповід�
   `canComplete`, `canSkip`, `reopenStep`, `canCancel`, `referenceRequired`, `referenceDateRequired`, `noteRequired`), `version`.
 - `POST /api/v1/hr-events` (заголовок `Idempotency-Key` обов'язковий) `{ kind, personId, employmentId?, effectiveDate, targetDepartmentId?, targetPositionId?,
   staffingUnitId?, temporaryUntil?, note?, force? }` → 201 з карткою.
-- `POST /{id}/claim` `{ version? }`; `POST /{id}/steps/{code}/complete` `{ version?, reference?, referenceDate?, note? }`;
-  `POST /{id}/steps/{code}/skip` `{ version?, reason }`; `POST /{id}/steps/{code}/reopen` `{ version? }`; `POST /{id}/cancel` `{ version?, reason }` — усі
-  повертають оновлену картку.
+- `POST /{id}/claim` `{ version }`; `POST /{id}/steps/{code}/complete` `{ version, reference?, referenceDate?, note? }`;
+  `POST /{id}/steps/{code}/skip` `{ version, reason }`; `POST /{id}/steps/{code}/reopen` `{ version }`; `POST /{id}/cancel` `{ version, reason }` — усі
+  повертають оновлену картку. `version` обов'язковий (без нього — 422 `validation`; тіло обов'язкове). Повторний `claim` власної події — та сама картка й версія.
+  `referenceDate` — у межах `[effectiveDate − 1 рік, сьогодні + 1 рік]`, інакше 422 `validation`. Для `cancelled`/`done` `currentStepDueOn` — `null`,
+  `overdue` — `false`, усі прапорці `actions` — `false`/`null`.
 - Вхідні: дія `hr-events.step` з ключем `hr-events.step:{eventId}`, посилання `/hr-events/{id}`.
+
+## Зміни після рев'ю PR 1
+
+Рев'ю коду 2026-12-12, гілка `feat/hrm-hr-processes`.
+
+| # | Зауваження | Що змінено |
+|---|---|---|
+| M1 | Скасування лишало поточний крок активним: термін і прострочення жили далі, прапорці дій не залежали від статусу | `Cancel` деактивує поточний крок (`pending`, без `activated_at`, `due_on`, `overdue_notified_on`). Усі прапорці `actions` вимагають живу подію; список і картка не показують `currentStepDueOn`/`overdue` закритої події; фільтр `overdue=true` — лише живі події |
+| M2 | Повернутий крок зберігав номер, дату й примітку попереднього закриття; `Complete` без примітки лишав стару; повернення до `confirm` лишало розбіжність | `Reopen` очищає `reference`, `reference_date`, `note`; `Complete` записує примітку завжди (порожню, якщо її немає). `ReopenStep`, деактивуючи `confirm`, знімає `mismatch_code` |
+| m1 | `version` був необов'язковим (відхилення 8) | `version` обов'язковий у всіх діях: без нього 422 `validation` (після перевірки області — чужа подія лишається 404). Тіла `claim` і `reopen` обов'язкові в OpenAPI |
+| m2 | 409 `hr_event_duplicate` розкривав подію поза областю | Дубль шукається серед подій, видимих користувачу (`hradmin.hr-event.read`) |
+| m3 | Частина валідації (штатна одиниця, посада, підрозділ) йшла до перевірки області | Перевірка області — одразу після визначення трудових відносин і цільового підрозділу; до неї — лише перевірки самого тіла. Чужа особа дає однаковий 404 `hr_event_person_not_found` |
+| m4 | Повторний `claim` своєї події писав історію й міняв `xmin` | Нічого не змінює: картка з тією самою версією, без запису `claimed` |
+| m5 | Ключ `step-overdue` (подія, крок, термін) збігався для повторної активації з тим самим терміном | Подія `hr-events.step-overdue` несе `ActivatedAt` (необов'язкове поле, сумісне зі старими повідомленнями outbox); ключ — подія, крок, момент активації (тіки UTC) і термін |
+| m6 | Прострочення йшло виконавцю, навіть якщо він уже не має прав | Notifications бере поточного виконавця з `IHrEventNoticeDirectory` і шле йому, лише якщо він серед кадровиків з `hradmin.hr-event.handle` в області події (поточній чи цільовій); інакше — кадровикам області |
+| m7 | Вид вхідної дії відрізнявся від дизайну без запису | Рядок 15 у «Відхилення в реалізації PR 1» |
+| m9 | LocalSeeder рахував «сьогодні» вручну | `Kyiv.Today(time)` HR Admin |
+| m11 | Дата наказу без меж | `referenceDate` у межах `[effective_date − 1 рік, сьогодні + 1 рік]` (крім закриття з джерела): ловить описку в році, не забороняючи наказів «заднім числом» до року; інакше 422 `validation` |
