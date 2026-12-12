@@ -216,8 +216,8 @@ export class HomeSources {
       tiles: [{ key: 'all' }, { key: 'overdue', local: (r) => !!r.overdue }],
       load: () => this.development.listLearningRequests({ status: 'new' }, quiet()).pipe(map((p): HomePage => ({
         rows: p.items.map((r) => ({
-          key: r.id, title: r.programTitle, subject: `${r.personName ?? '—'} · ${r.departmentName}`,
-          meta: [r.hrRequestNumber, r.provider].filter(Boolean).join(' · '), dueOn: r.dueOn, overdue: r.overdue,
+          key: r.id, title: r.programTitle, subject: [r.personName ?? '—', r.hrRequestNumber, r.provider].filter(Boolean).join(' · '),
+          meta: r.departmentName, dueOn: r.dueOn, overdue: r.overdue,
           link: `/development/requests/${r.id}`, extra: { dueOn: r.dateTo ?? null },
         })).sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? '')),
       }))),
@@ -257,8 +257,9 @@ export class HomeSources {
       tiles: [{ key: 'all' }, { key: 'overdue', local: (r) => !!r.overdue }],
       load: () => this.development.listDevelopmentPlans({ status: 'active', reviewDue: true }, quiet()).pipe(map((p): HomePage => ({
         rows: p.items.map((x) => ({
-          key: x.id, title: x.person.fullName, subject: [x.title, x.person.positionName, x.departmentName].filter(Boolean).join(' · '),
-          meta: this.i18n.translate('development.work.planProgress', { done: num(x.progress.done), total: num(x.progress.total) }),
+          key: x.id, title: x.person.fullName,
+          subject: [x.title, x.person.positionName, this.i18n.translate('development.work.planProgress', { done: num(x.progress.done), total: num(x.progress.total) })].filter(Boolean).join(' · '),
+          meta: x.departmentName,
           dueOn: x.nextReviewOn, overdue: !!x.nextReviewOn && x.nextReviewOn < today, link: `/development/idps/${x.id}`, extra: { version: x.version },
         })),
         note: p.nextCursor ? 'home.queue.learningPlans.limitNote' : null,
