@@ -412,6 +412,8 @@ export class HomeSources {
       load,
       // Панель читає алерт сама (F-110/1): показник, період, поріг, значення, основа; дію дає лише сервер (`canAcknowledge`).
       action: (r) => ({ kind: 'hrAlert', alertId: r.key }),
+      // Пряма адреса (сповіщення, «Вхідні») — будь-який алерт; поза областю панель скаже «Алерт недоступний» (F-110/2).
+      unlisted: (key) => ({ key, title: this.i18n.translate('reports.hrMetrics.alerts.title') }),
       all: { kind: 'registry', url: '/reports/hr-metrics/alerts' },
       limit: 12,
     };

@@ -65,6 +65,8 @@ export interface HomeQueueConfig {
   limit?: number;
   /** Дія, яку можна виконати прямо в панелі: рішення по фіналісту (F-006), «Виконано» задачі, «Зустріч відбулась» (F-104). */
   action?: (r: HomeRow) => HomeAction | null;
+  /** Пункт з прямої адреси, якого немає серед показаних рядків (інша плитка, далі ліміту): панель відкривається й читає його сама. */
+  unlisted?: (key: string) => HomeRow;
 }
 
 export type HomeAction =
@@ -195,15 +197,15 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('learningAssign') {
             <app-learning-assign [requestId]="$any(actionOf(r)).requestId" [dueOnDefault]="$any(actionOf(r)).dueOn" (done)="onDone()" />
           }
-          @case ('learningRun') { <app-learning-run [run]="$any(actionOf(r)).run" (done)="onDone()" /> }
+          @case ('learningRun') { <app-learning-run [run]="$any(actionOf(r)).run" (done)="onDone()" (kept)="onKept()" /> }
           @case ('learningReview') {
             <app-learning-review [planId]="$any(actionOf(r)).planId" [version]="$any(actionOf(r)).version" (done)="onDone()" />
           }
           @case ('veteranAccept') { <app-veteran-accept [suggestion]="$any(actionOf(r)).suggestion" (accepted)="onKept()" /> }
           @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
-          @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" /> }
-          @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" /> }
-          @case ('hrAlert') { <app-hr-alert [alertId]="$any(actionOf(r)).alertId" (done)="onDone()" /> }
+          @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" (kept)="onKept()" /> }
+          @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" (kept)="onKept()" /> }
+          @case ('hrAlert') { <app-hr-alert [alertId]="$any(actionOf(r)).alertId" (done)="onDone()" (kept)="onKept()" /> }
           @default {
             @switch (target(r).state) {
               @case ('open') {
@@ -285,7 +287,9 @@ export class HomeQueue {
     const row = this.visible()[this.peekIndex()];
     if (row) return row;
     const h = this.held();
-    return h && h.key === this.peekKey() ? h : null;
+    if (h && h.key === this.peekKey()) return h;
+    const key = this.peekKey(), make = this.config().unlisted;
+    return key && make && !this.loading() && !this.failure() ? make(key) : null;
   });
   protected readonly position = computed(() => (this.peekIndex() < 0 ? null : `${this.peekIndex() + 1} / ${this.visible().length}`));
   protected readonly allTarget = computed<InboxTarget | null>(() => {

@@ -78,6 +78,8 @@ export const PAY_ALERT = 'below-salary-range';
 export class HrAlertAction {
   readonly alertId = input.required<string>();
   readonly done = output<void>();
+  /** Стан змінився деінде (конфлікт): черга перечитується, панель лишається на серверному стані. */
+  readonly kept = output<void>();
   private readonly api = inject(ReportsService);
   private readonly inbox = inject(ManagerInbox);
   private readonly toast = inject(UiToastService);
@@ -103,6 +105,7 @@ export class HrAlertAction {
     const id = this.alertId();
     const at = ++this.seq;
     this.state.set('loading');
+    this.busy.set(false);
     this.confirming.set(false);
     this.failed.set(null);
     this.api.getHrMetricAlert({ id }, quiet()).subscribe({
@@ -124,22 +127,31 @@ export class HrAlertAction {
     this.failed.set(null);
     this.api.acknowledgeHrMetricAlert({ id: a.id, body: { version: a.version } }, quiet()).subscribe({
       next: (now) => {
-        if (at !== this.seq) return;
+        // Успіх на сервері оновлює «Вхідні» й чергу, навіть якщо панель уже на іншому алерті.
+        void this.inbox.refresh();
+        if (at !== this.seq) { this.kept.emit(); return; }
         this.busy.set(false); this.confirming.set(false);
         this.alert.set(now);
         this.toast.success(this.i18n.translate('reports.hrMetrics.alerts.acknowledge.done'));
-        void this.inbox.refresh();
         this.done.emit();
       },
       error: (e: unknown) => {
         if (at !== this.seq) return;
         this.busy.set(false); this.confirming.set(false);
         if (status(e) !== 409) { this.failed.set('error'); return; }
-        // Конфлікт: стан змінився деінде — перечитуємо й малюємо серверний.
+        // Конфлікт: стан змінився деінде — перечитуємо й малюємо серверний, черга й «Вхідні» теж перечитуються.
         this.failed.set('conflict');
+        void this.inbox.refresh();
+        this.kept.emit();
         this.api.getHrMetricAlert({ id: a.id }, quiet()).subscribe({
           next: (fresh) => { if (at === this.seq) this.alert.set(fresh); },
-          error: () => undefined,
+          error: (err: unknown) => {
+            if (at !== this.seq) return;
+            this.failed.set(null);
+            this.alert.set(null);
+            // Поза областю — без старих даних; інший збій — стан помилки з повтором, а не застарілий «Новий».
+            this.state.set(status(err) === 403 || status(err) === 404 ? 'forbidden' : 'error');
+          },
         });
       },
     });

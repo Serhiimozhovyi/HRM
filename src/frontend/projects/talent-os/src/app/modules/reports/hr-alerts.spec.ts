@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoService } from '@jsverse/transloco';
 import { CompensationService, HrMetricAlertDto, ReportsService } from 'api';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import { Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { ControlFeatures } from '../hr-control/control-features';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
@@ -158,7 +158,48 @@ describe('F-110 / F-303 / F-304: алерти HR-метрик і оклади', 
     expect(api.getHrMetricAlert).toHaveBeenCalledTimes(2);
     expect($(el, '[data-test="alert-status"]')!.textContent).toContain('Узято до відома');
     expect($(el, '[data-test="alert-ack-error"]')!.textContent).toContain('уже змінився');
-    expect(inbox.refresh).not.toHaveBeenCalled();
+    // Серверний стан змінився — черга й «Вхідні» теж перечитуються, панель лишається на результаті.
+    expect(inbox.refresh).toHaveBeenCalled();
+    expect(api.listHrMetricAlerts).toHaveBeenCalledTimes(2);
+    expect($(el, '[data-test="alert-facts"]')).not.toBeNull();
+  });
+
+  it('F-304/2: перечитування після конфлікту — 404: старих фактів немає, «Алерт недоступний»', async () => {
+    api.listHrMetricAlerts.mockReturnValue(of({ items: [alert('a1')], nextCursor: null }));
+    api.getHrMetricAlert.mockReturnValueOnce(of(alert('a1'))).mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    api.acknowledgeHrMetricAlert.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { el, stable } = await mount(['reports.alert.read', 'reports.alert.handle']);
+    await click(el, '[data-test="hq-row"]', stable);
+    await click(el, '[data-test="alert-ack"]', stable);
+    await click(el, '[data-test="alert-ack-confirm"]', stable);
+    expect($(el, '[data-test="alert-facts"]')).toBeNull();
+    expect($(el, '[data-test="alert-forbidden"]')).not.toBeNull();
+  });
+
+  it('F-304/1: перехід на інший алерт під час збереження — кнопка нового не блокується, черга оновлюється', async () => {
+    const pending = new Subject<HrMetricAlertDto>();
+    api.listHrMetricAlerts.mockReturnValue(of({ items: [alert('a1'), alert('a2')], nextCursor: null }));
+    api.getHrMetricAlert.mockImplementation(({ id }: { id: string }) => of(alert(id)));
+    api.acknowledgeHrMetricAlert.mockReturnValue(pending);
+    const { el, stable } = await mount(['reports.alert.read', 'reports.alert.handle']);
+    await click(el, '[data-test="hq-row"][data-key="a1"]', stable);
+    await click(el, '[data-test="alert-ack"]', stable);
+    await click(el, '[data-test="alert-ack-confirm"]', stable);
+    await click(el, '[data-test="hq-row"][data-key="a2"]', stable);
+    await click(el, '[data-test="alert-ack"]', stable);
+    expect(($(el, '[data-test="alert-ack-confirm"]') as HTMLButtonElement).disabled).toBe(false);
+    pending.next(alert('a1', { status: 'acknowledged' })); pending.complete();
+    await stable();
+    expect(inbox.refresh).toHaveBeenCalled();
+    expect(api.listHrMetricAlerts).toHaveBeenCalledTimes(2);
+  });
+
+  it('F-110/2: пряма адреса алерту поза показаною плиткою — панель відкривається й читає алерт', async () => {
+    api.listHrMetricAlerts.mockReturnValue(of({ items: [alert('a1')], nextCursor: 'c' }));
+    api.getHrMetricAlert.mockReturnValue(of(alert('a77', { status: 'acknowledged' })));
+    const { el } = await mount(['reports.alert.read'], '/reports/hr-metrics/alerts/a77');
+    expect(api.getHrMetricAlert).toHaveBeenCalledWith({ id: 'a77' }, expect.anything());
+    expect($(el, '[data-test="alert-status"]')!.textContent).toContain('Узято до відома');
   });
 
   it('F-303/1: алерт окладів — агрегат за своїм періодом без переходу до реєстру; реєстр підписує місяць з відповіді', async () => {
