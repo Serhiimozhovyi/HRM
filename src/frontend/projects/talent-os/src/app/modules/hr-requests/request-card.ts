@@ -13,7 +13,6 @@ import { RealtimeService } from '../../core/realtime/realtime.service';
 import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 import { RequestEventLine } from './request-event-line';
-import { RequestSync } from './request-sync';
 
 type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
 
@@ -225,7 +224,6 @@ export class RequestCard implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly realtime = inject(RealtimeService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly sync = inject(RequestSync);
 
   protected readonly card = signal<HrRequestCardDto | null>(null);
   protected readonly notFound = signal(false);
@@ -260,14 +258,15 @@ export class RequestCard implements OnInit {
     if (this.auth.hasPermission(PERMISSIONS.orgRead)) this.org.listDepartments().subscribe((d) => this.departments.set(d));
     this.load();
     this.realtime.inboxChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load());
-    // J-6: подію цього запиту змінено (закрито) — перечитуємо картку: статус запиту й рядок події — лише з відповіді сервера.
-    this.sync.changed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => { if (id === this.id()) this.load(); });
   }
 
+  private seq = 0;
+
   private load(): void {
+    const mine = ++this.seq;
     this.api.getHrRequest({ id: this.id() }, quiet()).subscribe({
-      next: (c) => { this.applyCard(c); },
-      error: (e) => { if (e instanceof HttpErrorResponse && (e.status === 404 || e.status === 403)) this.notFound.set(true); },
+      next: (c) => { if (mine === this.seq) this.applyCard(c); },
+      error: (e) => { if (mine === this.seq && e instanceof HttpErrorResponse && (e.status === 404 || e.status === 403)) this.notFound.set(true); },
     });
   }
 
@@ -328,7 +327,9 @@ export class RequestCard implements OnInit {
     if (this.busy()) return false;
     this.busy.set(true);
     try {
-      this.applyCard(await firstValueFrom(call));
+      const next = await firstValueFrom(call);
+      this.seq++; // повільне читання, що почалось до дії, вже не затре свіжу картку
+      this.applyCard(next);
       this.conflict.set(false);
       if (doneKey) this.toast.success(this.i18n.translate(doneKey));
       // Діалог закрито — фокус на заголовку картки (запасна ціль), щоб не губився на <body>.

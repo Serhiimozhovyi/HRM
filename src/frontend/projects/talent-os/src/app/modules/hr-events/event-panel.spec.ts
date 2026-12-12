@@ -6,8 +6,11 @@ import { HrEventCardDto, HrEventsService } from 'api';
 import { Subject, of, throwError } from 'rxjs';
 import { hrEventCard, hrEventStep, hrExchange, noEventActions } from '../../../testing/hr-event-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
+import { ControlFeatures } from '../hr-control/control-features';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
-import { ManagerInbox } from '../manager/manager-common';
+import { OnboardingFeatures } from '../onboarding/onboarding-features';
+import { ManagerInbox, ManagerScope } from '../manager/manager-common';
+import { HrEventsFeatures } from './hr-events-features';
 import { EventPanel, PanelTab } from './event-panel';
 
 const problem = (status: number, code: string, title = 'Помилка') => throwError(() => new HttpErrorResponse({ status, error: { code, title } }));
@@ -30,7 +33,8 @@ describe('EventPanel', () => {
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
         { provide: HrEventsService, useValue: api }, { provide: ManagerInbox, useValue: { refresh } },
-        { provide: HrRequestsFeatures, useValue: { moduleOn: signal(true) } },
+        { provide: OnboardingFeatures, useValue: { moduleOn: signal(true), cabinetOn: signal(true) } }, { provide: ControlFeatures, useValue: { moduleOn: signal(true) } },
+        { provide: HrRequestsFeatures, useValue: { moduleOn: signal(true) } }, { provide: HrEventsFeatures, useValue: { moduleOn: signal(true) } }, { provide: ManagerScope, useValue: { off: signal(false) } },
       ],
     });
     const fixture = TestBed.createComponent(EventPanel);

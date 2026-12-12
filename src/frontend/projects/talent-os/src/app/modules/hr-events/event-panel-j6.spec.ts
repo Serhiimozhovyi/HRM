@@ -1,16 +1,21 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Routes, provideRouter } from '@angular/router';
 import { HrEventCardDto, HrEventsService } from 'api';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { hrEventCard, hrEventStep, noEventActions } from '../../../testing/hr-event-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
-import { RequestSync } from '../hr-requests/request-sync';
-import { ManagerInbox } from '../manager/manager-common';
+import { ControlFeatures } from '../hr-control/control-features';
+import { OnboardingFeatures } from '../onboarding/onboarding-features';
+import { ManagerInbox, ManagerScope } from '../manager/manager-common';
+import { HrEventsFeatures } from './hr-events-features';
 import { EventPanel } from './event-panel';
 
 /** Наскрізний J-6 з боку події: посилання на запит-джерело за правом читання запитів, закриття події повідомляє запит і «Вхідні». */
+const lazy = () => Promise.resolve([] as Routes);
+
 describe('EventPanel · J-6 (подія → запит-джерело)', () => {
   const api = { getHrEvent: vi.fn(), completeHrEventStep: vi.fn(), claimHrEvent: vi.fn(), listHrEventExchanges: vi.fn() };
   const refresh = vi.fn();
@@ -24,9 +29,11 @@ describe('EventPanel · J-6 (подія → запит-джерело)', () => {
     api.getHrEvent.mockReturnValue(of(card));
     api.listHrEventExchanges.mockReturnValue(of([]));
     TestBed.configureTestingModule({ providers: [
-      provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
+      provideRouter([{ path: 'hr-requests', loadChildren: lazy }]), provideTestI18n(), provideFakeAuth(perms),
       { provide: HrEventsService, useValue: api }, { provide: ManagerInbox, useValue: { refresh } },
-      { provide: HrRequestsFeatures, useValue: { moduleOn: signal(requestsOn) } },
+      { provide: HrRequestsFeatures, useValue: { moduleOn: signal(requestsOn) } }, { provide: HrEventsFeatures, useValue: { moduleOn: signal(true) } },
+      { provide: OnboardingFeatures, useValue: { moduleOn: signal(true), cabinetOn: signal(true) } }, { provide: ControlFeatures, useValue: { moduleOn: signal(true) } },
+      { provide: ManagerScope, useValue: { off: signal(false) } },
     ] });
     const fixture = TestBed.createComponent(EventPanel);
     fixture.componentRef.setInput('id', 'e1');
@@ -62,7 +69,7 @@ describe('EventPanel · J-6 (подія → запит-джерело)', () => {
     expect(q(el, '[data-test="source-request-link"]')).toBeNull();
   });
 
-  it('закриття події (останній крок): запит-джерело повідомляється, «Вхідні» перечитуються, у результаті — що запит закривається разом з подією', async () => {
+  it('закриття події (останній крок): «Вхідні» перечитуються, у результаті — нейтральний текст без тверджень про сповіщення', async () => {
     const perms = ['hradmin.hr-event.read', 'hradmin.hr-event.handle', 'hradmin.request.read'];
     const open = fromRequest({ actions: { ...noEventActions, canComplete: true } });
     const doneCard = fromRequest({
@@ -73,28 +80,39 @@ describe('EventPanel · J-6 (подія → запит-джерело)', () => {
     doneCard.event.currentStep = null;
     const { fixture, el } = setup(open, perms);
     api.completeHrEventStep.mockReturnValue(of(doneCard));
-    const seen: string[] = [];
-    TestBed.inject(RequestSync).changed$.subscribe((id) => seen.push(id));
     await fixture.whenStable();
     q(el, '[data-test="act-complete"]')!.click();
     await fixture.whenStable();
     q(el, '[data-test="complete-save"]')!.click();
     await fixture.whenStable();
-    expect(seen).toEqual([REQ]);
     expect(refresh).toHaveBeenCalled();
-    expect(q(el, '[data-test="panel-result"]')!.textContent).toContain('Запит-джерело закривається разом із подією');
+    expect(q(el, '[data-test="panel-result"]')!.textContent).toContain('Подію виконано. Стан запиту-джерела оновить сервер')
+    expect(q(el, '[data-test="panel-result"]')!.textContent).not.toMatch(/повідомл/i);
   });
 
-  it('дія над подією без запиту-джерела запит не повідомляє і про закриття запиту не пише', async () => {
+  it('дія над подією без запиту-джерела про стан запиту не пише', async () => {
     const perms = ['hradmin.hr-event.read', 'hradmin.hr-event.handle'];
     const { fixture, el } = setup(hrEventCard({ actions: { ...noEventActions, canClaim: true } }), perms);
     api.claimHrEvent.mockReturnValue(of(hrEventCard({ version: 4 })));
-    const seen: string[] = [];
-    TestBed.inject(RequestSync).changed$.subscribe((id) => seen.push(id));
     await fixture.whenStable();
     q(el, '[data-test="act-claim"]')!.click();
     await fixture.whenStable();
-    expect(seen).toEqual([]);
-    expect(q(el, '[data-test="panel-result"]')!.textContent).not.toContain('Запит-джерело');
+    expect(q(el, '[data-test="panel-result"]')!.textContent).not.toContain('Стан запиту-джерела');
+  });
+
+  it('право на запити є, але сервер відповідає 404 (запит поза областю): посилання є, а цільова картка запиту — «недоступний» (див. request-event-link.spec)', async () => {
+    const { fixture, el } = setup(fromRequest(), ['hradmin.hr-event.read', 'hradmin.request.read']);
+    await fixture.whenStable();
+    expect(q(el, '[data-test="source-request-link"]')).not.toBeNull();
+  });
+
+  it('право на події є, але getHrEvent → 404: панель «Подію не знайдено», без дій і без посилань', async () => {
+    const { fixture, el } = setup(fromRequest(), ['hradmin.hr-event.read', 'hradmin.request.read']);
+    api.getHrEvent.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    fixture.componentRef.setInput('id', 'e2');
+    await fixture.whenStable();
+    expect(q(el, '[data-test="panel-notfound"]')).not.toBeNull();
+    expect(q(el, '[data-test="source-request-link"]')).toBeNull();
+    expect(q(el, '[data-test="actions"]')).toBeNull();
   });
 });

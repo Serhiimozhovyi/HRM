@@ -8,8 +8,7 @@ import { UiButton, UiDrawer, UiFormField, UiStatusBadge } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
-import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
-import { RequestSync } from '../hr-requests/request-sync';
+import { InboxRoutes } from '../home/inbox-routes';
 import { ManagerInbox } from '../manager/manager-common';
 import { EventExchanges } from './event-exchanges';
 import {
@@ -228,8 +227,7 @@ export class EventPanel {
   private readonly auth = inject(AuthService);
   private readonly i18n = inject(TranslocoService);
   private readonly inbox = inject(ManagerInbox);
-  private readonly requests = inject(HrRequestsFeatures);
-  private readonly requestSync = inject(RequestSync);
+  private readonly routes = inject(InboxRoutes);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly router = inject(Router);
@@ -292,7 +290,6 @@ export class EventPanel {
         this.conflict.set(null);
         this.error.set('');
         this.card.set(c);
-        if (c.requestId) this.requestSync.notify(c.requestId);
         this.changed.emit();
         this.focusSoon('[data-focus="result"]', 'h2');
       },
@@ -323,7 +320,9 @@ export class EventPanel {
    */
   protected requestUrl(c: HrEventCardDto): string | null {
     if (!c.requestId || c.event.origin !== 'request') return null;
-    return this.auth.hasPermission(PERMISSIONS.hrRequestRead) && this.requests.moduleOn() ? `/hr-requests/${c.requestId}` : null;
+    if (!this.auth.hasPermission(PERMISSIONS.hrRequestRead)) return null;
+    const t = this.routes.resolve(`/hr-requests/${c.requestId}`);
+    return t.state === 'open' ? t.url : null;
   }
 
   protected sourceText(c: HrEventCardDto): string {
@@ -400,10 +399,9 @@ export class EventPanel {
   protected applyCard(next: HrEventCardDto, messageKey: string): void {
     this.seq++; // відповідь застарілого читання вже не перекриє нову картку
     this.card.set(next);
-    // Подія закрита — запит-джерело закривається разом із нею, ініціатора повідомляє сервер; відкрита картка запиту перечитається.
+    // Подія закрита: стан запиту-джерела оновлює сервер; картка запиту перечитується при вході й за `inboxChanged`.
     const closes = next.event.status === 'done' && !!next.requestId;
-    this.result.set(this.i18n.translate(messageKey) + (closes ? ` ${this.i18n.translate('hrEvents.result.requestClosed')}` : ''));
-    if (next.requestId) this.requestSync.notify(next.requestId);
+    this.result.set(this.i18n.translate(messageKey) + (closes ? `. ${this.i18n.translate('hrEvents.result.requestClosed')}` : ''));
     this.changed.emit();
     void this.inbox.refresh();
     this.focusSoon('[data-focus="result"]', 'h2');

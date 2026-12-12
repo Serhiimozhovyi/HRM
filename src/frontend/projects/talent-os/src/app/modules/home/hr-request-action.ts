@@ -1,6 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrRequestCardDto, HrRequestsService } from 'api';
@@ -8,7 +7,6 @@ import { Observable, firstValueFrom } from 'rxjs';
 import { UiButton, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { REQUEST_STATUS_TONE, quiet, showProblem } from '../hr-requests/hr-requests-common';
 import { RequestEventLine } from '../hr-requests/request-event-line';
-import { RequestSync } from '../hr-requests/request-sync';
 import { ManagerInbox } from '../manager/manager-common';
 import { InboxRoutes } from './inbox-routes';
 
@@ -103,8 +101,6 @@ export class HrRequestAction {
   private readonly routes = inject(InboxRoutes);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
-  private readonly sync = inject(RequestSync);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly card = signal<HrRequestCardDto | null>(null);
   protected readonly failed = signal(false);
@@ -121,13 +117,6 @@ export class HrRequestAction {
     effect(() => {
       this.requestId();
       untracked(() => { this.card.set(null); this.text.set(''); this.result.set(null); this.conflict.set(false); this.missing.set(false); this.load(); });
-    });
-    // J-6: подію цього запиту змінено (закрито) в кадровій події — перечитуємо запит і «Вхідні», не чіпаючи введеного тексту.
-    this.sync.changed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
-      if (id !== this.requestId()) return;
-      this.load();
-      void this.counter.refresh();
-      this.changed.emit();
     });
   }
 
@@ -175,6 +164,7 @@ export class HrRequestAction {
     try {
       const next = await firstValueFrom(call);
       if (stale()) { void this.counter.refresh(); this.changed.emit(); return; }
+      this.seq++; // повільне читання, що почалось до дії, вже не затре свіжу картку
       this.card.set(next);
       this.conflict.set(false);
       this.text.set('');
