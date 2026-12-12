@@ -5,7 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrRequestCardDto, HrRequestsService } from 'api';
 import { Observable, firstValueFrom } from 'rxjs';
 import { UiButton, UiFormField, UiStatusBadge, UiToastService } from 'ui';
-import { REQUEST_STATUS_TONE, quiet } from '../hr-requests/hr-requests-common';
+import { REQUEST_STATUS_TONE, quiet, showProblem } from '../hr-requests/hr-requests-common';
 import { ManagerInbox } from '../manager/manager-common';
 import { InboxRoutes } from './inbox-routes';
 
@@ -49,13 +49,15 @@ type Verb = 'claim' | 'approve' | 'reject' | 'done';
         }
 
         @if (c.actions.canClaim || c.actions.canDecide || c.actions.canDone) {
-          <ui-form-field #cf [label]="(c.actions.canDecide ? 'hrRequests.panel.comment' : 'hrRequests.panel.note') | transloco"
-                         [hint]="(c.actions.canDecide ? 'hrRequests.panel.commentHint' : '') | transloco"
-                         [error]="missing() ? ('hrRequests.panel.reasonRequired' | transloco) : ''">
-            <textarea [id]="cf.controlId" rows="3" maxlength="2000" [value]="text()" (input)="text.set($any($event.target).value)"
-                      [attr.aria-invalid]="missing() ? 'true' : null" [attr.aria-describedby]="missing() ? cf.controlId + '-error' : (conflict() ? 'hra-conflict' : null)"
-                      data-test="hra-text"></textarea>
-          </ui-form-field>
+          @if (c.actions.canDecide || c.actions.canDone) {
+            <ui-form-field #cf [label]="(c.actions.canDecide ? 'hrRequests.panel.comment' : 'hrRequests.panel.note') | transloco"
+                           [hint]="(c.actions.canDecide ? 'hrRequests.panel.commentHint' : '') | transloco"
+                           [error]="missing() ? ('hrRequests.panel.reasonRequired' | transloco) : ''">
+              <textarea [id]="cf.controlId" rows="3" maxlength="2000" [value]="text()" (input)="text.set($any($event.target).value)"
+                        [attr.aria-invalid]="missing() ? 'true' : null" [attr.aria-describedby]="missing() ? cf.controlId + '-error' : (conflict() ? 'hra-conflict' : null)"
+                        data-test="hra-text"></textarea>
+            </ui-form-field>
+          }
           <div class="actions">
             @if (c.actions.canClaim) { <button uiButton type="button" [disabled]="busy()" (click)="run('claim')" data-test="hra-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
             @if (c.actions.canDecide) {
@@ -94,6 +96,8 @@ export class HrRequestAction {
   readonly requestId = input.required<string>();
   /** Стан запиту змінився (дія виконана чи 409): черга й «Вхідні» перечитуються, панель лишається на результаті. */
   readonly changed = output<void>();
+  /** Дія триває: черга не дає перейти до іншого пункту, поки відповідь не прийшла. */
+  readonly busyChange = output<boolean>();
 
   private readonly api = inject(HrRequestsService);
   private readonly toast = inject(UiToastService);
@@ -133,11 +137,11 @@ export class HrRequestAction {
     return t === key ? c.typeName : t;
   }
 
-  protected load(): void {
+  protected load(id: string = this.requestId()): void {
     const mine = ++this.seq;
     this.failed.set(false);
-    this.api.getHrRequest({ id: this.requestId() }, quiet()).subscribe({
-      next: (c) => { if (mine === this.seq) { this.card.set(c); this.gone.set(false); } },
+    this.api.getHrRequest({ id }, quiet()).subscribe({
+      next: (c) => { if (mine === this.seq && id === this.requestId()) { this.card.set(c); this.gone.set(false); } },
       error: (e: unknown) => {
         if (mine !== this.seq) return;
         const s = e instanceof HttpErrorResponse ? e.status : 0;
@@ -152,8 +156,10 @@ export class HrRequestAction {
     const note = this.text().trim();
     if (verb === 'reject' && !note) { this.missing.set(true); return; }
     this.missing.set(false);
-    this.busy.set(true);
+    this.setBusy(true);
     const id = c.id;
+    // Панель могла перейти до іншого запиту, поки дія виконувалась: відповідь чужого запиту в неї не потрапляє.
+    const stale = () => this.requestId() !== id;
     let call: Observable<HrRequestCardDto>;
     switch (verb) {
       case 'claim': call = this.api.claimHrRequest({ id }, quiet()); break;
@@ -165,7 +171,9 @@ export class HrRequestAction {
       }
     }
     try {
-      this.card.set(await firstValueFrom(call));
+      const next = await firstValueFrom(call);
+      if (stale()) { void this.counter.refresh(); this.changed.emit(); return; }
+      this.card.set(next);
       this.conflict.set(false);
       this.text.set('');
       const label = this.i18n.translate(`hrRequests.panel.result.${verb}`);
@@ -176,19 +184,20 @@ export class HrRequestAction {
       this.focus('[data-test="hra-result"]');
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 409) {
-        // Запит уже взяв чи вирішив інший: перечитуємо актуальний стан і лічильники, текст користувача лишається.
-        this.conflict.set(true);
-        this.result.set(null);
-        this.load();
+        // Запит уже взяв чи вирішив інший: перечитуємо саме запит дії й лічильники, текст користувача лишається.
         void this.counter.refresh();
         this.changed.emit();
-        this.focus('[data-test="hra-conflict"]');
-      } else if (e instanceof HttpErrorResponse) {
-        const title = (e.error as { title?: string } | null)?.title;
-        this.toast.error(title || this.i18n.translate(e.status === 403 ? 'errors.forbidden' : 'errors.generic'));
-      }
-    } finally { this.busy.set(false); }
+        if (!stale()) {
+          this.conflict.set(true);
+          this.result.set(null);
+          this.load(id);
+          this.focus('[data-test="hra-conflict"]');
+        }
+      } else showProblem(this.toast, this.i18n, e);
+    } finally { this.setBusy(false); }
   }
+
+  private setBusy(v: boolean): void { this.busy.set(v); this.busyChange.emit(v); }
 
   /** Фокус на результаті дії або повідомленні про зміну; якщо його немає — на заголовку панелі (запасна ціль). */
   private focus(sel: string): void {

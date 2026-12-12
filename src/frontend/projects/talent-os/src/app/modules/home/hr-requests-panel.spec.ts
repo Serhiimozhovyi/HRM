@@ -1,11 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Routes, provideRouter } from '@angular/router';
+import { Router, Routes, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { HrRequestsService, InboxItemDto, ManagerCabinetService } from 'api';
 import { TranslocoService } from '@jsverse/transloco';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import { Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { hrCard, hrListItem, noActions } from '../../../testing/hr-request-fixtures';
 import { inboxFx } from '../../../testing/manager-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
@@ -218,6 +218,60 @@ describe('Запити до HR: панель рішення, «Мої запит
     await stable();
     expect($(document.body, '[data-test="hra-approve"]')).not.toBeNull();
     expect($(document.body, '[data-test="hq-approve"]')).toBeNull();
+  });
+
+  it('F-601/10: у черзі рішень лише approval/fulfil/unrouted; питання й відповіді ініціатора (reply, clarification) не потрапляють', async () => {
+    setup();
+    getManagerInbox.mockReturnValue(of(inboxFx([
+      item({ key: 'a', kind: 'processes.approval', link: '/hr-requests/a' }), item({ key: 'b', kind: 'hr-requests.fulfil', link: '/hr-requests/b' }),
+      item({ key: 'c', kind: 'hr-requests.unrouted', link: '/hr-requests/c' }), item({ key: 'd', kind: 'hr-requests.reply', link: '/hr-requests/d' }),
+      item({ key: 'e', kind: 'hr-requests.clarification', link: '/hr-requests/e' }),
+    ])));
+    const { el } = await mount(decisions);
+    expect(rows(el).length).toBe(3);
+  });
+
+  it('Q-229: 404 «Вхідних» (вимкнено кабінет керівника) — правдивий текст, а не «Запити до HR вимкнено»', async () => {
+    setup();
+    getManagerInbox.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const { el } = await mount(decisions);
+    const text = $(el, '[data-test="hq-off"]')!.textContent!;
+    expect(text).toContain('вимкнено «Вхідні» кабінету керівника');
+    expect(text).not.toContain('Запити до HR вимкнено');
+  });
+
+  it('F-601/11: лише «Узяти в роботу» — поля примітки немає (claim не приймає тіла)', async () => {
+    setup(['hradmin.request.read', 'hradmin.request.handle']);
+    getHrRequest.mockReturnValue(of(hrCard({ actions: { ...noActions, canClaim: true } })));
+    const { stable } = await mount(decisions, '/?peek=hrDecisions:k1');
+    await stable();
+    expect($(document.body, '[data-test="hra-claim"]')).not.toBeNull();
+    expect($(document.body, '[data-test="hra-text"]')).toBeNull();
+  });
+
+  it('F-601/12: поки дія триває, «Наступний» заблоковано; відповідь запиту, який панель уже залишила, не потрапляє в нову картку', async () => {
+    setup();
+    getManagerInbox.mockReturnValue(of(inboxFx([item(), item({ key: 'k2', kind: 'hr-requests.fulfil', link: '/hr-requests/r2' })])));
+    getHrRequest.mockImplementation(({ id }: { id: string }) => of(hrCard({ id, number: id === 'r1' ? 'HR-000001' : 'HR-000002', actions: { ...noActions, canDecide: true } })));
+    const late = new Subject<ReturnType<typeof hrCard>>();
+    decideHrRequest.mockReturnValue(late);
+    const { stable } = await mount(decisions, '/?peek=hrDecisions:k1');
+    await stable();
+    $(document.body, '[data-test="hra-approve"]')!.click();
+    await stable();
+    const next = $(document.body, '[data-test="drawer-next"]') as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    // Відповідь приходить, коли панель уже на іншому запиті (перехід у обхід кнопки, напр. зміною адреси).
+    await TestBed.inject(Router).navigate([], { queryParams: { peek: 'hrDecisions:k2' } });
+    await stable();
+    expect($(document.body, '[data-test="hra-title"]')!.textContent).toContain('HR-000002');
+    late.next(hrCard({ id: 'r1', number: 'HR-000001', status: 'approved', actions: noActions }));
+    late.complete();
+    await stable();
+    expect($(document.body, '[data-test="hra-title"]')!.textContent).toContain('HR-000002');
+    expect($(document.body, '[data-test="hra-result"]')).toBeNull();
+    expect(($(document.body, '[data-test="drawer-next"]') as HTMLButtonElement).disabled).toBe(true); // k2 — останній, busy знято
+    expect(($(document.body, '[data-test="drawer-prev"]') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('hrRequestId: лише запити; `/hr-requests/new` і чужі посилання не рахуються', () => {

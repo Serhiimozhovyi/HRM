@@ -48,6 +48,9 @@ export function decisionApplicationId(r: HomeRow): string | null {
   return r.kind === 'recruiting.manager-decision' ? (r.link?.match(APP_LINK)?.[1] ?? null) : null;
 }
 
+/** Пункти «Вхідних», де запит чекає рішення чи виконання (не відповіді ініціатора). */
+const DECISION_KINDS = ['processes.approval', 'hr-requests.fulfil', 'hr-requests.unrouted'];
+
 const REQUEST_LINK = /^\/hr-requests\/([^/?#]+)\/?(?:[?#]|$)/;
 
 /** Ідентифікатор запиту до HR з пункту «Вхідних» (`hr-requests.*`, `processes.approval`); `new` — не запит. */
@@ -113,11 +116,15 @@ export class HomeSources {
     };
   }
 
-  /** Погоджувач і виконавець запитів до HR (C&B, HRBP, кадровик): пункти «Вхідних» за запитами; рішення — з панелі (F-601). */
+  /**
+   * Погоджувач і виконавець запитів до HR (C&B, HRBP, кадровик): пункти «Вхідних» `processes.approval`, `hr-requests.fulfil`, `hr-requests.unrouted`;
+   * рішення — з панелі (F-601). Питання й відповіді (`reply`, `clarification`) — це дії ініціатора, вони в «Моїх запитах». Джерело — `getManagerInbox`
+   * (без окремого права; 404 — вимкнено тогл кабінету керівника, Q-229).
+   */
   hrDecisions(): HomeQueueConfig {
     const load = () => this.inbox.getManagerInbox({}, quiet()).pipe(
       map((r) => {
-        const rows = r.items.map((it) => inboxRow(it, this.kindLabel)).filter((x) => hrRequestId(x) !== null);
+        const rows = r.items.filter((it) => DECISION_KINDS.includes(it.kind)).map((it) => inboxRow(it, this.kindLabel)).filter((x) => hrRequestId(x) !== null);
         return { rows, total: rows.length, overdueTotal: rows.filter((x) => x.overdue).length, truncated: r.truncated } as HomePage;
       }));
     return {
@@ -125,7 +132,6 @@ export class HomeSources {
       tiles: [{ key: 'all', count: (p) => p.total }, { key: 'overdue', local: (r) => !!r.overdue }],
       load,
       all: { kind: 'inbox', url: '/manager/inbox' },
-      off: () => this.hrRequestsFeatures.moduleOn() === false,
       limit: 8,
       action: (r) => { const id = hrRequestId(r); return id ? { kind: 'hrRequest', requestId: id } : null; },
       unlisted: (key) => ({ key, title: this.i18n.translate('hrRequests.list.title'), link: `/hr-requests/${key}`, kind: 'hr-requests.unlisted' }),
@@ -136,7 +142,7 @@ export class HomeSources {
   myHrRequests(): HomeQueueConfig {
     const t = (k: string) => this.i18n.translate(k);
     const open = ['submitted', 'in_approval', 'approved'];
-    const load = () => this.hrRequestsApi.listHrRequests({ view: 'mine', limit: 25 }, quiet()).pipe(
+    const load = () => this.hrRequestsApi.listHrRequests({ view: 'mine', limit: 50 }, quiet()).pipe(
       map((r): HomePage => ({
         rows: r.items.filter((x) => x.status === 'draft' || open.includes(x.status)).map((x) => ({
           key: x.id,

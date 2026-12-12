@@ -5,6 +5,7 @@ import { HrRequestsService, OffboardingService, OrgService } from 'api';
 import { of, throwError } from 'rxjs';
 import { hrCard, hrTypes, noActions } from '../../../testing/hr-request-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
+import { showProblem } from './hr-requests-common';
 import { RequestCard } from './request-card';
 import { RequestForm } from './request-form';
 
@@ -118,6 +119,22 @@ describe('Форма запиту: пряме подання, чернетка �
     expect(getHrRequest.mock.calls.length).toBeGreaterThan(reads);
     expect($(el, '[data-test="form-save"]')!.getAttribute('aria-describedby')).toBe('form-conflict');
   });
+
+  it('409 при збереженні не стирає введене: оновлюється лише версія, повторне збереження йде з новою версією', async () => {
+    const { fixture, el } = setup({ id: 'r1' });
+    getHrRequest.mockReturnValue(of(hrCard({ status: 'draft', typeCode: 'training', form: { program: 'Стара програма' }, version: 1 })));
+    await fixture.whenStable();
+    set(el, '[data-test="field-program"]', 'Моя нова програма');
+    update.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    getHrRequest.mockReturnValue(of(hrCard({ status: 'draft', typeCode: 'training', form: { program: 'Чужа програма' }, version: 5 })));
+    $(el, '[data-test="form-save"]')!.click();
+    await fixture.whenStable();
+    await tick();
+    expect(($(el, '[data-test="field-program"]') as HTMLInputElement).value).toBe('Моя нова програма');
+    $(el, '[data-test="form-save"]')!.click();
+    await fixture.whenStable();
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.objectContaining({ version: 5, form: expect.objectContaining({ program: 'Моя нова програма' }) }) }), expect.anything());
+  });
 });
 
 describe('Картка запиту: оклад, 409, фокус', () => {
@@ -137,9 +154,16 @@ describe('Картка запиту: оклад, 409, фокус', () => {
   }
 
   it('оклад: у формі ініціатора (без дій погодження) видно, у погоджувача й виконавця — ні (Q-210)', async () => {
-    const a = setup(hrCard({ actions: { ...noActions, canCancel: true } }));
+    const a = setup(hrCard({ actions: { ...noActions, canCancel: true, canCopy: true } }));
     await a.fixture.whenStable();
     expect($(a.el, '[data-test="value-newSalary"]')).not.toBeNull();
+
+    // Закритий запит без дій (чужий для читача): окладу немає ні в кого, крім ініціатора.
+    TestBed.resetTestingModule();
+    const closed = setup(hrCard({ status: 'done', actions: noActions }));
+    await closed.fixture.whenStable();
+    expect($(closed.el, '[data-test="value-newSalary"]')).toBeNull();
+    expect(closed.el.textContent).not.toMatch(/12\s?345/);
 
     for (const flag of ['canDecide', 'canClaim', 'canDone'] as const) {
       TestBed.resetTestingModule();
@@ -189,5 +213,21 @@ describe('Картка запиту: оклад, 409, фокус', () => {
     await fixture.whenStable();
     await tick();
     expect(document.activeElement).toBe($(el, '[data-test="dialog-cancel"]'));
+  });
+});
+
+describe('showProblem: спільний показ помилок тихих запитів', () => {
+  const run = (status: number, error: unknown = null) => {
+    const toast = { error: vi.fn() };
+    const i18n = { translate: (k: string) => k };
+    showProblem(toast as never, i18n as never, new HttpErrorResponse({ status, error }));
+    return toast.error;
+  };
+  it('title і detail з ProblemDetails; інакше текст за кодом: 0 — мережа, 403, 404, решта', () => {
+    expect(run(422, { title: 'Некоректно', detail: 'Деталі' })).toHaveBeenCalledWith('Некоректно', 'Деталі');
+    expect(run(0)).toHaveBeenCalledWith('errors.network', undefined);
+    expect(run(403)).toHaveBeenCalledWith('errors.forbidden', undefined);
+    expect(run(404)).toHaveBeenCalledWith('errors.notFound', undefined);
+    expect(run(500)).toHaveBeenCalledWith('errors.generic', undefined);
   });
 });

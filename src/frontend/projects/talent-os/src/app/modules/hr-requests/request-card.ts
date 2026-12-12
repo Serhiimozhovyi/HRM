@@ -10,7 +10,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
-import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet } from './hr-requests-common';
+import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 
 type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
@@ -234,13 +234,13 @@ export class RequestCard implements OnInit {
 
   protected readonly fields = computed<readonly FieldDef[]>(() => REQUEST_FIELDS[this.card()?.typeCode ?? ''] ?? []);
   /**
-   * Оклад — лише у формі ініціатора (ROLE-FLOWS 3.13.1; Q-210): погоджувач і виконавець (серверні `canDecide`/`canClaim`/`canDone`)
-   * його в картці не бачать. Ознаки «я ініціатор» у картці немає (Q-228), тому ховаємо за наявністю дій погодження.
+   * Оклад — лише ініціатору (ROLE-FLOWS 3.13.1; Q-210, Q-228). Ознаки «я ініціатор» у картці немає; на сервері лише ініціатор має
+   * `canEdit`/`canCopy` (RequestQueries.cs), тому за ними й судимо. Закритий запит без дій оклад не показує нікому.
    */
   protected readonly shownFields = computed<readonly FieldDef[]>(() => {
     const a = this.card()?.actions;
-    const hide = !!a && (a.canDecide || a.canClaim || a.canDone);
-    return hide ? this.fields().filter((f) => f.key !== 'newSalary') : this.fields();
+    const initiator = !!a && (a.canEdit || a.canCopy);
+    return initiator ? this.fields() : this.fields().filter((f) => f.key !== 'newSalary');
   });
   protected readonly tone = computed(() => REQUEST_STATUS_TONE[this.card()?.status ?? ''] ?? 'neutral');
   protected readonly typeName = computed(() => {
@@ -342,8 +342,7 @@ export class RequestCard implements OnInit {
       setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('[data-test="request-conflict"]')?.focus());
       return;
     }
-    const title = (e.error as { title?: string } | null)?.title;
-    this.toast.error(title || this.i18n.translate(e.status === 403 ? 'errors.forbidden' : 'errors.generic'));
+    showProblem(this.toast, this.i18n, e);
   }
 
   protected submit(): void { void this.run(this.api.submitHrRequest({ id: this.id() }, quiet()), 'hrRequests.toast.sent'); }

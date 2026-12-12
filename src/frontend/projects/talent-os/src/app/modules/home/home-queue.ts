@@ -177,8 +177,8 @@ type Failure = 'error' | 'forbidden' | 'off';
     </section>
 
     @if (peekRow(); as r) {
-      <ui-drawer [title]="r.title" [subtitle]="r.subject ?? null" [position]="position()" [canPrev]="peekIndex() > 0"
-                 [canNext]="peekIndex() >= 0 && peekIndex() < visible().length - 1"
+      <ui-drawer [title]="r.title" [subtitle]="r.subject ?? null" [position]="position()" [canPrev]="peekIndex() > 0 && !actionBusy()"
+                 [canNext]="peekIndex() >= 0 && peekIndex() < visible().length - 1 && !actionBusy()"
                  [closeLabel]="'peek.close' | transloco" [prevLabel]="'home.queue.common.prev' | transloco" [nextLabel]="'home.queue.common.next' | transloco"
                  (closed)="closePeek()" (prev)="step(-1)" (next)="step(1)">
         <dl class="facts" data-test="hq-detail">
@@ -207,7 +207,7 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
           @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" (kept)="onKept()" /> }
           @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" (kept)="onKept()" /> }
-          @case ('hrRequest') { <app-hr-request-action [requestId]="$any(actionOf(r)).requestId" (changed)="onKept()" /> }
+          @case ('hrRequest') { <app-hr-request-action [requestId]="$any(actionOf(r)).requestId" (changed)="onKept()" (busyChange)="actionBusy.set($event)" /> }
           @case ('hrAlert') { <app-hr-alert [alertId]="$any(actionOf(r)).alertId" (done)="onDone()" (kept)="onKept()" /> }
           @default {
             @switch (target(r).state) {
@@ -370,7 +370,11 @@ export class HomeQueue {
       replaceUrl: !!this.peekKey() });
   }
 
+  /** Дія в панелі триває (запит до сервера): перехід до іншого пункту заблоковано. */
+  protected readonly actionBusy = signal(false);
+
   protected step(d: number): void {
+    if (this.actionBusy()) return;
     const r = this.visible()[this.peekIndex() + d];
     if (r) this.open(r);
   }
@@ -378,6 +382,7 @@ export class HomeQueue {
   protected closePeek(focus = true): void {
     const key = this.peekKey();
     this.held.set(null);
+    this.actionBusy.set(false);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: null }, queryParamsHandling: 'merge', replaceUrl: true }).then(() => {
       if (focus) setTimeout(() => this.rowEl(key)?.focus());
     });

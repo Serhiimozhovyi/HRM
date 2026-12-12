@@ -8,7 +8,7 @@ import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom
 import { UiButton, UiEmptyState, UiFormField, UiIcon, UiPageHeader, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
-import { EMPLOYMENT_TYPES, HR_STYLES, REQUEST_FIELDS, cleanForm, missingFields, num, quiet } from './hr-requests-common';
+import { EMPLOYMENT_TYPES, HR_STYLES, REQUEST_FIELDS, cleanForm, missingFields, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 import { RequestFields } from './request-fields';
 
@@ -295,14 +295,12 @@ export class RequestForm implements OnInit {
     if (e instanceof HttpErrorResponse && e.status === 409) {
       this.conflict.set(true);
       const id = this.draftId();
-      if (id) { try { await this.loadDraft(id); } catch { /* лишаємо як є */ } }
+      // Введене не стираємо: оновлюємо лише версію й стан чернетки, щоб повторне збереження пройшло.
+      if (id) { try { this.applyCard(await firstValueFrom(this.api.getHrRequest({ id }, quiet()))); } catch { /* лишаємо як є */ } }
       setTimeout(() => document.getElementById('form-conflict')?.focus());
       return;
     }
-    if (e instanceof HttpErrorResponse) {
-      const title = (e.error as { title?: string } | null)?.title;
-      this.toast.error(title || this.i18n.translate(e.status === 403 ? 'errors.forbidden' : 'errors.generic'));
-    }
+    showProblem(this.toast, this.i18n, e);
   }
 
   protected submit(): void {
