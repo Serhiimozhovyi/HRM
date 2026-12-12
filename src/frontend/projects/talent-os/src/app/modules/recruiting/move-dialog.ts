@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ApplicationDto, LetterPreviewDto, RecruitingService, StageDto } from 'api';
 import { EMPTY, catchError, switchMap, of } from 'rxjs';
@@ -81,9 +82,13 @@ export class MoveDialog implements OnInit {
   readonly currentStage = input.required<string>();
   readonly stages = input.required<StageDto[]>();
   readonly initialStage = input<string | null>(null);
+  /** Версія етапу найму, яку бачив користувач: застаріла дає 409 `application_version_conflict`. */
+  readonly version = input<number | string | null | undefined>(undefined);
 
   readonly moved = output<ApplicationDto>();
   readonly closed = output<void>();
+  /** Помилка запису: діалог лишається відкритим з введеним, батько вирішує, чи перечитати стан (409). */
+  readonly failed = output<HttpErrorResponse>();
 
   private readonly api = inject(RecruitingService);
   private readonly destroyRef = inject(DestroyRef);
@@ -143,10 +148,11 @@ export class MoveDialog implements OnInit {
         comment: v.comment.trim() || null,
         rejectReason: reject ? v.rejectReason.trim() : null,
         sendLetter: canSend && v.sendLetter,
+        version: this.version() ?? null,
       },
     }).subscribe({
       next: (a) => { this.busy.set(false); this.moved.emit(a); },
-      error: () => this.busy.set(false),
+      error: (e: HttpErrorResponse) => { this.busy.set(false); this.failed.emit(e); },
     });
   }
 }

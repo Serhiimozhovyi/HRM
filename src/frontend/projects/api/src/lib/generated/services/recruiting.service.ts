@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { acceptPsychConclusionResponsibility } from '../fn/recruiting/accept-psych-conclusion-responsibility';
+import { AcceptPsychConclusionResponsibility$Params } from '../fn/recruiting/accept-psych-conclusion-responsibility';
 import { addApplicationComment } from '../fn/recruiting/add-application-comment';
 import { AddApplicationComment$Params } from '../fn/recruiting/add-application-comment';
 import { addPublication } from '../fn/recruiting/add-publication';
@@ -100,6 +102,7 @@ import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
 import { previewLetter } from '../fn/recruiting/preview-letter';
 import { PreviewLetter$Params } from '../fn/recruiting/preview-letter';
 import { ProfileDto } from '../models/profile-dto';
+import { PsychConclusionDto } from '../models/psych-conclusion-dto';
 import { PublicationDto } from '../models/publication-dto';
 import { PublicationTextDto } from '../models/publication-text-dto';
 import { putCandidateProfile } from '../fn/recruiting/put-candidate-profile';
@@ -643,7 +646,7 @@ export class RecruitingService extends BaseService {
   /**
    * Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.
    *
-   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
+   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `runCandidateBulkAction()` instead.
@@ -658,7 +661,7 @@ export class RecruitingService extends BaseService {
   /**
    * Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.
    *
-   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
+   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `runCandidateBulkAction$Response()` instead.
@@ -1012,7 +1015,7 @@ export class RecruitingService extends BaseService {
   static readonly MoveApplicationPath = '/api/v1/recruiting/applications/{id}/move';
 
   /**
-   * Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.
+   * Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested. Перехід на offer чи hired заявки, що проходила psych_check і має передану картку психолога: без recruiting.psych-conclusion.read в області заявки — 403 psych_conclusion_permission_required (однаково для будь-якого висновку); висновок conditional без прийнятої відповідальності за поточну редакцію хоч однієї картки — 422 psych_responsibility_required; Psychology недоступна — 503 psych_status_unavailable.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `moveApplication()` instead.
@@ -1025,7 +1028,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested.
+   * Переводить найм (кандидат × вакансія) на етап; інші найми кандидата не змінюються. version — версія етапу найму з відповіді, карти чи дошки (ціле число, росте лише при зміні етапу чи статусу; службові зміни рядка — позначка SLA, short list — її не змінюють): застаріла дає 409 application_version_conflict з currentStage, currentStageName, currentStatus, version, changedById і changedAt (останній перехід; ім'я інтерфейс бере за id), нічого не змінюється й сервер не повторює спробу. Без version — як раніше (повтор до 3 разів). Відповідь: version (нова), number, slaDays, slaDueAt, isOverdue, overdueDays, daysOnStage (календарні доби за Києвом; SLA-поля лише для активного найму, для закритого — null), transitionId і letter {requested, status}: queued — лист поставлено в чергу (не «надіслано»), toggle_off, no_template, no_email, not_requested. Перехід на offer чи hired заявки, що проходила psych_check і має передану картку психолога: без recruiting.psych-conclusion.read в області заявки — 403 psych_conclusion_permission_required (однаково для будь-якого висновку); висновок conditional без прийнятої відповідальності за поточну редакцію хоч однієї картки — 422 psych_responsibility_required; Psychology недоступна — 503 psych_status_unavailable.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `moveApplication$Response()` instead.
@@ -1036,6 +1039,41 @@ export class RecruitingService extends BaseService {
     const resp = this.moveApplication$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ApplicationDto>): ApplicationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `acceptPsychConclusionResponsibility()` */
+  static readonly AcceptPsychConclusionResponsibilityPath = '/api/v1/recruiting/applications/{id}/psych-conclusion/accept-responsibility';
+
+  /**
+   * Прийняти відповідальність за висновок психолога «умовно рекомендовано» (за поточною редакцією картки).
+   *
+   * Потрібні recruiting.decision.write і recruiting.psych-conclusion.read, заявка — в області обох (інакше 404 application_not_found). assessmentId — id переданої картки з psychConclusion.items карти найму, revision — її поточна редакція. Відповідь — psychConclusion (state, items). Картки немає, вона чернетка, ручна чи іншої заявки — 404 not_found; висновок не conditional — 422 psych_conclusion_not_conditional; редакція не поточна (психолог змінив висновок) — 409 psych_conclusion_changed з currentRevision; Psychology недоступна — 503 psych_status_unavailable. Повтор з тією самою парою повертає 200 і нічого не змінює (без Idempotency-Key). Прийняття не є рішенням approve: його керівник ухвалює окремо.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `acceptPsychConclusionResponsibility()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptPsychConclusionResponsibility$Response(params: AcceptPsychConclusionResponsibility$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychConclusionDto>> {
+    const obs = acceptPsychConclusionResponsibility(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Прийняти відповідальність за висновок психолога «умовно рекомендовано» (за поточною редакцією картки).
+   *
+   * Потрібні recruiting.decision.write і recruiting.psych-conclusion.read, заявка — в області обох (інакше 404 application_not_found). assessmentId — id переданої картки з psychConclusion.items карти найму, revision — її поточна редакція. Відповідь — psychConclusion (state, items). Картки немає, вона чернетка, ручна чи іншої заявки — 404 not_found; висновок не conditional — 422 psych_conclusion_not_conditional; редакція не поточна (психолог змінив висновок) — 409 psych_conclusion_changed з currentRevision; Psychology недоступна — 503 psych_status_unavailable. Повтор з тією самою парою повертає 200 і нічого не змінює (без Idempotency-Key). Прийняття не є рішенням approve: його керівник ухвалює окремо.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `acceptPsychConclusionResponsibility$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptPsychConclusionResponsibility(params: AcceptPsychConclusionResponsibility$Params, context?: HttpContext): Observable<PsychConclusionDto> {
+    const resp = this.acceptPsychConclusionResponsibility$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychConclusionDto>): PsychConclusionDto => r.body)
     );
   }
 

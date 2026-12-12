@@ -13,6 +13,8 @@ import { StrictHttpResponse } from '../strict-http-response';
 import { AccessLogDto } from '../models/access-log-dto';
 import { addPsychStaff } from '../fn/psychology/add-psych-staff';
 import { AddPsychStaff$Params } from '../fn/psychology/add-psych-staff';
+import { amendPsychAssessment } from '../fn/psychology/amend-psych-assessment';
+import { AmendPsychAssessment$Params } from '../fn/psychology/amend-psych-assessment';
 import { cancelMyPsychBooking } from '../fn/psychology/cancel-my-psych-booking';
 import { CancelMyPsychBooking$Params } from '../fn/psychology/cancel-my-psych-booking';
 import { cancelPsychBookingByStaff } from '../fn/psychology/cancel-psych-booking-by-staff';
@@ -22,6 +24,8 @@ import { ConsentDto } from '../models/consent-dto';
 import { ConsultationCardDto } from '../models/consultation-card-dto';
 import { ConsultationDto } from '../models/consultation-dto';
 import { ConsultationListItemDto } from '../models/consultation-list-item-dto';
+import { createPsychAssessment } from '../fn/psychology/create-psych-assessment';
+import { CreatePsychAssessment$Params } from '../fn/psychology/create-psych-assessment';
 import { createPsychBooking } from '../fn/psychology/create-psych-booking';
 import { CreatePsychBooking$Params } from '../fn/psychology/create-psych-booking';
 import { createPsychConsultation } from '../fn/psychology/create-psych-consultation';
@@ -33,14 +37,20 @@ import { CreatePsychSlotPattern$Params } from '../fn/psychology/create-psych-slo
 import { DashboardDto } from '../models/dashboard-dto';
 import { deactivatePsychStaff } from '../fn/psychology/deactivate-psych-staff';
 import { DeactivatePsychStaff$Params } from '../fn/psychology/deactivate-psych-staff';
+import { deletePsychAssessment } from '../fn/psychology/delete-psych-assessment';
+import { DeletePsychAssessment$Params } from '../fn/psychology/delete-psych-assessment';
 import { deletePsychSlot } from '../fn/psychology/delete-psych-slot';
 import { DeletePsychSlot$Params } from '../fn/psychology/delete-psych-slot';
 import { EmployeeHitDto } from '../models/employee-hit-dto';
+import { finalizePsychAssessment } from '../fn/psychology/finalize-psych-assessment';
+import { FinalizePsychAssessment$Params } from '../fn/psychology/finalize-psych-assessment';
 import { finalizePsychConsultation } from '../fn/psychology/finalize-psych-consultation';
 import { FinalizePsychConsultation$Params } from '../fn/psychology/finalize-psych-consultation';
 import { FreeSlotDto } from '../models/free-slot-dto';
 import { getMyPsychProfile } from '../fn/psychology/get-my-psych-profile';
 import { GetMyPsychProfile$Params } from '../fn/psychology/get-my-psych-profile';
+import { getPsychAssessment } from '../fn/psychology/get-psych-assessment';
+import { GetPsychAssessment$Params } from '../fn/psychology/get-psych-assessment';
 import { getPsychClientHistory } from '../fn/psychology/get-psych-client-history';
 import { GetPsychClientHistory$Params } from '../fn/psychology/get-psych-client-history';
 import { getPsychConsent } from '../fn/psychology/get-psych-consent';
@@ -57,6 +67,12 @@ import { listMyPsychBookings } from '../fn/psychology/list-my-psych-bookings';
 import { ListMyPsychBookings$Params } from '../fn/psychology/list-my-psych-bookings';
 import { listPsychAccessLog } from '../fn/psychology/list-psych-access-log';
 import { ListPsychAccessLog$Params } from '../fn/psychology/list-psych-access-log';
+import { listPsychAssessmentQueue } from '../fn/psychology/list-psych-assessment-queue';
+import { ListPsychAssessmentQueue$Params } from '../fn/psychology/list-psych-assessment-queue';
+import { listPsychAssessments } from '../fn/psychology/list-psych-assessments';
+import { ListPsychAssessments$Params } from '../fn/psychology/list-psych-assessments';
+import { listPsychCandidateAssessments } from '../fn/psychology/list-psych-candidate-assessments';
+import { ListPsychCandidateAssessments$Params } from '../fn/psychology/list-psych-candidate-assessments';
 import { listPsychConsultations } from '../fn/psychology/list-psych-consultations';
 import { ListPsychConsultations$Params } from '../fn/psychology/list-psych-consultations';
 import { listPsychFreeSlots } from '../fn/psychology/list-psych-free-slots';
@@ -77,8 +93,18 @@ import { MyBookingDto } from '../models/my-booking-dto';
 import { NotesDto } from '../models/notes-dto';
 import { PatternResult } from '../models/pattern-result';
 import { PendingRetentionDto } from '../models/pending-retention-dto';
+import { PsychAssessmentCandidateDto } from '../models/psych-assessment-candidate-dto';
+import { PsychAssessmentCommentDto } from '../models/psych-assessment-comment-dto';
+import { PsychAssessmentDto } from '../models/psych-assessment-dto';
+import { PsychAssessmentHistoryItemDto } from '../models/psych-assessment-history-item-dto';
+import { PsychAssessmentPageDto } from '../models/psych-assessment-page-dto';
+import { PsychAssessmentQueueItemDto } from '../models/psych-assessment-queue-item-dto';
 import { PsychClientNameDto } from '../models/psych-client-name-dto';
 import { PublicStaffDto } from '../models/public-staff-dto';
+import { readPsychAssessmentCandidate } from '../fn/psychology/read-psych-assessment-candidate';
+import { ReadPsychAssessmentCandidate$Params } from '../fn/psychology/read-psych-assessment-candidate';
+import { readPsychAssessmentComment } from '../fn/psychology/read-psych-assessment-comment';
+import { ReadPsychAssessmentComment$Params } from '../fn/psychology/read-psych-assessment-comment';
 import { readPsychClientName } from '../fn/psychology/read-psych-client-name';
 import { ReadPsychClientName$Params } from '../fn/psychology/read-psych-client-name';
 import { readPsychConsultationNotes } from '../fn/psychology/read-psych-consultation-notes';
@@ -102,6 +128,10 @@ import { TeamMemberDto } from '../models/team-member-dto';
 import { TopicDto } from '../models/topic-dto';
 import { updateMyPsychProfile } from '../fn/psychology/update-my-psych-profile';
 import { UpdateMyPsychProfile$Params } from '../fn/psychology/update-my-psych-profile';
+import { updatePsychAssessment } from '../fn/psychology/update-psych-assessment';
+import { UpdatePsychAssessment$Params } from '../fn/psychology/update-psych-assessment';
+import { updatePsychAssessmentComment } from '../fn/psychology/update-psych-assessment-comment';
+import { UpdatePsychAssessmentComment$Params } from '../fn/psychology/update-psych-assessment-comment';
 import { updatePsychConsultation } from '../fn/psychology/update-psych-consultation';
 import { UpdatePsychConsultation$Params } from '../fn/psychology/update-psych-consultation';
 import { updatePsychStaff } from '../fn/psychology/update-psych-staff';
@@ -1117,6 +1147,374 @@ export class PsychologyService extends BaseService {
     const resp = this.getPsychStats$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<StatsDto>): StatsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychAssessmentQueue()` */
+  static readonly ListPsychAssessmentQueuePath = '/api/v1/psych/assessments/queue';
+
+  /**
+   * Заявки на етапі «Перевірка психолога» (наживо з Recruiting) з картками служби. Рядок list (assessment_queue, id карток) зберігається до відповіді: збій журналу — 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychAssessmentQueue()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychAssessmentQueue$Response(params?: ListPsychAssessmentQueue$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<PsychAssessmentQueueItemDto>>> {
+    const obs = listPsychAssessmentQueue(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Заявки на етапі «Перевірка психолога» (наживо з Recruiting) з картками служби. Рядок list (assessment_queue, id карток) зберігається до відповіді: збій журналу — 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychAssessmentQueue$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychAssessmentQueue(params?: ListPsychAssessmentQueue$Params, context?: HttpContext): Observable<Array<PsychAssessmentQueueItemDto>> {
+    const resp = this.listPsychAssessmentQueue$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<PsychAssessmentQueueItemDto>>): Array<PsychAssessmentQueueItemDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychAssessments()` */
+  static readonly ListPsychAssessmentsPath = '/api/v1/psych/assessments';
+
+  /**
+   * Картки служби, від пізніших, сторінками по 50 (nextCursor). Із тоглом psych.names-on-demand — без ПІБ і знімка.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychAssessments()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychAssessments$Response(params?: ListPsychAssessments$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentPageDto>> {
+    const obs = listPsychAssessments(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Картки служби, від пізніших, сторінками по 50 (nextCursor). Із тоглом psych.names-on-demand — без ПІБ і знімка.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychAssessments$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychAssessments(params?: ListPsychAssessments$Params, context?: HttpContext): Observable<PsychAssessmentPageDto> {
+    const resp = this.listPsychAssessments$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentPageDto>): PsychAssessmentPageDto => r.body)
+    );
+  }
+
+  /** Path part for operation `createPsychAssessment()` */
+  static readonly CreatePsychAssessmentPath = '/api/v1/psych/assessments';
+
+  /**
+   * Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createPsychAssessment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createPsychAssessment$Response(params: CreatePsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = createPsychAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createPsychAssessment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createPsychAssessment(params: CreatePsychAssessment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.createPsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPsychAssessment()` */
+  static readonly GetPsychAssessmentPath = '/api/v1/psych/assessments/{id}';
+
+  /**
+   * Картка без коментаря й рекомендацій (будь-який психолог служби). Рядок view до розшифрування.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPsychAssessment()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychAssessment$Response(params: GetPsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = getPsychAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Картка без коментаря й рекомендацій (будь-який психолог служби). Рядок view до розшифрування.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPsychAssessment$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychAssessment(params: GetPsychAssessment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.getPsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updatePsychAssessment()` */
+  static readonly UpdatePsychAssessmentPath = '/api/v1/psych/assessments/{id}';
+
+  /**
+   * Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updatePsychAssessment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychAssessment$Response(params: UpdatePsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = updatePsychAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updatePsychAssessment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychAssessment(params: UpdatePsychAssessment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.updatePsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `deletePsychAssessment()` */
+  static readonly DeletePsychAssessmentPath = '/api/v1/psych/assessments/{id}';
+
+  /**
+   * Видалити чернетку (автор і головний), version — xmin картки в query; 409 assessment_final для переданої, 409 concurrency — стара версія.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `deletePsychAssessment()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deletePsychAssessment$Response(params: DeletePsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = deletePsychAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Видалити чернетку (автор і головний), version — xmin картки в query; 409 assessment_final для переданої, 409 concurrency — стара версія.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `deletePsychAssessment$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deletePsychAssessment(params: DeletePsychAssessment$Params, context?: HttpContext): Observable<void> {
+    const resp = this.deletePsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `readPsychAssessmentComment()` */
+  static readonly ReadPsychAssessmentCommentPath = '/api/v1/psych/assessments/{id}/comment/read';
+
+  /**
+   * Коментар і рекомендації для адаптації: автор; головний — з причиною ≥ 10 символів (422 reason_required); іншим — 404. Рядок view_notes зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `readPsychAssessmentComment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  readPsychAssessmentComment$Response(params: ReadPsychAssessmentComment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentCommentDto>> {
+    const obs = readPsychAssessmentComment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коментар і рекомендації для адаптації: автор; головний — з причиною ≥ 10 символів (422 reason_required); іншим — 404. Рядок view_notes зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `readPsychAssessmentComment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  readPsychAssessmentComment(params: ReadPsychAssessmentComment$Params, context?: HttpContext): Observable<PsychAssessmentCommentDto> {
+    const resp = this.readPsychAssessmentComment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentCommentDto>): PsychAssessmentCommentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updatePsychAssessmentComment()` */
+  static readonly UpdatePsychAssessmentCommentPath = '/api/v1/psych/assessments/{id}/comment';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updatePsychAssessmentComment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychAssessmentComment$Response(params: UpdatePsychAssessmentComment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = updatePsychAssessmentComment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updatePsychAssessmentComment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychAssessmentComment(params: UpdatePsychAssessmentComment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.updatePsychAssessmentComment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `finalizePsychAssessment()` */
+  static readonly FinalizePsychAssessmentPath = '/api/v1/psych/assessments/{id}/finalize';
+
+  /**
+   * Передати висновок: 422 conclusion_required, comment_required (для conditional і not_recommended); після передачі картку не редагують.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `finalizePsychAssessment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  finalizePsychAssessment$Response(params: FinalizePsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = finalizePsychAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Передати висновок: 422 conclusion_required, comment_required (для conditional і not_recommended); після передачі картку не редагують.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `finalizePsychAssessment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  finalizePsychAssessment(params: FinalizePsychAssessment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.finalizePsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `amendPsychAssessment()` */
+  static readonly AmendPsychAssessmentPath = '/api/v1/psych/assessments/{id}/amend';
+
+  /**
+   * Змінити переданий висновок (автор і головний): нова редакція, причина ≥ 10 символів у журнал (422 reason_required); 409 assessment_not_final — висновок ще не передано; 422 nothing_changed — висновок і рекомендації ті самі (редакція не створюється). Прийнята за попередньою редакцією відповідальність втрачає силу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `amendPsychAssessment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  amendPsychAssessment$Response(params: AmendPsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = amendPsychAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Змінити переданий висновок (автор і головний): нова редакція, причина ≥ 10 символів у журнал (422 reason_required); 409 assessment_not_final — висновок ще не передано; 422 nothing_changed — висновок і рекомендації ті самі (редакція не створюється). Прийнята за попередньою редакцією відповідальність втрачає силу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `amendPsychAssessment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  amendPsychAssessment(params: AmendPsychAssessment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.amendPsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `readPsychAssessmentCandidate()` */
+  static readonly ReadPsychAssessmentCandidatePath = '/api/v1/psych/assessments/{id}/candidate/read';
+
+  /**
+   * ПІБ кандидата й знімок окремим запитом (тогл psych.names-on-demand; вимкнено — 404): автор і головний, іншим — 404. Рядок view_name до розшифрування: збій журналу — 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `readPsychAssessmentCandidate()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  readPsychAssessmentCandidate$Response(params: ReadPsychAssessmentCandidate$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentCandidateDto>> {
+    const obs = readPsychAssessmentCandidate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * ПІБ кандидата й знімок окремим запитом (тогл psych.names-on-demand; вимкнено — 404): автор і головний, іншим — 404. Рядок view_name до розшифрування: збій журналу — 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `readPsychAssessmentCandidate$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  readPsychAssessmentCandidate(params: ReadPsychAssessmentCandidate$Params, context?: HttpContext): Observable<PsychAssessmentCandidateDto> {
+    const resp = this.readPsychAssessmentCandidate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentCandidateDto>): PsychAssessmentCandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychCandidateAssessments()` */
+  static readonly ListPsychCandidateAssessmentsPath = '/api/v1/psych/assessments/{id}/history';
+
+  /**
+   * Інші картки того самого кандидата (дата, вид, висновок, стан; без коментарів). Рядок list до відповіді.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychCandidateAssessments()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychCandidateAssessments$Response(params: ListPsychCandidateAssessments$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<PsychAssessmentHistoryItemDto>>> {
+    const obs = listPsychCandidateAssessments(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Інші картки того самого кандидата (дата, вид, висновок, стан; без коментарів). Рядок list до відповіді.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychCandidateAssessments$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychCandidateAssessments(params: ListPsychCandidateAssessments$Params, context?: HttpContext): Observable<Array<PsychAssessmentHistoryItemDto>> {
+    const resp = this.listPsychCandidateAssessments$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<PsychAssessmentHistoryItemDto>>): Array<PsychAssessmentHistoryItemDto> => r.body)
     );
   }
 

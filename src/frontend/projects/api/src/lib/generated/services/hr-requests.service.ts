@@ -356,6 +356,8 @@ export class HrRequestsService extends BaseService {
   static readonly CompleteHrRequestPath = '/api/v1/hr-requests/{id}/done';
 
   /**
+   * Позначити погоджений запит виконаним. 409 use_hr_event — запит виконує кадрова подія (переведення, зміна окладу з увімкненими hr-events і hr-events.requests): він стане виконаним, коли подію буде завершено.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `completeHrRequest()` instead.
    *
@@ -367,6 +369,8 @@ export class HrRequestsService extends BaseService {
   }
 
   /**
+   * Позначити погоджений запит виконаним. 409 use_hr_event — запит виконує кадрова подія (переведення, зміна окладу з увімкненими hr-events і hr-events.requests): він стане виконаним, коли подію буде завершено.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `completeHrRequest$Response()` instead.
    *
@@ -383,6 +387,8 @@ export class HrRequestsService extends BaseService {
   static readonly CancelHrRequestPath = '/api/v1/hr-requests/{id}/cancel';
 
   /**
+   * Скасувати запит: ініціатор — до рішення, кадровик — погоджений (з причиною). Кадрова подія з цього запиту скасовується разом із ним; 409 hr_event_registered — наказ події вже внесено в 1С.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `cancelHrRequest()` instead.
    *
@@ -394,6 +400,8 @@ export class HrRequestsService extends BaseService {
   }
 
   /**
+   * Скасувати запит: ініціатор — до рішення, кадровик — погоджений (з причиною). Кадрова подія з цього запиту скасовується разом із ним; 409 hr_event_registered — наказ події вже внесено в 1С.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `cancelHrRequest$Response()` instead.
    *

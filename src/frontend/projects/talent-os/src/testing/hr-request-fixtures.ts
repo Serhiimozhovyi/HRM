@@ -35,6 +35,6 @@ export function hrCard(over: Partial<HrRequestCardDto> = {}): HrRequestCardDto {
     personNames: {},
     files: [], history: [{ id: 'h1', kind: 'submitted', fromStatus: 'draft', toStatus: 'submitted', actorUserId: 'u1', actorName: 'Керівник Тест', at: '2026-12-10T08:05:00Z', data: {} }],
     comments: [], process: { runId: 'run1', engine: 'manual', status: 'running', assigneeName: null, assigneeUserId: null, claimedAt: null, engineChanged: false },
-    actions: noActions, ...over,
+    actions: noActions, hrEvent: null, ...over,
   };
 }

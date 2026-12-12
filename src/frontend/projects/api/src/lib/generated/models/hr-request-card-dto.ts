@@ -5,6 +5,7 @@ import { HrRequestActionsDto } from '../models/hr-request-actions-dto';
 import { HrRequestCommentDto } from '../models/hr-request-comment-dto';
 import { HrRequestEventDto } from '../models/hr-request-event-dto';
 import { HrRequestFileDto } from '../models/hr-request-file-dto';
+import { HrRequestHrEventDto } from '../models/hr-request-hr-event-dto';
 import { HrRequestProcessDto } from '../models/hr-request-process-dto';
 import { JsonElement } from '../models/json-element';
 export interface HrRequestCardDto {
@@ -32,6 +33,7 @@ export interface HrRequestCardDto {
   handlerName: (string | null);
   handlerUserId: (string | null);
   history: Array<HrRequestEventDto>;
+  hrEvent: (null | HrRequestHrEventDto);
   id: string;
   initiatorName: (string | null);
   initiatorUserId: string;

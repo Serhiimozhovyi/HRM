@@ -13,7 +13,8 @@
       </thead>
       <tbody>
         @for (row of rows(); track $index) {
-          <tr [class.clickable]="clickable()" [attr.tabindex]="clickable() ? 0 : null"
+          <tr [class.clickable]="clickable()" [attr.tabindex]="clickable() ? 0 : null" [attr.data-row]="keyOf(row)"
+              [class.active]="activeKey() !== null && keyOf(row) === activeKey()"
               (click)="clickable() && rowActivate.emit(row)"
               (keydown.enter)="clickable() && rowActivate.emit(row)">
             @for (col of columns(); track col.key) {
