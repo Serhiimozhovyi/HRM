@@ -101,7 +101,7 @@ interface GroupForm {
             <ul class="list">
               @for (p of participants(); track p.id) {
                 <li data-test="participant-row">
-                  <span class="grow">{{ p.client.fullName ?? ('П-' + p.client.code) }}</span>
+                  <span class="grow">{{ p.client.fullName ?? ('psych.groups.participants.code' | transloco: { code: p.client.code }) }}</span>
                   <span class="ui-mute small">{{ p.client.enterprise }}</span>
                   @if (open_(g)) {
                     <button uiButton size="sm" variant="danger" type="button" (click)="removeParticipant(g, p)" data-test="participant-remove">
@@ -290,7 +290,7 @@ export class PsychGroups implements OnInit, OnDestroy {
     this.api.getPsychGroup({ id: g.id }).subscribe({ next: (full) => this.current.set(full) });
   }
 
-  protected close(): void { this.current.set(null); this.cancelling.set(false); }
+  protected close(): void { this.current.set(null); this.cancelling.set(false); this.participants.set([]); this.panelTab.set('card'); }
 
   protected showParticipants(g: GroupEventDto): void {
     this.panelTab.set('participants');

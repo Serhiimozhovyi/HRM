@@ -205,6 +205,8 @@ public sealed class GroupParticipant : Entity
         ConsentSource = consentSource;
         WaitlistSeq = null;
         OfferExpiresAt = null;
+        RemindedDayAt = null;
+        Reminded2hAt = null;
     }
 
     public void Cancel() => Status = GroupParticipantStatuses.Cancelled;

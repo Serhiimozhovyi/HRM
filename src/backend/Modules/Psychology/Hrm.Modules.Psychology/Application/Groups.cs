@@ -39,12 +39,14 @@ public sealed class GroupService(
 {
     public const int MaxReasonLength = 1000;
     public const int MaxLinkLength = 2000;
+    public const int ListDefaultDays = 90;
 
     public async Task<IReadOnlyList<GroupEventDto>> List(DateTimeOffset? from, DateTimeOffset? to, string? status, string? kind, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
-        var query = db.GroupEvents.AsNoTracking().AsQueryable();
-        if (from is { } f) query = query.Where(e => e.StartsAt >= f);
+        // Відстежуваний запит: у рядках списку — справжній xmin (Version), а не 0. Без from — останні ListDefaultDays днів і майбутні.
+        var since = from ?? time.GetUtcNow().AddDays(-ListDefaultDays);
+        var query = db.GroupEvents.Where(e => e.StartsAt >= since);
         if (to is { } t) query = query.Where(e => e.StartsAt < t);
         if (status is not null) query = query.Where(e => e.Status == status);
         if (kind is not null) query = query.Where(e => e.Kind == kind);
@@ -84,6 +86,12 @@ public sealed class GroupService(
         // Блокування рядка: зменшення місткості не розминається з паралельним додаванням учасника.
         var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
         if (!e.CanEdit(me)) throw PsychErrors.NotFound();
+        // Зміна ведучого відкриває список учасників: лише головний або той, хто вже керує учасниками (ведучий; для зовнішнього — автор).
+        var hostChanged = request.HostStaffId != e.HostStaffId || (request.HostStaffId is null && e.HostStaffId is not null);
+        if (hostChanged && !e.ManagesParticipants(me))
+            throw new AppException("host_change_forbidden", "Змінити ведучого може головний психолог або чинний ведучий.", StatusCodes.Status403Forbidden);
+        if (e.Status == GroupStatuses.Announced && request.StartsAt <= time.GetUtcNow())
+            throw new AppException("group_in_past", "Анонсований захід не можна перенести в минуле.");
         if (request.Version is { } version) db.Entry(e).Property<uint>("xmin").OriginalValue = version;
         Apply(e, request);
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.GroupEvent, [id]);
@@ -156,24 +164,29 @@ public sealed class GroupService(
         var me = await gate.RequireStaff(ct);
         var sources = new[] { request.ClientId is not null, request.PersonId is not null, request.ManualClient is not null };
         if (sources.Count(s => s) != 1) throw PsychErrors.Invalid("Вкажіть рівно одне з: clientId, personId, manualClient.");
-        // Перевірки до створення клієнта: відмова не лишає «осиротілого» клієнта.
-        var check = await ManagedEvent(id, me, ct);
-        check.EnsureOpen();
+        var consent = await settings.ConsentVersion(ct);
+
+        // Блокування заходу й усі перевірки — до створення клієнта, а новий клієнт зберігається в тій самій транзакції, що й учасник:
+        // відмова (group_full, participant_exists, гонка) не лишає в psych.client рядка з ПІБ.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
+        if (!e.ManagesParticipants(me)) throw PsychErrors.NotFound();
+        e.EnsureOpen();
         if (!request.ConsentGiven)
             throw new AppException("consent_required", "Позначте, що учасник дав згоду на участь і обробку даних.");
-        var consent = await settings.ConsentVersion(ct);
+        if (!e.HasFreeSeat) throw new AppException("group_full", "Вільних місць немає.", StatusCodes.Status409Conflict);
 
         Client client;
         if (request.ClientId is { } clientId)
             client = await db.Clients.FirstOrDefaultAsync(c => c.Id == clientId, ct) ?? throw PsychErrors.NotFound();
         else if (request.PersonId is { } personId)
-            client = await clients.EnsureForPerson(personId, consent, ct);
+            client = await clients.EnsureForPerson(personId, consent, ct, save: false);
         else
-            client = await clients.CreateManual(request.ManualClient!, consent, ct);
+            client = await clients.CreateManual(request.ManualClient!, consent, ct, save: false);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var e = await Lock(id, ct) ?? throw PsychErrors.NotFound();
-        var participant = await db.GroupParticipants.FirstOrDefaultAsync(p => p.EventId == e.Id && p.ClientId == client.Id, ct);
+        var participant = db.Entry(client).State == EntityState.Added
+            ? null
+            : await db.GroupParticipants.FirstOrDefaultAsync(p => p.EventId == e.Id && p.ClientId == client.Id, ct);
         if (participant is { TakesSeat: true } or { Status: GroupParticipantStatuses.Waitlisted })
             throw new AppException("participant_exists", "Цю людину вже додано до заходу.", StatusCodes.Status409Conflict);
         e.TakeSeat();
@@ -189,6 +202,11 @@ public sealed class GroupService(
         catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.GroupParticipantIndex))
         {
             throw new AppException("participant_exists", "Цю людину вже додано до заходу.", StatusCodes.Status409Conflict);
+        }
+        catch (Exception ex) when (PsychErrors.IsUnique(ex))
+        {
+            // Того самого працівника Org саме зараз заводять як клієнта в іншому запиті: транзакція відкочується повністю.
+            throw new AppException("client_busy", "Цього працівника саме додають в іншому вікні. Спробуйте ще раз.", StatusCodes.Status409Conflict);
         }
         await tx.CommitAsync(ct);
         return ToDto(participant, clients.Describe(client, await clients.NamesOnDemand(ct)));

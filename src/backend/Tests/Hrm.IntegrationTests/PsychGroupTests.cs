@@ -112,6 +112,7 @@ public class PsychGroupTests(HrmFixture fx)
     {
         const int capacity = 3;
         var (host, id) = await NewEvent(capacity);
+        var clientsBefore = await fx.Sql<long>("select count(*) from psych.client");
         var responses = await Task.WhenAll(Enumerable.Range(0, 8)
             .Select(i => host.Client.Post($"{B}/{id}/participants", Manual($"Учасник Вигаданий Паралельний{i}"))));
         responses.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(capacity);
@@ -122,6 +123,66 @@ public class PsychGroupTests(HrmFixture fx)
         }
         (await fx.Sql<int>($"select taken from psych.group_event where id = '{id}'")).ShouldBe(capacity);
         (await fx.Sql<int>($"select count(*)::int from psych.group_participant where event_id = '{id}' and status = 'registered'")).ShouldBe(capacity);
+        // Відмовлені запити не лишили клієнтів з ПІБ: нових клієнтів рівно стільки, скільки учасників.
+        (await fx.Sql<long>("select count(*) from psych.client")).ShouldBe(clientsBefore + capacity);
+    }
+
+    [Fact]
+    public async Task A_full_event_leaves_no_orphan_client()
+    {
+        var (host, id) = await NewEvent(1);
+        (await host.Client.Post($"{B}/{id}/participants", Manual("Учасник Вигаданий Перший"))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        var before = await fx.Sql<long>("select count(*) from psych.client");
+        var response = await host.Client.Post($"{B}/{id}/participants", Manual("Учасник Вигаданий Зайвий"));
+        (await response.Code()).ShouldBe("group_full");
+        (await fx.Sql<long>("select count(*) from psych.client")).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Remove_then_add_reuses_the_row_and_duplicates_are_rejected_for_client_and_person_ids()
+    {
+        var (host, id) = await NewEvent(5);
+        var added = await Ok(await host.Client.Post($"{B}/{id}/participants", Manual("Учасник Вигаданий Повторний")), HttpStatusCode.Created);
+        var pid = added["id"]!.GetValue<Guid>();
+        var clientId = added["client"]!["id"]!.GetValue<Guid>();
+        (await (await host.Client.Post($"{B}/{id}/participants", new { clientId, consentGiven = true })).Code()).ShouldBe("participant_exists");
+        (await host.Client.Delete($"{B}/{id}/participants/{pid}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var again = await Ok(await host.Client.Post($"{B}/{id}/participants", new { clientId, consentGiven = true }), HttpStatusCode.Created);
+        again["id"]!.GetValue<Guid>().ShouldBe(pid);
+        again["status"]!.GetValue<string>().ShouldBe("registered");
+        (await fx.Sql<int>($"select taken from psych.group_event where id = '{id}'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from psych.group_participant where event_id = '{id}'")).ShouldBe(1);
+
+        var (_, _, personId) = await _psych.NewLinkedEmployee();
+        (await host.Client.Post($"{B}/{id}/participants", new { personId, consentGiven = true })).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await (await host.Client.Post($"{B}/{id}/participants", new { personId, consentGiven = true })).Code()).ShouldBe("participant_exists");
+        (await fx.Sql<int>($"select taken from psych.group_event where id = '{id}'")).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Only_the_current_host_or_the_lead_changes_the_host()
+    {
+        var author = await _psych.NewPsychologist();
+        var host = await _psych.NewPsychologist();
+        var created = await Ok(await author.Client.Post(B, Card(host.StaffId, 5)), HttpStatusCode.Created);
+        var id = created["id"]!.GetValue<Guid>();
+        var response = await author.Client.Put($"{B}/{id}", Card(author.StaffId, 5));
+        (await response.Code()).ShouldBe("host_change_forbidden");
+        (await author.Client.Get($"{B}/{id}/participants")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        // Інші поля автор змінює.
+        (await author.Client.Put($"{B}/{id}", Card(host.StaffId, 6))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await host.Client.Put($"{B}/{id}", Card(author.StaffId, 6))).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task List_returns_real_versions_and_a_stale_version_gives_409()
+    {
+        var (host, id) = await NewEvent(5);
+        var row = (await Ok(await host.Client.Get(B))).AsArray().Single(x => x!["id"]!.GetValue<Guid>() == id)!;
+        var version = row["version"]!.GetValue<uint>();
+        version.ShouldNotBe(0u);
+        (await host.Client.Put($"{B}/{id}", Card(host.StaffId, 6, version: version))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await host.Client.Put($"{B}/{id}", Card(host.StaffId, 7, version: version))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     [Fact]

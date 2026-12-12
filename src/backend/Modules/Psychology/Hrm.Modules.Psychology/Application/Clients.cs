@@ -86,7 +86,8 @@ public sealed class ClientService(
     }
 
     /// <summary>Клієнт за особою Org (звернення без запису): згода усна, її фіксує психолог.</summary>
-    public async Task<Client> EnsureForPerson(Guid personId, int consentVersion, CancellationToken ct)
+    /// <param name="save">false — клієнт лише додається в контекст і зберігається разом з дією викликача (одна транзакція).</param>
+    public async Task<Client> EnsureForPerson(Guid personId, int consentVersion, CancellationToken ct, bool save = true)
     {
         var hash = crypto.PersonHash(personId);
         var existing = await db.Clients.FirstOrDefaultAsync(c => c.PersonHash == hash, ct);
@@ -98,6 +99,7 @@ public sealed class ClientService(
             crypto.Protect("client", client.Id, "name", card.FullName),
             crypto.ProtectJson("client", client.Id, "org", Snapshot(card)));
         db.Clients.Add(client);
+        if (!save) return client;
         try
         {
             await db.SaveChangesAsync(ct);
@@ -110,7 +112,7 @@ public sealed class ClientService(
         }
     }
 
-    public async Task<Client> CreateManual(ManualClientRequest request, int consentVersion, CancellationToken ct)
+    public async Task<Client> CreateManual(ManualClientRequest request, int consentVersion, CancellationToken ct, bool save = true)
     {
         var name = request.FullName?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 300) throw PsychErrors.Invalid("Вкажіть ПІБ (до 300 символів).");
@@ -122,7 +124,7 @@ public sealed class ClientService(
             crypto.Protect("client", client.Id, "name", name),
             crypto.ProtectJson("client", client.Id, "org", new OrgSnapshot(request.Enterprise, request.Department, request.Position, SourceManual)));
         db.Clients.Add(client);
-        await db.SaveChangesAsync(ct);
+        if (save) await db.SaveChangesAsync(ct);
         return client;
     }
 
