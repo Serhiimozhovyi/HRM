@@ -18,7 +18,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class HrEventService(
     HrAdminDbContext db, HrEventAccess access, HrEventCrypto crypto, IEmployeeDirectory people, IEmploymentFacts facts, IOrgDirectory org, HrEventChecker checker,
-    HrEventRequestLink requests, RequestAccess requestAccess, HrEventJobs jobs, IAccessDirectory directory, IEnumerable<IHrEventSourceFeed> feeds, ISettings settings, TimeProvider time)
+    HrEventRequestLink requests, RequestAccess requestAccess, IFeatureToggles toggles, HrEventJobs jobs, IAccessDirectory directory, IEnumerable<IHrEventSourceFeed> feeds, ISettings settings, TimeProvider time)
 {
     private const int MaxLimit = 100;
     private const int MaxNote = 2000;
@@ -397,7 +397,7 @@ internal sealed class HrEventService(
             crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "note"), x.Note), crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "skip_reason"), x.SkipReason), x.ExternalRef))
             .ToList();
         // Запит-джерело — лише тому, хто може його відкрити (Q-260): інакше ні id, ні службового ключа з GUID, ні номера.
-        var request = e.RequestId is { } rid ? await HrEventRequestLink.SourceFor(requestAccess, rid, ct) : null;
+        var request = e.RequestId is { } rid ? await HrEventRequestLink.SourceFor(requestAccess, toggles, rid, ct) : null;
         var hideRequest = request is null && (e.RequestId is not null || HrEventSourceRefs.IsRequest(e.SourceRef));
         var sourceRef = hideRequest && HrEventSourceRefs.IsRequest(e.SourceRef) ? null : e.SourceRef;
         var history = log.Select(l => new HrEventLogDto(l.Kind, l.Step, l.ByUserId, l.ByUserId is { } b ? actors.GetValueOrDefault(b) : null, l.At,

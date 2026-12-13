@@ -308,6 +308,67 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         }
     }
 
+    private Task<int> ViewLog(Guid requestId) =>
+        fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'hr_request' and entity_id = '{requestId}' and action = 'view' and details is distinct from 'salary'");
+
+    [Fact]
+    public async Task Showing_restricted_source_request_in_hr_event_card_writes_access_log_only_when_shown()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var id = IdOf(card);
+        var eventId = EventIdOf(card);
+        var before = await ViewLog(id);
+
+        // Переведення — обмежений вид: показ номера й статусу кадровику (не ініціатору) — один рядок журналу, як перегляд картки.
+        (await w.Hr.GetJson($"{Events}/{eventId}"))["request"].ShouldNotBeNull();
+        (await ViewLog(id)).ShouldBe(before + 1);
+
+        // Кому запит не показано (кадровик цільового підрозділу) — журналу немає.
+        (await w.ForeignHr.GetJson($"{Events}/{eventId}"))["request"].ShouldBeNull();
+        (await ViewLog(id)).ShouldBe(before + 1);
+
+        // Модуль запитів вимкнено: запиту-джерела в картці немає ні для кого, журналу теж.
+        var was = await fx.Sql<bool?>($"select enabled as \"Value\" from settings.feature_toggle where key = 'hr-requests'");
+        await SetToggle("hr-requests", false);
+        try
+        {
+            var off = await w.Hr.GetJson($"{Events}/{eventId}");
+            off["request"].ShouldBeNull();
+            off["requestId"].ShouldBeNull();
+            off["sourceRef"].ShouldBeNull();
+            (await ViewLog(id)).ShouldBe(before + 1);
+        }
+        finally
+        {
+            if (was is { } on) await SetToggle("hr-requests", on);
+            else await fx.Exec("delete from settings.feature_toggle where key = 'hr-requests'");
+        }
+    }
+
+    [Fact]
+    public async Task Hr_event_list_and_inbox_carry_no_source_request_for_who_cannot_read_it()
+    {
+        await using var w = await NewWorld();
+        var card = await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var id = IdOf(card);
+        var eventId = EventIdOf(card);
+        var number = card["number"]!.GetValue<string>();
+        await fx.Drain();
+
+        var list = await w.ForeignHr.GetJson($"{Events}?limit=100");
+        list["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldContain(eventId);
+        var json = list.ToJsonString();
+        json.ShouldNotContain(id.ToString());
+        json.ShouldNotContain(number);
+        json.ShouldNotContain("hr_request");
+        // Пункти «Вхідних» і сповіщення подій — лише номер події й посилання на неї.
+        var inbox = (await w.ForeignHr.GetJson("/api/v1/manager/inbox?limit=200")).ToJsonString() + (await w.ForeignHr.GetJson("/api/v1/notifications")).ToJsonString();
+        inbox.ShouldNotContain(id.ToString());
+        inbox.ShouldNotContain(number);
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like 'hr-events.%' and (title || body || coalesce(link, '')) like '%{id}%'")).ShouldBe(0);
+    }
+
     [Fact]
     public async Task Hr_event_done_closes_request_marks_it_closed_and_notifies_initiator_with_inbox_change()
     {
@@ -338,8 +399,10 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
         realtime.Messages.ShouldContain(m => m.UserId == w.ManagerUser.Id && m.Method == "inboxChanged");
         var after = await w.Manager.GetJson("/api/v1/notifications");
         after["unread"]!.GetValue<int>().ShouldBe(unread + 1);
-        var items = after["items"]!.ToJsonString();
-        (items.Contains(id.ToString()) || items.Contains(card["number"]!.GetValue<string>())).ShouldBeTrue(items);
+        // Саме повідомлення hr-requests.done цього запиту: ключ і непрочитаний пункт ініціатора.
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where user_id = '{w.ManagerUser.Id}' and dedupe_key = 'hr-requests.done:{id}' and read_at is null")).ShouldBe(1);
+        var doneId = await fx.Sql<Guid>($"select id as \"Value\" from notify.inbox_item where user_id = '{w.ManagerUser.Id}' and dedupe_key = 'hr-requests.done:{id}'");
+        after["items"]!.AsArray().Count(i => i!["id"]!.GetValue<Guid>() == doneId && !i["read"]!.GetValue<bool>()).ShouldBe(1);
         StatusOf(await Card(w.Manager, id)).ShouldBe("done");
     }
 

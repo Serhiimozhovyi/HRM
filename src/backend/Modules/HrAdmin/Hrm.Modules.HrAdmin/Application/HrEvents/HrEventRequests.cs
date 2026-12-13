@@ -151,12 +151,18 @@ internal sealed class HrEventRequestLink(HrAdminDbContext db, TimeProvider time)
         db.TrackNewLog(e);
     }
 
-    /// <summary>Запит-джерело події, якщо користувач його бачить (та сама видимість, що в <c>getHrRequest</c>); інакше null.</summary>
-    public static async Task<HrEventSourceRequestDto?> SourceFor(RequestAccess access, Guid requestId, CancellationToken ct)
+    /// <summary>
+    /// Запит-джерело події, якщо модуль запитів увімкнено й користувач бачить запит (та сама видимість, що в <c>getHrRequest</c>); інакше null.
+    /// Показ обмеженого запиту пишеться в журнал доступу, як перегляд картки.
+    /// </summary>
+    public static async Task<HrEventSourceRequestDto?> SourceFor(RequestAccess access, IFeatureToggles toggles, Guid requestId, CancellationToken ct)
     {
+        if (!await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) return null;
         var s = await access.Scopes(ct);
-        var row = await access.Visible(s).AsNoTracking().Where(r => r.Id == requestId).Select(r => new { r.Id, r.Number, r.Status }).FirstOrDefaultAsync(ct);
-        return row is null ? null : new HrEventSourceRequestDto(row.Id, HrRequestNumber.Format(row.Number), row.Status, row.Status == HrRequestStatuses.Done);
+        var r = await access.Visible(s).AsNoTracking().FirstOrDefaultAsync(x => x.Id == requestId, ct);
+        if (r is null) return null;
+        await access.RecordView(r, s, ct);
+        return new HrEventSourceRequestDto(r.Id, HrRequestNumber.Format(r.Number), r.Status, r.Status == HrRequestStatuses.Done);
     }
 
     public async Task<HrRequestHrEventDto?> ForRequest(Guid requestId, CancellationToken ct)
