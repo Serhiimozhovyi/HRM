@@ -55,8 +55,17 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
                 @if (g.meetingLink; as link) {
                   <div class="small"><a [href]="link" target="_blank" rel="noopener noreferrer" data-test="group-link">{{ 'care.bookings.link' | transloco }}</a></div>
                 }
+                @if (g.myStatus === 'waitlisted' && g.waitlistPosition) {
+                  <div class="small" data-test="group-position">{{ 'care.groups.position' | transloco: { n: g.waitlistPosition } }}</div>
+                }
+                @if (g.canAcceptOffer && g.offerExpiresAt) {
+                  <div class="small" data-test="group-offer-until">{{ 'care.groups.offerUntil' | transloco: { date: (g.offerExpiresAt | kyivDate), time: hm(g.offerExpiresAt) } }}</div>
+                }
               </div>
               <ui-status-badge [tone]="g.myStatus === 'registered' || g.myStatus === 'attended' ? 'ok' : 'neutral'">{{ 'care.groups.my.' + g.myStatus | transloco }}</ui-status-badge>
+              @if (g.canAcceptOffer) {
+                <button uiButton size="sm" variant="primary" type="button" (click)="acceptOffer(g)" data-test="group-accept">{{ 'care.groups.accept' | transloco }}</button>
+              }
               <a uiButton size="sm" routerLink="/care/groups" data-test="to-groups">{{ 'care.groups.all' | transloco }}</a>
             </li>
           }
@@ -115,6 +124,14 @@ export class MyBookings implements OnInit {
     this.confirmCancel.set(null);
     this.api.cancelMyPsychBooking({ id: b.id }).subscribe({
       next: () => { this.toast.success(this.i18n.translate('care.bookings.cancelled')); this.load(); },
+      error: () => this.load(),
+    });
+  }
+
+  /** Прийняти запропоноване з листа очікування місце (PR 4) до строку пропозиції. */
+  protected acceptOffer(g: MyGroupDto): void {
+    this.api.acceptMyPsychGroupOffer({ id: g.id }).subscribe({
+      next: () => { this.toast.success(this.i18n.translate('care.groups.registered')); this.load(); },
       error: () => this.load(),
     });
   }

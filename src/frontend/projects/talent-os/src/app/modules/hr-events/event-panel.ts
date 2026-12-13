@@ -94,7 +94,7 @@ export type PanelTab = 'steps' | 'reconcile' | 'exchanges';
               @if (c.event.targetDepartmentName) { <dt>{{ 'hrEvents.panel.target' | transloco }}</dt><dd>{{ c.event.targetDepartmentName }}@if (c.event.targetPositionName) { · {{ c.event.targetPositionName }} }</dd> }
               <dt>{{ 'hrEvents.panel.effective' | transloco }}</dt><dd>{{ c.event.effectiveDate | kyivDate }}@if (c.temporaryUntil) { <span class="mute"> · {{ 'hrEvents.panel.until' | transloco: { date: (c.temporaryUntil | kyivDate) } }}</span> }</dd>
               <dt>{{ 'hrEvents.panel.handler' | transloco }}</dt><dd data-test="fact-handler">{{ c.event.handlerName || ('hrEvents.panel.noHandler' | transloco) }}</dd>
-              <dt>{{ 'hrEvents.panel.source' | transloco }}</dt><dd data-test="fact-source">{{ sourceText(c) }}@if (requestUrl(c); as u) { <a [routerLink]="u" class="src-link" data-test="source-request-link">{{ 'hrEvents.panel.openRequest' | transloco }}</a> }</dd>
+              <dt>{{ 'hrEvents.panel.source' | transloco }}</dt><dd data-test="fact-source">{{ sourceText(c) }}@if (c.request?.closed) { · <span data-test="source-request-closed">{{ 'hrEvents.panel.requestClosed' | transloco }}</span> }@if (requestUrl(c); as u) { <a [routerLink]="u" class="src-link" data-test="source-request-link">{{ 'hrEvents.panel.openRequest' | transloco }}</a> }</dd>
             </dl>
             @if (c.note) { <p class="small mute" data-test="event-note">{{ c.note }}</p> }
             @for (w of c.event.checks; track w) { <div class="notice warn" data-test="event-check">{{ 'hrEvents.checks.' + w | transloco }}</div> }
@@ -315,17 +315,16 @@ export class EventPanel {
   }
 
   /**
-   * Запит-джерело (J-6): посилання лише з правом читання запитів і відкритим модулем запитів; без права — просто текст джерела.
-   * Права сервер перевіряє знову: чужий запит відкриється як «недоступний».
+   * Запит-джерело (J-6): `request` сервер віддає лише тому, хто може відкрити запит (Q-260); посилання — ще й з відкритим модулем запитів.
    */
   protected requestUrl(c: HrEventCardDto): string | null {
-    if (!c.requestId || c.event.origin !== 'request') return null;
-    if (!this.auth.hasPermission(PERMISSIONS.hrRequestRead)) return null;
-    const t = this.routes.resolve(`/hr-requests/${c.requestId}`);
+    if (!c.request) return null;
+    const t = this.routes.resolve(`/hr-requests/${c.request.id}`);
     return t.state === 'open' ? t.url : null;
   }
 
   protected sourceText(c: HrEventCardDto): string {
+    if (c.request) return this.i18n.translate('hrEvents.panel.sourceOf.request', { ref: c.request.number });
     // `sourceRef` запиту — службовий ключ (`hradmin.hr_request:{guid}`), не номер: людині його не показуємо (Q-260).
     if (c.sourceRef && !(c.event.origin === 'request' && c.sourceRef.startsWith('hradmin.hr_request:'))) return this.i18n.translate(`hrEvents.panel.sourceOf.${c.event.origin}`, { ref: c.sourceRef });
     return this.i18n.translate(`hrEvents.origin.${c.event.origin}`);
@@ -399,9 +398,9 @@ export class EventPanel {
   protected applyCard(next: HrEventCardDto, messageKey: string): void {
     this.seq++; // відповідь застарілого читання вже не перекриє нову картку
     this.card.set(next);
-    // Подія закрита: стан запиту-джерела оновлює сервер; картка запиту перечитується при вході й за `inboxChanged`.
-    const closes = next.event.status === 'done' && !!next.requestId;
-    this.result.set(this.i18n.translate(messageKey) + (closes ? `. ${this.i18n.translate('hrEvents.result.requestClosed')}` : ''));
+    // Подія закрила запит-джерело: номер і статус дає сервер (лише тому, хто може відкрити запит).
+    const closed = next.event.status === 'done' && next.request?.closed ? next.request.number : null;
+    this.result.set(this.i18n.translate(messageKey) + (closed ? `. ${this.i18n.translate('hrEvents.result.requestClosed', { number: closed })}` : ''));
     this.changed.emit();
     void this.inbox.refresh();
     this.focusSoon('[data-focus="result"]', 'h2');

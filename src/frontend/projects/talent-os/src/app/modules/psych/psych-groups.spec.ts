@@ -34,7 +34,9 @@ describe('PsychGroups', () => {
     cancelPsychGroup: vi.fn(() => of({ ...base, status: 'cancelled', cancelledReason: 'Тестова причина' })),
     copyPsychGroup: vi.fn(() => of({ ...base, id: 'g4' })),
     listPsychGroupParticipants: vi.fn(() => of([{ id: 'p1', client: { id: 'c1', fullName: 'Учасник Вигаданий', category: 'employee', enterprise: null, department: null, position: null, source: 'manual', enterpriseId: null, code: 7 },
-      status: 'registered', source: 'staff', consentVersion: 1, consentSource: 'psychologist', createdAt: future }])),
+      status: 'registered', source: 'staff', consentVersion: 1, consentSource: 'psychologist', createdAt: future },
+    { id: 'p2', client: { id: 'c2', fullName: 'Черговий Вигаданий', category: 'employee', enterprise: null, department: null, position: null, source: 'manual', enterpriseId: null, code: 8 },
+      status: 'waitlisted', source: 'self', consentVersion: 1, consentSource: 'self', createdAt: future, waitlistPosition: 1 }])),
     addPsychGroupParticipant: vi.fn(() => of({})),
     removePsychGroupParticipant: vi.fn(() => of(undefined)),
     savePsychGroupAttendance: vi.fn(() => of({ ...base, id: 'g2', startsAt: past, endsAt: past, status: 'held', heldCount: 1, summary: 'Тестова нотатка' })),
@@ -100,6 +102,8 @@ describe('PsychGroups', () => {
     await click('[data-test="tab-participants"]');
     expect(api.listPsychGroupParticipants).toHaveBeenCalledWith({ id: 'g1' });
     expect(q('[data-test="participants"]').textContent).toContain('Учасник Вигаданий');
+    // Лист очікування видно психологу з позицією в черзі (PR 4).
+    expect(q('[data-test="participant-queue"]').textContent).toContain('У черзі: 1');
     vi.useFakeTimers();
     try {
       const search = q('[data-test="participant-search"]') as HTMLInputElement;

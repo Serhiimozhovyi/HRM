@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { acceptMyPsychGroupOffer } from '../fn/psychology/accept-my-psych-group-offer';
+import { AcceptMyPsychGroupOffer$Params } from '../fn/psychology/accept-my-psych-group-offer';
 import { AccessLogDto } from '../models/access-log-dto';
 import { addPsychGroupParticipant } from '../fn/psychology/add-psych-group-participant';
 import { AddPsychGroupParticipant$Params } from '../fn/psychology/add-psych-group-participant';
@@ -401,7 +403,7 @@ export class PsychologyService extends BaseService {
   static readonly RegisterMyPsychGroupPath = '/api/v1/psych/my/groups/{id}/register';
 
   /**
-   * Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.
+   * Реєстрація зі згодою: 201 registered або waitlisted (лист очікування за тоглом psych.groups.waitlist). 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full (без листа очікування), already_registered; 422 registration_closed, consent_required.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `registerMyPsychGroup()` instead.
@@ -414,7 +416,7 @@ export class PsychologyService extends BaseService {
   }
 
   /**
-   * Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.
+   * Реєстрація зі згодою: 201 registered або waitlisted (лист очікування за тоглом psych.groups.waitlist). 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full (без листа очікування), already_registered; 422 registration_closed, consent_required.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `registerMyPsychGroup$Response()` instead.
@@ -432,7 +434,7 @@ export class PsychologyService extends BaseService {
   static readonly CancelMyPsychGroupPath = '/api/v1/psych/my/groups/{id}/cancel';
 
   /**
-   * Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
+   * Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `cancelMyPsychGroup()` instead.
@@ -445,7 +447,7 @@ export class PsychologyService extends BaseService {
   }
 
   /**
-   * Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
+   * Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `cancelMyPsychGroup$Response()` instead.
@@ -456,6 +458,37 @@ export class PsychologyService extends BaseService {
     const resp = this.cancelMyPsychGroup$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `acceptMyPsychGroupOffer()` */
+  static readonly AcceptMyPsychGroupOfferPath = '/api/v1/psych/my/groups/{id}/accept-offer';
+
+  /**
+   * Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `acceptMyPsychGroupOffer()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  acceptMyPsychGroupOffer$Response(params: AcceptMyPsychGroupOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<MyGroupDto>> {
+    const obs = acceptMyPsychGroupOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `acceptMyPsychGroupOffer$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  acceptMyPsychGroupOffer(params: AcceptMyPsychGroupOffer$Params, context?: HttpContext): Observable<MyGroupDto> {
+    const resp = this.acceptMyPsychGroupOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyGroupDto>): MyGroupDto => r.body)
     );
   }
 

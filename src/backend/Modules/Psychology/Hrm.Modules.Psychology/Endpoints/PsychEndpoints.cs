@@ -88,7 +88,8 @@ internal static class PsychEndpoints
                 return TypedResults.Created($"/api/v1/psych/my/groups/{id}", created);
             })
             .WithName("registerMyPsychGroup")
-            .WithDescription("Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; " +
+            .WithDescription("Реєстрація зі згодою: 201 registered або waitlisted (лист очікування за тоглом psych.groups.waitlist). " +
+                             "404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full (без листа очікування), already_registered; " +
                              "422 registration_closed, consent_required.")
             .RequirePermission(perm).RequirePsych(groups);
         g.MapPost("/groups/{id:guid}/cancel", async (Guid id, SelfGroupService s, CancellationToken ct) =>
@@ -97,7 +98,12 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelMyPsychGroup")
-            .WithDescription("Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
+            .WithDescription("Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). " +
+                             "404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
+            .RequirePermission(perm).RequirePsych(groups);
+        g.MapPost("/groups/{id:guid}/accept-offer", (Guid id, SelfGroupService s, CancellationToken ct) => s.AcceptOffer(id, ct))
+            .WithName("acceptMyPsychGroupOffer")
+            .WithDescription("Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.")
             .RequirePermission(perm).RequirePsych(groups);
     }
 

@@ -185,6 +185,35 @@ public sealed class PsychRemindersJob(IFeatureToggles toggles, PsychAvailability
     }
 }
 
+/// <summary>Щохвилини: нагадування учасникам групових заходів за день і за 2 години (тогли psych.groups і psych.reminders).</summary>
+public sealed class PsychGroupRemindersJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychGroupRemindersJob> log)
+    : PsychJobBase(toggles, availability, services, log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await Ready("psych-group-reminders", ct, PsychologyModule.Groups.Key, PsychologyModule.Reminders.Key)) return;
+        var count = await Get<IPsychJobs>().RunGroupReminders(ct);
+        if (count > 0) log.LogInformation("Нагадувань про заходи поставлено: {Count}", count);
+    }
+}
+
+/// <summary>
+/// Щохвилини: прострочені пропозиції місця → наступному в листі очікування. Лише тогл psych.groups: пропозиції, видані до вимкнення
+/// psych.groups.waitlist, теж мають спливти, щоб не тримати місця.
+/// </summary>
+public sealed class PsychGroupOffersJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychGroupOffersJob> log)
+    : PsychJobBase(toggles, availability, services, log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await Ready("psych-group-offers", ct, PsychologyModule.Groups.Key)) return;
+        var count = await Get<IPsychJobs>().RunGroupOffers(ct);
+        if (count > 0) log.LogInformation("Прострочених пропозицій місця: {Count}", count);
+    }
+}
+
 /// <summary>Щодня 02:30 за Києвом: знищення карток і журналів за строком. Вимкнено — лише попередження про прострочені картки.</summary>
 public sealed class PsychRetentionJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychRetentionJob> log)
     : PsychJobBase(toggles, availability, services, log)

@@ -166,6 +166,9 @@ public static class HrEventSourceRefs
     /// <summary>Посилання веде на справу Onboarding (будь-якого виду).</summary>
     public static bool IsOnboarding(string? sourceRef) => OnboardingCaseId(sourceRef) is not null || ExitCaseId(sourceRef) is not null;
 
+    /// <summary>Службовий ключ запиту HR (<c>hradmin.hr_request:{id}</c>).</summary>
+    public static bool IsRequest(string? sourceRef) => sourceRef is not null && sourceRef.StartsWith("hradmin.hr_request:", StringComparison.Ordinal);
+
     private static Guid? Parse(string? sourceRef, string prefix) =>
         sourceRef is not null && sourceRef.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParse(sourceRef.AsSpan(prefix.Length), out var id) ? id : null;
 }

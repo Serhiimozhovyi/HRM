@@ -172,6 +172,16 @@ public sealed class GroupEvent : Entity
         Taken++;
     }
 
+    /// <summary>Наступний номер у листі очікування; викликати лише під блокуванням рядка.</summary>
+    public int NextWaitlistSeq() => WaitlistNext++;
+
+    /// <summary>
+    /// Звільнене місце можна запропонувати з черги: захід відкритий і до початку більше за <paramref name="cancelMinHours"/>
+    /// (пізніше місце лишається вільним для самозапису).
+    /// </summary>
+    public bool CanOfferSeat(DateTimeOffset now, int cancelMinHours) =>
+        IsOpen && HasFreeSeat && now < StartsAt - TimeSpan.FromHours(cancelMinHours);
+
     public void ReleaseSeat()
     {
         if (Taken > 0) Taken--;
@@ -256,7 +266,65 @@ public sealed class GroupParticipant : Entity
         Reminded2hAt = null;
     }
 
-    public void Cancel() => Status = GroupParticipantStatuses.Cancelled;
+    public void Cancel()
+    {
+        Status = GroupParticipantStatuses.Cancelled;
+        WaitlistSeq = null;
+        OfferExpiresAt = null;
+    }
+
+    /// <summary>Запис у лист очікування (PR 4): місця не займає.</summary>
+    public void JoinWaitlist(int seq, string source, int consentVersion, string consentSource)
+    {
+        Reactivate(source, consentVersion, consentSource);
+        Status = GroupParticipantStatuses.Waitlisted;
+        WaitlistSeq = seq;
+    }
+
+    /// <summary>Пропозиція звільненого місця до <paramref name="expiresAt"/>; місце утримується (<c>offered</c> займає місце).</summary>
+    public void Offer(DateTimeOffset expiresAt)
+    {
+        Status = GroupParticipantStatuses.Offered;
+        OfferExpiresAt = expiresAt;
+        Raise(new GroupOffered(Id, Guid.NewGuid()));
+    }
+
+    /// <summary>Захід перенесено: строк виданої пропозиції не пізніше за <paramref name="latest"/> (<c>starts_at − cancel-min-hours</c>).</summary>
+    public void ClampOffer(DateTimeOffset latest)
+    {
+        if (Status == GroupParticipantStatuses.Offered && OfferExpiresAt is { } until && until > latest) OfferExpiresAt = latest;
+    }
+
+    public bool OfferActive(DateTimeOffset now) => Status == GroupParticipantStatuses.Offered && OfferExpiresAt is { } until && now < until;
+
+    /// <summary>Пропозицію прийнято в строк: учасник зареєстрований, отримує підтвердження.</summary>
+    public void AcceptOffer()
+    {
+        Status = GroupParticipantStatuses.Registered;
+        WaitlistSeq = null;
+        OfferExpiresAt = null;
+        RaiseSelfRegistered();
+    }
+
+    /// <summary>Скасування заходу психологом: сповіщення учасникові з рознесенням доставки (статус участі не змінюється).</summary>
+    public void RaiseEventCancelled(TimeSpan deliverAfter) => Raise(new GroupCancelled(Id, "event", deliverAfter));
+
+    public bool MarkReminded(string kind, DateTimeOffset now)
+    {
+        if (Status != GroupParticipantStatuses.Registered) return false;
+        if (kind == "day")
+        {
+            if (RemindedDayAt is not null) return false;
+            RemindedDayAt = now;
+        }
+        else
+        {
+            if (Reminded2hAt is not null) return false;
+            Reminded2hAt = now;
+        }
+        Raise(new GroupReminderDue(Id, kind));
+        return true;
+    }
 
     /// <summary>Самозапис працівника: подія підтвердження (лише id; <paramref name="nonce"/> відрізняє повторну реєстрацію після скасування).</summary>
     public void RaiseSelfRegistered() => Raise(new GroupRegistered(Id, Guid.NewGuid()));

@@ -3662,7 +3662,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.",
+        "description": "Реєстрація зі згодою: 201 registered або waitlisted (лист очікування за тоглом psych.groups.waitlist). 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full (без листа очікування), already_registered; 422 registration_closed, consent_required.",
         "operationId": "registerMyPsychGroup",
         "parameters": [
           {
@@ -3704,7 +3704,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).",
+        "description": "Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).",
         "operationId": "cancelMyPsychGroup",
         "parameters": [
           {
@@ -3720,6 +3720,38 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/accept-offer": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.",
+        "operationId": "acceptMyPsychGroupOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyGroupDto"
+                }
+              }
+            }
           }
         }
       }
@@ -24745,6 +24777,22 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "waitlistPosition": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "offerExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -25929,7 +25977,8 @@
           "version",
           "sourceStatus",
           "sourceSyncedAt",
-          "sourceAttachedAt"
+          "sourceAttachedAt",
+          "request"
         ],
         "type": "object",
         "properties": {
@@ -26032,6 +26081,16 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "request": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrEventSourceRequestDto"
+              }
+            ]
           }
         }
       },
@@ -26502,6 +26561,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "HrEventSourceRequestDto": {
+        "required": [
+          "id",
+          "number",
+          "status",
+          "closed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
           }
         }
       },
@@ -27855,7 +27938,8 @@
           "id",
           "number",
           "status",
-          "currentStep"
+          "currentStep",
+          "currentStepName"
         ],
         "type": "object",
         "properties": {
@@ -27870,6 +27954,12 @@
             "type": "string"
           },
           "currentStep": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentStepName": {
             "type": [
               "null",
               "string"
@@ -33062,6 +33152,26 @@
           },
           "canCancel": {
             "type": "boolean"
+          },
+          "waitlistPosition": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "offerExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "canAcceptOffer": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

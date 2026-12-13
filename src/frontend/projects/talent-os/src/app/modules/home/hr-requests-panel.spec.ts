@@ -193,7 +193,7 @@ describe('Запити до HR: панель рішення, «Мої запит
   });
 
   it('F-603/1: запит, переданий у кадрову подію, — рядок «Передано в кадрову подію HE-…» з кроком; посилання лише коли розділ відкрито; строку немає', async () => {
-    const ev = { id: 'e1', number: 'HE-000001', status: 'open', currentStep: 'Наказ у 1С' };
+    const ev = { id: 'e1', number: 'HE-000001', status: 'open', currentStep: 'onec', currentStepName: 'Наказ у 1С' };
     setup();
     getHrRequest.mockReturnValue(of(hrCard({ status: 'approved', hrEvent: ev })));
     const a = await mount(decisions, '/?peek=hrDecisions:k1');
