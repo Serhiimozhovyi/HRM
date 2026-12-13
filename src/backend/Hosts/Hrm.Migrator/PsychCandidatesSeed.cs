@@ -21,10 +21,17 @@ internal static class PsychCandidatesSeed
     private const string Marker = "Кандидат Психодіагностики Вигаданий-1";
     private static readonly string[] Names = [Marker, "Кандидат Психодіагностики Вигаданий-2", "Кандидат Психодіагностики Вигаданий-3"];
 
+    /// <summary>
+    /// Кандидат на «Співбесіді HR», ще не на психперевірці: J-7 крок 1 (рекрутер переводить на «Перевірка психолога» звичайним переходом).
+    /// Без нього всі заявки сіду вже стоять на <c>psych_check</c>, а діалог «Перемістити» не пропонує поточний етап — етап здавався відсутнім.
+    /// </summary>
+    private const string BeforePsychMarker = "Кандидат Психодіагностики Вигаданий-4";
+
     public static async Task Run(IServiceProvider sp, Guid manager, Guid hr, Guid? recruiter, Guid psychologistUserId, CancellationToken ct)
     {
         var db = sp.GetRequiredService<RecruitingDbContext>();
         if (!await db.Candidates.AnyAsync(c => c.FullName == Marker, ct)) await SeedRecruiting(sp, db, manager, hr, recruiter, ct);
+        if (!await db.Candidates.AnyAsync(c => c.FullName == BeforePsychMarker, ct)) await SeedBeforePsych(sp, db, manager, recruiter, ct);
         await SeedCards(sp, db, psychologistUserId, ct);
     }
 
@@ -73,6 +80,31 @@ internal static class PsychCandidatesSeed
             db.Transitions.Add(application.MoveTo(stages[RecruitingStages.PsychCheck], "received", now.AddDays(-daysAgo), null, null, false, null, context));
             await db.SaveChangesAsync(ct);
         }
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>Заявка на вакансії «Комірник» сіду (створеній <see cref="SeedRecruiting"/>), рекрутер сіду, етап <c>hr_interview</c>.</summary>
+    private static async Task SeedBeforePsych(IServiceProvider sp, RecruitingDbContext db, Guid manager, Guid? recruiter, CancellationToken ct)
+    {
+        var seeded = await db.Candidates.AsNoTracking().Where(c => c.FullName == Marker).Select(c => c.Id).FirstOrDefaultAsync(ct);
+        if (seeded == Guid.Empty) return;
+        var vacancyId = await db.Applications.AsNoTracking().Where(a => a.CandidateId == seeded).Select(a => a.VacancyId).FirstAsync(ct);
+        var vacancy = await db.Vacancies.FirstAsync(v => v.Id == vacancyId, ct);
+        var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
+        var source = await db.Sources.AsNoTracking().OrderBy(s => s.SortOrder).FirstAsync(ct);
+        var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var candidate = Candidate.Create(BeforePsychMarker, null, [], "Полтава", source.Id, DateOnly.FromDateTime(now.UtcDateTime));
+        db.Candidates.Add(candidate);
+        await db.SaveChangesAsync(ct);
+        var application = JobApplication.Start(candidate.Id, vacancy, recruiter);
+        db.Applications.Add(application);
+        await db.SaveChangesAsync(ct);
+        var context = new StageChangeContext(vacancy.Title, vacancy.DepartmentName, manager, false);
+        db.Transitions.Add(application.MoveTo(stages["received"], null, now.AddDays(-4), null, null, false, null, context));
+        db.Transitions.Add(application.MoveTo(stages["hr_interview"], "received", now.AddDays(-1), null, null, false, null, context));
+        await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 

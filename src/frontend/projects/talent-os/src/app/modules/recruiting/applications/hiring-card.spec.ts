@@ -51,6 +51,8 @@ describe('HiringCard — висновок психолога (J-7)', () => {
     expect(el.querySelector('[data-test="move-psych-error"]')?.textContent).toContain('Потрібно прийняти відповідальність');
     expect(el.querySelector('[data-test="move-confirm"]')?.getAttribute('aria-describedby')).toBe('move-psych-error');
     expect(getApplication).toHaveBeenCalledTimes(2);
+    // Редакція не змінювалась: хибного «Є нова редакція» немає.
+    expect(el.querySelector('[data-test="psych-changed"]')).toBeNull();
   });
 
   it('перехід: 403 і 503 — нейтральні пояснення', () => {
