@@ -1,0 +1,215 @@
+---
+type: tdd
+title: Розвиток персоналу, зріз 3 — цикл обов'язкового навчання (ТЗ 8) — види й періодичність, річна потреба, навчальні групи, статуси, нагадування, факт, інструктажі, щомісячний звіт, дашборд
+project: hrm
+status: draft
+owners: [Serhii Mozhovyi]
+prd:
+brd: ../brd-tz8-mandatory-training.md
+jira: []
+pr: []
+created: 2026-12-14
+updated: 2026-12-14
+---
+
+# Розвиток персоналу, зріз 3: цикл обов'язкового навчання — дизайн
+
+Вимоги — [доповнення до BRD](../brd-tz8-mandatory-training.md), БВ-9 … БВ-22. Будуємо поверх зрізу 1
+([learning-assignments.md](learning-assignments.md)): модуль `Development`, схема `develop`, `course`, `completion`,
+Notifications, outbox, Hangfire. Нових модулів, бібліотек і ADR не потрібно (ADR-0010, ADR-0012); заходи — частина
+Development, як і LMS-порт (ADR-0018).
+
+## Мета і критерій успіху
+
+Інтеграційний сценарій на стенді (аудит §5 п. 5): вид з періодичністю 12 міс → потреба на 2027 за підприємством →
+група з учасниками двох підрозділів → нагадування 7 д / 1 д / 1 год → перенесення (повторні нагадування) → факт з
+відсутнім і незапланованим учасником → інструктаж начальника зміни → звіт 1-го числа, де «люди» ≠ «участі».
+
+## Як зараз (2026-12-14, `main` fa17c58)
+
+- `Development`: каталог (`course`), призначення, `completion`, нагадування по призначеннях; масове призначення за Org.
+- Немає: періодичності, потреби, заходу/групи, циклу статусів заходу, інструктажів, автозвіту, дашборда за ТЗ 8.
+- Org не має кластера підприємства (Q-291) і може не мати категорії персоналу (перевірити в PR 1).
+- Notifications доставляє in-app і email через outbox (`Hrm.Platform/Messaging/OutboxMessage.cs`), дедуплікація ключем.
+
+## Не цілі
+
+LMS-обмін для заходів, живий 1С, месенджери, мобільний, рейтинг тренінгу, редагування звіту вручну.
+
+## Рішення
+
+### Дані (схема `develop`, міграція `MandatoryTraining`)
+
+| Таблиця | Ключове |
+|---|---|
+| `course` (+колонки) | `is_mandatory bool`, `periodicity_months int?` (null — одноразово), `default_duration_hours numeric(6,2)?`, `coverage jsonb` (id посад, категорій, функцій, підприємств — лише id) |
+| `need_calc` | `id`, `year`, `course_id?` (null — усі), `calculated_at`, `by_user_id`, `status` (`running`, `done`, `failed`) |
+| `need_row` | `calc_id`, `course_id`, `enterprise_id`, `people_count`, `covered_count`, `valid_count`. Унікальний `(calc_id, course_id, enterprise_id)` |
+| `need_person` | `calc_id`, `course_id`, `person_id`, `enterprise_id`, `department_id`, `valid_until?` — розгортка поіменно |
+| `training_event` | `id`, `course_id`, `title?`, `starts_at timestamptz`, `ends_at`, `duration_hours`, `location?` (≤ 300), `online_link_text?` (≤ 500, лише текст, без перевірки), `responsible_person_id`, `responsible_user_id?`, `capacity int`, `enterprise_id?`, `status` (`planned`, `in_progress`, `done`, `cancelled`), `reschedule_count`, `cancel_reason?`, `actual_date?`, `actual_duration_hours?`, `fact_by_user_id?`, `fact_at?`, `created_by_user_id`, `created_at`, `updated_at`, `xmin`. Індекси `(status, starts_at)`, `(course_id, starts_at)` |
+| `training_event_reschedule` | `event_id`, `old_starts_at`, `old_ends_at`, `new_starts_at`, `new_ends_at`, `reason?`, `by_user_id`, `at` |
+| `training_participant` | `event_id`, `person_id`, `department_id` (знімок), `enterprise_id` (знімок), `user_id?`, `planned bool`, `attended bool?` (null — факт не внесено), `added_by_user_id`, `added_at`. Унікальний `(event_id, person_id)` |
+| `briefing` | `id`, `department_id`, `course_id?`, `topic` (≤ 300), `held_on date`, `duration_hours`, `participants_count int`, `by_user_id`, `created_at`, `xmin` |
+| `briefing_participant` | `briefing_id`, `person_id` — необов'язково; якщо є, `participants_count` = кількість рядків |
+| `event_reminder` | `event_id`, `person_id`, `step` (`d7`, `d1`, `h1`, `rescheduled`, `cancelled`), `version` (= `reschedule_count`), `status`, `at`. Унікальний `(event_id, person_id, step, version)` |
+| `monthly_report` | `id`, `month` (`YYYY-MM`), `version`, `generated_at`, `by_job bool`, `file_key` (сховище файлів), `totals jsonb` (лише кількості). Унікальний `(month, version)` |
+
+- Статус «перенесено» не окремий стан у БД: це подія `training_event_reschedule` + `reschedule_count > 0`; захід
+  лишається `planned`. В UI і звіті показуємо «перенесено» як ознаку (БВ-15). Так не треба повертати стан руками.
+- ПІБ у `develop` не зберігаємо — з Org за `person_id`.
+- Факт для присутніх створює рядки `completion` (`source = 'event'`, `ext_ref = event_id`) — унікальний ключ зрізу 1
+  дає ідемпотентність повторної фіксації.
+
+### Машина станів
+
+```
+planned --(час starts_at, джоба)--> in_progress --(факт)--> done
+planned --(факт до початку, дата ≤ сьогодні)--> done
+planned --(reschedule: нові дати)--> planned (reschedule_count+1)
+planned | in_progress --(cancel, причина)--> cancelled
+```
+
+| Перехід | Хто |
+|---|---|
+| створити, змінити поля, перенести, скасувати | `development.events.manage` |
+| `planned → in_progress` | джоба `development-events` |
+| внести факт | відповідальний заходу; `development.events.fact` в області учасників; `development.events.manage` |
+
+`done` і `cancelled` кінцеві; виправлення факту — тим самим ендпоінтом до кінця наступного місяця (після звіту — нова
+версія звіту, Q-295). Конкурентність — `xmin`, 409 на розбіжність.
+
+### Лічильники (БВ-17)
+
+- `planned_people` = `count(distinct person_id) where planned`, `planned_participations` = `count(*) where planned`.
+- `actual_people` = `count(distinct person_id) where attended`, `actual_participations` = `count(*) where attended`.
+- Інструктажі: `participations += participants_count`; `people` — лише за поіменними, анонімні йдуть окремою колонкою
+  «без ПІБ» і в `distinct` не входять. Інструктаж не створює `completion`, тож не дублюється у фактах.
+
+### Потреба (БВ-10)
+
+`NeedCalculator`: для кожного `course where is_mandatory` бере з Org активних працівників за `coverage`
+(`IOrgDirectory`, keyset по 500), для кожного — останній `completion`; потребує, якщо факту немає або
+`completed_on + periodicity_months ≤ 31.12.year`. Одноразові — лише без факту. Результат — новий `need_calc`
+(старі зберігаються, 3 останні на рік). Запуск — фоновий (`development-need`), статус опитується.
+
+### Ендпоінти (`/api/v1/development`, `.RequireFeature("development.events")`)
+
+| Метод | Шлях | Дозвіл |
+|---|---|---|
+| GET/PUT | `/courses/{id}/mandatory` | `development.catalog.manage` |
+| POST | `/needs` (`year`, `courseId?`) → 202 | `development.events.manage` |
+| GET | `/needs/{calcId}`, `/needs/{calcId}/people?courseId&enterpriseId` | `development.events.manage`, `development.events.report` (кількості) |
+| GET/POST | `/events`, `/events/{id}` | читання — `development.events.read` в області; запис — `manage` |
+| PUT | `/events/{id}` | `manage` |
+| POST | `/events/{id}/reschedule`, `/events/{id}/cancel` | `manage` |
+| POST/DELETE | `/events/{id}/participants` (масово: підрозділ, піддерево, посада, id; `fromNeed`) | `manage`; `hiring_manager` — своє піддерево (Q-293) |
+| GET | `/events/{id}/fill` — по підрозділах | `events.read` |
+| PUT | `/events/{id}/fact` (`actualDate`, `actualDurationHours`, `attended[]`, `extra[]`) | відповідальний / `events.fact` / `manage` |
+| GET | `/calendar?from&to&courseId&enterpriseId` | `events.read` |
+| GET/POST | `/briefings` | `development.briefing.record` (свій підрозділ і піддерево) |
+| GET | `/dashboard?enterpriseId&function&category&month&quarter&courseId` | `development.events.report` |
+| GET | `/reports/monthly`, `/reports/monthly/{month}/{version}/file`, POST `/reports/monthly/{month}` (перегенерувати) | `development.events.report`; перегенерація — `manage` |
+| GET | `/me/learning` (розширення: `mandatory[]` з `validUntil`, `nextEvent`) | `development.learning.self` |
+| GET | `/team/mandatory` | `development.team.read` |
+
+### Права (міграція Access, припущення — підтвердити)
+
+| Дозвіл | Ролі | Область |
+|---|---|---|
+| `development.events.read` | `learning_admin`, `hiring_manager`, `hrbp`, `hr_admin` | підрозділ |
+| `development.events.manage` | `learning_admin` | підрозділ |
+| `development.events.fact` | `learning_admin`, `hiring_manager` | підрозділ |
+| `development.events.report` | `learning_admin`, `hrbp`, `hr_admin` | підрозділ |
+| `development.briefing.record` | `hiring_manager` (Q-292) | підрозділ |
+
+Відповідальний заходу без дозволу `fact` перевіряється за `responsible_user_id == currentUser` — лише для свого заходу.
+
+### Фонова робота (Hangfire, `RecurringJobsRegistrar`, Київ)
+
+| Джоба | Коли | Що |
+|---|---|---|
+| `development-events` | кожні 5 хв | `planned → in_progress` при `starts_at ≤ now`; кроки `d7` (за 7 діб), `d1` (за 1 добу), `h1` (за 1 год) — з наздоганянням: прострочені кроки пропускаються (`skipped_late`), надсилається лише найближчий |
+| `development-need` | за запитом (enqueue) | Розрахунок потреби |
+| `development-monthly-report` | 1-го числа, 08:00 | Звіт за попередній місяць, версія +1, подія `development.monthly-report-ready` |
+| `development-retention` (наявна) | 04:30 | + `event_reminder` старше 13 міс |
+
+Ідемпотентність — унікальний ключ `event_reminder`; перенесення збільшує `version`, тому нагадування надсилаються
+заново. Кожен захід — у власному DI-scope.
+
+### Повідомлення (outbox → Notifications)
+
+| Подія | Шаблон | Кому | Канали |
+|---|---|---|---|
+| `development.event-reminder` (`EventId`, `PersonId`, `Step`) | `development.event-reminder` | учасник і відповідальний | in-app, email |
+| `development.event-rescheduled` (`EventId`) | `development.event-rescheduled` | учасники, відповідальний | in-app, email |
+| `development.event-cancelled` (`EventId`) | `development.event-cancelled` | учасники, відповідальний | in-app, email |
+| `development.event-fact-due` (`EventId`) | — (вхідна дія `development.event-fact`) | відповідальний, через 1 добу після `ends_at` без факту | in-app |
+| `development.monthly-report-ready` (`Month`, `Version`) | `development.monthly-report` | `FindUsersByPermission("development.events.report")` | in-app, email |
+
+Модель шаблону — білий список (`course`, `date`, `time`, `place`, `link_text`, `count`, `link`); без ПІБ інших людей.
+Дедуплікація `development:event:{eventId}:{personId}:{step}:{version}`. Тогл `development.reminders` вимикає надсилання.
+
+### Звіт (БВ-19)
+
+`MonthlyReportBuilder` → xlsx (наявна бібліотека експорту зрізу 1): вкладки «Заходи», «Учасники», «Інструктажі»,
+«Підсумки» (статус × підприємство × кластер × функція × категорія; люди / участі / години). Кластер, функція й
+категорія — з Org на дату формування (знімок у файлі). Файл — сховище файлів платформи; `totals` — для дашборда.
+
+### Тогли й налаштування
+
+Тогл `development.events` (потребує `development`; вимкнено, Local — увімкнено). Settings:
+`development.events.reminder-steps` (`7d,1d,1h`), `development.events.fact-due-hours` 24,
+`development.events.monthly-report-hour` 8, `development.events.participants-max` 500.
+
+### Аудит
+
+`audit.change_log` на `training_event`, `training_participant`, `briefing`, `course` (mandatory); журнал доступу — на
+завантаження звіту й поіменної потреби.
+
+### Фронтенд (`modules/development`)
+
+Нові екрани: «Види й періодичність» (в каталозі), «Потреба», «Заходи» (список + календар), картка заходу (учасники,
+наповнення, перенесення, факт), «Інструктажі», «Звіти», «Дашборд»; розширення «Моє навчання» й «Команда». Десктоп.
+
+## Розглянуті підходи
+
+- Окремий модуль `Training` — відхилено: дублював би каталог і факти Development (ADR-0010).
+- Стан `rescheduled` як окремий статус — відхилено: захід після перенесення знову чекає проведення; ознака + історія
+  простіше для звіту.
+- Звіт на льоту замість файлу — відхилено: ТЗ вимагає зріз «на 1-ше число», оргдані змінюються.
+
+## Де дизайн відходить від BRD
+
+- «Перенесено» — ознака, не кінцевий стан (див. вище).
+- Відповідальний без ролі може внести факт лише свого заходу.
+
+## Розгортання і відкат
+
+Міграції адитивні; тогл `development.events` вимкнено в усіх середовищах, крім Local. Відкат — вимкнути тогл (джоби
+перевіряють його й нічого не роблять).
+
+## Перевірка
+
+- Юніт: `NeedCalculator` (періодичність, одноразові, межа року), машина станів (усі дозволені й заборонені переходи),
+  лічильники (людина у двох заходах = 1/2; інструктаж без ПІБ), кроки нагадувань з наздоганянням і версією.
+- Інтеграційні (Testcontainers, лише змінені класи локально, повне — CI): права й області для кожного ендпоінта (403
+  поза піддеревом), ідемпотентність факту й нагадувань, перенесення → повторні нагадування, звіт 1-го числа (фіксований
+  `TimeProvider`), відсутність ПІБ у листах.
+- E2E (Playwright): приймальний сценарій з «Мети».
+
+## План PR (по порядку)
+
+1. **Дані й види.** Міграція `MandatoryTraining` (усі таблиці), поля обов'язковості й періодичності курсу, тогл,
+   дозволи Access, екран «Види й періодичність». Перевірити категорію/кластер в Org.
+2. **Річна потреба.** `NeedCalculator`, джоба `development-need`, ендпоінти й екран «Потреба» з розгорткою.
+3. **Заходи й учасники.** CRUD заходу, масовий запис з оргструктури й з потреби, наповнення за підрозділами,
+   календар.
+4. **Статуси, нагадування, повідомлення.** Машина станів, перенесення/скасування, джоба `development-events`,
+   шаблони й події outbox, вхідна дія «внести факт».
+5. **Факт і інструктажі.** Ендпоінт факту (+`completion`), екран інструктажів, лічильники людей/участей.
+6. **Звіт і дашборд.** `MonthlyReportBuilder`, джоба 1-го числа, сховище, дашборд HR з фільтрами.
+7. **Працівник і керівник.** «Моє навчання» (обов'язкові + наступна подія), аналітика піддерева, E2E сценарій.
+
+## Ризики й відкриті питання
+
+Q-290 … Q-296 ([open-questions.md](../../../open-questions.md)).
