@@ -304,7 +304,8 @@ export class HomeSources {
         })).sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? '')),
       }))),
       action: (r) => (can ? { kind: 'learningAssign', requestId: r.key, dueOn: (r.extra?.['dueOn'] as string | null) ?? null } : null),
-      all: { kind: 'registry', url: '/development' },
+      all: { kind: 'registry', url: '/development', queryParams: { queue: 'requests' } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -325,7 +326,8 @@ export class HomeSources {
         note: p.nextCursor ? 'home.queue.learningRuns.limitNote' : null,
       }))),
       action: (r) => (can && r.extra?.['run'] ? { kind: 'learningRun', run: r.extra['run'] as never } : null),
-      all: { kind: 'registry', url: '/development' },
+      all: { kind: 'registry', url: '/development', queryParams: { queue: 'runs' } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -347,7 +349,8 @@ export class HomeSources {
         note: p.nextCursor ? 'home.queue.learningPlans.limitNote' : null,
       }))),
       action: (r) => (can ? { kind: 'learningReview', planId: r.key, version: r.extra?.['version'] as number | string } : null),
-      all: { kind: 'registry', url: '/development' },
+      all: { kind: 'registry', url: '/development', queryParams: { queue: 'plans' } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -369,7 +372,8 @@ export class HomeSources {
         note: p.nextCursor ? 'home.queue.veteranSuggestions.limitNote' : null,
       }))),
       action: (r) => (can && r.extra?.['suggestion'] ? { kind: 'veteranAccept', suggestion: r.extra['suggestion'] as never } : null),
-      all: { kind: 'registry', url: '/veterans' },
+      all: { kind: 'registry', url: '/veterans', queryParams: { queue: 'suggestions' } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -396,7 +400,8 @@ export class HomeSources {
         note: p.nextCursor ? 'home.queue.veteranActions.limitNote' : null,
       }))),
       action: (r) => (can ? { kind: 'veteranNextAction', caseId: r.key } : null),
-      all: { kind: 'registry', url: '/veterans' },
+      all: { kind: 'registry', url: '/veterans', queryParams: { queue: 'actions' } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -422,7 +427,7 @@ export class HomeSources {
           }),
         }))),
       action: (r) => (can ? { kind: 'veteranHandOver', caseId: r.key } : null),
-      all: { kind: 'registry', url: '/veterans' },
+      all: { kind: 'registry', url: '/veterans', queryParams: { queue: 'handover' } },
       limit: 12,
     };
   }
@@ -444,7 +449,8 @@ export class HomeSources {
         note: p.nextCursor ? 'home.queue.veteranPosts.limitNote' : null,
       }))),
       action: (r) => (can ? { kind: 'veteranApprove', postId: r.key } : null),
-      all: { kind: 'registry', url: '/veterans' },
+      all: { kind: 'registry', url: '/veterans', queryParams: { queue: 'posts' } },
+      compactEmpty: true,
       limit: 12,
     };
   }

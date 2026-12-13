@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
@@ -15,6 +15,9 @@ import { LearningTriggerRunDto, VeteranSuggestionDto } from 'api';
 import { HrAlertAction } from '../reports/hr-alert-action';
 import { HrRequestAction } from './hr-request-action';
 import { VeteranAcceptAction, VeteranApproveAction, VeteranHandOverAction, VeteranNextAction } from '../veterans/veteran-actions';
+
+/** Ліміт рядків повного списку однієї черги (`?queue=`). */
+export const FULL_LIMIT = 50;
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
 export interface HomeRow {
@@ -62,6 +65,8 @@ export interface HomeQueueConfig {
   all?: { kind: 'inbox' | 'registry'; url: string; queryParams?: Record<string, string> };
   /** Відомий стан тогла: функцію вимкнено — без запиту. */
   off?: () => boolean;
+  /** Порожня черга (без даних за типовою плиткою) згортається в один рядок «Немає … — що робити» (`home.queue.<role>.compact`). */
+  compactEmpty?: boolean;
   /** Ліміт прев'ю на головній. */
   limit?: number;
   /** Дія, яку можна виконати прямо в панелі: рішення по фіналісту (F-006), «Виконано» задачі, «Зустріч відбулась» (F-104). */
@@ -97,6 +102,12 @@ type Failure = 'error' | 'forbidden' | 'off';
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
+    @if (compact()) {
+      <section class="hq compact" [attr.data-test]="'home-queue-' + c.role" [attr.aria-label]="t + '.title' | transloco">
+        <h2 tabindex="-1" data-test="hq-title">{{ t + '.title' | transloco }}</h2>
+        <span class="ui-mute" data-test="hq-compact">{{ t + '.compact' | transloco }}</span>
+      </section>
+    } @else {
     <section class="hq card" [attr.data-test]="'home-queue-' + c.role" [attr.aria-label]="t + '.title' | transloco">
       <header class="hd">
         <h2 tabindex="-1" data-test="hq-title">{{ t + '.title' | transloco }}</h2>
@@ -175,6 +186,7 @@ type Failure = 'error' | 'forbidden' | 'off';
         }
       }
     </section>
+    }
 
     @if (peekRow(); as r) {
       <ui-drawer [title]="r.title" [subtitle]="r.subject ?? null" [position]="position()" [canPrev]="peekIndex() > 0 && !actionBusy()"
@@ -246,6 +258,8 @@ type Failure = 'error' | 'forbidden' | 'off';
     .due { font-size: 12px; display: flex; gap: 6px; align-items: center; }
     .closed { font-size: 11px; white-space: nowrap; text-align: right; }
     .foot { margin-top: 8px; font-size: 12px; }
+    .compact { display: flex; align-items: baseline; gap: 12px; padding: 8px 14px; margin-bottom: 8px; border: 1px dashed var(--ui-line); border-radius: var(--ui-r-2); font-size: 13px; }
+    .compact h2 { font-size: 13px; white-space: nowrap; }
     .state { padding: 16px 4px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; } .state p { margin: 0; }
     .skel { display: flex; flex-direction: column; gap: 8px; } .skel span { height: 40px; background: var(--ui-bg-2); border-radius: var(--ui-r); }
     .facts { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0 0 16px; font-size: 13px; }
@@ -255,6 +269,8 @@ type Failure = 'error' | 'forbidden' | 'off';
 })
 export class HomeQueue {
   readonly config = input.required<HomeQueueConfig>();
+  /** Плитку зберігати в адресі (`?tile=`): після повернення з картки фільтр лишається (повний список черги). */
+  readonly persistTile = input(false);
 
   private readonly routes = inject(InboxRoutes);
   private readonly router = inject(Router);
@@ -267,6 +283,7 @@ export class HomeQueue {
   protected readonly failure = signal<Failure | null>(null);
   /** Відкритий пункт (`?peek=<роль>:<ключ>`): адресу можна передати, «Назад» закриває панель. */
   private readonly peekParam = signal<string | null>(null);
+  private readonly query = signal<ParamMap | null>(null);
   private seq = 0;
   private loadedKey: string | null = null;
 
@@ -295,20 +312,29 @@ export class HomeQueue {
     return key && make && !this.loading() && !this.failure() ? make(key) : null;
   });
   protected readonly position = computed(() => (this.peekIndex() < 0 ? null : `${this.peekIndex() + 1} / ${this.visible().length}`));
+  /** Порожня черга за типовою плиткою: нічого не відфільтровано, даних немає — окремі великі блоки не потрібні. */
+  protected readonly compact = computed(() => !!this.config().compactEmpty && this.isDefault() && !this.loading() && !this.failure()
+    && this.page() !== null && this.page()!.rows.length === 0 && !this.peekKey());
   protected readonly allTarget = computed<InboxTarget | null>(() => {
     const all = this.config().all;
-    return all ? this.routes.resolve(all.url) : null;
+    if (!all) return null;
+    // Посилання на ту саму адресу з тими самими параметрами нічого не відкриває — не показуємо.
+    const here = this.query();
+    const path = this.router.url.split(/[?#]/)[0];
+    if (here && path === all.url && Object.entries(all.queryParams ?? {}).every(([k, v]) => here.get(k) === v)) return null;
+    return this.routes.resolve(all.url);
   });
 
   constructor() {
-    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((m) => this.peekParam.set(m.get('peek')));
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((m) => { this.query.set(m); this.peekParam.set(m.get('peek')); });
     // Конфігурація змінилась (інший користувач чи область) — усе з нуля, без старих рядків і лічильників.
     effect(() => { this.config(); untracked(() => this.reset()); });
   }
 
   private reset(): void {
     this.held.set(null);
-    this.active.set(this.config().tiles[0] ?? { key: '' });
+    const saved = this.persistTile() ? this.query()?.get('tile') : null;
+    this.active.set(this.config().tiles.find((x) => x.key === saved) ?? this.config().tiles[0] ?? { key: '' });
     this.page.set(null);
     this.loadedKey = null;
     this.load();
@@ -331,6 +357,9 @@ export class HomeQueue {
   protected setTile(tile: HomeTile): void {
     if (this.active().key === tile.key) return;
     this.active.set(tile);
+    if (this.persistTile()) {
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { tile: tile.key === this.config().tiles[0]?.key ? null : tile.key }, queryParamsHandling: 'merge', replaceUrl: true });
+    }
     if (this.keyOf(tile) !== this.loadedKey) this.load();
   }
 
