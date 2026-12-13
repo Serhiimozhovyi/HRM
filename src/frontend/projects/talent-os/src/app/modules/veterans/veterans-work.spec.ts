@@ -263,4 +263,41 @@ describe('F-109: супровід ветеранів і матеріали', () 
     expect(decodeURIComponent(TestBed.inject(Router).url)).toBe(`/veterans?peek=veteranActions:${C2}`);
     expect($(el, 'ui-drawer h2')!.textContent).toContain('В-002');
   });
+
+  // ---------- S1, S6: повний список черги, згортання порожніх ----------
+
+  const ALL = ['veterans.suggestion.handle', 'veterans.case.write', 'veterans.case.assign', 'veterans.post.review'];
+
+  it('S1: у джерелах головної кожна черга веде до власного списку (?queue=), а не до самої сторінки', () => {
+    configure(ALL);
+    const s = TestBed.inject(HomeSources);
+    const q = (c: HomeQueueConfig) => c.all?.queryParams?.['queue'];
+    expect([s.veteranSuggestions(), s.veteranActions(), s.veteranHandover(), s.veteranPosts()].map(q)).toEqual(['suggestions', 'actions', 'handover', 'posts']);
+    expect(s.veteranActions().all?.url).toBe('/veterans');
+  });
+
+  it('S1/S6: сторінка розділу — порожні черги (крім передачі) згортаються в рядки, заповнена веде до свого списку', async () => {
+    api.listVeteranSuggestions.mockReturnValue(of({ items: [], nextCursor: null, total: 0 }));
+    api.listVeteranCases.mockReturnValue(of({ items: [caseRow(C1, 1, '2026-12-20')], nextCursor: null, total: 1 }));
+    api.listVeteranPosts.mockReturnValue(of({ items: [], nextCursor: null, total: 0 }));
+    cabinet.getManagerInbox.mockReturnValue(of({ items: [], modules: [], total: 0, overdueTotal: 0, truncated: false }));
+    const { el } = await mount(ALL, null, '/veterans');
+    expect(el.querySelectorAll('[data-test="hq-compact"]').length).toBe(2);
+    expect($(el, '[data-test="home-queue-veteranActions"] [data-test="hq-all"]')!.getAttribute('href')).toBe('/veterans?queue=actions');
+    // «Справи до передачі» має дві плитки — не згортається
+    expect($(el, '[data-test="home-queue-veteranHandover"] [data-test="hq-compact"]')).toBeNull();
+  });
+
+  it('S1: ?queue=actions — окремий список з заголовком без посилання на себе; плитка в адресі', async () => {
+    api.listVeteranCases.mockReturnValue(of({ items: [caseRow(C1, 1, '2026-12-20', { overdueActions: 2 }), caseRow(C2, 2, '2026-12-30')], nextCursor: null, total: 2 }));
+    const { el, stable } = await mount(ALL, null, '/veterans?queue=actions');
+    expect($(el, 'ui-page-header')!.textContent).toContain('Наступні дії');
+    expect(el.querySelectorAll('[data-test^="home-queue-"]').length).toBe(1);
+    expect($(el, '[data-test="hq-all"]')).toBeNull();
+    expect($(el, '[data-test="vet-all-queues"]')!.getAttribute('href')).toBe('/veterans');
+    $(el, '[data-test="hq-tile-overdue"]')!.click();
+    await stable();
+    expect(TestBed.inject(Router).url).toContain('tile=overdue');
+    expect(rows(el)).toEqual([C1]);
+  });
 });

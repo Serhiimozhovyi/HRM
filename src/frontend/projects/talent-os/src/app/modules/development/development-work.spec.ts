@@ -203,4 +203,58 @@ describe('F-108: розвиток і навчання', () => {
     expect(api.getDevelopmentPlan).not.toHaveBeenCalled();
     expect(api.getLearningRequest).not.toHaveBeenCalled();
   });
+
+  // ---------- S1, S6: повний список черги, згортання порожніх ----------
+
+  const ALL = ['development.request.handle', 'development.rule.manage', 'development.idp.manage'];
+
+  it('S1: у джерелах головної кожна черга веде до власного списку (?queue=), а не до самої сторінки', () => {
+    configure(ALL);
+    const s = TestBed.inject(HomeSources);
+    expect(s.learningRequests().all).toEqual({ kind: 'registry', url: '/development', queryParams: { queue: 'requests' } });
+    expect(s.learningRuns().all).toEqual({ kind: 'registry', url: '/development', queryParams: { queue: 'runs' } });
+    expect(s.learningPlans().all).toEqual({ kind: 'registry', url: '/development', queryParams: { queue: 'plans' } });
+  });
+
+  it('S1/S6: сторінка розділу — заповнена черга з посиланням на свій список, дві порожні згорнуті в рядки без посилань', async () => {
+    api.listLearningRequests.mockReturnValue(of({ items: [request('r1')] }));
+    api.listLearningTriggerRuns.mockReturnValue(of({ items: [], nextCursor: null }));
+    api.listDevelopmentPlans.mockReturnValue(of({ items: [], nextCursor: null }));
+    const { el } = await mount(ALL, () => null as never, '/development');
+    expect(el.querySelectorAll('[data-test="hq-compact"]').length).toBe(2);
+    expect(el.querySelectorAll('[data-test="hq-first-day"]').length).toBe(0);
+    expect($(el, '[data-test="home-queue-learningRuns"] [data-test="hq-compact"]')!.textContent).toContain('Немає пакетів автопризначень до підтвердження');
+    expect($(el, '[data-test="home-queue-learningPlans"] [data-test="hq-compact"]')!.textContent).toContain('Немає ІПР');
+    const link = $(el, '[data-test="home-queue-learningRequests"] [data-test="hq-all"]')!;
+    expect(link.getAttribute('href')).toBe('/development?queue=requests');
+  });
+
+  it('S1: ?queue=requests — окремий список з заголовком, без посилання на себе і лише цієї черги; плитка зберігається в адресі', async () => {
+    api.listLearningRequests.mockReturnValue(of({ items: [request('r1', { overdue: true }), request('r2')] }));
+    const { el, stable, harness } = await mount(ALL, () => null as never, '/development?queue=requests');
+    expect($(el, 'ui-page-header')!.textContent).toContain('Запити на навчання');
+    expect(el.querySelectorAll('[data-test^="home-queue-"]').length).toBe(1);
+    expect($(el, '[data-test="hq-all"]')).toBeNull();
+    expect($(el, '[data-test="dev-all-queues"]')!.getAttribute('href')).toBe('/development');
+    expect(api.listLearningRequests).toHaveBeenCalledTimes(1);
+    $(el, '[data-test="hq-tile-overdue"]')!.click();
+    await stable();
+    expect(TestBed.inject(Router).url).toContain('queue=requests');
+    expect(TestBed.inject(Router).url).toContain('tile=overdue');
+    expect(rows(el)).toEqual(['r1']);
+    // повернення з картки: адреса з фільтром і відкритим пунктом відновлює вибірку
+    await harness.navigateByUrl('/development?queue=requests&tile=overdue&peek=learningRequests:r1');
+    await stable();
+    expect($(el, '[data-test="hq-tile-overdue"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($(el, '[data-test="hq-row"].active')!.dataset['key']).toBe('r1');
+  });
+
+  it('S6: порожня черга з відфільтрованим результатом не згортається — пояснення лишається за плиткою', async () => {
+    api.listLearningRequests.mockReturnValue(of({ items: [request('r1')] }));
+    const { el, stable } = await mount(['development.request.handle'], (s) => s.learningRequests());
+    $(el, '[data-test="hq-tile-overdue"]')!.click();
+    await stable();
+    expect($(el, '[data-test="hq-compact"]')).toBeNull();
+    expect($(el, '[data-test="hq-no-match"]')).not.toBeNull();
+  });
 });

@@ -167,6 +167,14 @@ describe('Головна: каркас черги, рішення керівни
     expect(q(m.el, '[data-test="hq-all-closed"]')!.textContent).toContain('Повний список ще не відкрито');
   });
 
+  it('S1: «Відкрити повний список» на ту саму адресу з тими самими параметрами не показується; з іншими — показується', async () => {
+    listMilitaryRecords.mockReturnValue(of({ nextCursor: null, items: [] }));
+    const base = () => TestBed.inject(HomeSources).militaryDeadlines();
+    const same = await mount(() => ({ ...base(), all: { kind: 'registry', url: '/', queryParams: {} } }));
+    expect(q(same.el, '[data-test="hq-all"]')).toBeNull();
+    expect(q(same.el, '[data-test="hq-all-closed"]')).toBeNull();
+  });
+
   it('F-007: запізніла відповідь попереднього фільтра не перезаписує поточний', async () => {
     const pending: Subject<HomePage>[] = [];
     const { el, stable } = await mount(() => ({
