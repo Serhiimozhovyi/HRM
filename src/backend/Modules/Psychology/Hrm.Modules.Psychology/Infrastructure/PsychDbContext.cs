@@ -42,7 +42,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     /// відповідь з людиною. Вони й так не <see cref="Hrm.Platform.Domain.Entity"/>; перевірка — друга лінія захисту.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (GroupFeedbackToken or GroupFeedbackQueueRow or GroupFeedbackBufferRow or GroupFeedbackRow);
+        entry.Entity is not (GroupFeedbackToken or GroupFeedbackTokenPending or GroupFeedbackQueueRow or GroupFeedbackBufferRow or GroupFeedbackRow);
 
     public override Guid? StampUser(Guid? userId) => StaffActor;
 
@@ -59,6 +59,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<GroupEvent> GroupEvents => Set<GroupEvent>();
     public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
     public DbSet<GroupFeedbackToken> GroupFeedbackTokens => Set<GroupFeedbackToken>();
+    public DbSet<GroupFeedbackTokenPending> GroupFeedbackPendingTokens => Set<GroupFeedbackTokenPending>();
     public DbSet<GroupFeedbackQueueRow> GroupFeedbackQueue => Set<GroupFeedbackQueueRow>();
     public DbSet<GroupFeedbackBufferRow> GroupFeedbackBuffer => Set<GroupFeedbackBufferRow>();
     public DbSet<GroupFeedbackRow> GroupFeedback => Set<GroupFeedbackRow>();
@@ -212,6 +213,15 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.EventId, x.ClientHash }).IsUnique().HasDatabaseName(GroupFeedbackTokenIndex);
         });
+        modelBuilder.Entity<GroupFeedbackTokenPending>(b =>
+        {
+            b.ToTable("group_feedback_token_pending");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.ClientHash).HasMaxLength(64);
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.EventId, x.ClientHash }).IsUnique().HasDatabaseName(GroupFeedbackTokenPendingIndex);
+        });
         modelBuilder.Entity<GroupFeedbackQueueRow>(b =>
         {
             b.ToTable("group_feedback_queue");
@@ -259,6 +269,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     }
 
     public const string GroupParticipantIndex = "ux_group_participant_event_client";
+    public const string GroupFeedbackTokenPendingIndex = "ux_group_feedback_token_pending_event_hash";
     public const string GroupFeedbackTokenIndex = "ux_group_feedback_token_event_hash";
     public const string BookingSlotIndex = "ux_booking_slot_booked";
 }

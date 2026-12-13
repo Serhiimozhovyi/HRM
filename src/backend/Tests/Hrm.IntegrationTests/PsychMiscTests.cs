@@ -35,7 +35,7 @@ public class PsychMiscTests(HrmFixture fx)
         // Зріз 3: тогл psych.groups і налаштування заходів.
         (await fx.Sql<string>("select value as \"Value\" from settings.setting where key = 'psych.groups.max-capacity'")).ShouldBe("200");
         (await fx.Sql<string>("select value as \"Value\" from settings.setting where key = 'psych.groups.cancel-min-hours'")).ShouldBe("2");
-        (await fx.Sql<int>("select count(*)::int as \"Value\" from settings.setting where key like 'psych.groups.%'")).ShouldBe(8);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from settings.setting where key like 'psych.groups.%'")).ShouldBe(9);
     }
 
     [Fact]

@@ -578,6 +578,10 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("feedback_count");
 
+                    b.Property<DateTimeOffset?>("FeedbackQueueSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("feedback_queue_seen_at");
+
                     b.Property<string>("Format")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -796,6 +800,32 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasDatabaseName("ux_group_feedback_token_event_hash");
 
                     b.ToTable("group_feedback_token", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackTokenPending", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_hash");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback_token_pending");
+
+                    b.HasIndex("EventId", "ClientHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_group_feedback_token_pending_event_hash");
+
+                    b.ToTable("group_feedback_token_pending", "psych");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupParticipant", b =>
@@ -1401,6 +1431,16 @@ namespace Hrm.Modules.Psychology.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_group_feedback_token_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackTokenPending", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_token_pending_group_event_event_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupParticipant", b =>

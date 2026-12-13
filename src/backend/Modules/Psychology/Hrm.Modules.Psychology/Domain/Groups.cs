@@ -88,6 +88,15 @@ public sealed class GroupEvent : Entity
     /// <summary>Кінець вікна опитування; null — вікно ще не відкривалось (PR 5).</summary>
     public DateTimeOffset? FeedbackClosesAt { get; private set; }
 
+    /// <summary>
+    /// Коли джоба вперше побачила непорожню чергу голосів (ставить лише джоба, не голос): від цього моменту рахується
+    /// <c>psych.groups.feedback-flush-hours</c>; після перенесення — null.
+    /// </summary>
+    public DateTimeOffset? FeedbackQueueSeenAt { get; private set; }
+
+    public void MarkQueueSeen(DateTimeOffset now) => FeedbackQueueSeenAt ??= now;
+    public void ClearQueueSeen() => FeedbackQueueSeenAt = null;
+
     /// <summary>Коли джоба закрила вікно й перенесла буфер; null — вікно не закрито.</summary>
     public DateTimeOffset? FeedbackClosedAt { get; private set; }
 
@@ -206,9 +215,17 @@ public sealed class GroupEvent : Entity
         Raise(new GroupFeedbackOpened(Id));
     }
 
+    /// <summary>Агрегати після пізнього голосу (запит, що встиг записати токен до закриття вікна, а голос — після).</summary>
+    public void RecountFeedback(int count, decimal? avg)
+    {
+        FeedbackCount = count;
+        FeedbackAvg = avg;
+    }
+
     /// <summary>Закриває вікно: агрегати перераховуються з усіх перенесених відповідей.</summary>
     public void CloseFeedback(int count, decimal? avg, DateTimeOffset now)
     {
+        FeedbackQueueSeenAt = null;
         FeedbackCount = count;
         FeedbackAvg = avg;
         FeedbackClosedAt = now;
@@ -297,6 +314,17 @@ public sealed class GroupParticipant : Entity
 /// Простий клас, не <see cref="Entity"/>: без часу, автора й аудиту. Id — v4 (без часу), видаляється при закритті вікна.
 /// </summary>
 public sealed class GroupFeedbackToken
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EventId { get; set; }
+    public string ClientHash { get; set; } = "";
+}
+
+/// <summary>
+/// Накопичувач токенів (ADR-0027): токен «вже відповів» спершу пишеться сюди й переноситься в <see cref="GroupFeedbackToken"/> тією самою
+/// транзакцією джоби, що й голоси (спільний xmin пакета). Унікальність хеша — по pending ∪ token під блокуванням рядка заходу.
+/// </summary>
+public sealed class GroupFeedbackTokenPending
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid EventId { get; set; }

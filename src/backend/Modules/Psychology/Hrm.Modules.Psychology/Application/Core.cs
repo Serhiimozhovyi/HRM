@@ -34,6 +34,7 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     public const string GroupsOfferHoursKey = "psych.groups.offer-hours";
     public const string GroupsCancelMinHoursKey = "psych.groups.cancel-min-hours";
     public const string GroupsFeedbackDaysKey = "psych.groups.feedback-days";
+    public const string GroupsFeedbackFlushHoursKey = "psych.groups.feedback-flush-hours";
     public const string GroupsFeedbackCommentsMinKey = "psych.groups.feedback-comments-min";
     public const string GroupsRetentionYearsKey = "psych.groups.retention-years";
     public const string GroupsDraftRetentionDaysKey = "psych.groups.draft-retention-days";
@@ -45,6 +46,9 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
 
     /// <summary>Тривалість вікна опитування після проведення: 1…60 днів, типово 7.</summary>
     public async Task<int> GroupsFeedbackDays(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsFeedbackDaysKey, 7, ct), 1, 60);
+
+    /// <summary>Найдовше очікування неповного пакета голосів у черзі (ADR-0027): 1…168 годин, типово 24.</summary>
+    public async Task<int> GroupsFeedbackFlushHours(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsFeedbackFlushHoursKey, 24, ct), 1, 168);
 
     /// <summary>Поріг показу коментарів опитування: типово 8, не менше за поріг результатів (<see cref="MinGroup"/>).</summary>
     public async Task<int> GroupsFeedbackCommentsMin(CancellationToken ct) =>

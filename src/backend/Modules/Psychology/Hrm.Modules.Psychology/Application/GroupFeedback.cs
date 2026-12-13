@@ -25,8 +25,10 @@ public sealed record GroupFeedbackResultDto(
     string CommentsState, IReadOnlyList<string>? Comments);
 
 /// <summary>
-/// Анонімне опитування після заходу (TDD «Психологія, зріз 3», PR 5; ADR-0026). Голос — окрема транзакція: HMAC-токен
-/// <c>psych-feedback</c> (пара клієнт+захід) і рядок буфера без часу й людини; <c>group_participant</c> не змінюється, журнал доступу,
+/// Анонімне опитування після заходу (TDD «Психологія, зріз 3», PR 5; ADR-0026, ADR-0027). Голос — дві окремі транзакції: HMAC-токен
+/// <c>psych-feedback</c> (пара клієнт+захід) у накопичувач токенів і рядок черги голосів без часу й людини; джоба переносить токени й
+/// голоси пакетами однією транзакцією, перемішано (від 3 голосів або через <c>psych.groups.feedback-flush-hours</c>). До перенесення
+/// сусідні xid токена й голосу — залишковий ризик (ADR-0027). <c>group_participant</c> не змінюється, журнал доступу,
 /// <c>change_log</c> і outbox не пишуться. До закриття вікна результатів (навіть кількості) не бачить ніхто. Логи — без оцінки, коментаря й токена.
 /// </summary>
 public sealed class GroupFeedbackService(
@@ -53,17 +55,20 @@ public sealed class GroupFeedbackService(
         var hashes = events.Select(e => crypto.FeedbackToken(client.Id, e.Id)).ToList();
         var ids = events.Select(e => e.Id).ToList();
         var done = (await db.GroupFeedbackTokens.AsNoTracking().Where(t => ids.Contains(t.EventId) && hashes.Contains(t.ClientHash))
-            .Select(t => new { t.EventId, t.ClientHash }).ToListAsync(ct)).ToHashSet();
+            .Select(t => new { t.EventId, t.ClientHash }).ToListAsync(ct))
+            .Concat(await db.GroupFeedbackPendingTokens.AsNoTracking().Where(t => ids.Contains(t.EventId) && hashes.Contains(t.ClientHash))
+                .Select(t => new { t.EventId, t.ClientHash }).ToListAsync(ct)).ToHashSet();
         var comments = await toggles.IsEnabled(PsychologyModule.GroupFeedbackComments.Key, ct);
         return events.Where(e => !done.Contains(new { EventId = e.Id, ClientHash = crypto.FeedbackToken(client.Id, e.Id) }))
             .Select(e => new MyGroupFeedbackDto(e.Id, e.Kind, e.Title, e.StartsAt, e.Format, e.FeedbackClosesAt!.Value, comments)).ToList();
     }
 
     /// <summary>
-    /// Голос (ADR-0027): дві окремі транзакції. Перша — токен «вже відповів» (захист від повтору), друга — рядок черги-накопичувача.
-    /// Спільного xmin у токена й голосу немає; черга переноситься в буфер джобою пакетами. Якщо друга транзакція не вдалась після
-    /// першої, голос втрачено, а повторити не можна (токен уже є) — свідомий компроміс на користь анонімності: відповідь 503
-    /// <c>feedback_not_saved</c> без повтору. Логи — без оцінки, коментаря й токена.
+    /// Голос (ADR-0027): дві окремі транзакції. Перша — токен у накопичувач <c>group_feedback_token_pending</c> під <c>FOR SHARE</c>
+    /// заходу з перевіркою відкритого вікна й унікальності по pending ∪ token. Друга — рядок черги голосів, з <c>CancellationToken.None</c>
+    /// і без повторної перевірки вікна: після першої транзакції голос не губиться через скасування запиту. Джоба переносить токени й
+    /// голоси заходу однією транзакцією, перемішано. До перенесення токен і голос — сусідні транзакції (залишковий ризик, ADR-0027).
+    /// Якщо друга транзакція все ж не вдалась (збій БД), — 503 <c>feedback_not_saved</c> без повтору. Логи — без оцінки, коментаря й токена.
     /// </summary>
     public async Task Submit(GroupFeedbackRequest request, CancellationToken ct)
     {
@@ -80,32 +85,32 @@ public sealed class GroupFeedbackService(
             .AnyAsync(p => p.EventId == eventId && p.ClientId == client.Id && p.Status == GroupParticipantStatuses.Attended, ct);
         if (!attended) throw PsychErrors.NotFound();
         var hash = crypto.FeedbackToken(client.Id, eventId);
+        // Шифрування — до транзакцій: між ними не лишається роботи, що могла б упасти.
+        var row = new GroupFeedbackQueueRow { EventId = eventId, Score = request.Score };
+        row.CommentProtected = crypto.ProtectOrNull(QueueTable, row.Id, CommentField, comment);
         db.ChangeTracker.Clear();
 
-        // Транзакція 1: лише токен. FOR SHARE рядка заходу: закриття вікна (FOR UPDATE) не розминається з голосом.
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             await EnsureOpen(eventId, ct);
-            if (await db.GroupFeedbackTokens.AnyAsync(t => t.EventId == eventId && t.ClientHash == hash, ct)) throw Done();
-            db.GroupFeedbackTokens.Add(new GroupFeedbackToken { EventId = eventId, ClientHash = hash });
+            if (await db.GroupFeedbackTokens.AnyAsync(t => t.EventId == eventId && t.ClientHash == hash, ct)
+                || await db.GroupFeedbackPendingTokens.AnyAsync(t => t.EventId == eventId && t.ClientHash == hash, ct)) throw Done();
+            db.GroupFeedbackPendingTokens.Add(new GroupFeedbackTokenPending { EventId = eventId, ClientHash = hash });
             try { await db.SaveChangesAsync(ct); }
-            catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.GroupFeedbackTokenIndex)) { throw Done(); }
+            catch (Exception ex) when (PsychErrors.IsUnique(ex)) { throw Done(); }
             finally { db.ChangeTracker.Clear(); }
             await tx.CommitAsync(ct);
         }
 
-        // Транзакція 2: лише голос у черзі. Зміст не залежить від токена; рядок не має ні клієнта, ні часу.
+        if (AfterTokenSaved is { } hook) await hook();
         try
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await EnsureOpen(eventId, ct);
-            var row = new GroupFeedbackQueueRow { EventId = eventId, Score = request.Score };
-            row.CommentProtected = crypto.ProtectOrNull(QueueTable, row.Id, CommentField, comment);
+            await using var tx = await db.Database.BeginTransactionAsync(CancellationToken.None);
             db.GroupFeedbackQueue.Add(row);
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            await db.SaveChangesAsync(CancellationToken.None);
+            await tx.CommitAsync(CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is DbUpdateException or Npgsql.NpgsqlException or TimeoutException or InvalidOperationException)
         {
             throw new AppException("feedback_not_saved",
                 "Відповідь не збережено через збій. Повторити неможливо: так гарантується, що відповідь не пов'язана з вами.",
@@ -113,6 +118,9 @@ public sealed class GroupFeedbackService(
         }
         finally { db.ChangeTracker.Clear(); }
     }
+
+    /// <summary>Лише для тестів: викликається між транзакціями токена й голосу (перевірка, що скасування запиту не губить голос).</summary>
+    public Func<Task>? AfterTokenSaved { get; set; }
 
     private async Task EnsureOpen(Guid eventId, CancellationToken ct)
     {

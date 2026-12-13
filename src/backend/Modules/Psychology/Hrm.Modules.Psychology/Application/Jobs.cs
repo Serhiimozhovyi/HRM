@@ -64,7 +64,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         catch (DbUpdateConcurrencyException) { toOpen.Clear(); }
         db.ChangeTracker.Clear();
 
-        await FlushQueues(ct);
+        await FlushQueues(now, ct);
 
         var toClose = await db.GroupEvents.AsNoTracking()
             .Where(e => e.FeedbackClosesAt != null && e.FeedbackClosesAt <= now && e.FeedbackClosedAt == null)
@@ -81,29 +81,64 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
     public const int FeedbackFlushMin = 3;
 
     /// <summary>
-    /// Черга-накопичувач → буфер (ADR-0027): для заходів з відкритим вікном і щонайменше <see cref="FeedbackFlushMin"/> голосами в черзі —
-    /// усі голоси однією транзакцією, перемішано, з новими v4 id (коментар перешифровується). Рядки буфера отримують xmin джоби, а не голосу.
+    /// Накопичувачі → буфер (ADR-0027): токени (<c>group_feedback_token_pending</c>) і голоси (<c>group_feedback_queue</c>) заходу переносяться
+    /// однією транзакцією — спільний xmin пакета для обох таблиць, — перемішано, з новими v4 id (коментар перешифровується). Перенесення —
+    /// коли в черзі щонайменше <see cref="FeedbackFlushMin"/> голоси або минуло <c>psych.groups.feedback-flush-hours</c> відтоді, як джоба
+    /// вперше побачила непорожню чергу (час ставить джоба, не голос). Голос, записаний уже після закриття вікна (запит встиг лише токен),
+    /// переноситься одразу в <c>group_feedback</c> з перерахунком агрегатів.
     /// </summary>
-    private async Task FlushQueues(CancellationToken ct)
+    private async Task FlushQueues(DateTimeOffset now, CancellationToken ct)
     {
-        var ids = await db.GroupFeedbackQueue.AsNoTracking().GroupBy(q => q.EventId).Where(g => g.Count() >= FeedbackFlushMin)
-            .Select(g => g.Key).Take(Batch).ToListAsync(ct);
+        var flushAfter = TimeSpan.FromHours(await settings.GroupsFeedbackFlushHours(ct));
+        var ids = await db.GroupFeedbackQueue.AsNoTracking().Select(q => q.EventId)
+            .Union(db.GroupFeedbackPendingTokens.AsNoTracking().Select(t => t.EventId)).Distinct().Take(Batch).ToListAsync(ct);
         foreach (var id in ids)
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").AsNoTracking().FirstOrDefaultAsync(ct);
-            if (e is null || e.FeedbackClosedAt is not null) continue;
+            var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").FirstOrDefaultAsync(ct);
+            if (e is null) continue;
             var queue = await db.GroupFeedbackQueue.Where(q => q.EventId == id).ToListAsync(ct);
-            if (queue.Count < FeedbackFlushMin) continue;
-            var moved = queue.Select(q =>
+            var pending = await db.GroupFeedbackPendingTokens.Where(t => t.EventId == id).ToListAsync(ct);
+            var closed = e.FeedbackClosedAt is not null;
+            if (!closed)
             {
-                var row = new GroupFeedbackBufferRow { EventId = id, Score = q.Score };
-                row.CommentProtected = Recrypt(GroupFeedbackService.QueueTable, q.Id, GroupFeedbackService.BufferTable, row.Id, q.CommentProtected);
-                return row;
-            }).ToList();
-            GroupFeedbackService.Shuffle(moved);
-            db.GroupFeedbackBuffer.AddRange(moved);
+                e.MarkQueueSeen(now);
+                var due = queue.Count >= FeedbackFlushMin || (queue.Count > 0 && now - e.FeedbackQueueSeenAt!.Value >= flushAfter);
+                if (!due)
+                {
+                    await db.SaveChangesAsync(ct);
+                    await tx.CommitAsync(ct);
+                    db.ChangeTracker.Clear();
+                    continue;
+                }
+                var tokens = pending.Select(p => new GroupFeedbackToken { EventId = id, ClientHash = p.ClientHash }).ToList();
+                GroupFeedbackService.Shuffle(tokens);
+                db.GroupFeedbackTokens.AddRange(tokens);
+                var moved = queue.Select(q =>
+                {
+                    var row = new GroupFeedbackBufferRow { EventId = id, Score = q.Score };
+                    row.CommentProtected = Recrypt(GroupFeedbackService.QueueTable, q.Id, GroupFeedbackService.BufferTable, row.Id, q.CommentProtected);
+                    return row;
+                }).ToList();
+                GroupFeedbackService.Shuffle(moved);
+                db.GroupFeedbackBuffer.AddRange(moved);
+                e.ClearQueueSeen();
+            }
+            else
+            {
+                var late = queue.Select(q =>
+                {
+                    var row = new GroupFeedbackRow { EventId = id, Score = q.Score };
+                    row.CommentProtected = Recrypt(GroupFeedbackService.QueueTable, q.Id, GroupFeedbackService.FeedbackTable, row.Id, q.CommentProtected);
+                    return row;
+                }).ToList();
+                db.GroupFeedback.AddRange(late);
+                var scores = (await db.GroupFeedback.AsNoTracking().Where(f => f.EventId == id).Select(f => f.Score).ToListAsync(ct))
+                    .Concat(late.Select(l => l.Score)).ToList();
+                if (late.Count > 0) e.RecountFeedback(scores.Count, Math.Round((decimal)scores.Average(), 2));
+            }
             db.GroupFeedbackQueue.RemoveRange(queue);
+            db.GroupFeedbackPendingTokens.RemoveRange(pending);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             db.ChangeTracker.Clear();
@@ -140,6 +175,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         db.GroupFeedbackBuffer.RemoveRange(buffer);
         db.GroupFeedbackQueue.RemoveRange(queue);
         db.GroupFeedbackTokens.RemoveRange(await db.GroupFeedbackTokens.Where(t => t.EventId == id).ToListAsync(ct));
+        db.GroupFeedbackPendingTokens.RemoveRange(await db.GroupFeedbackPendingTokens.Where(t => t.EventId == id).ToListAsync(ct));
         var scores = (await db.GroupFeedback.AsNoTracking().Where(f => f.EventId == id).Select(f => f.Score).ToListAsync(ct))
             .Concat(moved.Select(m => m.Score)).ToList();
         e.CloseFeedback(scores.Count, scores.Count == 0 ? null : Math.Round((decimal)scores.Average(), 2), now);
