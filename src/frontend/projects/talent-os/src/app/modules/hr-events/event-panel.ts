@@ -232,9 +232,10 @@ export class EventPanel {
   private readonly injector = inject(Injector);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  /** `snapshot` дочірнього маршруту ще не виставлено, коли панель створюється кліком по рядку (маршрут активується синхронно): без `?.` конструктор падав. */
   private readonly routeTab = toSignal(this.router.events.pipe(
     filter((e) => e instanceof NavigationEnd), startWith(null),
-    map((): PanelTab => { const path = this.route.firstChild?.snapshot.routeConfig?.path; return path === 'reconcile' || path === 'exchanges' ? path : 'steps'; }),
+    map((): PanelTab => { const path = this.route.firstChild?.snapshot?.routeConfig?.path; return path === 'reconcile' || path === 'exchanges' ? path : 'steps'; }),
   ), { initialValue: 'steps' as PanelTab });
   protected readonly tab = computed<PanelTab>(() => this.tabOverride() ?? this.routeTab());
   private seq = 0;

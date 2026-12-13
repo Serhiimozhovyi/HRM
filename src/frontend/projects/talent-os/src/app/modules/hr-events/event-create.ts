@@ -76,7 +76,7 @@ type Field = 'kind' | 'person' | 'date' | 'target' | null;
                 <select [id]="td.controlId" (change)="setTarget($any($event.target).value)" [attr.aria-invalid]="fieldError() === 'target' ? 'true' : null"
                         [attr.aria-describedby]="fieldError() === 'target' ? td.controlId + '-error' : null" data-test="create-target">
                   <option value="">{{ 'hrEvents.create.choose' | transloco }}</option>
-                  @for (x of departments(); track x.id) { <option [value]="x.id" [selected]="x.id === target()">{{ x.path || x.name }}</option> }
+                  @for (x of departments(); track x.id) { <option [value]="x.id" [selected]="x.id === target()">{{ x.name }}</option> }
                 </select>
               </ui-form-field>
             } @else {

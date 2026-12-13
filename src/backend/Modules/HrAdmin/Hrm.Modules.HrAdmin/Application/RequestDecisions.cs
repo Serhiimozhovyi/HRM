@@ -52,11 +52,11 @@ internal sealed class ClaimRequestHandler(
     public async Task<HrRequestCardDto> Handle(ClaimRequestCommand command, CancellationToken ct)
     {
         var (r, s) = await access.Load(command.Id, ct);
-        var allowed = s.IsHr(r) && ((r.Status == HrRequestStatuses.InApproval && (s.CanDecide(r) || s.CanHandle(r))) || (r.Status == HrRequestStatuses.Approved && s.CanHandle(r)));
+        var allowed = s.IsHr(r) && ((r.Status == HrRequestStatuses.InApproval && (s.CanDecide(r) || s.CanHandle(r))) || (r.Status == HrRequestStatuses.Approved && s.CanHandle(r) && r.Handover != RequestHandovers.HrEvent));
         if (!allowed)
         {
             if (!s.IsHr(r)) throw new ForbiddenException();
-            throw new AppException("invalid_status", "Узяти в роботу можна запит на погодженні чи погоджений до виконання.", 409);
+            throw new AppException("invalid_status", "Узяти в роботу можна запит на погодженні чи погоджений до виконання (не переданий у кадрову подію).", 409);
         }
         if (r.HandlerUserId == s.Me) return await views.Card(r, s, ct);
 

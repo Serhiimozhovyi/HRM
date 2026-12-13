@@ -64,7 +64,7 @@ internal sealed class RequestViews(
             CanEdit: isInitiator && r.IsDraft, CanSubmit: isInitiator && r.IsDraft, CanDelete: isInitiator && r.IsDraft,
             CanCancel: (isInitiator && r.Status is HrRequestStatuses.Submitted or HrRequestStatuses.InApproval) || (r.Status == HrRequestStatuses.Approved && !isInitiator && s.CanHandle(r) && !s.IsSubject(r)),
             CanClaim: isHr && r.HandlerUserId != s.Me
-                && ((r.Status == HrRequestStatuses.InApproval && (s.CanDecide(r) || s.CanHandle(r))) || (r.Status == HrRequestStatuses.Approved && s.CanHandle(r))),
+                && ((r.Status == HrRequestStatuses.InApproval && (s.CanDecide(r) || s.CanHandle(r))) || (r.Status == HrRequestStatuses.Approved && s.CanHandle(r) && r.Handover != RequestHandovers.HrEvent)),
             CanDecide: isHr && r.Status == HrRequestStatuses.InApproval && engineName == ProcessEngines.Manual && s.CanDecide(r)
                 && (run?.AssigneeUserId is null || run.AssigneeUserId == s.Me),
             CanDone: isHr && r.Status == HrRequestStatuses.Approved && s.CanHandle(r) && !byHrEvent,

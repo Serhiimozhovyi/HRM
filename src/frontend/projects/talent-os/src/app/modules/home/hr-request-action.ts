@@ -6,11 +6,12 @@ import { HrRequestCardDto, HrRequestsService } from 'api';
 import { Observable, firstValueFrom } from 'rxjs';
 import { UiButton, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { REQUEST_STATUS_TONE, quiet, showProblem } from '../hr-requests/hr-requests-common';
+import { RequestDialog } from '../hr-requests/request-dialog';
 import { RequestEventLine } from '../hr-requests/request-event-line';
 import { ManagerInbox } from '../manager/manager-common';
 import { InboxRoutes } from './inbox-routes';
 
-type Verb = 'claim' | 'approve' | 'reject' | 'done';
+type Verb = 'claim' | 'approve' | 'reject' | 'done' | 'answer';
 
 /**
  * Рішення по запиту до HR прямо з панелі головної чи «Вхідних» (F-601): «Узяти в роботу», «Погодити», «Відхилити» (причина обов'язкова),
@@ -19,7 +20,7 @@ type Verb = 'claim' | 'approve' | 'reject' | 'done';
  */
 @Component({
   selector: 'app-hr-request-action',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiFormField, UiStatusBadge, RequestEventLine],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiFormField, UiStatusBadge, RequestEventLine, RequestDialog],
   template: `
     @if (gone()) {
       <p class="ui-mute" data-test="hra-gone">{{ 'hrRequests.panel.gone' | transloco }}</p>
@@ -43,6 +44,19 @@ type Verb = 'claim' | 'approve' | 'reject' | 'done';
           <p class="notice warn" id="hra-conflict" role="alert" tabindex="-1" data-test="hra-conflict">{{ 'hrRequests.conflict' | transloco }}</p>
         }
 
+        @if (clarification(c); as q) {
+          <section class="question" data-test="hra-question-block">
+            <h4>{{ 'hrRequests.panel.question' | transloco }}</h4>
+            <p class="q" data-test="hra-question">{{ q.body }}</p>
+            <ui-form-field #af [label]="'hrRequests.panel.answerLabel' | transloco" [error]="missing() ? ('app.required' | transloco) : ''">
+              <textarea [id]="af.controlId" rows="3" maxlength="2000" [value]="text()" (input)="text.set($any($event.target).value)"
+                        [attr.aria-invalid]="missing() ? 'true' : null" [attr.aria-describedby]="missing() ? af.controlId + '-error' : (conflict() ? 'hra-conflict' : null)"
+                        data-test="hra-answer-text"></textarea>
+            </ui-form-field>
+            <div class="actions"><button uiButton variant="primary" type="button" [disabled]="busy()" (click)="run('answer')" data-test="hra-answer">{{ 'hrRequests.panel.answerSend' | transloco }}</button></div>
+          </section>
+        }
+
         @if (c.actions.canClaim || c.actions.canDecide || c.actions.canDone) {
           @if (c.actions.canDecide || c.actions.canDone) {
             <ui-form-field #cf [label]="(c.actions.canDecide ? 'hrRequests.panel.comment' : 'hrRequests.panel.note') | transloco"
@@ -56,11 +70,15 @@ type Verb = 'claim' | 'approve' | 'reject' | 'done';
           <div class="actions">
             @if (c.actions.canClaim) { <button uiButton type="button" [disabled]="busy()" (click)="run('claim')" data-test="hra-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
             @if (c.actions.canDecide) {
-              <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="run('approve')" data-test="hra-approve">{{ 'hrRequests.actions.approve' | transloco }}</button>
+              <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="confirmApprove.set(true)" data-test="hra-approve">{{ 'hrRequests.actions.approve' | transloco }}</button>
               <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="run('reject')" data-test="hra-reject">{{ 'hrRequests.actions.reject' | transloco }}</button>
             }
             @if (c.actions.canDone) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="run('done')" data-test="hra-done">{{ 'hrRequests.panel.markDone' | transloco }}</button> }
           </div>
+        }
+        @if (confirmApprove()) {
+          <app-request-dialog [title]="'hrRequests.dialog.approveTitle' | transloco" [message]="'hrRequests.panel.approveConfirm' | transloco" [withText]="false"
+            [confirmLabel]="'hrRequests.actions.approve' | transloco" (confirmed)="confirmApprove.set(false); run('approve')" (closed)="confirmApprove.set(false)" />
         }
         @if (target().state === 'open') {
           <a uiButton variant="ghost" [routerLink]="['/hr-requests', c.id]" data-test="hra-full">{{ 'hrRequests.panel.full' | transloco }}</a>
@@ -82,6 +100,9 @@ type Verb = 'claim' | 'approve' | 'reject' | 'done';
     .notice { border: 1px solid var(--ui-line); background: var(--ui-bg-2); border-radius: var(--ui-r); padding: 8px 12px; font-size: 13px; margin: 0; }
     .notice.warn { border-color: var(--ui-warn); }
     .result { margin: 0; font-size: 13px; font-weight: 600; color: var(--ui-ink); }
+    .question { display: flex; flex-direction: column; gap: 8px; }
+    .question h4 { margin: 0; font-size: 13px; font-weight: 600; }
+    .question .q { margin: 0; font-size: 13px; white-space: pre-wrap; border-left: 3px solid var(--ui-line); padding-left: 10px; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .skel span { display: block; height: 32px; margin-bottom: 8px; background: var(--ui-bg-2); border-radius: var(--ui-r); }
   `,
@@ -110,14 +131,24 @@ export class HrRequestAction {
   protected readonly conflict = signal(false);
   protected readonly result = signal<string | null>(null);
   protected readonly text = signal('');
+  protected readonly confirmApprove = signal(false);
   private seq = 0;
 
   constructor() {
     // Панель перейшла до іншого запиту: коментар, результат і помилки попереднього не переносимо.
     effect(() => {
       this.requestId();
-      untracked(() => { this.card.set(null); this.text.set(''); this.result.set(null); this.conflict.set(false); this.missing.set(false); this.load(); });
+      untracked(() => { this.card.set(null); this.text.set(''); this.result.set(null); this.conflict.set(false); this.missing.set(false); this.confirmApprove.set(false); this.load(); });
     });
+  }
+
+  /**
+   * Уточнення від HR (ROLE-FLOWS 3.13.1, крок 2): запит чекає відповіді ініціатора, а в нього є лише право відповісти (`canComment` без внутрішніх нотаток).
+   * Повертає останнє питання HR, інакше null.
+   */
+  protected clarification(c: HrRequestCardDto) {
+    if (!c.actions.canComment || c.actions.canCommentInternal || c.awaiting !== 'initiator') return null;
+    return [...c.comments].reverse().find((m) => m.kind === 'question' && !m.internal) ?? null;
   }
 
   protected target() { return this.routes.resolve(`/hr-requests/${this.requestId()}`); }
@@ -145,7 +176,7 @@ export class HrRequestAction {
     const c = this.card();
     if (!c || this.busy()) return;
     const note = this.text().trim();
-    if (verb === 'reject' && !note) { this.missing.set(true); return; }
+    if ((verb === 'reject' || verb === 'answer') && !note) { this.missing.set(true); return; }
     this.missing.set(false);
     this.setBusy(true);
     const id = c.id;
@@ -155,6 +186,7 @@ export class HrRequestAction {
     switch (verb) {
       case 'claim': call = this.api.claimHrRequest({ id }, quiet()); break;
       case 'approve': call = this.api.decideHrRequest({ id, body: { approve: true, comment: note || null } }, quiet()); break;
+      case 'answer': call = this.api.commentHrRequest({ id, body: { kind: 'answer', body: note, internal: false } }, quiet()); break;
       case 'reject': call = this.api.decideHrRequest({ id, body: { approve: false, comment: note } }, quiet()); break;
       default: {
         const fileIds = c.files.filter((f) => f.kind === 'fulfilment').map((f) => f.fileId);
@@ -170,7 +202,7 @@ export class HrRequestAction {
       this.text.set('');
       const label = this.i18n.translate(`hrRequests.panel.result.${verb}`);
       this.result.set(label);
-      this.toast.success(this.i18n.translate(`hrRequests.toast.${verb === 'claim' ? 'claimed' : verb === 'approve' ? 'approved' : verb === 'reject' ? 'rejected' : 'done'}`));
+      this.toast.success(this.i18n.translate(`hrRequests.toast.${verb === 'claim' ? 'claimed' : verb === 'approve' ? 'approved' : verb === 'reject' ? 'rejected' : verb === 'answer' ? 'commented' : 'done'}`));
       void this.counter.refresh();
       this.changed.emit();
       this.focus('[data-test="hra-result"]');

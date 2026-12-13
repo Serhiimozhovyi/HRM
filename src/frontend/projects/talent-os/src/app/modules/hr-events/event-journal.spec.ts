@@ -32,7 +32,7 @@ describe('Журнал кадрових подій', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'hr-events', children: HR_EVENT_ROUTES }, { path: 'forbidden', children: [] }], withComponentInputBinding()), provideTestI18n(), provideFakeAuth(perms),
-        { provide: HrEventsService, useValue: api }, { provide: OrgService, useValue: { listDepartments: () => of([{ id: 'd1', name: 'Склад 2', parentId: null, headName: null, path: 'Склад 2' }]) } },
+        { provide: HrEventsService, useValue: api }, { provide: OrgService, useValue: { listDepartments: () => of([{ id: 'd1', name: 'Склад 2', parentId: null, headName: null, path: '/01a27b/c3d4' }]) } },
         { provide: RealtimeService, useValue: { inboxChanged$ } }, { provide: ManagerInbox, useValue: { refresh } },
       ],
     });
@@ -175,6 +175,27 @@ describe('Журнал кадрових подій', () => {
     (q(err.el, '[data-test="journal-retry"]') as HTMLButtonElement).click();
     await err.harness.fixture.whenStable();
     expect(q(err.el, '[data-test="journal-error"]')).toBeNull();
+  });
+
+  it('клік по рядку журналу відкриває панель події (без помилки routeConfig у конструкторі панелі)', async () => {
+    const { harness, el, router } = await open('/hr-events');
+    expect(q(el, '[data-test="event-panel"]')).toBeNull();
+    const errors: unknown[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a); });
+    (q(el, '[data-row="e1"]') as HTMLElement).click();
+    await harness.fixture.whenStable();
+    await new Promise((r) => setTimeout(r, 0));
+    await harness.fixture.whenStable();
+    spy.mockRestore();
+    expect(router.url).toBe('/hr-events/e1');
+    expect(text(el, '[data-test="event-panel"] h2')).toContain('HE-000123');
+    expect(JSON.stringify(errors)).not.toContain('routeConfig');
+  });
+
+  it('фільтр «Підрозділ» показує назви підрозділів, а не шляхи з ідентифікаторів', async () => {
+    const { el } = await open('/hr-events');
+    const options = [...(q(el, '[data-test="filter-department"]') as HTMLSelectElement).options].map((o) => o.textContent?.trim());
+    expect(options).toContain('Склад 2');
   });
 
   it('/hr-events/{id} відкриває панель поверх журналу; закриття повертає на журнал і фокус на рядок події', async () => {
