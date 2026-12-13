@@ -81,6 +81,14 @@ describe('F-110 / F-303 / F-304: алерти HR-метрик і оклади', 
     expect($(el, '[data-test="alert-basis"]')!.textContent).toContain('Агрономи');
   });
 
+  it('S1: сторінка алертів не посилається сама на себе', async () => {
+    api.listHrMetricAlerts.mockReturnValue(of({ items: [alert('a1')], nextCursor: null }));
+    const { el } = await mount(['reports.alert.read'], '/reports/hr-metrics/alerts', false);
+    expect(rows(el)).toEqual(['a1']);
+    expect($(el, '[data-test="hq-all"]')).toBeNull();
+    expect($(el, '[data-test="hq-all-closed"]')).toBeNull();
+  });
+
   it('F-110/2: дозволений до читання алерт без права обробки — лише перегляд', async () => {
     api.listHrMetricAlerts.mockReturnValue(of({ items: [alert('a1', { canAcknowledge: false })], nextCursor: null }));
     api.getHrMetricAlert.mockReturnValue(of(alert('a1', { canAcknowledge: false })));

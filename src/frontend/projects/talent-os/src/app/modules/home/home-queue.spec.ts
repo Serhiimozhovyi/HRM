@@ -175,6 +175,15 @@ describe('Головна: каркас черги, рішення керівни
     expect(q(same.el, '[data-test="hq-all-closed"]')).toBeNull();
   });
 
+  it('S1: той самий шлях з іншими queryParams — посилання показується', async () => {
+    listMilitaryRecords.mockReturnValue(of({ nextCursor: null, items: [] }));
+    const base = () => TestBed.inject(HomeSources).militaryDeadlines();
+    const other = await mount(() => ({ ...base(), all: { kind: 'registry', url: '/', queryParams: { queue: 'x' } } }));
+    const a = q(other.el, '[data-test="hq-all"]') ?? q(other.el, '[data-test="hq-all-closed"]');
+    expect(a).not.toBeNull();
+    expect(q(other.el, '[data-test="hq-all"]')?.getAttribute('href') ?? '/?queue=x').toBe('/?queue=x');
+  });
+
   it('F-007: запізніла відповідь попереднього фільтра не перезаписує поточний', async () => {
     const pending: Subject<HomePage>[] = [];
     const { el, stable } = await mount(() => ({

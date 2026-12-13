@@ -249,6 +249,22 @@ describe('F-108: розвиток і навчання', () => {
     expect($(el, '[data-test="hq-row"].active')!.dataset['key']).toBe('r1');
   });
 
+  it('S1: пряме відкриття /development?queue=requests&tile=overdue одразу відновлює плитку', async () => {
+    api.listLearningRequests.mockReturnValue(of({ items: [request('r1', { overdue: true }), request('r2')] }));
+    const { el } = await mount(ALL, () => null as never, '/development?queue=requests&tile=overdue');
+    expect($(el, '[data-test="hq-tile-overdue"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(rows(el)).toEqual(['r1']);
+  });
+
+  it('S1: невідоме ?queue= (напр. toString) — звичайна сторінка розділу', async () => {
+    api.listLearningRequests.mockReturnValue(of({ items: [request('r1')] }));
+    api.listLearningTriggerRuns.mockReturnValue(of({ items: [], nextCursor: null }));
+    api.listDevelopmentPlans.mockReturnValue(of({ items: [], nextCursor: null }));
+    const { el } = await mount(ALL, () => null as never, '/development?queue=toString');
+    expect($(el, '[data-test="dev-all-queues"]')).toBeNull();
+    expect(el.querySelectorAll('[data-test^="home-queue-"]').length).toBe(3);
+  });
+
   it('S6: порожня черга з відфільтрованим результатом не згортається — пояснення лишається за плиткою', async () => {
     api.listLearningRequests.mockReturnValue(of({ items: [request('r1')] }));
     const { el, stable } = await mount(['development.request.handle'], (s) => s.learningRequests());

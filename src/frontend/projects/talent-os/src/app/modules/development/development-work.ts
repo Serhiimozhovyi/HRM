@@ -6,10 +6,8 @@ import { UiPageHeader } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 import { HomeQueue } from '../home/home-queue';
+import { FULL_LIMIT } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
-
-/** Ліміт рядків повного списку однієї черги. */
-export const FULL_LIMIT = 50;
 
 /** Будь-яке з прав робочих черг навчання. */
 export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage];
@@ -53,7 +51,7 @@ export class DevelopmentWork {
   } as const;
   protected readonly focused = computed(() => {
     const q = this.query()?.get('queue');
-    return q && q in this.full ? this.full[q as keyof typeof this.full] : null;
+    return q && Object.hasOwn(this.full, q) ? this.full[q as keyof typeof this.full] : null;
   });
   protected has(p: string): boolean { return this.auth.hasPermission(p); }
 }

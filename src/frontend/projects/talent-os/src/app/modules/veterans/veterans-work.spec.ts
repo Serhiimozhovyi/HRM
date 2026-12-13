@@ -300,4 +300,11 @@ describe('F-109: супровід ветеранів і матеріали', () 
     expect(TestBed.inject(Router).url).toContain('tile=overdue');
     expect(rows(el)).toEqual([C1]);
   });
+
+  it('S1: пряме відкриття /veterans?queue=actions&tile=overdue одразу відновлює плитку', async () => {
+    api.listVeteranCases.mockReturnValue(of({ items: [caseRow(C1, 1, '2026-12-20', { overdueActions: 2 }), caseRow(C2, 2, '2026-12-30')], nextCursor: null, total: 2 }));
+    const { el } = await mount(ALL, null, '/veterans?queue=actions&tile=overdue');
+    expect($(el, '[data-test="hq-tile-overdue"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(rows(el)).toEqual([C1]);
+  });
 });

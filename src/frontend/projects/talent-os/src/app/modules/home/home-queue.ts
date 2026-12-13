@@ -16,6 +16,9 @@ import { HrAlertAction } from '../reports/hr-alert-action';
 import { HrRequestAction } from './hr-request-action';
 import { VeteranAcceptAction, VeteranApproveAction, VeteranHandOverAction, VeteranNextAction } from '../veterans/veteran-actions';
 
+/** Ліміт рядків повного списку однієї черги (`?queue=`). */
+export const FULL_LIMIT = 50;
+
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
 export interface HomeRow {
   key: string;
