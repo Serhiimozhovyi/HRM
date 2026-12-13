@@ -591,6 +591,14 @@ export type { SetLearningAssignmentDue$Params as SetLearningAssignmentDue$Params
 export { setLearningAssignmentDue as setLearningAssignmentDue } from './fn/development/set-learning-assignment-due';
 export type { RecordLearningCompletion$Params as RecordLearningCompletion$Params } from './fn/development/record-learning-completion';
 export { recordLearningCompletion as recordLearningCompletion } from './fn/development/record-learning-completion';
+export type { ListTrainingTypes$Params as ListTrainingTypes$Params } from './fn/development/list-training-types';
+export { listTrainingTypes as listTrainingTypes } from './fn/development/list-training-types';
+export type { GetTrainingTypeOptions$Params as GetTrainingTypeOptions$Params } from './fn/development/get-training-type-options';
+export { getTrainingTypeOptions as getTrainingTypeOptions } from './fn/development/get-training-type-options';
+export type { GetTrainingType$Params as GetTrainingType$Params } from './fn/development/get-training-type';
+export { getTrainingType as getTrainingType } from './fn/development/get-training-type';
+export type { UpdateTrainingType$Params as UpdateTrainingType$Params } from './fn/development/update-training-type';
+export { updateTrainingType as updateTrainingType } from './fn/development/update-training-type';
 export type { ListLearningRequests$Params as ListLearningRequests$Params } from './fn/development/list-learning-requests';
 export { listLearningRequests as listLearningRequests } from './fn/development/list-learning-requests';
 export type { GetLearningRequest$Params as GetLearningRequest$Params } from './fn/development/get-learning-request';

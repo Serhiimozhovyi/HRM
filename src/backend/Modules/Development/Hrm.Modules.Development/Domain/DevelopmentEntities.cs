@@ -240,7 +240,32 @@ public sealed class Course : Entity
     public Guid? CreatedFromRequestId { get; private set; }
     public DateTimeOffset? SyncedAt { get; private set; }
 
+    /// <summary>ТЗ 8: вид обов'язкового навчання (довідник видів веде адміністратор навчання, Q-290).</summary>
+    public bool IsMandatory { get; private set; }
+
+    /// <summary>Періодичність у місяцях; null — одноразово (при прийомі).</summary>
+    public int? PeriodicityMonths { get; private set; }
+
+    public decimal? DefaultDurationHours { get; private set; }
+
+    /// <summary>Правило охоплення — лише id і коди довідників Org: посади, категорії персоналу, функції, підприємства. Порожньо — усі.</summary>
+    public Guid[] CoveragePositionIds { get; private set; } = [];
+    public string[] CoverageCategories { get; private set; } = [];
+    public string[] CoverageFunctions { get; private set; } = [];
+    public Guid[] CoverageEnterpriseIds { get; private set; } = [];
+
     private Course() { }
+
+    public void SetMandatory(bool isMandatory, int? periodicityMonths, decimal? defaultDurationHours, Guid[] positionIds, string[] categories, string[] functions, Guid[] enterpriseIds)
+    {
+        IsMandatory = isMandatory;
+        PeriodicityMonths = periodicityMonths;
+        DefaultDurationHours = defaultDurationHours;
+        CoveragePositionIds = positionIds;
+        CoverageCategories = categories;
+        CoverageFunctions = functions;
+        CoverageEnterpriseIds = enterpriseIds;
+    }
 
     public bool IsLms => CourseSources.IsLms(Source);
 
