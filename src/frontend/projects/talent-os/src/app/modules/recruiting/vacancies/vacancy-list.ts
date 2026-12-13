@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingService, VacancyDto } from 'api';
 import { UiBadgeTone, UiCell, UiColumn, UiDataTable, UiPageHeader, UiStatusBadge } from 'ui';
+import { listState } from '../../../core/list-state';
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
 import { advertSalaryText } from '../advert-salary';
 
@@ -19,6 +20,7 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
       [rows]="rows()"
       [loading]="loading()"
       [clickable]="true"
+      rowKey="id"
       [emptyTitle]="'vacancies.empty' | transloco"
       [emptyDescription]="'vacancies.emptyText' | transloco"
       [loadingLabel]="'app.loading' | transloco"
@@ -39,6 +41,7 @@ export class VacancyList implements OnInit {
   private readonly router = inject(Router);
   private readonly i18n = inject(TranslocoService);
 
+  private readonly ls = listState('vacancies');
   protected readonly rows = signal<VacancyDto[]>([]);
   protected readonly loading = signal(false);
 
@@ -64,7 +67,7 @@ export class VacancyList implements OnInit {
   ngOnInit(): void {
     this.loading.set(true);
     this.api.listVacancies().subscribe({
-      next: (v) => { this.rows.set(v); this.loading.set(false); },
+      next: (v) => { this.rows.set(v); this.loading.set(false); this.ls.pageLoaded(true, false); },
       error: () => this.loading.set(false),
     });
   }
@@ -72,6 +75,7 @@ export class VacancyList implements OnInit {
   protected tone(status: string): UiBadgeTone { return TONES[status] ?? 'neutral'; }
 
   protected open(row: VacancyDto): void {
+    this.ls.opened(row.id);
     void this.router.navigate(['/recruiting/vacancies', row.id]);
   }
 }

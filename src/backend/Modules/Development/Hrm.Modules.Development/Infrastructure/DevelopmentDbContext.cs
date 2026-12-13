@@ -31,6 +31,16 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<IdpGoal> IdpGoals => Set<IdpGoal>();
     public DbSet<IdpAction> IdpActions => Set<IdpAction>();
     public DbSet<IdpReview> IdpReviews => Set<IdpReview>();
+    public DbSet<NeedCalc> NeedCalcs => Set<NeedCalc>();
+    public DbSet<NeedRow> NeedRows => Set<NeedRow>();
+    public DbSet<NeedPerson> NeedPeople => Set<NeedPerson>();
+    public DbSet<TrainingEvent> TrainingEvents => Set<TrainingEvent>();
+    public DbSet<TrainingEventReschedule> TrainingEventReschedules => Set<TrainingEventReschedule>();
+    public DbSet<TrainingParticipant> TrainingParticipants => Set<TrainingParticipant>();
+    public DbSet<Briefing> Briefings => Set<Briefing>();
+    public DbSet<BriefingParticipant> BriefingParticipants => Set<BriefingParticipant>();
+    public DbSet<EventReminder> EventReminders => Set<EventReminder>();
+    public DbSet<MonthlyReport> MonthlyReports => Set<MonthlyReport>();
 
     /// <summary>
     /// Не пишуться в <c>audit.change_log</c>: події тригерів — службові рядки з id (до десятків тисяч за прохід); кадровий резерв (ключові посади, номінації,
@@ -66,6 +76,13 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.Property(x => x.Status).HasMaxLength(16);
             b.HasIndex(x => new { x.Source, x.ExtRef }).IsUnique().HasFilter("ext_ref is not null");
             b.HasIndex(x => new { x.Status, x.Title });
+            b.Property(x => x.DefaultDurationHours).HasColumnType("numeric(6,2)");
+            b.Property(x => x.CoveragePositionIds).HasColumnType("uuid[]").HasDefaultValueSql("'{}'::uuid[]");
+            b.Property(x => x.CoverageCategories).HasColumnType("text[]").HasDefaultValueSql("'{}'::text[]");
+            b.Property(x => x.CoverageFunctions).HasColumnType("text[]").HasDefaultValueSql("'{}'::text[]");
+            b.Property(x => x.CoverageEnterpriseIds).HasColumnType("uuid[]").HasDefaultValueSql("'{}'::uuid[]");
+            b.ToTable(t => t.HasCheckConstraint("ck_course_periodicity", "periodicity_months is null or periodicity_months between 1 and 120"));
+            b.HasIndex(x => new { x.IsMandatory, x.Status });
         });
         modelBuilder.Entity<Assignment>(b =>
         {
@@ -294,6 +311,100 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.ToTable("idp_review");
             b.HasOne<Idp>().WithMany().HasForeignKey(x => x.IdpId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => x.IdpId);
+        });
+        ConfigureTraining(modelBuilder);
+    }
+
+    /// <summary>Зріз 3 (ТЗ 8): потреба, заходи, учасники, інструктажі, нагадування заходів, місячний звіт.</summary>
+    private static void ConfigureTraining(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<NeedCalc>(b =>
+        {
+            b.ToTable("need_calc");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.Year, x.CalculatedAt });
+        });
+        modelBuilder.Entity<NeedRow>(b =>
+        {
+            b.ToTable("need_row");
+            b.HasOne<NeedCalc>().WithMany().HasForeignKey(x => x.CalcId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.CalcId, x.CourseId, x.EnterpriseId }).IsUnique();
+        });
+        modelBuilder.Entity<NeedPerson>(b =>
+        {
+            b.ToTable("need_person");
+            b.HasOne<NeedCalc>().WithMany().HasForeignKey(x => x.CalcId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.CalcId, x.CourseId, x.EnterpriseId });
+            b.HasIndex(x => new { x.CalcId, x.PersonId });
+        });
+        modelBuilder.Entity<TrainingEvent>(b =>
+        {
+            b.ToTable("training_event", t =>
+            {
+                t.HasCheckConstraint("ck_training_event_dates", "ends_at > starts_at");
+                t.HasCheckConstraint("ck_training_event_capacity", "capacity > 0");
+            });
+            b.Property(x => x.Title).HasMaxLength(300);
+            b.Property(x => x.Location).HasMaxLength(300);
+            b.Property(x => x.OnlineLinkText).HasMaxLength(500);
+            b.Property(x => x.DurationHours).HasColumnType("numeric(6,2)");
+            b.Property(x => x.ActualDurationHours).HasColumnType("numeric(6,2)");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.CancelReason).HasMaxLength(500);
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.Status, x.StartsAt });
+            b.HasIndex(x => new { x.CourseId, x.StartsAt });
+        });
+        modelBuilder.Entity<TrainingEventReschedule>(b =>
+        {
+            b.ToTable("training_event_reschedule");
+            b.Property(x => x.Reason).HasMaxLength(500);
+            b.HasOne<TrainingEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.EventId);
+        });
+        modelBuilder.Entity<TrainingParticipant>(b =>
+        {
+            b.ToTable("training_participant");
+            b.HasOne<TrainingEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.EventId, x.PersonId }).IsUnique();
+            b.HasIndex(x => x.PersonId);
+            b.HasIndex(x => x.DepartmentId);
+        });
+        modelBuilder.Entity<Briefing>(b =>
+        {
+            b.ToTable("briefing", t => t.HasCheckConstraint("ck_briefing_participants", "participants_count >= 0"));
+            b.Property(x => x.Topic).HasMaxLength(300);
+            b.Property(x => x.DurationHours).HasColumnType("numeric(6,2)");
+            b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.DepartmentId, x.HeldOn });
+            b.HasIndex(x => x.HeldOn);
+        });
+        modelBuilder.Entity<BriefingParticipant>(b =>
+        {
+            b.ToTable("briefing_participant");
+            b.HasKey(x => new { x.BriefingId, x.PersonId });
+            b.HasOne<Briefing>().WithMany().HasForeignKey(x => x.BriefingId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.PersonId);
+        });
+        modelBuilder.Entity<EventReminder>(b =>
+        {
+            b.ToTable("event_reminder");
+            b.Property(x => x.Step).HasMaxLength(16);
+            b.Property(x => x.Status).HasMaxLength(24);
+            b.HasOne<TrainingEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.EventId, x.PersonId, x.Step, x.Version }).IsUnique();
+            b.HasIndex(x => x.At);
+        });
+        modelBuilder.Entity<MonthlyReport>(b =>
+        {
+            b.ToTable("monthly_report");
+            b.Property(x => x.Month).HasMaxLength(7);
+            b.Property(x => x.FileKey).HasMaxLength(200);
+            b.Property(x => x.TotalsJson).HasColumnName("totals").HasColumnType("jsonb");
+            b.HasIndex(x => new { x.Month, x.Version }).IsUnique();
         });
     }
 }

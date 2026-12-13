@@ -11,6 +11,7 @@ import { PERMISSIONS } from '../../../core/permissions';
 import { requirementSections } from '../applications/hiring-card';
 import { advertSalaryText } from '../advert-salary';
 import { RequisitionStatusBadge } from '../requisition-status-badge';
+import { ListMemory } from '../../../core/list-state';
 
 @Component({
   selector: 'app-requisition-detail',
@@ -23,6 +24,7 @@ import { RequisitionStatusBadge } from '../requisition-status-badge';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RequisitionDetail implements OnInit {
+  protected readonly back = inject(ListMemory);
   /** Параметр маршруту `:id` (withComponentInputBinding). */
   readonly id = input.required<string>();
 

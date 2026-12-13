@@ -8,6 +8,7 @@ import { catchError, filter, map, of } from 'rxjs';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { EventBatch } from './event-batch';
@@ -150,8 +151,11 @@ export class EventJournal implements OnInit {
   protected readonly loadError = signal('');
   protected readonly off = signal(false);
   protected readonly departments = signal<DepartmentDto[]>([]);
+  /** Фільтри й довжина журналу — в адресі (`?status=…&kind=…&pg=2`): панель події й повернення з неї їх не втрачають. */
+  private readonly ls = listState('hr-events', { status: 'live' });
   protected readonly filters = signal<{ kind: string; status: string; step: string; departmentId: string; mine: boolean; overdue: boolean; missing: boolean; mismatch: boolean }>(
-    { kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
+    { kind: this.ls.v('kind'), status: this.ls.v('status'), step: this.ls.v('step'), departmentId: this.ls.v('departmentId'), mine: this.ls.flag('mine'),
+      overdue: this.ls.flag('overdue'), missing: this.ls.flag('missing'), mismatch: this.ls.flag('mismatch') });
   /** Подія, відкрита в панелі (з адреси `/hr-events/:id…`): підсвічується рядок. */
   protected readonly activeId = signal<string | null>(null);
   private seq = 0;
@@ -225,9 +229,10 @@ export class EventJournal implements OnInit {
     const seq = ++this.seq;
     this.loading.set(true);
     const f = this.filters();
+    const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listHrEvents({
       kind: f.kind || undefined, status: f.status || undefined, step: f.step || undefined, departmentId: f.departmentId || undefined,
-      overdue: f.overdue || undefined, missingDocuments: f.missing || undefined, mismatch: f.mismatch || undefined, mine: f.mine || undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+      overdue: f.overdue || undefined, missingDocuments: f.missing || undefined, mismatch: f.mismatch || undefined, mine: f.mine || undefined, cursor, limit: PAGE_SIZE,
     }, quiet()).subscribe({
       next: (p) => {
         if (seq !== this.seq) return;
@@ -235,6 +240,7 @@ export class EventJournal implements OnInit {
         this.nextCursor.set(p.nextCursor ?? null);
         this.state.set('ok');
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!p.nextCursor)) this.load(false);
       },
       error: (e) => {
         if (seq !== this.seq) return;
@@ -248,6 +254,7 @@ export class EventJournal implements OnInit {
 
   protected setFilter(key: 'kind' | 'status' | 'step' | 'departmentId' | 'mine', value: string): void {
     this.filters.update((f) => ({ ...f, [key]: key === 'mine' ? value === '1' : value, overdue: key === 'step' || (key === 'status' && value !== 'live') ? false : f.overdue, missing: key === 'step' || (key === 'status' && value !== 'live') ? false : f.missing, mismatch: key === 'step' || (key === 'status' && value !== 'live') ? false : f.mismatch }));
+    this.persist();
     this.load(true);
   }
 
@@ -255,15 +262,27 @@ export class EventJournal implements OnInit {
     const base = { kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false };
     const on = this.tileOn() === t && t !== 'unfinished';
     this.filters.set(on || t === 'unfinished' ? base : t === 'overdue' ? { ...base, overdue: true } : t === 'missing' ? { ...base, missing: true } : t === 'mismatch' ? { ...base, mismatch: true } : { ...base, step: 'onec' });
+    this.persist();
     this.load(true);
   }
 
   protected resetFilters(): void {
     this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
+    this.persist();
     this.load(true);
   }
 
-  protected open(row: HrEventItemDto): void { void this.router.navigate(['/hr-events', row.id]); }
+  /** Фільтри → адреса (значення за замовчуванням з адреси прибираються). */
+  private persist(): Promise<void> {
+    const f = this.filters();
+    return this.ls.set({ kind: f.kind, status: f.status, step: f.step, departmentId: f.departmentId, mine: f.mine, overdue: f.overdue, missing: f.missing, mismatch: f.mismatch });
+  }
+
+  /** Панель події відкривається з тим самим станом журналу в адресі (`preserve`). */
+  protected open(row: HrEventItemDto): void {
+    this.ls.opened(row.id, true);
+    void this.router.navigate(['/hr-events', row.id], { queryParamsHandling: 'preserve' });
+  }
 
   /** Дію виконано в панелі/пакетом: плитки й таблиця перечитуються (наступний крок і строк — вже з сервера). */
   protected onChanged(): void { this.reload(); }
@@ -272,12 +291,13 @@ export class EventJournal implements OnInit {
   protected onCreated(card: HrEventCardDto): void {
     this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
     this.reload();
-    void this.router.navigate(['/hr-events', card.event.id]);
+    // скинуті фільтри спершу потрапляють в адресу, потім панель нової події відкривається з нею (`preserve`)
+    void this.persist().then(() => this.router.navigate(['/hr-events', card.event.id], { queryParamsHandling: 'preserve' }));
   }
 
   /** Закриття панелі: фокус на рядок події чи кнопку, що відкрила панель; запасна ціль — заголовок. */
   protected close(eventId: string | null, trigger?: string): void {
-    void this.router.navigate(['/hr-events']).then(() => {
+    void this.router.navigate(['/hr-events'], { queryParamsHandling: 'preserve' }).then(() => {
       afterNextRender(() => {
         const root = this.host.nativeElement;
         let el: HTMLElement | null = null;

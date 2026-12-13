@@ -71,6 +71,24 @@ internal static class DevelopmentEndpoints
         g.MapPost("/courses/{id:guid}/restore", (Guid id, LearningCatalog c, CancellationToken ct) => c.SetArchived(id, false, ct))
             .WithName("restoreLearningCourse").RequirePermission(DevelopmentPermissionCodes.CatalogManage);
 
+        // ---- Види обов'язкового навчання (зріз 3, ТЗ 8, БВ-9) ----
+        var types = g.MapGroup("").RequireFeature(DevelopmentFeatureKeys.Events);
+        types.MapGet("/training-types", (string? q, string? mandatory, string? periodicity, string? direction, string? cursor, int? limit, TrainingTypes t, CancellationToken ct) =>
+                t.List(q, mandatory, periodicity, direction, cursor, limit, ct))
+            .WithName("listTrainingTypes").RequirePermission(DevelopmentPermissionCodes.CatalogManage)
+            .WithDescription("Активні курси каталогу з ознакою обов'язковості. mandatory: mandatory|optional; periodicity: periodic|once.");
+
+        types.MapGet("/training-types/options", (TrainingTypes t, CancellationToken ct) => t.Options(ct))
+            .WithName("getTrainingTypeOptions").RequirePermission(DevelopmentPermissionCodes.CatalogManage)
+            .WithDescription("Значення правила охоплення з Org: посади, категорії персоналу, функції, підприємства.");
+
+        types.MapGet("/courses/{id:guid}/mandatory", (Guid id, TrainingTypes t, CancellationToken ct) => t.Get(id, ct))
+            .WithName("getTrainingType").RequirePermission(DevelopmentPermissionCodes.CatalogManage);
+
+        types.MapPut("/courses/{id:guid}/mandatory", (Guid id, LearningTrainingTypeBody body, TrainingTypes t, CancellationToken ct) => t.Update(id, body, ct))
+            .WithName("updateTrainingType").RequirePermission(DevelopmentPermissionCodes.CatalogManage)
+            .WithDescription("Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).");
+
         // ---- Призначення ----
         g.MapGet("/assignments", (Guid? courseId, Guid? departmentId, string? status, string? kind, string? source, bool? overdue, string? cursor, int? limit,
                 LearningAssignments a, CancellationToken ct) => a.List(new LearningAssignmentFilter(courseId, departmentId, status, kind, source, overdue), cursor, limit, ct))

@@ -4,6 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ManagerCabinetService, VacanciesDto } from 'api';
 import { UiEmptyState } from 'ui';
+import { listState } from '../../core/list-state';
 import { MANAGER_STYLES, ManagerScope, num } from './manager-common';
 import { VacancyTable } from './manager-tables';
 
@@ -25,7 +26,7 @@ import { VacancyTable } from './manager-tables';
       @if (shown().length === 0) {
         <ui-empty-state icon="briefcase" [title]="'manager.vacancies.empty' | transloco" [description]="'manager.vacancies.emptyText' | transloco" data-test="vacancies-empty" />
       } @else {
-        <section class="card"><app-vacancy-table [rows]="shown()" [thresholds]="d.ageThresholds" /></section>
+        <section class="card"><app-vacancy-table [rows]="shown()" [thresholds]="d.ageThresholds" (opened)="ls.opened($event)" /></section>
       }
     }
   `,
@@ -35,6 +36,8 @@ import { VacancyTable } from './manager-tables';
 export class ManagerVacancies {
   private readonly api = inject(ManagerCabinetService);
   private readonly scope = inject(ManagerScope);
+  /** Фільтр «лише мої» (`?mine=1`) лишається в адресі; після повернення з вакансії фокус — на її посилання. */
+  protected readonly ls = listState('manager-vacancies');
   protected readonly data = signal<VacanciesDto | null>(null);
   protected readonly failed = signal(false);
   protected readonly mine = signal(false);
@@ -58,6 +61,7 @@ export class ManagerVacancies {
 
   protected setMine(v: boolean): void {
     this.mine.set(v);
+    this.ls.set({ mine: v });
     this.load(this.scope.departmentId());
   }
 
@@ -66,7 +70,7 @@ export class ManagerVacancies {
     this.loadedOnce = true;
     this.failed.set(false);
     this.api.getManagerVacancies({ departmentId: dep ?? undefined, mine: this.mine() || undefined }).subscribe({
-      next: (v) => this.data.set(v),
+      next: (v) => { this.data.set(v); this.ls.pageLoaded(true, false); },
       error: () => this.failed.set(true),
     });
   }

@@ -7,6 +7,7 @@ import { MilitaryRecordItemDto, MilitaryService, MilitarySummaryDto } from 'api'
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiIcon, UiPageHeader } from 'ui';
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
 import { CONTROL_STYLES, daysTone, num, quiet, stepState, thresholdsOf } from '../hr-control/control-common';
 import { ControlTaskList } from '../hr-control/task-list';
@@ -55,7 +56,7 @@ const PAGE_SIZE = 25;
 
       <div class="tabs" role="tablist" [attr.aria-label]="'military.tabs.label' | transloco">
         @for (t of tabs; track t) {
-          <button type="button" class="tab" role="tab" [attr.aria-selected]="tab() === t" (click)="tab.set(t)" [attr.data-test]="'tab-' + t">{{ 'military.tabs.' + t | transloco }}</button>
+          <button type="button" class="tab" role="tab" [attr.aria-selected]="tab() === t" (click)="setTab(t)" [attr.data-test]="'tab-' + t">{{ 'military.tabs.' + t | transloco }}</button>
         }
       </div>
 
@@ -63,30 +64,30 @@ const PAGE_SIZE = 25;
         @case ('records') {
           <form class="filters" (submit)="$event.preventDefault(); applyQuery()">
             <ui-form-field #q [label]="'military.records.search' | transloco">
-              <input [id]="q.controlId" type="search" (input)="query = $any($event.target).value" data-test="filter-q" />
+              <input [id]="q.controlId" type="search" [value]="query" (input)="query = $any($event.target).value" data-test="filter-q" />
             </ui-form-field>
             <ui-form-field #st [label]="'military.records.status' | transloco">
               <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-registration">
-                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
-                @for (s of registrations; track s) { <option [value]="s">{{ 'military.registration.' + s | transloco }}</option> }
+                <option value="">{{ 'military.records.any' | transloco }}</option>
+                @for (s of registrations; track s) { <option [value]="s" [selected]="ls.v('status') === s">{{ 'military.registration.' + s | transloco }}</option> }
               </select>
             </ui-form-field>
             <ui-form-field #sv [label]="'military.records.service' | transloco">
               <select [id]="sv.controlId" (change)="setFilter('service', $any($event.target).value)" data-test="filter-service">
-                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
-                @for (s of services; track s) { <option [value]="s">{{ 'military.service.' + s | transloco }}</option> }
+                <option value="">{{ 'military.records.any' | transloco }}</option>
+                @for (s of services; track s) { <option [value]="s" [selected]="ls.v('service') === s">{{ 'military.service.' + s | transloco }}</option> }
               </select>
             </ui-form-field>
             <ui-form-field #rs [label]="'military.records.reserved' | transloco">
               <select [id]="rs.controlId" (change)="setFilter('reserved', $any($event.target).value)" data-test="filter-reserved">
-                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
-                <option value="true">{{ 'military.records.reservedYes' | transloco }}</option>
-                <option value="false">{{ 'military.records.reservedNo' | transloco }}</option>
+                <option value="">{{ 'military.records.any' | transloco }}</option>
+                <option value="true" [selected]="ls.v('reserved') === 'true'">{{ 'military.records.reservedYes' | transloco }}</option>
+                <option value="false" [selected]="ls.v('reserved') === 'false'">{{ 'military.records.reservedNo' | transloco }}</option>
               </select>
             </ui-form-field>
             <ui-form-field #dw [label]="'military.records.dueWithin' | transloco">
               <select [id]="dw.controlId" (change)="setFilter('dueWithin', $any($event.target).value)" data-test="filter-due">
-                <option value="" [selected]="dueWithin() === undefined">{{ 'military.records.any' | transloco }}</option>
+                <option value="">{{ 'military.records.any' | transloco }}</option>
                 <option value="30" [selected]="dueWithin() === 30">{{ 'military.records.due30' | transloco }}</option>
                 <option value="60" [selected]="dueWithin() === 60">{{ 'military.records.due60' | transloco }}</option>
                 <option value="90" [selected]="dueWithin() === 90">{{ 'military.records.due90' | transloco }}</option>
@@ -96,7 +97,7 @@ const PAGE_SIZE = 25;
           </form>
           <ui-data-table
             [caption]="'military.tabs.records' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
-            [loading]="loading()" [clickable]="true" [emptyTitle]="'military.records.empty' | transloco" [emptyDescription]="'military.records.emptyText' | transloco"
+            [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="'military.records.empty' | transloco" [emptyDescription]="'military.records.emptyText' | transloco"
             [loadMoreLabel]="'military.records.more' | transloco" [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
             <ng-template uiCell="personName" let-row>
               @if ($any(row).personName) { <strong data-test="record-person">{{ $any(row).personName }}</strong><div class="mute small">{{ $any(row).positionName }}</div> } @else { <span class="mute">—</span> }
@@ -143,7 +144,9 @@ export class MilitaryHome implements OnInit {
   protected readonly tabs: Tab[] = ['records', 'changes', 'tasks'];
   protected readonly registrations = REGISTRATION_STATUSES;
   protected readonly services = SERVICE_STATUSES;
-  protected readonly tab = signal<Tab>('records');
+  /** Вкладка, пошук, фільтри й довжина списку — в адресі (`?tab=…&q=…&due=60&pg=2`): повернення з картки запису їх відновлює. */
+  protected readonly ls = listState('military');
+  protected readonly tab = signal<Tab>((this.tabs as string[]).includes(this.ls.v('tab')) ? (this.ls.v('tab') as Tab) : 'records');
   protected readonly summary = signal<MilitarySummaryDto | null>(null);
   protected readonly off = signal(false);
   /** Остання перевірка строків бронювання (власний запуск military-deadlines; на екрані HR військових запусків немає). */
@@ -154,8 +157,12 @@ export class MilitaryHome implements OnInit {
   protected readonly rows = signal<MilitaryRecordItemDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
-  protected query = '';
-  private filters: { q?: string; status?: string; service?: string; reserved?: boolean; dueWithin?: number } = {};
+  /** Пошук за ПІБ — лише в пам'яті вкладки, не в адресі. */
+  protected query = this.ls.text('q');
+  private filters: { q?: string; status?: string; service?: string; reserved?: boolean; dueWithin?: number } = {
+    q: this.ls.text('q').trim() || undefined, status: this.ls.v('status') || undefined, service: this.ls.v('service') || undefined,
+    reserved: this.ls.v('reserved') ? this.ls.v('reserved') === 'true' : undefined, dueWithin: Number(this.ls.v('due')) || undefined,
+  };
   private seq = 0;
 
   protected readonly columns: UiColumn[] = (() => {
@@ -178,6 +185,8 @@ export class MilitaryHome implements OnInit {
 
   protected applyQuery(): void {
     this.filters = { ...this.filters, q: this.query.trim() || undefined };
+    this.ls.setText('q', this.query.trim());
+    void this.ls.set({});
     this.load(true);
   }
 
@@ -185,15 +194,17 @@ export class MilitaryHome implements OnInit {
     const v = value === '' ? undefined : key === 'reserved' ? value === 'true' : key === 'dueWithin' ? Number(value) : value;
     this.filters = { ...this.filters, [key]: v };
     if (key === 'dueWithin') this.dueWithin.set(v as number | undefined);
+    this.ls.set({ [key === 'dueWithin' ? 'due' : key]: v === undefined ? '' : String(v) });
     this.load(true);
   }
 
   /** Плитка «Бронювання закінчується» (F-107): той самий список з `dueWithin` (вікно лічильника — 60 днів); «Усі записи» скидає лише його. */
   protected readonly dueDays = MILITARY_DUE_DAYS;
-  protected readonly dueWithin = signal<number | undefined>(undefined);
+  protected readonly dueWithin = signal<number | undefined>(this.filters.dueWithin);
   protected setDue(days: number | undefined): void {
     this.dueWithin.set(days);
     this.filters = { ...this.filters, dueWithin: days };
+    this.ls.set({ due: days === undefined ? '' : String(days) });
     this.load(true);
   }
 
@@ -207,6 +218,7 @@ export class MilitaryHome implements OnInit {
         this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!page.nextCursor)) this.load(false);
       },
       error: (e) => {
         if (seq !== this.seq) return;
@@ -216,7 +228,10 @@ export class MilitaryHome implements OnInit {
     });
   }
 
-  protected open(row: MilitaryRecordItemDto): void { void this.router.navigate(['/military/records', row.id]); }
+  /** Вкладка перемикається після завершення навігації: вкладний список читає стан із уже оновленої адреси. */
+  protected setTab(t: Tab): void { void this.ls.set({ tab: t === 'records' ? '' : t, t_status: '', t_area: '', t_mine: '', t_pg: '' }).then(() => this.tab.set(t)); }
+
+  protected open(row: MilitaryRecordItemDto): void { this.ls.opened(row.id); void this.router.navigate(['/military/records', row.id]); }
 
   protected tone = (r: MilitaryRecordItemDto) => (r.daysLeft == null ? 'neutral' : daysTone(num(r.daysLeft)));
   protected left(r: MilitaryRecordItemDto): string {

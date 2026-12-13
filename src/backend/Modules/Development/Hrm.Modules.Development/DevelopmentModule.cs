@@ -47,11 +47,15 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Idp, "—", "Індивідуальні плани розвитку",
         "Зріз 2: ІПР працівника — цілі й дії (курс і програма через призначення, завдання, наставництво, проєкт), активація, ознайомлення працівника й повторне після змін, перегляди кожні 3 місяці з вхідною дією власнику, закриття з коментарем, «Мій план розвитку». Вимкнено — ендпоінти /idps і /me/idp 404, повідомлень і вхідних ІПР немає, development-daily ІПР не чіпає; дані лишаються.");
 
+    public static readonly FeatureDefinition EventsFeature = new(
+        DevelopmentFeatureKeys.Events, "—", "Обов'язкове навчання (ТЗ 8)",
+        "Зріз 3: види обов'язкового навчання з періодичністю й охопленням, річна потреба, навчальні групи, статуси, нагадування, факт, інструктажі, щомісячний звіт і дашборд. Потребує development. Вимкнено — ендпоінти 404, джоби нічого не роблять; дані лишаються.");
+
     public override string Name => "Development";
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -68,7 +72,12 @@ public sealed class DevelopmentModule : ModuleBase
         new(DevelopmentPermissionCodes.RuleManage, "Правила автопризначення за кадровими подіями (фільтр — у межах області); проходи виявлення й рішення щодо утриманого проходу — лише область «все»"),
         new(DevelopmentPermissionCodes.ReserveRead, "Кадровий резерв на читання: наступники, де резервіст або ключова посада в області, без обґрунтування, переглядів і наставника; себе й наступників своєї посади не видно"),
         new(DevelopmentPermissionCodes.ReserveManage, "Ведення кадрового резерву в області ключової посади: ключові посади, номінації, обґрунтування, перегляди, наставник, закриття (кожне читання наступників — у журналі доступу)"),
-        new(DevelopmentPermissionCodes.IdpManage, "ІПР працівників області: створення, цілі й дії, активація, позначення виконання, перегляди, закриття (картка плану — у журналі доступу); власного плану не бачить і не веде ніхто")
+        new(DevelopmentPermissionCodes.IdpManage, "ІПР працівників області: створення, цілі й дії, активація, позначення виконання, перегляди, закриття (картка плану — у журналі доступу); власного плану не бачить і не веде ніхто"),
+        new(DevelopmentPermissionCodes.EventsRead, "Обов'язкове навчання: заходи (групи), наповнення й календар в області"),
+        new(DevelopmentPermissionCodes.EventsManage, "Обов'язкове навчання: розрахунок потреби, створення, зміна, перенесення й скасування заходів, запис учасників"),
+        new(DevelopmentPermissionCodes.EventsFact, "Обов'язкове навчання: фіксація факту заходу в області учасників"),
+        new(DevelopmentPermissionCodes.EventsReport, "Обов'язкове навчання: щомісячний звіт і дашборд в області (кількості, без ПІБ)"),
+        new(DevelopmentPermissionCodes.BriefingRecord, "Місцевий інструктаж: фіксація в своєму підрозділі й піддереві (поіменно; кількістю — лише люди, яких немає в системі)")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -100,6 +109,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<LearningReserve>();
         services.AddScoped<PlanProgress>();
         services.AddScoped<LearningPlans>();
+        services.AddScoped<TrainingTypes>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();

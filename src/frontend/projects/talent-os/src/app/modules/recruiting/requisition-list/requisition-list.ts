@@ -5,6 +5,7 @@ import { RecruitingService, RequisitionDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiPageHeader } from 'ui';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
+import { listState } from '../../../core/list-state';
 import { PERMISSIONS } from '../../../core/permissions';
 import { RequisitionStatusBadge } from '../requisition-status-badge';
 
@@ -25,6 +26,8 @@ export class RequisitionList implements OnInit {
   private readonly i18n = inject(TranslocoService);
 
   protected readonly perms = PERMISSIONS;
+  /** Довжина списку (`?pg=`) і фокус на відкритому рядку відновлюються після повернення з картки. */
+  private readonly ls = listState('requisitions');
   protected readonly rows = signal<RequisitionDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
@@ -53,17 +56,20 @@ export class RequisitionList implements OnInit {
   protected load(): void {
     if (this.loading()) return;
     this.loading.set(true);
-    this.api.listRequisitions({ cursor: this.nextCursor() ?? undefined, limit: PAGE_SIZE }).subscribe({
+    const cursor = this.nextCursor() ?? undefined;
+    this.api.listRequisitions({ cursor, limit: PAGE_SIZE }).subscribe({
       next: (page) => {
         this.rows.update((r) => [...r, ...page.items]);
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(!cursor, !!page.nextCursor)) this.load();
       },
       error: () => this.loading.set(false),
     });
   }
 
   protected open(row: RequisitionDto): void {
+    this.ls.opened(row.id);
     void this.router.navigate(['/recruiting/requisitions', row.id]);
   }
 }

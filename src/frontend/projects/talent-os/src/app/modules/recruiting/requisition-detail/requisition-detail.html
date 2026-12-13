@@ -91,5 +91,5 @@
       }
     }
   </section>
-  <a uiButton variant="ghost" routerLink="/recruiting/requisitions">{{ 'app.back' | transloco }}</a>
+  <a uiButton variant="ghost" routerLink="/recruiting/requisitions" [queryParams]="back.params('requisitions')">{{ 'app.back' | transloco }}</a>
 }
