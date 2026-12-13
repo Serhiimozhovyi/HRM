@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { ManagerCabinetService, OffboardingService, OnboardingService, RecruitingService } from 'api';
+import { DevelopmentService, ManagerCabinetService, MilitaryService, OffboardingService, OnboardingService, PsychologyService, RecruitingService, ReportsService } from 'api';
 import { of } from 'rxjs';
 import { inboxFx, inboxItem, scopeFx, vacanciesFx, vacancyRow } from '../../../testing/manager-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
@@ -22,7 +22,12 @@ const PERMS = {
   hrAdmin: ['manager.cabinet.read', 'offboarding.analytics.read', 'offboarding.case.manage', 'hradmin.hr-event.handle', 'recruiting.candidate.read', 'recruiting.candidate.write', 'recruiting.vacancy.read'],
   hrbp: ['manager.cabinet.read', 'offboarding.analytics.read', 'hradmin.hr-event.read'],
   employee: ['onboarding.my-plan', 'onboarding.task.execute'],
+  psych: ['psych.workspace', 'onboarding.my-plan', 'onboarding.task.execute'],
+  military: ['hradmin.military.read', 'onboarding.my-plan', 'onboarding.task.execute'],
+  learning: ['development.request.handle', 'onboarding.my-plan', 'onboarding.task.execute'],
+  cnb: ['reports.alert.read', 'onboarding.my-plan', 'onboarding.task.execute'],
 };
+const page = { items: [], slots: [], nextCursor: null };
 
 async function mount(role: keyof typeof PERMS) {
   const cabinet = {
@@ -36,6 +41,10 @@ async function mount(role: keyof typeof PERMS) {
     { provide: ManagerCabinetService, useValue: cabinet },
     { provide: RecruitingService, useValue: { searchCandidates: () => of(emptyPage), listStages: () => of([]) } },
     { provide: OffboardingService, useValue: { listExitCases: () => of({ items: [], nextCursor: null }), getExitAnalytics: () => of({}) } },
+    { provide: PsychologyService, useValue: { getPsychSchedule: () => of(page) } },
+    { provide: MilitaryService, useValue: { listMilitaryRecords: () => of(page) } },
+    { provide: DevelopmentService, useValue: { listLearningRequests: () => of(page) } },
+    { provide: ReportsService, useValue: { listHrMetricAlerts: () => of(page) } },
     { provide: OnboardingService, useValue: { listOnboardingTasks: () => of({ items: [], nextCursor: null }), listMyMentees: () => of([]) } },
   ] });
   await TestBed.inject(ManagerScope).load();
@@ -117,7 +126,7 @@ describe('Головна за роллю (S2)', () => {
 
   it('працівник: свій план і задачі, без блоків керівника й рекрутера', async () => {
     const { el } = await mount('employee');
-    expect(order(el, ['home-my-plan', 'home-queue-tasks'])[0]).toBe('home-my-plan');
+    expect(order(el, ['home-my-plan', 'home-queue-tasks'])).toEqual(['home-my-plan', 'home-queue-tasks']);
     expect(q(el, '[data-test="home-recruiter"]')).toBeNull();
     expect(q(el, '[data-test="home-manager"]')).toBeNull();
   });
@@ -143,6 +152,45 @@ describe('«Вхідні»: підпис переходу за видом пун
 });
 
 const q = (el: HTMLElement, sel: string) => el.querySelector(sel);
+
+describe('Головна: спеціалізовані черги першими (S2)', () => {
+  const cases: [keyof typeof PERMS, string][] = [['psych', 'home-queue-psych'], ['military', 'home-queue-military'], ['learning', 'home-queue-learningRequests'], ['cnb', 'home-queue-cnb']];
+  for (const [role, key] of cases) {
+    it(`${role}: «${key}» перед планом і задачами`, async () => {
+      const { el } = await mount(role);
+      expect(order(el, [key, 'home-my-plan', 'home-queue-tasks'])).toEqual([key, 'home-my-plan', 'home-queue-tasks']);
+    });
+  }
+});
+
+describe('Головна керівника: один запит до вхідних', () => {
+  it('черга й плитки ділять один getManagerInbox', async () => {
+    const { cabinet, el } = await mount('manager');
+    expect(cabinet.getManagerInbox).toHaveBeenCalledTimes(1);
+    expect(text(q(el, '[data-test="home-manager-decisions"]'))).toBe('5Мої рішення');
+  });
+});
+
+describe('«Вхідні» ?overdue=1: рівно M рядків', () => {
+  it('рядки — лише it.overdue; за обрізаного списку «Показано N з M»', async () => {
+    const items = [
+      inboxItem({ key: 'a', overdue: true }), inboxItem({ key: 'b', overdue: true }),
+      inboxItem({ key: 'x', overdue: false, dueOn: '2026-01-01' }), inboxItem({ key: 'y', overdue: false }),
+    ];
+    const inbox = { ...inboxFx(items), total: 40, overdueTotal: 9, truncated: true };
+    TestBed.configureTestingModule({ providers: [
+      provideTestI18n(), provideRouter([{ path: 'inbox', component: ManagerInboxPage }]), provideFakeAuth(PERMS.manager),
+      { provide: ManagerCabinetService, useValue: { getManagerInbox: () => of(inbox) } },
+    ] });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/inbox?overdue=1', ManagerInboxPage);
+    await harness.fixture.whenStable();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('[data-test="inbox-item"]').length).toBe(2);
+    expect(text(el.querySelector('[data-test="inbox-overdue-truncated"]'))).toContain('Показано 2 з 9 прострочених');
+    expect(el.querySelector('[data-test="inbox-truncated"]')).toBeNull();
+  });
+});
 
 async function mountCalm(): Promise<HTMLElement> {
   TestBed.configureTestingModule({ providers: [

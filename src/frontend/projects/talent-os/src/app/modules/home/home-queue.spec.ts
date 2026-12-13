@@ -51,7 +51,7 @@ describe('Головна: каркас черги, рішення керівни
       { provide: PsychologyService, useValue: { getPsychSchedule } },
       { provide: MilitaryService, useValue: { listMilitaryRecords } },
       { provide: ReportsService, useValue: { listHrMetricAlerts } },
-      { provide: ManagerInbox, useValue: { refresh, total: signal(0), overdue: signal(0), off: signal(false) } },
+      { provide: ManagerInbox, useValue: { refresh, read: () => getManagerInbox(), total: signal(0), overdue: signal(0), off: signal(false) } },
       { provide: ManagerScope, useValue: { off: managerOff } },
       { provide: OnboardingFeatures, useValue: { moduleOn: onboardingOn, cabinetOn: signal(true) } },
       { provide: ControlFeatures, useValue: { moduleOn: signal(true) } },

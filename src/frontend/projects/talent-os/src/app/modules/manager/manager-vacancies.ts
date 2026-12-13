@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ManagerCabinetService, VacanciesDto } from 'api';
@@ -43,9 +44,12 @@ export class ManagerVacancies {
   private readonly route = inject(ActivatedRoute);
 
   constructor() {
-    const qp = this.route.snapshot.queryParamMap;
-    this.mine.set(qp.get('mine') === '1');
-    this.overdueOnly.set(qp.get('sla') === 'overdue');
+    // Фільтри з адреси (`?mine=1&sla=overdue`) читаються з queryParamMap: зміна адреси на тій самій сторінці перечитує список.
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((qp) => {
+      const mine = qp.get('mine') === '1';
+      this.overdueOnly.set(qp.get('sla') === 'overdue');
+      if (mine !== this.mine()) { this.mine.set(mine); if (this.loadedOnce) this.load(this.scope.departmentId()); }
+    });
     effect(() => {
       const dep = this.scope.departmentId();
       untracked(() => this.load(dep));
@@ -57,7 +61,9 @@ export class ManagerVacancies {
     this.load(this.scope.departmentId());
   }
 
+  private loadedOnce = false;
   private load(dep: string | null): void {
+    this.loadedOnce = true;
     this.failed.set(false);
     this.api.getManagerVacancies({ departmentId: dep ?? undefined, mine: this.mine() || undefined }).subscribe({
       next: (v) => this.data.set(v),

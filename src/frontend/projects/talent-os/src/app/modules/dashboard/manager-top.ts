@@ -6,7 +6,7 @@ import { ManagerInbox } from '../manager/manager-common';
 
 /**
  * Перший рядок головної керівника (S2): «Мої рішення · N», «Прострочено · M» і «Кабінет керівника».
- * Числа — ті самі, що на сторінці «Вхідні» (`ManagerInbox.total/overdue` з `getManagerInbox`); «Прострочено» відкриває «Вхідні» з фільтром.
+ * Числа — ті самі, що на сторінці «Вхідні» (`ManagerInbox.total/overdue`); їх виставляє спільне читання вхідних, яке робить і черга «Чекає мого рішення» (один запит); «Прострочено» відкриває «Вхідні» з фільтром.
  */
 @Component({
   selector: 'app-manager-top',
@@ -55,5 +55,4 @@ export class ManagerTop {
   private readonly inbox = inject(ManagerInbox);
   protected readonly total = computed(() => this.inbox.total());
   protected readonly overdue = computed(() => this.inbox.overdue());
-  constructor() { void this.inbox.refresh(); }
 }

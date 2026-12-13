@@ -15,16 +15,18 @@ import { HrbpHome } from '../home/hrbp-home';
 import { HANDLER_PERMISSIONS } from '../hr-requests/hr-requests-common';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 
-type HomeRole = 'manager' | 'recruiter' | 'hrAdmin' | 'hrbp' | 'employee';
-type HomeBlock = 'managerTop' | 'managerQueue' | 'recruiterCompact' | 'recruiter' | 'hrbp' | 'exits' | 'tasks' | 'mentor' | 'cabinetCard' | 'myPlan';
+type HomeRole = 'manager' | 'recruiter' | 'hrAdmin' | 'hrbp' | 'specialist' | 'employee';
+type HomeBlock = 'managerTop' | 'managerQueue' | 'recruiterCompact' | 'recruiter' | 'hrbp' | 'exits' | 'tasks' | 'mentor' | 'cabinetCard' | 'myPlan' | 'specialized';
 
 /** Кожен блок є в кожному списку: видимість блоку визначають права, а не роль; роль лише задає порядок. */
 export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
-  manager: ['managerTop', 'managerQueue', 'recruiterCompact', 'tasks', 'mentor', 'myPlan', 'exits', 'hrbp', 'recruiter', 'cabinetCard'],
-  recruiter: ['recruiter', 'managerQueue', 'tasks', 'mentor', 'exits', 'hrbp', 'cabinetCard', 'myPlan', 'managerTop', 'recruiterCompact'],
-  hrAdmin: ['managerQueue', 'exits', 'hrbp', 'cabinetCard', 'recruiter', 'tasks', 'mentor', 'myPlan', 'managerTop', 'recruiterCompact'],
-  hrbp: ['hrbp', 'managerQueue', 'cabinetCard', 'exits', 'recruiter', 'tasks', 'mentor', 'myPlan', 'managerTop', 'recruiterCompact'],
-  employee: ['myPlan', 'tasks', 'mentor', 'managerQueue', 'exits', 'hrbp', 'recruiter', 'cabinetCard', 'managerTop', 'recruiterCompact'],
+  manager: ['managerTop', 'managerQueue', 'recruiterCompact', 'tasks', 'mentor', 'myPlan', 'exits', 'hrbp', 'recruiter', 'cabinetCard', 'specialized'],
+  recruiter: ['recruiter', 'managerQueue', 'tasks', 'mentor', 'exits', 'hrbp', 'cabinetCard', 'myPlan', 'managerTop', 'recruiterCompact', 'specialized'],
+  hrAdmin: ['managerQueue', 'exits', 'hrbp', 'cabinetCard', 'recruiter', 'tasks', 'mentor', 'myPlan', 'managerTop', 'recruiterCompact', 'specialized'],
+  hrbp: ['hrbp', 'managerQueue', 'cabinetCard', 'exits', 'recruiter', 'tasks', 'mentor', 'myPlan', 'managerTop', 'recruiterCompact', 'specialized'],
+  /** Спеціалізована робота (психолог, військовий облік, C&B, навчання, ветерани, СБ, запити до HR) — першою. */
+  specialist: ['specialized', 'myPlan', 'tasks', 'mentor', 'managerQueue', 'exits', 'hrbp', 'recruiter', 'cabinetCard', 'managerTop', 'recruiterCompact'],
+  employee: ['myPlan', 'specialized', 'tasks', 'mentor', 'managerQueue', 'exits', 'hrbp', 'recruiter', 'cabinetCard', 'managerTop', 'recruiterCompact'],
 };
 
 @Component({
@@ -57,6 +59,20 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
             </section>
           }
         }
+        @case ('specialized') {
+      @if (showHrDecisions()) { <app-home-queue [config]="hrDecisionsQueue" /> }
+      @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="learningRequests" /> }
+      @if (has(perms.learningRuleManage)) { <app-home-queue [config]="learningRuns" /> }
+      @if (has(perms.learningIdpManage)) { <app-home-queue [config]="learningPlans" /> }
+      @if (has(perms.veteransSuggestionHandle)) { <app-home-queue [config]="veteranSuggestions" /> }
+      @if (has(perms.veteransCaseWrite)) { <app-home-queue [config]="veteranActions" /> }
+      @if (has(perms.veteransCaseAssign)) { <app-home-queue [config]="veteranHandover" /> }
+      @if (has(perms.veteransPostReview)) { <app-home-queue [config]="veteranPosts" /> }
+      @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
+      @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
+      @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
+      @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
+        }
         @case ('myPlan') {
           @if (showMyPlan()) {
             <section class="my-plan" data-test="home-my-plan">
@@ -73,19 +89,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
         }
       }
     }
-    @if (showHrDecisions()) { <app-home-queue [config]="hrDecisionsQueue" /> }
     @if (showMyRequests()) { <app-home-queue [config]="myRequestsQueue" /> }
-    @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="learningRequests" /> }
-    @if (has(perms.learningRuleManage)) { <app-home-queue [config]="learningRuns" /> }
-    @if (has(perms.learningIdpManage)) { <app-home-queue [config]="learningPlans" /> }
-    @if (has(perms.veteransSuggestionHandle)) { <app-home-queue [config]="veteranSuggestions" /> }
-    @if (has(perms.veteransCaseWrite)) { <app-home-queue [config]="veteranActions" /> }
-    @if (has(perms.veteransCaseAssign)) { <app-home-queue [config]="veteranHandover" /> }
-    @if (has(perms.veteransPostReview)) { <app-home-queue [config]="veteranPosts" /> }
-    @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
-    @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
-    @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
-    @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
     @if (!showMyPlan() && !showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showHrDecisions() && !showMyRequests() && !showLearning() && !showVeterans()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
@@ -105,12 +109,16 @@ export class Dashboard {
   private readonly manager = inject(ManagerScope);
   /** Картка переходу в «Кабінет керівника»: за дозволом `manager.cabinet.read` і ввімкненим тоглом `manager-cabinet`. */
   protected readonly showCabinet = computed(() => this.auth.hasPermission(PERMISSIONS.managerCabinetRead) && !this.manager.off());
-  /** Робочий день рекрутера: черги SLA / нові відгуки / short list, воронка й вакансії — за дозволом читати кандидатів. */
+  /**
+   * Повний «Робочий день рекрутера» — за читанням кандидатів і вакансій. Керівнику (`primary() === 'manager'`) він свідомо не показується:
+   * читання йому видає роль, а власної черги рекрутера в нього немає; замість нього — компактний підбір за власними вакансіями.
+   */
   protected readonly showRecruiter = computed(() => this.auth.hasPermission(PERMISSIONS.candidateRead) && this.auth.hasPermission(PERMISSIONS.vacancyRead));
   /**
    * Основна роль за дозволами з /bff/user (S2): визначає порядок блоків головної.
    * Кадровик — право вести кадрові події/справи звільнення; рекрутер — право змінювати кандидатів (керівник лише читає);
-   * HRBP — кабінет і аналітика звільнень без прав кадровика; керівник — лише кабінет; решта — працівник.
+   * HRBP — кабінет і аналітика звільнень без прав кадровика; керівник — лише кабінет; фахівець спеціалізованої черги
+   * (психолог, військовий облік, C&B, навчання, ветерани, СБ, запити до HR) — її черги першими; решта — працівник.
    */
   protected readonly primary = computed<HomeRole>(() => {
     const p = (c: string) => this.auth.hasPermission(c);
@@ -118,6 +126,7 @@ export class Dashboard {
     if (p(PERMISSIONS.candidateRead) && p(PERMISSIONS.vacancyRead) && p(PERMISSIONS.candidateWrite)) return 'recruiter';
     if (this.showCabinet() && p(PERMISSIONS.offboardingAnalyticsRead)) return 'hrbp';
     if (this.showCabinet()) return 'manager';
+    if (this.showSpecialized()) return 'specialist';
     return 'employee';
   });
   /** Порядок блоків головної для основної ролі; решта черг — після них. */
@@ -140,6 +149,8 @@ export class Dashboard {
   /** Рішення по запитах до HR з панелі (F-601): за правом вирішувати чи виконувати; керівник бачить їх у «Чекає мого рішення». */
   protected readonly showHrDecisions = computed(() => this.hrRequests.moduleOn() && !this.showCabinet() && HANDLER_PERMISSIONS.some((p) => this.auth.hasPermission(p)));
   /** «Мої запити» ініціатора (F-602): за правом створювати запити. */
+  /** Є хоч одна спеціалізована черга (вона ж основна робота для такого користувача). */
+  protected readonly showSpecialized = computed(() => this.showHrDecisions() || this.showLearning() || this.showVeterans() || this.showPsych() || this.showMilitary() || this.showCnb() || this.showSecurity());
   protected readonly showMyRequests = computed(() => this.hrRequests.moduleOn() && this.auth.hasPermission(PERMISSIONS.hrRequestCreate));
   protected readonly learningRequests = this.sources.learningRequests();
   protected readonly learningRuns = this.sources.learningRuns();
