@@ -24,11 +24,16 @@ public sealed record HrEventActionsDto(
 /// <summary>
 /// Картка події. <see cref="SourceStatus"/> — стан справи Onboarding (<c>active</c>, <c>finished</c>, <c>cancelled</c>, <c>missing</c>; null — джерело не
 /// Onboarding); <see cref="SourceSyncedAt"/> — коли стрічка востаннє змінила подію; <see cref="SourceAttachedAt"/> — коли справу приєднано до ручної події.
+/// <see cref="Request"/> — запит-джерело, лише якщо користувач може його відкрити (як <c>getHrRequest</c>); інакше null, а <see cref="RequestId"/> і
+/// <see cref="SourceRef"/> запиту теж null (Q-260).
 /// </summary>
 public sealed record HrEventCardDto(
     HrEventItemDto Event, string? SourceRef, Guid? RequestId, Guid? EmploymentId, Guid? StaffingUnitId, DateOnly? TemporaryUntil, string Note, string CancelReason,
     DateTimeOffset? DoneAt, DateTimeOffset? CancelledAt, IReadOnlyList<HrEventStepDto> Steps, IReadOnlyList<HrEventLogDto> History, HrEventActionsDto Actions,
-    uint Version, string? SourceStatus, DateTimeOffset? SourceSyncedAt, DateTimeOffset? SourceAttachedAt);
+    uint Version, string? SourceStatus, DateTimeOffset? SourceSyncedAt, DateTimeOffset? SourceAttachedAt, HrEventSourceRequestDto? Request);
+
+/// <summary>Запит HR, з якого відкрито подію: людський номер, статус і чи його закрито (<c>done</c>).</summary>
+public sealed record HrEventSourceRequestDto(Guid Id, string Number, string Status, bool Closed);
 
 /// <summary>Плитки БВ-6 в області користувача (лише живі події).</summary>
 public sealed record HrEventsSummaryDto(int Unfinished, int OverdueSteps, int MissingDocuments, int AwaitingOneC, int Mismatches);

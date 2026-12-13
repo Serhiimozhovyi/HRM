@@ -21,13 +21,13 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class RequestViews(
     HrAdminDbContext db, RequestCrypto crypto, IAccessDirectory directory, IFileStore files, IProcessEngine engine, IEmployeeDirectory employees,
-    IAccessLog accessLog, RequestAvailability availability, HrEventRequestLink hrEvents, HrEventAccess hrEventAccess, TimeProvider time)
+    IAccessLog accessLog, RequestAccess access, RequestAvailability availability, HrEventRequestLink hrEvents, HrEventAccess hrEventAccess, TimeProvider time)
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
     public async Task<HrRequestCardDto> Card(HrRequest r, RequestScopes s, CancellationToken ct)
     {
-        if (s.IsRestricted(r) && !s.IsInitiator(r)) await accessLog.Record("hr_request", r.Id, AccessActions.View, ct);
+        await access.RecordView(r, s, ct);
 
         var type = s.Types[r.TypeCode];
         var isInitiator = s.IsInitiator(r);
