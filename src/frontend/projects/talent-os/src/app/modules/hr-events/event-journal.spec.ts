@@ -45,22 +45,50 @@ describe('Журнал кадрових подій', () => {
   const text = (el: HTMLElement, sel: string) => (q(el, sel)?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const lastList = () => api.listHrEvents.mock.calls.at(-1)?.[0];
 
-  it('плитки з серверного зведення: чотири фільтри-кнопки й показник «Розбіжності» з поясненням до F-704', async () => {
+  it('плитки з серверного зведення: усі п\'ять — фільтри-кнопки', async () => {
     const { el } = await open('/hr-events');
     expect(text(el, '[data-test="tile-unfinished"] .n')).toBe('7');
     expect(text(el, '[data-test="tile-overdue"] .n')).toBe('2');
     expect(text(el, '[data-test="tile-onec"] .n')).toBe('3');
     expect(text(el, '[data-test="tile-missing"] .n')).toBe('1');
-    expect(q(el, '[data-test="tile-missing"]')?.tagName).toBe('BUTTON');
-    expect(q(el, '[data-test="tile-mismatch"]')?.tagName).toBe('DIV');
     expect(text(el, '[data-test="tile-mismatch"] .n')).toBe('4');
-    expect(text(el, '[data-test="tile-mismatch"] .k')).toBe('показник, не фільтр');
-    const tip = q(el, `#${q(el, '[data-test="tile-mismatch"]')?.getAttribute('aria-describedby')}`);
-    expect(tip?.textContent).toContain('F-704');
-    expect(tip?.getAttribute('role')).toBe('tooltip');
+    for (const k of ['unfinished', 'overdue', 'missing', 'onec', 'mismatch']) {
+      expect(q(el, `[data-test="tile-${k}"]`)?.tagName).toBe('BUTTON');
+      expect(text(el, `[data-test="tile-${k}"] .k`)).toBe('фільтр журналу');
+    }
+    expect(el.textContent).not.toContain('F-704');
+  });
+
+  it('плитка «Розбіжності» ставить серверний mismatch, виключає інші плитки, повторний клік і «Скинути» знімають, не-live статус скидає', async () => {
+    const { harness, el } = await open('/hr-events');
+    const pick = async (sel: string, v: string) => { const s = q(el, sel) as HTMLSelectElement; s.value = v; s.dispatchEvent(new Event('change')); await harness.fixture.whenStable(); };
+    expect(lastList().mismatch).toBeUndefined();
     q(el, '[data-test="tile-mismatch"]')?.click();
-    await Promise.resolve();
-    expect(api.listHrEvents).toHaveBeenCalledTimes(1);
+    await harness.fixture.whenStable();
+    expect(lastList()).toMatchObject({ mismatch: true, status: 'live' });
+    expect(lastList().overdue).toBeUndefined();
+    expect(lastList().missingDocuments).toBeUndefined();
+    expect(q(el, '[data-test="tile-mismatch"]')?.getAttribute('aria-pressed')).toBe('true');
+    q(el, '[data-test="tile-missing"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList()).toMatchObject({ missingDocuments: true });
+    expect(lastList().mismatch).toBeUndefined();
+    q(el, '[data-test="tile-mismatch"]')?.click();
+    await harness.fixture.whenStable();
+    q(el, '[data-test="tile-mismatch"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList().mismatch).toBeUndefined();
+    expect(q(el, '[data-test="tile-unfinished"]')?.getAttribute('aria-pressed')).toBe('true');
+    q(el, '[data-test="tile-mismatch"]')?.click();
+    await harness.fixture.whenStable();
+    q(el, '[data-test="filters-reset"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList().mismatch).toBeUndefined();
+    q(el, '[data-test="tile-mismatch"]')?.click();
+    await harness.fixture.whenStable();
+    await pick('[data-test="filter-status"]', 'all');
+    expect(lastList().mismatch).toBeUndefined();
+    expect(lastList().status).toBe('all');
   });
 
   it('плитка-фільтр «Прострочені кроки» й «Чекає 1С» ставлять серверні фільтри, повторний клік знімає', async () => {

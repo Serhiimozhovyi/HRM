@@ -17,12 +17,12 @@ import { EVENT_STYLES, KINDS, STATUS_FILTERS, STATUS_TONE, STEP_CODES, errorText
 import { HrEventsFeatures } from './hr-events-features';
 
 const PAGE_SIZE = 25;
-type Tile = 'unfinished' | 'overdue' | 'missing' | 'onec';
+type Tile = 'unfinished' | 'overdue' | 'missing' | 'onec' | 'mismatch';
 
 /**
  * Журнал кадрових подій (`/hr-events`): плитки БВ-6, фільтри, таблиця; бічна панель події (`/hr-events/:id`), ручна подія й пакетне
- * закриття (`/hr-events/new`, `/hr-events/batch`) відкриваються поверх журналу. Плитка «Розбіжності» — лише показник
- * (фільтра журналу за нею немає до F-704); фільтрами є «Незавершені», «Прострочені кроки», «Прострочено підготовку документів» (`missingDocuments`) і «Чекає 1С».
+ * закриття (`/hr-events/new`, `/hr-events/batch`) відкриваються поверх журналу. Усі п'ять плиток — взаємовиключні фільтри-кнопки: «Незавершені», «Прострочені кроки»,
+ * «Прострочено підготовку документів» (`missingDocuments`), «Чекає 1С» і «Розбіжності» (`mismatch`); повторний клік знімає фільтр.
  */
 @Component({
   selector: 'app-event-journal',
@@ -50,9 +50,8 @@ type Tile = 'unfinished' | 'overdue' | 'missing' | 'onec';
           <span class="n">{{ summary() ? num(summary()!.missingDocuments) : '—' }}</span><span class="l">{{ 'hrEvents.tiles.missing' | transloco }}</span><span class="k">{{ 'hrEvents.tiles.filter' | transloco }}</span></button>
         <button type="button" class="tile" [attr.aria-pressed]="tileOn() === 'onec'" (click)="pickTile('onec')" data-test="tile-onec">
           <span class="n">{{ summary() ? num(summary()!.awaitingOneC) : '—' }}</span><span class="l">{{ 'hrEvents.tiles.onec' | transloco }}</span><span class="k">{{ 'hrEvents.tiles.filter' | transloco }}</span></button>
-        <div class="tile ind" tabindex="0" aria-describedby="tip-mismatch" data-test="tile-mismatch">
-          <span class="n">{{ summary() ? num(summary()!.mismatches) : '—' }}</span><span class="l">{{ 'hrEvents.tiles.mismatch' | transloco }}</span><span class="k">{{ 'hrEvents.tiles.indicator' | transloco }}</span>
-          <span class="tip" id="tip-mismatch" role="tooltip">{{ 'hrEvents.tiles.mismatchTip' | transloco }}</span></div>
+        <button type="button" class="tile" [attr.aria-pressed]="tileOn() === 'mismatch'" (click)="pickTile('mismatch')" data-test="tile-mismatch">
+          <span class="n">{{ summary() ? num(summary()!.mismatches) : '—' }}</span><span class="l">{{ 'hrEvents.tiles.mismatch' | transloco }}</span><span class="k">{{ 'hrEvents.tiles.filter' | transloco }}</span></button>
       </div>
 
       <div class="filters">
@@ -119,12 +118,8 @@ type Tile = 'unfinished' | 'overdue' | 'missing' | 'onec';
     .tile { position: relative; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; color: inherit; min-width: 0; }
     button.tile { cursor: pointer; } button.tile:hover { background: var(--ui-bg-2); }
     button.tile[aria-pressed='true'] { border-color: var(--ui-acc); background: var(--ui-acc-2); }
-    .tile.ind { border-style: dashed; cursor: help; }
     .tile .n { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .tile .l { font-size: 12px; color: var(--ui-ink-2); } .tile .k { font-size: 11px; color: var(--ui-mute); }
-    .tip { display: none; position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: 260px; background: var(--ui-ink); color: #fff; font-size: 12px; padding: 8px 10px; border-radius: 6px; }
-    .tile.ind:hover .tip, .tile.ind:focus .tip, .tile.ind:focus-within .tip { display: block; }
-    .tile.ind:last-child .tip { left: auto; right: 0; }
     .filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
     .filters ui-form-field { min-width: 150px; }
     .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; padding-bottom: 6px; }
@@ -155,8 +150,8 @@ export class EventJournal implements OnInit {
   protected readonly loadError = signal('');
   protected readonly off = signal(false);
   protected readonly departments = signal<DepartmentDto[]>([]);
-  protected readonly filters = signal<{ kind: string; status: string; step: string; departmentId: string; mine: boolean; overdue: boolean; missing: boolean }>(
-    { kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false });
+  protected readonly filters = signal<{ kind: string; status: string; step: string; departmentId: string; mine: boolean; overdue: boolean; missing: boolean; mismatch: boolean }>(
+    { kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
   /** Подія, відкрита в панелі (з адреси `/hr-events/:id…`): підсвічується рядок. */
   protected readonly activeId = signal<string | null>(null);
   private seq = 0;
@@ -167,12 +162,13 @@ export class EventJournal implements OnInit {
     const f = this.filters();
     if (f.overdue) return 'overdue';
     if (f.missing) return 'missing';
+    if (f.mismatch) return 'mismatch';
     if (f.step === 'onec') return 'onec';
     return f.status === 'live' && !f.kind && !f.departmentId && !f.mine ? 'unfinished' : null;
   });
   protected readonly filtered = computed(() => {
     const f = this.filters();
-    return !!(f.kind || f.step || f.departmentId || f.mine || f.overdue || f.missing || f.status !== 'live');
+    return !!(f.kind || f.step || f.departmentId || f.mine || f.overdue || f.missing || f.mismatch || f.status !== 'live');
   });
   protected readonly statusTone = (s: string) => STATUS_TONE[s] ?? 'neutral';
 
@@ -231,7 +227,7 @@ export class EventJournal implements OnInit {
     const f = this.filters();
     this.api.listHrEvents({
       kind: f.kind || undefined, status: f.status || undefined, step: f.step || undefined, departmentId: f.departmentId || undefined,
-      overdue: f.overdue || undefined, missingDocuments: f.missing || undefined, mine: f.mine || undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+      overdue: f.overdue || undefined, missingDocuments: f.missing || undefined, mismatch: f.mismatch || undefined, mine: f.mine || undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
     }, quiet()).subscribe({
       next: (p) => {
         if (seq !== this.seq) return;
@@ -251,19 +247,19 @@ export class EventJournal implements OnInit {
   }
 
   protected setFilter(key: 'kind' | 'status' | 'step' | 'departmentId' | 'mine', value: string): void {
-    this.filters.update((f) => ({ ...f, [key]: key === 'mine' ? value === '1' : value, overdue: key === 'step' || (key === 'status' && value !== 'live') ? false : f.overdue, missing: key === 'step' || (key === 'status' && value !== 'live') ? false : f.missing }));
+    this.filters.update((f) => ({ ...f, [key]: key === 'mine' ? value === '1' : value, overdue: key === 'step' || (key === 'status' && value !== 'live') ? false : f.overdue, missing: key === 'step' || (key === 'status' && value !== 'live') ? false : f.missing, mismatch: key === 'step' || (key === 'status' && value !== 'live') ? false : f.mismatch }));
     this.load(true);
   }
 
   protected pickTile(t: Tile): void {
-    const base = { kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false };
+    const base = { kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false };
     const on = this.tileOn() === t && t !== 'unfinished';
-    this.filters.set(on || t === 'unfinished' ? base : t === 'overdue' ? { ...base, overdue: true } : t === 'missing' ? { ...base, missing: true } : { ...base, step: 'onec' });
+    this.filters.set(on || t === 'unfinished' ? base : t === 'overdue' ? { ...base, overdue: true } : t === 'missing' ? { ...base, missing: true } : t === 'mismatch' ? { ...base, mismatch: true } : { ...base, step: 'onec' });
     this.load(true);
   }
 
   protected resetFilters(): void {
-    this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false });
+    this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
     this.load(true);
   }
 
@@ -274,7 +270,7 @@ export class EventJournal implements OnInit {
 
   /** Нова подія: фільтри скидаються (вона має бути видна), панель переходить до неї. */
   protected onCreated(card: HrEventCardDto): void {
-    this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false });
+    this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
     this.reload();
     void this.router.navigate(['/hr-events', card.event.id]);
   }

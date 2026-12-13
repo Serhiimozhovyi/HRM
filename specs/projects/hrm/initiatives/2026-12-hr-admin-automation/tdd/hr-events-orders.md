@@ -945,6 +945,7 @@ PR 1 (тег `HrEvents`, усе за тоглом `hr-events`, відповід�
   `currentStepDueOn`, `overdue`, особа (`personId`, `personName`, `positionName`), підрозділи й цільова посада з назвами, `effectiveDate`, виконавець
   (`handlerUserId`, `handlerName`, `mine`), `checks[]`, `mismatchCode`, `backfilled`, `createdAt`.
   `missingDocuments=true` — лише живі події з простроченим активним кроком `prepare` (`due_on` < сьогодні за Києвом; «сьогодні» ще не прострочено): той самий предикат і скоуп `read`, що плитка `summary.missingDocuments`, тож довжина відфільтрованого списку збігається з плиткою.
+  `mismatch=true` — лише живі події з розбіжністю з копією 1С (`mismatch_code` не порожній): той самий предикат і скоуп `read`, що плитка `summary.mismatches`; закрита подія не потрапляє навіть при `status=all`. У журналі всі п'ять плиток — взаємовиключні фільтри-кнопки.
 - `GET /api/v1/hr-events/{id}` → `HrEventCardDto`: `event` (як елемент списку), `sourceRef`, `requestId`, `employmentId`, `staffingUnitId`, `temporaryUntil`,
   `note`, `cancelReason`, `doneAt`, `cancelledAt`, `steps[]` (`code`, `name`, `seq`, `status`, `activatedAt`, `dueOn`, `overdue`, `doneAt`, `doneByName`,
   `doneOrigin`, `reference`, `referenceDate`, `note`, `skipReason`), `history[]` (`kind`, `step`, `byName`, `at`, `data`), `actions` (`canClaim`,
