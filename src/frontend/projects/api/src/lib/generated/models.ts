@@ -197,6 +197,7 @@ export type { HrEventItemDto } from './models/hr-event-item-dto';
 export type { HrEventLogDto } from './models/hr-event-log-dto';
 export type { HrEventPage } from './models/hr-event-page';
 export type { HrEventReasonBody } from './models/hr-event-reason-body';
+export type { HrEventSourceRequestDto } from './models/hr-event-source-request-dto';
 export type { HrEventsSummaryDto } from './models/hr-events-summary-dto';
 export type { HrEventsSyncResultDto } from './models/hr-events-sync-result-dto';
 export type { HrEventStepDto } from './models/hr-event-step-dto';

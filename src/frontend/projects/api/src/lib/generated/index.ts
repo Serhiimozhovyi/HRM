@@ -203,6 +203,7 @@ export type { HrEventItemDto } from './models/hr-event-item-dto';
 export type { HrEventLogDto } from './models/hr-event-log-dto';
 export type { HrEventPage } from './models/hr-event-page';
 export type { HrEventReasonBody } from './models/hr-event-reason-body';
+export type { HrEventSourceRequestDto } from './models/hr-event-source-request-dto';
 export type { HrEventsSummaryDto } from './models/hr-events-summary-dto';
 export type { HrEventsSyncResultDto } from './models/hr-events-sync-result-dto';
 export type { HrEventStepDto } from './models/hr-event-step-dto';
@@ -883,6 +884,8 @@ export type { RegisterMyPsychGroup$Params as RegisterMyPsychGroup$Params } from 
 export { registerMyPsychGroup as registerMyPsychGroup } from './fn/psychology/register-my-psych-group';
 export type { CancelMyPsychGroup$Params as CancelMyPsychGroup$Params } from './fn/psychology/cancel-my-psych-group';
 export { cancelMyPsychGroup as cancelMyPsychGroup } from './fn/psychology/cancel-my-psych-group';
+export type { AcceptMyPsychGroupOffer$Params as AcceptMyPsychGroupOffer$Params } from './fn/psychology/accept-my-psych-group-offer';
+export { acceptMyPsychGroupOffer as acceptMyPsychGroupOffer } from './fn/psychology/accept-my-psych-group-offer';
 export type { ListMyPsychGroupFeedback$Params as ListMyPsychGroupFeedback$Params } from './fn/psychology/list-my-psych-group-feedback';
 export { listMyPsychGroupFeedback as listMyPsychGroupFeedback } from './fn/psychology/list-my-psych-group-feedback';
 export type { SubmitPsychGroupFeedback$Params as SubmitPsychGroupFeedback$Params } from './fn/psychology/submit-psych-group-feedback';

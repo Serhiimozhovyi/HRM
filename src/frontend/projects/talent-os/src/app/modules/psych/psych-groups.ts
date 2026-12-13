@@ -146,6 +146,11 @@ interface GroupForm {
                 <li data-test="participant-row">
                   <span class="grow">{{ p.client.fullName ?? ('psych.groups.participants.code' | transloco: { code: p.client.code }) }}</span>
                   <span class="ui-mute small">{{ p.client.enterprise }}</span>
+                  @if (p.status === 'waitlisted') {
+                    <ui-status-badge tone="neutral" data-test="participant-queue">{{ 'psych.groups.participants.waitlisted' | transloco: { n: p.waitlistPosition } }}</ui-status-badge>
+                  } @else if (p.status === 'offered') {
+                    <ui-status-badge tone="warn" data-test="participant-offered">{{ 'psych.groups.participants.offered' | transloco: { until: (p.offerExpiresAt | kyivDate: true) } }}</ui-status-badge>
+                  }
                   @if (open_(g)) {
                     <button uiButton size="sm" variant="danger" type="button" (click)="removeParticipant(g, p)" data-test="participant-remove">
                       {{ 'psych.groups.participants.remove' | transloco }}</button>

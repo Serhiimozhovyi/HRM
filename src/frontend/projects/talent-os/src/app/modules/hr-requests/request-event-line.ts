@@ -42,10 +42,11 @@ export class RequestEventLine {
     return t.state === 'open' ? t.url : null;
   });
   protected readonly statusText = computed(() => this.label('hrEvents.status', this.event().status));
-  /** Крок — лише для живої події: у виконаної чи скасованої «поточного кроку» вже немає. */
+  /** Крок — лише для живої події: у виконаної чи скасованої «поточного кроку» вже немає. Назва — з сервера, довідник лише запасний. */
   protected readonly stepText = computed(() => {
     const ev = this.event();
-    return ev.currentStep && ev.status !== 'done' && ev.status !== 'cancelled' ? this.label('hrEvents.step', ev.currentStep) : null;
+    if (!ev.currentStep || ev.status === 'done' || ev.status === 'cancelled') return null;
+    return ev.currentStepName || this.label('hrEvents.step', ev.currentStep);
   });
 
   private label(prefix: string, code: string): string {

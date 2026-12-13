@@ -3,6 +3,7 @@
 
 export interface HrRequestHrEventDto {
   currentStep: (string | null);
+  currentStepName: (string | null);
   id: string;
   number: string;
   status: string;

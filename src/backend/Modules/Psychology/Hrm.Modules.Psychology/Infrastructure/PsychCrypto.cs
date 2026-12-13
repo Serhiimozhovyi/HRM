@@ -63,6 +63,10 @@ public sealed class PsychCrypto
     /// <summary>Зв'язок картки кандидата з заявкою Recruiting: HMAC від applicationId (відкритого id заявки в <c>psych</c> немає).</summary>
     public string ApplicationHash(Guid applicationId) => Protector.BlindIndex(BlindIndexPurposes.PsychApplication, applicationId.ToString("D"));
 
+    /// <summary>Умовний код рядка черги (F-701): <c>PD-</c> + 8 hex HMAC з окремим призначенням; не префікс <see cref="ApplicationHash"/>.</summary>
+    public string QueueCode(Guid applicationId) =>
+        "PD-" + Protector.BlindIndex(BlindIndexPurposes.PsychQueueCode, applicationId.ToString("D"))[..8].ToUpperInvariant();
+
     /// <summary>Історія кандидата між вакансіями: HMAC від candidateId Recruiting.</summary>
     public string CandidateHash(Guid candidateId) => Protector.BlindIndex(BlindIndexPurposes.PsychCandidate, "recruiting:" + candidateId.ToString("D"));
 

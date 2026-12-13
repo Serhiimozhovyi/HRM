@@ -57,6 +57,12 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     /// <summary>За скільки годин до початку працівник ще може скасувати участь у заході (як <c>psych.booking.cancel-min-hours</c>).</summary>
     public async Task<int> GroupsCancelMinHours(CancellationToken ct) => Math.Max(0, await settings.Get(GroupsCancelMinHoursKey, 2, ct));
 
+    /// <summary>Скільки годин учасник з листа очікування має на прийняття місця (PR 4): 1…168, типово 24.</summary>
+    public async Task<int> GroupsOfferHours(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsOfferHoursKey, 24, ct), 1, 168);
+
+    /// <summary>Рознесення сповіщень про скасування заходу (хвилини): 0…120, типово 10.</summary>
+    public async Task<int> GroupsCancelSpreadMinutes(CancellationToken ct) => Math.Clamp(await settings.Get(GroupsCancelSpreadMinutesKey, 10, ct), 0, 120);
+
     /// <summary>Строк зберігання учасників і змісту заходу після <c>ends_at</c> (нижня межа — <see cref="RetentionYearsFloor"/>).</summary>
     public async Task<int> GroupsRetentionYears(CancellationToken ct) => Math.Max(RetentionYearsFloor, await settings.Get(GroupsRetentionYearsKey, 3, ct));
 

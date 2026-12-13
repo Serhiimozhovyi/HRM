@@ -52,7 +52,7 @@ describe('MoveDialog', () => {
     await f.whenStable();
     expect(move).toHaveBeenCalledWith({
       id: 'a1', body: { stage: 'rejected', comment: null, rejectReason: 'Не підійшов', sendLetter: true, version: null },
-    });
+    }, expect.anything());
   });
 
   it('показує прев\'ю листа й передає sendLetter=true за замовчуванням', async () => {
@@ -62,7 +62,7 @@ describe('MoveDialog', () => {
     expect(q(f, '[data-test="letter-preview"]').textContent).toContain('Текст листа');
     q(f, '[data-test="move-confirm"]').click();
     await f.whenStable();
-    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true, version: null } });
+    expect(move).toHaveBeenCalledWith({ id: 'a1', body: { stage: 'hr_interview', comment: null, rejectReason: null, sendLetter: true, version: null } }, expect.anything());
   });
 
   it('вимкнений прапорець дає sendLetter=false', async () => {
@@ -128,5 +128,16 @@ describe('MoveDialog', () => {
     expect(moved).not.toHaveBeenCalled();
     expect(reason.value).toBe('Не підійшов досвід');
     expect((q(f, '[data-test="move-confirm"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('moveErrorKey (F-702)', () => {
+  it('пояснює 422 psych_responsibility_required, 403 і 503; інші — null', async () => {
+    const { moveErrorKey } = await import('./move-dialog');
+    const { HttpErrorResponse: E } = await import('@angular/common/http');
+    expect(moveErrorKey(new E({ status: 422, error: { code: 'psych_responsibility_required' } }))).toBe('psych_responsibility_required');
+    expect(moveErrorKey(new E({ status: 422, error: { code: 'validation' } }))).toBeNull();
+    expect(moveErrorKey(new E({ status: 403 }))).toBe('forbidden');
+    expect(moveErrorKey(new E({ status: 503 }))).toBe('unavailable');
   });
 });

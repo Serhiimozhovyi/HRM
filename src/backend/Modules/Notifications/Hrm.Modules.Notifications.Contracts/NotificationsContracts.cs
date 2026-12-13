@@ -57,8 +57,11 @@ public static class CareTemplateCodes
     /// <summary>Запрошення в анонімне опитування після заходу психслужби: лише дата заходу, без виду й назви.</summary>
     public const string GroupFeedback = "care.group-feedback";
 
-    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат — ні імен, ні тематики, ні опису.</summary>
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format"];
+    /// <summary>Звільнене місце з листа очікування (психслужба, групові заходи): дата, час, формат і строк підтвердження.</summary>
+    public const string SeatOffered = "care.seat-offered";
+
+    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат і строк підтвердження (<c>until</c>) — ні імен, ні тематики, ні опису.</summary>
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format", "until"];
 }
 
 /// <summary>

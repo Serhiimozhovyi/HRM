@@ -35,6 +35,12 @@ public sealed record AccessLogDto(
 public interface IPsychJobs
 {
     Task<int> RunReminders(CancellationToken ct);
+
+    /// <summary>Нагадування учасникам заходів за день і за 2 години (PR 4; ті самі зміщення, що й для консультацій).</summary>
+    Task<int> RunGroupReminders(CancellationToken ct);
+
+    /// <summary>Прострочені пропозиції місця → наступному в листі очікування (PR 4).</summary>
+    Task<int> RunGroupOffers(CancellationToken ct);
     Task<RetentionResult> RunRetention(CancellationToken ct);
 
     /// <summary>Кількість карток, строк зберігання яких минув (для попередження, коли ретенцію вимкнено).</summary>
@@ -46,7 +52,7 @@ public interface IPsychJobs
 
 public sealed record GroupFeedbackRunResult(int Opened, int Closed);
 
-public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCrypto crypto, TimeProvider time, ILogger<PsychJobs> log) : IPsychJobs
+public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCrypto crypto, TimeProvider time, ILogger<PsychJobs> log, GroupWaitlist waitlist) : IPsychJobs
 {
     /// <summary>Вікно не відкривається заднім числом для заходів, що закінчились давніше (напр. при першому ввімкненні тогла).</summary>
     public const int FeedbackOpenLookbackDays = 30;
@@ -193,6 +199,35 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
     }
 
     private const int Batch = 200;
+
+    public Task<int> RunGroupOffers(CancellationToken ct) => waitlist.ExpireOffers(ct);
+
+    public async Task<int> RunGroupReminders(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var (day, two) = await settings.Offsets(ct);
+        var marked = 0;
+        foreach (var (kind, minutes) in new[] { ("day", day), ("2h", two) })
+        {
+            var offset = TimeSpan.FromMinutes(minutes);
+            var horizon = now + offset;
+            var query = from p in db.GroupParticipants
+                        join e in db.GroupEvents on p.EventId equals e.Id
+                        where p.Status == GroupParticipantStatuses.Registered && e.Status == GroupStatuses.Announced
+                              && e.StartsAt > now && e.StartsAt <= horizon
+                        select new { p, e.StartsAt };
+            query = kind == "day" ? query.Where(x => x.p.RemindedDayAt == null) : query.Where(x => x.p.Reminded2hAt == null);
+            // Пропущені — у SQL (як у RunReminders): учасник, зареєстрований уже у вікні нагадування (остання зміна рядка), і запізніле «за день».
+            query = query.Where(x => (x.p.UpdatedAt ?? x.p.CreatedAt) < x.StartsAt - offset);
+            if (kind == "day") query = query.Where(x => x.StartsAt > now + TimeSpan.FromMinutes(two));
+            var due = await query.OrderBy(x => x.StartsAt).Take(Batch).ToListAsync(ct);
+            foreach (var x in due)
+                if (x.p.MarkReminded(kind, now)) marked++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); }
+        }
+        return marked;
+    }
 
     public async Task<int> RunReminders(CancellationToken ct)
     {
