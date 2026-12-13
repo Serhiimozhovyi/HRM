@@ -17,7 +17,7 @@ public abstract class HrRequestHarness(HrmFixture fixture) : IAsyncLifetime
 
     private protected const string Api = "/api/v1/hr-requests";
 
-    private string _started = "";
+    private protected string _started = "";
 
     public async ValueTask InitializeAsync() => _started = await fx.Sql<string>("select now()::text");
 
