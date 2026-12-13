@@ -97,3 +97,47 @@ describe('ListState', () => {
     expect(TestBed.inject(ListMemory).params('nothing')).toEqual({});
   });
 });
+
+describe('ListState: межі', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter(listRoutes('probe', Probe))] }));
+
+  it('фокус відновлюється лише на першому завантаженні: повторне перечитування його не краде', async () => {
+    const h = await openList('/probe', Probe);
+    h.cmp.open('b');
+    const back = await h.reopen('/probe');
+    expect(back.done()).toBe(false);
+    await h.harness.fixture.whenStable();
+    expect(document.activeElement?.getAttribute('data-row')).toBe('b');
+    h.cmp.open('c');
+    (document.activeElement as HTMLElement).blur();
+    back.done(); // повторне завантаження в тому самому списку (realtime): рядок «c» не фокусується
+    await h.harness.fixture.whenStable();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('opened(id, panel): панельний список рядка для відновлення не лишає', async () => {
+    const h = await openList('/probe', Probe);
+    h.cmp.ls.opened('b', true);
+    const back = await h.reopen('/probe');
+    back.done();
+    await h.harness.fixture.whenStable();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('після знищення списку й поза його шляхом запис в адресу не виконується', async () => {
+    const h = await openList('/probe?kind=a', Probe);
+    const ls = h.cmp.ls;
+    await h.harness.navigateByUrl('/__away?x=1');
+    await ls.set({ kind: 'b' });
+    expect(h.router.url).toBe('/__away?x=1');
+  });
+
+  it('disable(): адреса не читається й не пишеться', async () => {
+    const h = await openList('/probe?kind=a&pg=3', Probe);
+    h.cmp.ls.disable();
+    expect(h.cmp.ls.v('kind')).toBe('');
+    await h.cmp.ls.set({ kind: 'b' });
+    expect(h.cmp.ls.pageLoaded(true, true)).toBe(false);
+    expect(h.router.url).toBe('/probe?kind=a&pg=3');
+  });
+});

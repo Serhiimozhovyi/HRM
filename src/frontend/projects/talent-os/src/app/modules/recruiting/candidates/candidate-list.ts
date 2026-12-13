@@ -78,48 +78,54 @@ export class CandidateList implements OnInit {
   protected readonly rows = signal<CandidateListItemDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
+  private seq = 0;
 
   protected readonly columns: UiColumn[] = ['fullName', 'email', 'phones', 'city', 'sourceCode', 'createdAt'].map((k) => ({
     key: k, header: this.i18n.translate(`candidates.columns.${k}`), mono: k === 'createdAt',
   }));
 
   ngOnInit(): void {
-    this.search.setValue(this.ls.v('q'));
-    this.load();
+    this.search.setValue(this.ls.text('q'));
+    this.load(true);
   }
 
   /** Пошук за формою — новий запит з першої сторінки й у адресі. */
   protected find(): void {
-    this.ls.set({ q: this.search.value.trim() });
+    // пошук (ПІБ, email, телефон) — лише в пам'яті вкладки, не в адресі
+    this.ls.setText('q', this.search.value.trim());
+    void this.ls.set({});
     this.reload();
   }
 
   protected reload(): void {
     this.rows.set([]);
     this.nextCursor.set(null);
-    this.load();
+    this.load(true);
   }
 
-  protected load(): void {
-    if (this.loading()) return;
+  /** `reset` — новий пошук з першої сторінки: попередній запит скасовується (його відповідь відкидається). */
+  protected load(reset = false): void {
+    if (this.loading() && !reset) return;
+    const seq = ++this.seq;
     this.loading.set(true);
-    const cursor = this.nextCursor() ?? undefined;
+    const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listCandidates({
       search: this.search.value.trim() || undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
       next: (p) => {
-        this.rows.update((r) => [...r, ...p.items]);
+        if (seq !== this.seq) return;
+        this.rows.update((r) => (reset ? p.items : [...r, ...p.items]));
         this.nextCursor.set(p.nextCursor ?? null);
         this.loading.set(false);
         if (this.ls.pageLoaded(!cursor, !!p.nextCursor)) this.load();
       },
-      error: () => this.loading.set(false),
+      error: () => { if (seq === this.seq) this.loading.set(false); },
     });
   }
 
   /** Рядок відкриває швидку картку без переходу; повна картка кандидата — з панелі. */
   protected open(row: CandidateListItemDto): void {
-    this.ls.opened(row.id);
+    this.ls.opened(row.id, true);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: row.id }, queryParamsHandling: 'merge', replaceUrl: !!this.peekId() });
   }
 

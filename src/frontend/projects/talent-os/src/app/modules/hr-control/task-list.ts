@@ -77,7 +77,7 @@ export class ControlTaskList implements OnInit {
   private readonly realtime = inject(RealtimeService);
 
   /** Фільтри й довжина списку — в адресі з префіксом `t_` (не змішуються з фільтрами вкладок сторінки-господаря). */
-  protected readonly ls = listState('control-tasks');
+  protected readonly ls = listState('control-tasks', {}, 't_pg');
 
   readonly military = input(false);
   readonly area = input<string | undefined>(undefined);
@@ -105,6 +105,8 @@ export class ControlTaskList implements OnInit {
   })();
 
   ngOnInit(): void {
+    // групи помилок (фільтрів немає, правило й область задані входами) адреси не читають і не пишуть
+    if (!this.filters()) this.ls.disable();
     const urlStatus = this.ls.v('t_status');
     this.status = urlStatus === '*' ? '' : urlStatus || this.initialStatus();
     this.extra = { status: this.status || undefined, area: this.ls.v('t_area') || undefined, mine: this.ls.flag('t_mine') || undefined };

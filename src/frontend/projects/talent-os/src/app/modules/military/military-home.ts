@@ -157,9 +157,10 @@ export class MilitaryHome implements OnInit {
   protected readonly rows = signal<MilitaryRecordItemDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
-  protected query = this.ls.v('q');
+  /** Пошук за ПІБ — лише в пам'яті вкладки, не в адресі. */
+  protected query = this.ls.text('q');
   private filters: { q?: string; status?: string; service?: string; reserved?: boolean; dueWithin?: number } = {
-    q: this.ls.v('q') || undefined, status: this.ls.v('status') || undefined, service: this.ls.v('service') || undefined,
+    q: this.ls.text('q').trim() || undefined, status: this.ls.v('status') || undefined, service: this.ls.v('service') || undefined,
     reserved: this.ls.v('reserved') ? this.ls.v('reserved') === 'true' : undefined, dueWithin: Number(this.ls.v('due')) || undefined,
   };
   private seq = 0;
@@ -184,7 +185,8 @@ export class MilitaryHome implements OnInit {
 
   protected applyQuery(): void {
     this.filters = { ...this.filters, q: this.query.trim() || undefined };
-    this.ls.set({ q: this.query.trim() });
+    this.ls.setText('q', this.query.trim());
+    void this.ls.set({});
     this.load(true);
   }
 
@@ -226,7 +228,8 @@ export class MilitaryHome implements OnInit {
     });
   }
 
-  protected setTab(t: Tab): void { this.tab.set(t); this.ls.set({ tab: t === 'records' ? '' : t }); }
+  /** Вкладка перемикається після завершення навігації: вкладний список читає стан із уже оновленої адреси. */
+  protected setTab(t: Tab): void { void this.ls.set({ tab: t === 'records' ? '' : t, t_status: '', t_area: '', t_mine: '', t_pg: '' }).then(() => this.tab.set(t)); }
 
   protected open(row: MilitaryRecordItemDto): void { this.ls.opened(row.id); void this.router.navigate(['/military/records', row.id]); }
 

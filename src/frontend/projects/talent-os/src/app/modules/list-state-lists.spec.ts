@@ -12,6 +12,7 @@ import { vacanciesFx, vacancyRow } from '../../testing/manager-fixtures';
 import { exitListItem, exitReference } from '../../testing/offboarding-fixtures';
 import { queueTask, reference } from '../../testing/onboarding-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../testing/test-providers';
+import { ListMemory } from '../core/list-state';
 import { RealtimeService } from '../core/realtime/realtime.service';
 import { EventJournal } from './hr-events/event-journal';
 import { RequestList } from './hr-requests/request-list';
@@ -49,9 +50,10 @@ describe('Кандидати: стан списку', () => {
     return list;
   }
 
-  it('пошук і довжина списку з адреси: поле заповнене, сторінки дочитані за курсором', async () => {
+  it('пошук (ПІБ, email, телефон) із пам\'яті вкладки, довжина списку з адреси: поле заповнене, сторінки дочитані за курсором', async () => {
     const list = setup();
-    const h = await openList('/candidates?q=Іван&pg=2', CandidateList);
+    TestBed.inject(ListMemory).setText('candidates', 'q', 'Іван');
+    const h = await openList('/candidates?pg=2', CandidateList);
     expect(list).toHaveBeenNthCalledWith(1, expect.objectContaining({ search: 'Іван', cursor: undefined }));
     expect(list).toHaveBeenNthCalledWith(2, expect.objectContaining({ search: 'Іван', cursor: 'c2' }));
     expect((h.el.querySelector('[data-test="search"]') as HTMLInputElement).value).toBe('Іван');
@@ -66,19 +68,46 @@ describe('Кандидати: стан списку', () => {
     input.dispatchEvent(new Event('input'));
     h.el.querySelector('form')!.dispatchEvent(new Event('submit'));
     await h.harness.fixture.whenStable();
-    expect(currentQuery(h.router).get('q')).toBe('Петро');
+    expect(currentQuery(h.router).has('q')).toBe(false); // персональні дані в адресу не пишемо
+    expect(h.router.url).not.toContain('%D0%9F');
+    expect(TestBed.inject(ListMemory).text('candidates', 'q')).toBe('Петро');
     (h.el.querySelector('.more-btn') as HTMLButtonElement).click();
     await h.harness.fixture.whenStable();
     expect(currentQuery(h.router).get('pg')).toBe('2');
   });
 
-  it('фокус на рядку, який відкривали (швидка картка), після повернення', async () => {
+  it('швидка картка сама повертає фокус при закритті: після повторного відкриття списку фокус не крадеться', async () => {
     setup();
-    const h = await openList('/candidates?q=a', CandidateList);
+    const h = await openList('/candidates', CandidateList);
     (h.el.querySelector('[data-row="k1"]') as HTMLElement).click();
     await h.harness.fixture.whenStable();
-    await h.reopen('/candidates?q=a');
-    expect(document.activeElement).toBe(h.harness.routeNativeElement!.querySelector('[data-row="k1"]'));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await h.reopen('/candidates');
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('новий пошук під час завантаження скасовує попередній запит: стара відповідь ігнорується', async () => {
+    const first = new Subject<{ items: unknown[]; nextCursor: string | null }>();
+    const list = vi.fn()
+      .mockReturnValueOnce(page([]))
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(page([cand('new')]));
+    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: { listCandidates: list } }) });
+    const h = await openList('/candidates', CandidateList);
+    const search = (v: string) => {
+      const input = h.el.querySelector('[data-test="search"]') as HTMLInputElement;
+      input.value = v;
+      input.dispatchEvent(new Event('input'));
+      h.el.querySelector('form')!.dispatchEvent(new Event('submit'));
+    };
+    search('стар'); // запит висить
+    search('нов');
+    await h.harness.fixture.whenStable();
+    first.next({ items: [cand('old')], nextCursor: null }); // запізніла відповідь
+    await h.harness.fixture.whenStable();
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'нов' }));
+    expect(h.el.querySelector('[data-row="new"]')).not.toBeNull();
+    expect(h.el.querySelector('[data-row="old"]')).toBeNull();
   });
 });
 
@@ -298,7 +327,8 @@ describe('Військовий облік: стан списку', () => {
 
   it('пошук, фільтри, плитка строку з адреси; вибрані значення в селектах', async () => {
     const api = setup();
-    const h = await openList('/military?q=Тест&due=60&reserved=true&status=registered', MilitaryHome);
+    TestBed.inject(ListMemory).setText('military', 'q', 'Тест');
+    const h = await openList('/military?due=60&reserved=true&status=registered', MilitaryHome);
     expect(api.listMilitaryRecords).toHaveBeenCalledWith(expect.objectContaining({ q: 'Тест', dueWithin: 60, reserved: true, status: 'registered' }), expect.anything());
     expect((h.el.querySelector('[data-test="filter-q"]') as HTMLInputElement).value).toBe('Тест');
     expect((h.el.querySelector('[data-test="filter-due"]') as HTMLSelectElement).value).toBe('60');
@@ -306,7 +336,21 @@ describe('Військовий облік: стан списку', () => {
     select(h.el, '[data-test="filter-due"]', '30');
     await h.harness.fixture.whenStable();
     expect(currentQuery(h.router).get('due')).toBe('30');
-    expect(currentQuery(h.router).get('q')).toBe('Тест');
+    expect(currentQuery(h.router).has('q')).toBe(false); // ПІБ у адресі немає
+  });
+
+  it('вкладка «Задачі»: власна пагінація t_pg, фільтри t_*; перемикання вкладки скидає їх', async () => {
+    const api = setup();
+    api.listMilitaryTasks.mockImplementation(((p: { cursor?: string }) => (p.cursor ? page([taskItem({ id: 'mt2' })]) : page([taskItem({ id: 'mt1' })], 'c2'))) as never);
+    const h = await openList('/military?tab=tasks&t_status=open&t_pg=2', MilitaryHome);
+    expect(api.listMilitaryTasks).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 'open', cursor: undefined }), expect.anything());
+    expect(api.listMilitaryTasks).toHaveBeenNthCalledWith(2, expect.objectContaining({ cursor: 'c2' }), expect.anything());
+    expect(currentQuery(h.router).get('t_pg')).toBe('2');
+    expect(currentQuery(h.router).has('pg')).toBe(false);
+    (h.el.querySelector('[data-test="tab-records"]') as HTMLElement).click();
+    await h.harness.fixture.whenStable();
+    const q = currentQuery(h.router);
+    expect(['tab', 't_status', 't_pg'].some((k) => q.has(k))).toBe(false);
   });
 
   it('вкладка в адресі й фокус на відкритому записі', async () => {
@@ -373,5 +417,24 @@ describe('Психологічна служба: стан списків', () =>
     await h.harness.fixture.whenStable();
     await h.reopen('/psych/assessments');
     expect(document.activeElement).toBe(h.harness.routeNativeElement!.querySelector('[data-row="x2"]'));
+  });
+});
+
+@Component({ selector: 'app-group-host', imports: [ControlTaskList], template: `<app-control-task-list [military]="true" [filters]="false" initialStatus="open" />` })
+class GroupHost {}
+
+describe('Групи задач контролю (filters = false): адреса не читається й не пишеться', () => {
+  it('t_* і t_pg з адреси ігноруються, використовується initialStatus; адреса не змінюється', async () => {
+    const list = vi.fn(() => page([taskItem()], 'c2'));
+    TestBed.configureTestingModule({
+      providers: base(provideRouter(listRoutes('tasks', GroupHost, 'military/tasks/:id')), provideFakeAuth(['hradmin.military.read']), { provide: MilitaryService, useValue: { listMilitaryTasks: list } }, { provide: HrControlService, useValue: {} }, rt),
+    });
+    const url = '/tasks?t_status=done&t_mine=1&t_pg=3';
+    const h = await openList(url, GroupHost);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ status: 'open', mine: undefined }), expect.anything());
+    (h.el.querySelector('.more-btn') as HTMLButtonElement).click();
+    await h.harness.fixture.whenStable();
+    expect(h.router.url).toBe(url);
   });
 });

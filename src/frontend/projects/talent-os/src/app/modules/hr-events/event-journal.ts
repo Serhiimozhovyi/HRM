@@ -273,14 +273,14 @@ export class EventJournal implements OnInit {
   }
 
   /** Фільтри → адреса (значення за замовчуванням з адреси прибираються). */
-  private persist(): void {
+  private persist(): Promise<void> {
     const f = this.filters();
-    this.ls.set({ kind: f.kind, status: f.status, step: f.step, departmentId: f.departmentId, mine: f.mine, overdue: f.overdue, missing: f.missing, mismatch: f.mismatch });
+    return this.ls.set({ kind: f.kind, status: f.status, step: f.step, departmentId: f.departmentId, mine: f.mine, overdue: f.overdue, missing: f.missing, mismatch: f.mismatch });
   }
 
   /** Панель події відкривається з тим самим станом журналу в адресі (`preserve`). */
   protected open(row: HrEventItemDto): void {
-    this.ls.opened(row.id);
+    this.ls.opened(row.id, true);
     void this.router.navigate(['/hr-events', row.id], { queryParamsHandling: 'preserve' });
   }
 
@@ -291,7 +291,8 @@ export class EventJournal implements OnInit {
   protected onCreated(card: HrEventCardDto): void {
     this.filters.set({ kind: '', status: 'live', step: '', departmentId: '', mine: false, overdue: false, missing: false, mismatch: false });
     this.reload();
-    void this.router.navigate(['/hr-events', card.event.id]);
+    // скинуті фільтри спершу потрапляють в адресу, потім панель нової події відкривається з нею (`preserve`)
+    void this.persist().then(() => this.router.navigate(['/hr-events', card.event.id], { queryParamsHandling: 'preserve' }));
   }
 
   /** Закриття панелі: фокус на рядок події чи кнопку, що відкрила панель; запасна ціль — заголовок. */
