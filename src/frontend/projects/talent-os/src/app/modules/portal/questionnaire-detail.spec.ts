@@ -6,7 +6,8 @@ import { provideFakeAuth, provideTestI18n } from '../../../testing/test-provider
 import { QuestionnaireDetail } from './questionnaire-detail';
 import { QuestionnaireTemplates } from './questionnaire-common';
 
-const TEMPLATE = { version: 1, sections: [{ id: 'personal', title: 'I. Персональні дані', fields: [{ key: 'birth_place', label: 'Місце народження', type: 'text', required: true }] },
+const TEMPLATE = { version: 1, sections: [{ id: 'personal', title: 'I. Персональні дані', fields: [{ key: 'birth_place', label: 'Місце народження', type: 'text', required: true },
+  { key: 'criminal_record', label: 'Чи були судимості', type: 'text' }, { key: 'criminal_details', label: 'Відомості про судимість', type: 'textArea', securityOnly: true }] },
   { id: 'family', title: 'IV. Родина', securityOnly: true, fields: [{ key: 'notes', label: 'Примітки', type: 'text', required: false }] }] };
 const content = (status: string, extra: Record<string, unknown> = {}) => ({
   status: { id: 'q1', applicationId: 'a1', candidateId: 'c1', vacancyTitle: 'Менеджер', departmentName: 'Схід', status, sentAt: '2026-12-09T10:00:00Z', openedAt: null, submittedAt: null, verifiedAt: null, transferredAt: null },
@@ -89,5 +90,16 @@ describe('QuestionnaireDetail', () => {
   it('конфлікт ІПН: показує попередження', async () => {
     const { el } = await setup('submitted', ALL, { futurePersonConflict: true });
     expect(el.querySelector('[data-test="future-person-conflict"]')!.textContent).toContain('Можливий дублікат особи');
+  });
+  it('Q-285: без дозволу СБ поля «Відомості про судимість» немає ні в перегляді, ні у формі виправлення; з дозволом — є', async () => {
+    const { f, el } = await setup('submitted', ALL, { data: { personal: { birth_place: 'Київ', criminal_record: 'yes' } } });
+    expect(el.querySelector('[data-test="section-personal"]')!.textContent).toContain('Чи були судимості');
+    expect(el.textContent).not.toContain('Відомості про судимість');
+    (el.querySelector('[data-test="edit-personal"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    expect(el.textContent).not.toContain('Відомості про судимість');
+    TestBed.resetTestingModule();
+    const sec = await setup('submitted', ALL, { securitySectionIncluded: true, data: { personal: { criminal_record: 'yes', criminal_details: 'Тестовий зміст' } } });
+    expect(sec.el.querySelector('[data-test="section-personal"]')!.textContent).toContain('Тестовий зміст');
   });
 });
