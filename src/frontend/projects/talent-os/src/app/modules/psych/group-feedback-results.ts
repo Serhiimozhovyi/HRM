@@ -25,11 +25,15 @@ import { PSYCH_STYLES, num } from './psych-common';
             <dt>{{ 'psych.groups.feedback.count' | transloco }}</dt><dd data-test="feedback-count">{{ n(r.count) }}</dd>
             <dt>{{ 'psych.groups.feedback.avg' | transloco }}</dt><dd data-test="feedback-avg">{{ n(r.avg) }}</dd>
           </dl>
-          <ul class="list" data-test="feedback-distribution">
-            @for (c of r.distribution ?? []; track $index) {
-              <li><span class="grow">{{ 'psych.groups.feedback.score' | transloco: { score: $index + 1 } }}</span><strong>{{ n(c) }}</strong></li>
-            }
-          </ul>
+          @if (r.distribution; as dist) {
+            <ul class="list" data-test="feedback-distribution">
+              @for (c of dist; track $index) {
+                <li><span class="grow">{{ 'psych.groups.feedback.score' | transloco: { score: $index + 1 } }}</span><strong>{{ n(c) }}</strong></li>
+              }
+            </ul>
+          } @else {
+            <p class="ui-mute small" data-test="feedback-distribution-hidden">{{ 'psych.groups.feedback.distributionHidden' | transloco }}</p>
+          }
           @switch (r.commentsState) {
             @case ('shown') {
               <h4>{{ 'psych.groups.feedback.comments' | transloco }}</h4>

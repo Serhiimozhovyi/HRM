@@ -10,14 +10,12 @@ import { RequestBuilder } from '../../request-builder';
 import { GroupFeedbackRequest } from '../../models/group-feedback-request';
 
 export interface SubmitPsychGroupFeedback$Params {
-  id: string;
       body: GroupFeedbackRequest
 }
 
 export function submitPsychGroupFeedback(http: HttpClient, rootUrl: string, params: SubmitPsychGroupFeedback$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
   const rb = new RequestBuilder(rootUrl, submitPsychGroupFeedback.PATH, 'post');
   if (params) {
-    rb.path('id', params.id, {});
     rb.body(params.body, 'application/json');
   }
 
@@ -31,4 +29,4 @@ export function submitPsychGroupFeedback(http: HttpClient, rootUrl: string, para
   );
 }
 
-submitPsychGroupFeedback.PATH = '/api/v1/psych/my/groups/{id}/feedback';
+submitPsychGroupFeedback.PATH = '/api/v1/psych/my/group-feedback';

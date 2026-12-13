@@ -3,5 +3,6 @@
 
 export interface GroupFeedbackRequest {
   comment: (string | null);
+  eventId: string;
   score: (number | string);
 }

@@ -49,5 +49,9 @@ describe('GroupFeedbackResults', () => {
     const hidden = await setup(closed, { state: 'shown', closedAt: '', minGroup: 5, count: 6, avg: 3, distribution: [1, 1, 2, 1, 1], commentsState: 'too_few', comments: null });
     expect(hidden.el.querySelector('[data-test="feedback-comments-hidden"]')).not.toBeNull();
     expect(hidden.el.querySelector('[data-test="feedback-comment"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const noDist = await setup(closed, { state: 'shown', closedAt: '', minGroup: 5, count: 6, avg: 3, distribution: null, commentsState: 'too_few', comments: null });
+    expect(noDist.el.querySelector('[data-test="feedback-distribution"]')).toBeNull();
+    expect(noDist.el.querySelector('[data-test="feedback-distribution-hidden"]')).not.toBeNull();
   });
 });

@@ -33,7 +33,7 @@ describe('MyGroupFeedback', () => {
     expect(send.disabled).toBe(false);
     send.click();
     await fixture.whenStable();
-    expect(submit).toHaveBeenCalledWith({ id: 'e1', body: { score: 4, comment: 'Корисно' } });
+    expect(submit).toHaveBeenCalledWith({ body: { eventId: 'e1', score: 4, comment: 'Корисно' } });
     expect(el.querySelector('[data-test="feedback-form"]')).toBeNull();
   });
 
@@ -43,7 +43,7 @@ describe('MyGroupFeedback', () => {
     el.querySelector<HTMLButtonElement>('[data-test="score-2"]')!.click();
     await fixture.whenStable();
     el.querySelector<HTMLButtonElement>('[data-test="feedback-submit"]')!.click();
-    expect(submit).toHaveBeenCalledWith({ id: 'e2', body: { score: 2, comment: null } });
+    expect(submit).toHaveBeenCalledWith({ body: { eventId: 'e2', score: 2, comment: null } });
   });
 
   it('тогл вимкнено (404) — блок не показується', async () => {

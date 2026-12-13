@@ -61,7 +61,7 @@ export class MyGroupFeedback implements OnInit {
     const score = this.score(f);
     if (!score) return;
     const comment = f.commentsEnabled ? this.comments[f.eventId]?.trim() || null : null;
-    this.api.submitPsychGroupFeedback({ id: f.eventId, body: { score, comment } }).subscribe({
+    this.api.submitPsychGroupFeedback({ body: { eventId: f.eventId, score, comment } }).subscribe({
       next: () => { this.toast.success(this.i18n.translate('care.feedback.thanks')); this.items.set(this.items().filter((x) => x.eventId !== f.eventId)); },
       error: () => this.load(),
     });

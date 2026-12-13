@@ -277,6 +277,10 @@ export type { RegisterMyPsychGroup$Params as RegisterMyPsychGroup$Params } from 
 export { registerMyPsychGroup as registerMyPsychGroup } from './fn/psychology/register-my-psych-group';
 export type { CancelMyPsychGroup$Params as CancelMyPsychGroup$Params } from './fn/psychology/cancel-my-psych-group';
 export { cancelMyPsychGroup as cancelMyPsychGroup } from './fn/psychology/cancel-my-psych-group';
+export type { ListMyPsychGroupFeedback$Params as ListMyPsychGroupFeedback$Params } from './fn/psychology/list-my-psych-group-feedback';
+export { listMyPsychGroupFeedback as listMyPsychGroupFeedback } from './fn/psychology/list-my-psych-group-feedback';
+export type { SubmitPsychGroupFeedback$Params as SubmitPsychGroupFeedback$Params } from './fn/psychology/submit-psych-group-feedback';
+export { submitPsychGroupFeedback as submitPsychGroupFeedback } from './fn/psychology/submit-psych-group-feedback';
 export type { GetPsychDashboard$Params as GetPsychDashboard$Params } from './fn/psychology/get-psych-dashboard';
 export { getPsychDashboard as getPsychDashboard } from './fn/psychology/get-psych-dashboard';
 export type { GetPsychSchedule$Params as GetPsychSchedule$Params } from './fn/psychology/get-psych-schedule';
@@ -385,6 +389,8 @@ export type { RemovePsychGroupParticipant$Params as RemovePsychGroupParticipant$
 export { removePsychGroupParticipant as removePsychGroupParticipant } from './fn/psychology/remove-psych-group-participant';
 export type { SavePsychGroupAttendance$Params as SavePsychGroupAttendance$Params } from './fn/psychology/save-psych-group-attendance';
 export { savePsychGroupAttendance as savePsychGroupAttendance } from './fn/psychology/save-psych-group-attendance';
+export type { GetPsychGroupFeedback$Params as GetPsychGroupFeedback$Params } from './fn/psychology/get-psych-group-feedback';
+export { getPsychGroupFeedback as getPsychGroupFeedback } from './fn/psychology/get-psych-group-feedback';
 export type { ListHrRequestTypes$Params as ListHrRequestTypes$Params } from './fn/hr-requests/list-hr-request-types';
 export { listHrRequestTypes as listHrRequestTypes } from './fn/hr-requests/list-hr-request-types';
 export type { ListHrRequestPeople$Params as ListHrRequestPeople$Params } from './fn/hr-requests/list-hr-request-people';
