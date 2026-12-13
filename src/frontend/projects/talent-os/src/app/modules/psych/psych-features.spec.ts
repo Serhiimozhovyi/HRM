@@ -21,6 +21,17 @@ describe('PsychFeatures', () => {
     expect(f.selfBookingOn()).toBe(false);
     expect(dashboard).not.toHaveBeenCalled();
     expect(f.workspaceOn()).toBe(true); // невідомо = показуємо; бекенд лишається авторитетом
+    expect(f.groupsOn()).toBe(false);
+  });
+
+  it('«Заходи» — лише після успішної проби самозапису на заходи', async () => {
+    const on = setup(['psych.booking.self'], { listPsychStaffPublic: () => of([]), listMyPsychGroups: () => of([]) });
+    await on.load();
+    expect(on.groupsOn()).toBe(true);
+    TestBed.resetTestingModule();
+    const off = setup(['psych.booking.self'], { listPsychStaffPublic: () => of([]), listMyPsychGroups: () => err(404) });
+    await off.load();
+    expect(off.groupsOn()).toBe(false);
   });
 
   it('503 лишає функцію видимою й позначає недоступність; clear() скидає стан', async () => {

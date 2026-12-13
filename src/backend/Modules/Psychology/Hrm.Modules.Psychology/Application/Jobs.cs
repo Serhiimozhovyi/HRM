@@ -55,16 +55,16 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
             var offset = TimeSpan.FromMinutes(minutes);
             var horizon = now + offset;
             var query = db.Bookings.Where(b => b.Status == BookingStatuses.Booked && b.StartsAt > now && b.StartsAt <= horizon);
-            query = kind == "day" ? query.Where(b => b.RemindedDayAt == null) : query.Where(b => b.Reminded2hAt == null);
+            // Умови пропуску — у SQL: пропущені записи не позначаються, тож у вибірку з Take(Batch) вони не мають потрапляти,
+            // інакше щохвилини повертаються ті самі й витісняють пізніші консультації.
+            // Запис, створений уже після початку вікна нагадування, його не отримує: підтвердження вже було.
+            query = query.Where(b => b.CreatedAt < b.StartsAt - offset);
+            // «За день» не надсилаємо, коли до візиту не більше за друге зміщення: нагадування запізніле.
+            if (kind == "day") query = query.Where(b => b.RemindedDayAt == null && b.StartsAt > now + TimeSpan.FromMinutes(two));
+            else query = query.Where(b => b.Reminded2hAt == null);
             var due = await query.OrderBy(b => b.StartsAt).Take(Batch).ToListAsync(ct);
             foreach (var booking in due)
-            {
-                // Запис, створений уже після початку вікна нагадування, його не отримує: підтвердження вже було.
-                if (booking.CreatedAt >= booking.StartsAt - offset) continue;
-                // «За день» не надсилаємо, коли до візиту менше за друге зміщення: нагадування запізніле.
-                if (kind == "day" && booking.StartsAt - now <= TimeSpan.FromMinutes(two)) continue;
                 if (booking.MarkReminded(kind, now)) marked++;
-            }
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException)
             {

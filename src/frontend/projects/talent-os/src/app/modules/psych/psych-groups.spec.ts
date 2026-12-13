@@ -26,6 +26,7 @@ describe('PsychGroups', () => {
   const api = {
     listPsychGroups: vi.fn(() => of(rows)),
     listPsychTeam: () => of([{ id: 's1', kind: 'psychologist', name: 'Тестовий Ведучий' }]),
+    listPsychGroupEnterprises: () => of([{ id: 'e1', name: 'Тестове Підприємство' }, { id: 'e2', name: 'Друге Підприємство' }]),
     getPsychGroup: vi.fn((p: { id: string }) => of(rows.find((r) => r.id === p.id)!)),
     createPsychGroup: vi.fn(() => of(base)),
     updatePsychGroup: vi.fn(() => of(base)),
@@ -125,6 +126,22 @@ describe('PsychGroups', () => {
     await click('[data-test="form-save"]');
     expect(api.createPsychGroup).toHaveBeenCalledWith({ body: expect.objectContaining({
       title: 'Новий тестовий захід', hostStaffId: null, hostExternal: 'Зовнішній Тренер', capacity: 12, kind: 'training' }) });
+  });
+
+  it('самозапис, закриття реєстрації й аудиторія з підприємств ідуть у запит', async () => {
+    const { fixture, q, click } = await setup();
+    await click('[data-test="group-new"]');
+    const check = async (sel: string) => { const i = q(sel) as HTMLInputElement; i.checked = true; i.dispatchEvent(new Event('change')); fixture.detectChanges(); await fixture.whenStable(); };
+    const set = (sel: string, v: string) => { const i = q(sel) as HTMLInputElement; i.value = v; i.dispatchEvent(new Event('input')); fixture.detectChanges(); };
+    set('[data-test="form-title"]', 'Захід із самозаписом');
+    expect(q('[data-test="form-closes-date"]')).toBeNull();
+    await check('[data-test="form-self"]');
+    set('[data-test="form-closes-date"]', '2026-12-20');
+    set('[data-test="form-closes-time"]', '12:00');
+    await check('[data-test="form-audience-e2"]');
+    await click('[data-test="form-save"]');
+    expect(api.createPsychGroup).toHaveBeenCalledWith({ body: expect.objectContaining({
+      selfRegistration: true, audienceEnterpriseIds: ['e2'], registrationClosesAt: '2026-12-20T10:00:00.000Z' }) });
   });
 
   it('вимкнений тогл — повідомлення замість списку', async () => {
