@@ -237,8 +237,13 @@ public sealed class ConsultationService(
         if (onDemand && !await HasRelation(me, clientId, ct)) throw PsychErrors.NotFound();
         var rows = await db.Consultations.AsNoTracking().Where(c => c.ClientId == clientId).OrderByDescending(c => c.HeldOn).ToListAsync(ct);
         await log.Write(me.Kind, AccessActions.View, AccessEntityTypes.Client, [clientId], ct);
+        // З psych.names-on-demand чужа картка за посиланням — 404 (Q-122), тож і в історії спільного клієнта звичайний психолог бачить тему й
+        // етап ветерана лише своїх консультацій; про консультації колег — дата, тип (первинне/повторне), формат і статус. Головний — усе.
+        var hideForeign = onDemand && !me.IsLead;
         return new ClientHistoryDto(clients.Describe(client, onDemand),
-            rows.Select(r => new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
+            rows.Select(r => hideForeign && r.StaffId != me.Id
+                ? new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, null, null, r.Format, r.Status)
+                : new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
     }
 
     /// <summary>
