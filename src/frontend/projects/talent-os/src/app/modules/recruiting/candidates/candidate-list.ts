@@ -7,6 +7,7 @@ import { CandidateListItemDto, RecruitingService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader } from 'ui';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { listState } from '../../../core/list-state';
 import { PERMISSIONS } from '../../../core/permissions';
 import { CandidatePeek } from './candidate-peek';
 
@@ -25,7 +26,7 @@ const PAGE_SIZE = 20;
       </a>
     </ui-page-header>
 
-    <form class="search" (ngSubmit)="reload()">
+    <form class="search" (submit)="$event.preventDefault(); find()">
       <ui-form-field #q [label]="'candidates.search' | transloco">
         <input [id]="q.controlId" [formControl]="search" type="search" data-test="search" />
       </ui-form-field>
@@ -71,6 +72,8 @@ export class CandidateList implements OnInit {
   protected readonly peekName = computed(() => this.rows().find((r) => r.id === this.peekId())?.fullName ?? null);
 
   protected readonly perms = PERMISSIONS;
+  /** Пошук і довжина списку — в адресі (`?q=…&pg=2`): «Назад» із картки відновлює їх. */
+  private readonly ls = listState('candidates');
   protected readonly search = new FormControl('', { nonNullable: true });
   protected readonly rows = signal<CandidateListItemDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
@@ -80,7 +83,16 @@ export class CandidateList implements OnInit {
     key: k, header: this.i18n.translate(`candidates.columns.${k}`), mono: k === 'createdAt',
   }));
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.search.setValue(this.ls.v('q'));
+    this.load();
+  }
+
+  /** Пошук за формою — новий запит з першої сторінки й у адресі. */
+  protected find(): void {
+    this.ls.set({ q: this.search.value.trim() });
+    this.reload();
+  }
 
   protected reload(): void {
     this.rows.set([]);
@@ -91,13 +103,15 @@ export class CandidateList implements OnInit {
   protected load(): void {
     if (this.loading()) return;
     this.loading.set(true);
+    const cursor = this.nextCursor() ?? undefined;
     this.api.listCandidates({
-      search: this.search.value.trim() || undefined, cursor: this.nextCursor() ?? undefined, limit: PAGE_SIZE,
+      search: this.search.value.trim() || undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
       next: (p) => {
         this.rows.update((r) => [...r, ...p.items]);
         this.nextCursor.set(p.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(!cursor, !!p.nextCursor)) this.load();
       },
       error: () => this.loading.set(false),
     });
@@ -105,6 +119,7 @@ export class CandidateList implements OnInit {
 
   /** Рядок відкриває швидку картку без переходу; повна картка кандидата — з панелі. */
   protected open(row: CandidateListItemDto): void {
+    this.ls.opened(row.id);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: row.id }, queryParamsHandling: 'merge', replaceUrl: !!this.peekId() });
   }
 

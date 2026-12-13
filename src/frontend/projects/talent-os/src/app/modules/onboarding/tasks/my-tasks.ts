@@ -4,6 +4,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { OnboardingService, QueueTaskDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { listState } from '../../../core/list-state';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { ONBOARDING_STYLES, TASK_STATUS_TONE } from '../common';
 import { CompleteDialog } from '../dialogs/complete-dialog';
@@ -26,11 +27,11 @@ const PAGE_SIZE = 25;
       <div class="filters">
         <ui-form-field #st [label]="'onboarding.list.status' | transloco">
           <select [id]="st.controlId" (change)="setStatus($any($event.target).value)" data-test="tasks-status">
-            <option value="open">{{ 'onboarding.tasks.open' | transloco }}</option>
-            <option value="done">{{ 'onboarding.tasks.done' | transloco }}</option>
+            <option value="open" [selected]="ls.v('status') === 'open'">{{ 'onboarding.tasks.open' | transloco }}</option>
+            <option value="done" [selected]="ls.v('status') === 'done'">{{ 'onboarding.tasks.done' | transloco }}</option>
           </select>
         </ui-form-field>
-        <label class="check"><input type="checkbox" (change)="setOverdue($any($event.target).checked)" data-test="tasks-overdue" /> {{ 'onboarding.list.overdueOnly' | transloco }}</label>
+        <label class="check"><input type="checkbox" [checked]="ls.flag('overdue')" (change)="setOverdue($any($event.target).checked)" data-test="tasks-overdue" /> {{ 'onboarding.list.overdueOnly' | transloco }}</label>
       </div>
       <ui-data-table [caption]="'onboarding.tasks.title' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null" [loading]="loading()"
                      [emptyTitle]="'onboarding.tasks.empty' | transloco" [emptyDescription]="'onboarding.tasks.emptyText' | transloco"
@@ -79,8 +80,8 @@ export class MyTasks implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly completing = signal<QueueTaskDto | null>(null);
-  private status = 'open';
-  private overdue = false;
+  /** Фільтри й довжина черги — в адресі (`?status=done&overdue=1&pg=2`). */
+  protected readonly ls = listState('onboarding-tasks', { status: 'open' });
 
   protected readonly columns: UiColumn[] = (() => {
     const t = (k: string) => this.i18n.translate(`onboarding.tasks.columns.${k}`);
@@ -102,16 +103,22 @@ export class MyTasks implements OnInit {
   protected processOf = (r: QueueTaskDto): string => (r.process === 'offboarding' ? 'offboarding' : 'onboarding');
   /** Дата виходу для адаптації, останній день для звільнення. */
   protected dateOf = (r: QueueTaskDto): string | null | undefined => (this.processOf(r) === 'offboarding' ? r.lastDay : r.startDate);
-  protected setStatus(v: string): void { this.status = v; this.load(true); }
-  protected setOverdue(v: boolean): void { this.overdue = v; this.load(true); }
+  protected setStatus(v: string): void { this.ls.set({ status: v }); this.load(true); }
+  protected setOverdue(v: boolean): void { this.ls.set({ overdue: v }); this.load(true); }
 
   protected load(reset: boolean): void {
     if (this.loading() && !reset) return;
     this.loading.set(true);
+    const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listOnboardingTasks({
-      scope: 'mine', status: this.status, overdue: this.overdue ? true : undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+      scope: 'mine', status: this.ls.v('status'), overdue: this.ls.flag('overdue') ? true : undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
-      next: (p) => { this.rows.update((r) => (reset ? p.items : [...r, ...p.items])); this.nextCursor.set(p.nextCursor ?? null); this.loading.set(false); },
+      next: (p) => {
+        this.rows.update((r) => (reset ? p.items : [...r, ...p.items]));
+        this.nextCursor.set(p.nextCursor ?? null);
+        this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!p.nextCursor)) this.load(false);
+      },
       error: (e) => { this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
     });
   }
