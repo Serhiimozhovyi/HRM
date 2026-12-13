@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ManagerCabinetService, VacanciesDto } from 'api';
 import { UiEmptyState } from 'ui';
-import { MANAGER_STYLES, ManagerScope } from './manager-common';
+import { MANAGER_STYLES, ManagerScope, num } from './manager-common';
 import { VacancyTable } from './manager-tables';
 
 /** «Вакансії» області з воронкою за етапами; фільтр «лише мої заявки». Перехід — на наявну сторінку вакансії. */
@@ -14,13 +16,16 @@ import { VacancyTable } from './manager-tables';
       <label class="check"><input type="checkbox" [checked]="mine()" (change)="setMine($any($event.target).checked)" data-test="filter-mine" />
         {{ 'manager.vacancies.mineOnly' | transloco }}</label>
     </div>
+    @if (overdueOnly()) {
+      <p class="ui-mute" data-test="vacancies-overdue-filter">{{ 'manager.vacancies.overdueOnly' | transloco }}</p>
+    }
     @if (failed()) {
       <ui-empty-state icon="alert" [title]="'manager.failed.title' | transloco" data-test="vacancies-failed" />
     } @else if (data(); as d) {
-      @if (d.items.length === 0) {
+      @if (shown().length === 0) {
         <ui-empty-state icon="briefcase" [title]="'manager.vacancies.empty' | transloco" [description]="'manager.vacancies.emptyText' | transloco" data-test="vacancies-empty" />
       } @else {
-        <section class="card"><app-vacancy-table [rows]="d.items" [thresholds]="d.ageThresholds" /></section>
+        <section class="card"><app-vacancy-table [rows]="shown()" [thresholds]="d.ageThresholds" /></section>
       }
     }
   `,
@@ -33,8 +38,18 @@ export class ManagerVacancies {
   protected readonly data = signal<VacanciesDto | null>(null);
   protected readonly failed = signal(false);
   protected readonly mine = signal(false);
+  /** `?sla=overdue` — лише вакансії з простроченим SLA (посилання «Прострочено» з головної). */
+  protected readonly overdueOnly = signal(false);
+  protected readonly shown = computed(() => (this.data()?.items ?? []).filter((v) => !this.overdueOnly() || num(v.slaOverdue) > 0));
+  private readonly route = inject(ActivatedRoute);
 
   constructor() {
+    // Фільтри з адреси (`?mine=1&sla=overdue`) читаються з queryParamMap: зміна адреси на тій самій сторінці перечитує список.
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((qp) => {
+      const mine = qp.get('mine') === '1';
+      this.overdueOnly.set(qp.get('sla') === 'overdue');
+      if (mine !== this.mine()) { this.mine.set(mine); if (this.loadedOnce) this.load(this.scope.departmentId()); }
+    });
     effect(() => {
       const dep = this.scope.departmentId();
       untracked(() => this.load(dep));
@@ -46,7 +61,9 @@ export class ManagerVacancies {
     this.load(this.scope.departmentId());
   }
 
+  private loadedOnce = false;
   private load(dep: string | null): void {
+    this.loadedOnce = true;
     this.failed.set(false);
     this.api.getManagerVacancies({ departmentId: dep ?? undefined, mine: this.mine() || undefined }).subscribe({
       next: (v) => this.data.set(v),

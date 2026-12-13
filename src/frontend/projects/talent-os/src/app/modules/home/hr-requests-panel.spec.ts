@@ -53,7 +53,7 @@ describe('Запити до HR: панель рішення, «Мої запит
       provideRouter(routes(extra)), provideTestI18n(), provideFakeAuth(perms),
       { provide: ManagerCabinetService, useValue: { getManagerInbox } },
       { provide: HrRequestsService, useValue: { getHrRequest, claimHrRequest, decideHrRequest, commentHrRequest, completeHrRequest, listHrRequests } },
-      { provide: ManagerInbox, useValue: { refresh, total: signal<number | null>(null), overdue: signal(0) } },
+      { provide: ManagerInbox, useValue: { refresh, read: () => getManagerInbox(), total: signal<number | null>(null), overdue: signal(0) } },
       { provide: ManagerScope, useValue: { off: signal(false) } },
       { provide: OnboardingFeatures, useValue: { moduleOn: signal(true), cabinetOn: signal(true) } },
       { provide: OffboardingFeatures, useValue: { moduleOn: signal(true) } },

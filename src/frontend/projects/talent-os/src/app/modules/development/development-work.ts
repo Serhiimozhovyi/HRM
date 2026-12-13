@@ -1,9 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { UiPageHeader } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 import { HomeQueue } from '../home/home-queue';
+import { FULL_LIMIT } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
 
 /** Будь-яке з прав робочих черг навчання. */
@@ -16,12 +19,19 @@ export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PER
  */
 @Component({
   selector: 'app-development-work',
-  imports: [TranslocoPipe, UiPageHeader, HomeQueue],
+  imports: [TranslocoPipe, RouterLink, UiPageHeader, HomeQueue],
   template: `
-    <ui-page-header [title]="'development.work.title' | transloco" [subtitle]="'development.work.subtitle' | transloco" />
-    @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="requests" /> }
-    @if (has(perms.learningRuleManage)) { <app-home-queue [config]="runs" /> }
-    @if (has(perms.learningIdpManage)) { <app-home-queue [config]="plans" /> }
+    @if (focused(); as f) {
+      <ui-page-header [title]="('home.queue.' + f.role + '.title') | transloco" [subtitle]="'development.work.subtitle' | transloco" data-test="dev-focused-header">
+        <a routerLink="/development" data-test="dev-all-queues">{{ 'development.work.allQueues' | transloco }}</a>
+      </ui-page-header>
+      @if (has(f.perm)) { <app-home-queue [config]="f.config" [persistTile]="true" /> }
+    } @else {
+      <ui-page-header [title]="'development.work.title' | transloco" [subtitle]="'development.work.subtitle' | transloco" />
+      @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="requests" /> }
+      @if (has(perms.learningRuleManage)) { <app-home-queue [config]="runs" /> }
+      @if (has(perms.learningIdpManage)) { <app-home-queue [config]="plans" /> }
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -32,5 +42,16 @@ export class DevelopmentWork {
   protected readonly requests = this.sources.learningRequests();
   protected readonly runs = this.sources.learningRuns();
   protected readonly plans = this.sources.learningPlans();
+  private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
+  /** Повний список однієї черги (`?queue=requests|runs|plans`): та сама черга з більшим лімітом, без посилання на себе. */
+  private readonly full = {
+    requests: { role: 'learningRequests', perm: PERMISSIONS.learningRequestHandle, config: { ...this.requests, all: undefined, limit: FULL_LIMIT } },
+    runs: { role: 'learningRuns', perm: PERMISSIONS.learningRuleManage, config: { ...this.runs, all: undefined, limit: FULL_LIMIT } },
+    plans: { role: 'learningPlans', perm: PERMISSIONS.learningIdpManage, config: { ...this.plans, all: undefined, limit: FULL_LIMIT } },
+  } as const;
+  protected readonly focused = computed(() => {
+    const q = this.query()?.get('queue');
+    return q && Object.hasOwn(this.full, q) ? this.full[q as keyof typeof this.full] : null;
+  });
   protected has(p: string): boolean { return this.auth.hasPermission(p); }
 }
