@@ -6,6 +6,7 @@ using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
+using Hrm.Platform.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Hrm.Modules.CandidatePortal.Application;
@@ -18,9 +19,36 @@ namespace Hrm.Modules.CandidatePortal.Application;
 /// </summary>
 internal sealed class PortalJobs(
     PortalDbContext db, ISettings settings, IFileStore files, IExternalEmailQueue emails, IApplicationDirectory applications,
-    QuestionnaireCloser closer, TimeProvider time, ILogger<PortalJobs> logger) : IPortalJobs
+    QuestionnaireCloser closer, IFieldProtector protector, TimeProvider time, ILogger<PortalJobs> logger) : IPortalJobs
 {
     private const int Batch = 100;
+
+    /// <summary>
+    /// Шифрує значення полів Protected, що лежать відкритим текстом: поле стало Protected після запису (відомості про судимість,
+    /// рішення Сергія, 2026-12-14, Q-285). Ідемпотентно: зашифроване не чіпається.
+    /// </summary>
+    public async Task<int> ProtectPlaintextFields(CancellationToken ct = default)
+    {
+        var total = 0;
+        Guid? after = null;
+        while (true)
+        {
+            var query = db.Questionnaires.Where(q => q.PurgedAt == null);
+            if (after is { } last) query = query.Where(q => q.Id.CompareTo(last) > 0);
+            var batch = await query.OrderBy(q => q.Id).Take(Batch).ToListAsync(ct);
+            if (batch.Count == 0) break;
+            after = batch[^1].Id;
+            foreach (var questionnaire in batch)
+                if (QuestionnaireData.ProtectPlaintext(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id) is { } data)
+                {
+                    questionnaire.ReplaceStoredData(data.ToJsonString());
+                    total++;
+                }
+            await db.SaveChangesAsync(ct);
+        }
+        if (total > 0) logger.LogInformation("Зашифровано відкриті поля анкет: {Count}", total);
+        return total;
+    }
 
     public async Task<int> PurgeExpired(CancellationToken ct = default)
     {

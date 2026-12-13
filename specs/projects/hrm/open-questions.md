@@ -61,6 +61,7 @@ updated: 2026-12-12
 |---|---|---|---|---|---|
 | Q-21 | Чи залишати розділ IV анкети (дані для служби безпеки) видимим лише для СБ? | Serhii, СБ | Так вирішив Claude; кадровик розділ не бачить і до 1С він не йде; рішення можна змінити | нічого | [candidate-questionnaire, зміни після рев'ю, п. 2](initiatives/2026-12-candidate-questionnaire/tdd/candidate-questionnaire.md#зміни-після-ревю) |
 | Q-22 | Чи об'єднувати анкету кандидата й анкету СБ в одну форму? | Serhii, СБ | Одна форма кандидата, розділ IV окремо для СБ | нічого | [BRD анкети, п. 1](initiatives/2026-12-candidate-questionnaire/brd.md#відкриті-питання); [RFC](initiatives/2026-12-platform-architecture/rfc.md#питання-до-команди) |
+| Q-285 | Хто бачить відомості про судимість кандидата? **Закрите — рішення Сергія, 2026-12-14** | Serhii, СБ | Кадровик бачить лише «так/ні»; зміст — лише СБ (`portal.questionnaire.security`), у БД зашифровано, у пакет 1С, позначки виправлень, аудит і журнали не йде; кадровик зміст не бачить і не перезаписує | нічого | [candidate-questionnaire, зміни після рев'ю, п. 16](initiatives/2026-12-candidate-questionnaire/tdd/candidate-questionnaire.md#зміни-після-ревю); [ADR-0028](adr/0028-questionnaire-field-level-security.md) |
 | Q-23 | Скільки часу дати кандидату на заповнення анкети? | HR, СБ | Строк дії посилання в налаштуваннях (припущення) | нічого | [BRD анкети, п. 3](initiatives/2026-12-candidate-questionnaire/brd.md#відкриті-питання) |
 
 ## AI

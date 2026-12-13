@@ -580,6 +580,10 @@
               "null",
               "string"
             ]
+          },
+          "securityOnly": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

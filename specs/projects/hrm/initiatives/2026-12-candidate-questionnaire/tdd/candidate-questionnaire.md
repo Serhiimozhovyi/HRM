@@ -101,6 +101,8 @@ updated: 2026-12-09
 Нові дозволи: `portal.questionnaire.send` (recruiter), `portal.questionnaire.status` (recruiter, hiring_manager),
 `portal.questionnaire.read` і `.verify`, `.export` (hr_admin — розділи I–III, V і документи),
 `portal.questionnaire.security` (security — розділ IV і документи), `recruiting.security-check.write` (security).
+Поле «Відомості про судимість» (`personal.criminal_details`) бачить лише `portal.questionnaire.security`; кадровик бачить
+лише «так/ні» (`criminal_record`). Див. п. 16 «Змін після рев'ю» й [ADR-0028](../../../adr/0028-questionnaire-field-level-security.md).
 Область — через вакансію анкети, як у кандидата; надсилання з областю Own — лише для заявок, які створив сам
 користувач.
 
@@ -188,3 +190,10 @@ Local і CI. Тогли: `portal.questionnaires`, `portal.auto-send`, `portal.re
 15. Нове рішення щодо секретів: `Hrm.Public` читає з Key Vault лише префікс `hrm-public--` і має власні S3-ключі
     (`Public:Files:S3`) та рядок підключення. Окремий ADR не заводили: це конкретизація ADR-0010 і SDR-0001 п. 1;
     якщо власники вирішать, що це окреме рішення, — оформити ADR.
+16. Рішення Сергія, 2026-12-14 (Q-285): у розділі I кадровик бачить лише «Чи були судимості» (так/ні). Зміст
+    «Відомості про судимість» — лише служба безпеки (`portal.questionnaire.security`), у БД шифрується (AES-GCM, як інші
+    поля Protected). Поле шаблону позначено `SecurityOnly`: його немає у відповіді кадровику, у позначках виправлень, у
+    пакеті для 1С (і для того, хто має дозвіл СБ); виправлення розділу I кадровиком не бачить і не перезаписує зміст.
+    СБ отримує зміст у `GET /questionnaires/{id}/security` (`securityFields`). Значення, збережені відкритим текстом до
+    рішення, шифрує щоденна джоба `portal-retention` (`IPortalJobs.ProtectPlaintextFields`, ідемпотентно, незалежно від
+    перемикача ретенції); до першого прогону читання працює. Військовий облік лишається видимим кадровику й у пакеті 1С.

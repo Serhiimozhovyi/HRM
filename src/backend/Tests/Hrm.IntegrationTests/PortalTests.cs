@@ -111,10 +111,11 @@ public sealed partial class PortalTests(HrmFixture fx)
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
     }
 
-    private async Task FillAndSubmit(HttpClient http, Flow f, string taxId = TaxId)
+    private async Task FillAndSubmit(HttpClient http, Flow f, string taxId = TaxId, string? criminalDetails = null)
     {
         (await Save(http, "header", new { vacancy = "Менеджер з продажу" })).EnsureSuccessStatusCode();
-        (await Save(http, "personal", Personal(f.Email, taxId))).EnsureSuccessStatusCode();
+        (await Save(http, "personal", criminalDetails is null ? Personal(f.Email, taxId) : WithCriminalRecord(Personal(f.Email, taxId), criminalDetails)))
+            .EnsureSuccessStatusCode();
         (await Save(http, "education", new
         {
             education = new[] { new { institution = "КНУ", city = "Київ", specialty = "Економіка", study_form = "full_time", started_on = "2008-09-01" } }

@@ -17,5 +17,6 @@ export interface TemplateField {
   protected?: boolean;
   required?: boolean;
   requiredWhen?: (null | RequiredWhen);
+  securityOnly?: boolean;
   type: FieldType;
 }

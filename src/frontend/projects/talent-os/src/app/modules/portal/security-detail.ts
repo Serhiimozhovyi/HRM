@@ -36,6 +36,13 @@ export const CONCLUSIONS = ['recommended', 'conditional', 'not_recommended'] as 
           @if (section(); as s) { <ui-questionnaire-view [section]="s" [data]="c.data" [corrections]="paths()" [labels]="labels()" /> }
         </section>
 
+        @for (x of securityFieldSections(); track x.section.id) {
+          <section class="card wide" [attr.data-test]="'security-fields-' + x.section.id">
+            <h2>{{ x.section.title }}</h2>
+            <ui-questionnaire-view [section]="x.section" [data]="x.data" [corrections]="[]" [labels]="labels()" />
+          </section>
+        }
+
         <section class="card">
           <h2>{{ 'questionnaire.detail.documents' | transloco }}</h2>
           <app-questionnaire-documents [documents]="c.documents" />
@@ -109,6 +116,14 @@ export class SecurityDetail implements OnInit {
   protected readonly section = computed<QSection | null>(() => {
     const id = this.content()?.sectionId;
     return sectionsOf(this.template()).find((s) => s.id === id) ?? null;
+  });
+  /** Поля securityOnly інших розділів (відомості про судимість) разом із полями, від яких вони залежать («так/ні»). */
+  protected readonly securityFieldSections = computed(() => {
+    const values = (this.content()?.securityFields ?? {}) as Record<string, Record<string, unknown>>;
+    return sectionsOf(this.template())
+      .filter((s) => !s.securityOnly && values[s.id])
+      .map((s) => ({ section: { ...s, fields: s.fields.filter((f) => f.key in values[s.id]) }, data: values[s.id] }))
+      .filter((x) => x.section.fields.length > 0);
   });
   protected readonly tone = computed(() => statusTone(this.content()?.status ?? ''));
   protected readonly paths = computed(() => (this.content()?.corrections ?? []).map((c) => c.path));

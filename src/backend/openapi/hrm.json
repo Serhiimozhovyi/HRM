@@ -38485,7 +38485,8 @@
           "sectionId",
           "data",
           "corrections",
-          "documents"
+          "documents",
+          "securityFields"
         ],
         "type": "object",
         "properties": {
@@ -38523,6 +38524,9 @@
             "items": {
               "$ref": "#/components/schemas/QuestionnaireDocumentDto"
             }
+          },
+          "securityFields": {
+            "$ref": "#/components/schemas/JsonElement"
           }
         }
       },
@@ -40085,6 +40089,10 @@
               "null",
               "string"
             ]
+          },
+          "securityOnly": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

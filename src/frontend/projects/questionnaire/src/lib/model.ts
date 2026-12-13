@@ -21,6 +21,8 @@ export interface QField {
   options?: QOption[] | null;
   requiredWhen?: QRequiredWhen | null;
   items?: QField[] | null;
+  /** Поле розділу загального доступу, яке бачить лише служба безпеки (відомості про судимість). */
+  securityOnly?: boolean;
 }
 
 export interface QDocumentKind { code: string; label: string; required?: boolean; requiredWhen?: QRequiredWhen | null; }
