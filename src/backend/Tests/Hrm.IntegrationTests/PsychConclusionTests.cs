@@ -139,6 +139,34 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
 
     private static string WithoutTrace(string body) => Regex.Replace(body, "\"traceId\":\"[^\"]*\"", "");
 
+    // ---- Етап «Перевірка психолога» в переходах рекрутера (J-7, крок 1) і тогл psych.assessments ----
+
+    [Fact]
+    public async Task Psych_check_stage_is_offered_and_allowed_only_while_psych_assessments_toggle_is_on()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy(headcount: 2);
+        var outsider = await Outsider(s, vacancy);
+
+        await WithToggle("psych.assessments", true, async () =>
+        {
+            var stages = (await Ok(await s.RecruiterEast.Get($"{Api}/stages"))).AsArray().Select(x => x!["code"]!.GetValue<string>()).ToList();
+            stages.ShouldContain("psych_check");
+        });
+
+        await WithToggle("psych.assessments", false, async () =>
+        {
+            var stages = (await Ok(await s.RecruiterEast.Get($"{Api}/stages"))).AsArray().Select(x => x!["code"]!.GetValue<string>()).ToList();
+            stages.ShouldNotContain("psych_check");
+            stages.ShouldContain("offer");
+            var response = await s.Move(s.RecruiterEast, outsider.Application, "psych_check", sendLetter: false);
+            response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await response.Content.ReadAsStringAsync()).ShouldContain("psych_check_disabled");
+        });
+
+        await WithToggle("psych.assessments", true, () => s.MoveOk(s.RecruiterEast, outsider.Application, "psych_check", sendLetter: false));
+    }
+
     // ---- Карта найму (інтеграційний 5; критерії 3, 4, 8, 12) ----
 
     [Fact]

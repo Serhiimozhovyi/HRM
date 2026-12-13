@@ -37,6 +37,20 @@ describe('MoveDialog', () => {
     expect(values).toEqual(['screening', 'hr_interview', 'rejected']);
   });
 
+  it('J-7 крок 1: етап «Перевірка психолога» від сервера є серед цілей і йде звичайним переходом', async () => {
+    const f = render('psych_check');
+    f.componentRef.setInput('stages', [...STAGES.slice(0, 3), { ...stage('psych_check', 6, false), name: 'Перевірка психолога' }, STAGES[3]]);
+    await f.whenStable();
+    const options = Array.from(f.nativeElement.querySelectorAll('select option')) as HTMLOptionElement[];
+    expect(options.map((o) => o.value)).toContain('psych_check');
+    expect(options.find((o) => o.value === 'psych_check')?.textContent).toContain('Перевірка психолога');
+    q(f, '[data-test="move-confirm"]').click();
+    await f.whenStable();
+    expect(move).toHaveBeenCalledWith({
+      id: 'a1', body: { stage: 'psych_check', comment: null, rejectReason: null, sendLetter: false, version: null },
+    }, expect.anything());
+  });
+
   it('для відмови причина обов\'язкова: без неї запит не йде', async () => {
     const f = render('rejected');
     await f.whenStable();

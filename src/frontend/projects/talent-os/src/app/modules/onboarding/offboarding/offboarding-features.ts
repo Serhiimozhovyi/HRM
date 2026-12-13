@@ -33,6 +33,7 @@ export class OffboardingFeatures {
   }
 
   refresh(): Promise<void> {
+    forgetNoExit();
     this.pending = this.probe();
     return this.pending;
   }
@@ -45,13 +46,40 @@ export class OffboardingFeatures {
         this.processOn.set(true);
       } catch (e) { if (status(e) === 404) this.processOn.set(false); }
     }
-    if (this.auth.hasPermission(PERMISSIONS.offboardingMyExit) && this.processOn() !== false) {
+    if (this.auth.hasPermission(PERMISSIONS.offboardingMyExit) && this.processOn() !== false && !recentlyNoExit()) {
       try {
         await firstValueFrom(this.api.getMyExit({}, this.quiet()));
         this.hasMyExit.set(true);
         this.processOn.set(true);
-      } catch { this.hasMyExit.set(false); }
+        forgetNoExit();
+      } catch (e) {
+        this.hasMyExit.set(false);
+        // 404 = справи немає (або процес вимкнено): тихо, і не повторюємо пробу на кожному завантаженні сторінки.
+        if (status(e) === 404) rememberNoExit();
+      }
     }
     this.loaded.set(true);
   }
+}
+
+/**
+ * Відповідь «справи звільнення немає» (404 на `/offboarding/my`) пам'ятаємо у вкладці на {@link NO_EXIT_TTL_MS}: працівник без звільнення
+ * не отримує 404 у консолі на кожному завантаженні сторінки (`/care` тощо). Лише прапорець і час, без даних користувача.
+ */
+const NO_EXIT_KEY = 'hrm.offboarding.no-my-exit';
+const NO_EXIT_TTL_MS = 10 * 60 * 1000;
+
+function recentlyNoExit(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(NO_EXIT_KEY));
+    return at > 0 && Date.now() - at < NO_EXIT_TTL_MS;
+  } catch { return false; }
+}
+
+function rememberNoExit(): void {
+  try { sessionStorage.setItem(NO_EXIT_KEY, String(Date.now())); } catch { /* сховище недоступне — просто запитаємо знову */ }
+}
+
+export function forgetNoExit(): void {
+  try { sessionStorage.removeItem(NO_EXIT_KEY); } catch { /* немає сховища */ }
 }

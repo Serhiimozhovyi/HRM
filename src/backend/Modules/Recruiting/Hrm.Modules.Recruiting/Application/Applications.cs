@@ -179,6 +179,8 @@ internal sealed partial class ApplicationMover(
     public async Task<MoveOutcome> Move(
         JobApplication application, PipelineStage target, string? comment, bool sendLetter, string? rejectReason, Guid? bulkOperationId, CancellationToken ct)
     {
+        if (target.Code == RecruitingStages.PsychCheck && !await toggles.IsEnabled(RecruitingFeatureKeys.PsychAssessments, ct))
+            throw new AppException("psych_check_disabled", "Перевірку психолога вимкнено: перевести кандидата на цей етап не можна.");
         await CheckPsych(application, target, bulkOperationId is not null, ct);
         var vacancy = await db.Vacancies.FirstAsync(v => v.Id == application.VacancyId, ct);
         var candidateHasEmail = await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == application.CandidateId && c.Email != null, ct);
