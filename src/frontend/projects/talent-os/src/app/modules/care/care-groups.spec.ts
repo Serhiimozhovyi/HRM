@@ -25,6 +25,7 @@ describe('CareGroups', () => {
     getPsychConsent: vi.fn(() => of({ version: 3, text: 'Тестовий текст згоди' })),
     registerMyPsychGroup: vi.fn(() => of({})),
     cancelMyPsychGroup: vi.fn(() => of(undefined)),
+    acceptMyPsychGroupOffer: vi.fn(() => of({})),
   };
 
   async function setup(list?: () => unknown) {
@@ -72,6 +73,22 @@ describe('CareGroups', () => {
     await click(el.querySelectorAll('[data-test="group"]')[1].querySelector('[data-test="cancel"]'));
     await click(el.querySelector('[data-test="cancel-confirm"]'));
     expect(api.cancelMyPsychGroup).toHaveBeenCalledWith({ id: 'g2' });
+  });
+
+  it('повний захід — «До листа очікування»; у черзі — позиція й вихід; пропозиція — «Прийняти місце» зі строком', async () => {
+    const { el, click } = await setup(() => of([
+      { ...base, id: 'f1', freeSeats: 0 },
+      { ...base, id: 'w1', freeSeats: 0, myStatus: 'waitlisted', waitlistPosition: 2, canRegister: false, canCancel: true },
+      { ...base, id: 'o1', freeSeats: 0, myStatus: 'offered', offerExpiresAt: '2026-12-19T08:00:00Z', canAcceptOffer: true, canRegister: false, canCancel: true },
+    ]));
+    const rows = el.querySelectorAll('[data-test="group"]');
+    expect(rows[0].querySelector('[data-test="register"]')?.textContent).toContain('До листа очікування');
+    expect(rows[1].querySelector('[data-test="position"]')?.textContent).toContain('2');
+    expect(rows[1].querySelector('[data-test="cancel"]')?.textContent).toContain('Вийти з черги');
+    expect(rows[2].querySelector('[data-test="offer-until"]')?.textContent).toContain('19.12.2026');
+    expect(rows[2].querySelector('[data-test="cancel"]')?.textContent).toContain('Відмовитися');
+    await click(rows[2].querySelector('[data-test="accept-offer"]'));
+    expect(api.acceptMyPsychGroupOffer).toHaveBeenCalledWith({ id: 'o1' });
   });
 
   it('вимкнений тогл (404) — повідомлення замість списку', async () => {

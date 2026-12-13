@@ -70,10 +70,14 @@ public sealed class PsychologyModule : ModuleBase
         "psych.groups.self-registration", "—", "Самозапис працівників на групові заходи",
         "Працівник бачить анонсовані заходи своєї аудиторії з вільними місцями, реєструється зі згодою й скасовує участь; заходи — у «Моїх записах» (ADR-0026). Вимкнено — ендпоінти /api/v1/psych/my/groups відповідають 404, учасників додає лише психолог.");
 
+    public static readonly FeatureDefinition GroupsWaitlist = new(
+        "psych.groups.waitlist", "—", "Лист очікування на групові заходи",
+        "Коли місць немає, працівник записується в лист очікування; звільнене місце пропонується першому в черзі з обмеженим часом на підтвердження (psych.groups.offer-hours), прострочена пропозиція переходить до наступного (ADR-0026). Вимкнено — нових записів у чергу немає (повний захід відповідає 409 group_full), а наявна черга дообслуговується: пропозиції й далі видаються й спливають.");
+
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -108,6 +112,7 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<StatsService>();
         services.AddScoped<AssessmentService>();
         services.AddScoped<GroupService>();
+        services.AddScoped<GroupWaitlist>();
         // Порт висновку для карти найму (ADR-0024): єдиний вихід даних карток кандидатів зі схеми psych.
         services.AddScoped<Hrm.Modules.Recruiting.Contracts.IPsychAssessmentStatusSource, PsychConclusionSource>();
         services.AddScoped<PsychNotifier>();

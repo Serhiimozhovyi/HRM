@@ -32,7 +32,7 @@ public sealed class OutboxMessage
         Type = typeName,
         Payload = JsonSerializer.Serialize(evt, evt.GetType()),
         CreatedAt = now,
-        NextAttemptAt = now,
+        NextAttemptAt = evt is IDeferredIntegrationEvent { DeliverAfter: var delay } && delay > TimeSpan.Zero ? now + delay : now,
         CorrelationId = correlationId
     };
 }

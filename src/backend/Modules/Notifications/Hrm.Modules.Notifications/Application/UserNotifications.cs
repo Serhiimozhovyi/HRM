@@ -18,6 +18,7 @@ internal sealed class UserNotifications(NotificationsDbContext db, IAccessDirect
         [CareTemplateCodes.BookingCancelled] = "/care/bookings",
         [CareTemplateCodes.BookingRescheduled] = "/care/bookings",
         [CareTemplateCodes.Reminder] = "/care/bookings",
+        [CareTemplateCodes.SeatOffered] = "/care/bookings",
         [CareTemplateCodes.StaffNewBooking] = "/psych/schedule",
         [CareTemplateCodes.StaffBookingCancelled] = "/psych/schedule"
     };

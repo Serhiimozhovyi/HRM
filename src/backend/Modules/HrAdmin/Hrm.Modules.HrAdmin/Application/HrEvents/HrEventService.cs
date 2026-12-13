@@ -18,7 +18,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class HrEventService(
     HrAdminDbContext db, HrEventAccess access, HrEventCrypto crypto, IEmployeeDirectory people, IEmploymentFacts facts, IOrgDirectory org, HrEventChecker checker,
-    HrEventRequestLink requests, HrEventJobs jobs, IAccessDirectory directory, IEnumerable<IHrEventSourceFeed> feeds, ISettings settings, TimeProvider time)
+    HrEventRequestLink requests, RequestAccess requestAccess, IFeatureToggles toggles, HrEventJobs jobs, IAccessDirectory directory, IEnumerable<IHrEventSourceFeed> feeds, ISettings settings, TimeProvider time)
 {
     private const int MaxLimit = 100;
     private const int MaxNote = 2000;
@@ -402,7 +402,12 @@ internal sealed class HrEventService(
             x.DoneBy, x.DoneBy is { } d ? actors.GetValueOrDefault(d) : null, x.DoneOrigin, x.Reference, x.ReferenceDate,
             crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "note"), x.Note), crypto.Unprotect(HrEventCrypto.StepContext(e.Id, x.Code, "skip_reason"), x.SkipReason), x.ExternalRef))
             .ToList();
-        var history = log.Select(l => new HrEventLogDto(l.Kind, l.Step, l.ByUserId, l.ByUserId is { } b ? actors.GetValueOrDefault(b) : null, l.At, LogData(l.DataJson))).ToList();
+        // Запит-джерело — лише тому, хто може його відкрити (Q-260): інакше ні id, ні службового ключа з GUID, ні номера.
+        var request = e.RequestId is { } rid ? await HrEventRequestLink.SourceFor(requestAccess, toggles, rid, ct) : null;
+        var hideRequest = request is null && (e.RequestId is not null || HrEventSourceRefs.IsRequest(e.SourceRef));
+        var sourceRef = hideRequest && HrEventSourceRefs.IsRequest(e.SourceRef) ? null : e.SourceRef;
+        var history = log.Select(l => new HrEventLogDto(l.Kind, l.Step, l.ByUserId, l.ByUserId is { } b ? actors.GetValueOrDefault(b) : null, l.At,
+            hideRequest ? WithoutRequest(LogData(l.DataJson)) : LogData(l.DataJson))).ToList();
         var canHandle = HrEventAccess.Allows(s.Handle, e);
         var active = live ? e.Active : null;
         var lastClosed = steps.Where(x => HrEventStepStatuses.IsClosed(x.Status)).LastOrDefault();
@@ -416,10 +421,14 @@ internal sealed class HrEventService(
             live && active?.Code is HrEventSteps.OneC or HrEventSteps.DocNet, live && active?.Code == HrEventSteps.OneC,
             live && active?.Code == HrEventSteps.Confirm && e.MismatchCode is not null,
             canHandle && live && active?.Status == HrEventStepStatuses.Failed);
-        return new HrEventCardDto(item, e.SourceRef, e.RequestId, e.EmploymentId, e.StaffingUnitId, e.TemporaryUntil, crypto.Unprotect(HrEventCrypto.Context(e.Id, "note"), e.Note),
+        return new HrEventCardDto(item, sourceRef, request?.Id, e.EmploymentId, e.StaffingUnitId, e.TemporaryUntil, crypto.Unprotect(HrEventCrypto.Context(e.Id, "note"), e.Note),
             crypto.Unprotect(HrEventCrypto.Context(e.Id, "cancel_reason"), e.CancelReason), e.DoneAt, e.CancelledAt, stepDtos, history, actions,
-            db.Entry(e).Property<uint>("xmin").CurrentValue, e.SourceStatus, e.SourceSyncedAt, e.SourceAttachedAt);
+            db.Entry(e).Property<uint>("xmin").CurrentValue, e.SourceStatus, e.SourceSyncedAt, e.SourceAttachedAt, request);
     }
+
+    private static IReadOnlyDictionary<string, string?> WithoutRequest(IReadOnlyDictionary<string, string?> data) =>
+        data.Where(kv => !HrEventSourceRefs.IsRequest(kv.Value) && !string.Equals(kv.Key, "requestId", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static IReadOnlyDictionary<string, string?> LogData(string json)
     {

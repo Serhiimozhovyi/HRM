@@ -15,7 +15,7 @@ import { HrRequestsFeatures } from './hr-requests-features';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 
 const lazy = () => Promise.resolve([] as Routes);
-const ev = (over: Partial<HrRequestHrEventDto> = {}): HrRequestHrEventDto => ({ id: 'e1', number: 'HE-000131', status: 'in_progress', currentStep: 'onec', ...over });
+const ev = (over: Partial<HrRequestHrEventDto> = {}): HrRequestHrEventDto => ({ id: 'e1', number: 'HE-000131', status: 'in_progress', currentStep: 'onec', currentStepName: null, ...over });
 
 /** Наскрізний J-6 з боку запиту: рядок події на картці, посилання за правом читання подій, показ для ініціатора, оновлення після закриття події. */
 describe('RequestCard · J-6 (запит → кадрова подія)', () => {
@@ -49,6 +49,15 @@ describe('RequestCard · J-6 (запит → кадрова подія)', () => 
     expect(text(el, '[data-test="request-event-status"]')).toBe('стан: В роботі');
     expect(text(el, '[data-test="request-event-step"]')).toBe('крок: Наказ у 1С');
     expect(q(el, '[data-test="request-event-link"]')?.getAttribute('href')).toBe('/hr-events/e1');
+  });
+
+  it('назва кроку — з сервера (currentStepName); довідник лише запасний для невідомої назви', async () => {
+    const { fixture, el } = setup(hrCard({ status: 'approved', hrEvent: ev({ currentStep: 'prepare', currentStepName: 'Дані й документи (з сервера)' }) }));
+    await fixture.whenStable();
+    expect(text(el, '[data-test="request-event-step"]')).toBe('крок: Дані й документи (з сервера)');
+    const fallback = setup(hrCard({ status: 'approved', hrEvent: ev({ currentStep: 'docnet', currentStepName: null }) }));
+    await fallback.fixture.whenStable();
+    expect(text(fallback.el, '[data-test="request-event-step"]')).toBe('крок: Підписання в DocNet');
   });
 
   it('без права читання подій (керівник, HRBP без .read подій): той самий рядок текстом, без посилання', async () => {

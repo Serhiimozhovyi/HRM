@@ -4,6 +4,7 @@
 import { HrEventActionsDto } from '../models/hr-event-actions-dto';
 import { HrEventItemDto } from '../models/hr-event-item-dto';
 import { HrEventLogDto } from '../models/hr-event-log-dto';
+import { HrEventSourceRequestDto } from '../models/hr-event-source-request-dto';
 import { HrEventStepDto } from '../models/hr-event-step-dto';
 export interface HrEventCardDto {
   actions: HrEventActionsDto;
@@ -14,6 +15,7 @@ export interface HrEventCardDto {
   event: HrEventItemDto;
   history: Array<HrEventLogDto>;
   note: string;
+  request: (null | HrEventSourceRequestDto);
   requestId: (string | null);
   sourceAttachedAt: (string | null);
   sourceRef: (string | null);

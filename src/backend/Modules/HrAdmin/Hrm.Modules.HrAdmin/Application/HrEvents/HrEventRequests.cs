@@ -151,11 +151,26 @@ internal sealed class HrEventRequestLink(HrAdminDbContext db, TimeProvider time)
         db.TrackNewLog(e);
     }
 
+    /// <summary>
+    /// Запит-джерело події, якщо модуль запитів увімкнено й користувач бачить запит (та сама видимість, що в <c>getHrRequest</c>); інакше null.
+    /// Показ обмеженого запиту пишеться в журнал доступу, як перегляд картки.
+    /// </summary>
+    public static async Task<HrEventSourceRequestDto?> SourceFor(RequestAccess access, IFeatureToggles toggles, Guid requestId, CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(HrAdminFeatureKeys.Module, ct)) return null;
+        var s = await access.Scopes(ct);
+        var r = await access.Visible(s).AsNoTracking().FirstOrDefaultAsync(x => x.Id == requestId, ct);
+        if (r is null) return null;
+        await access.RecordView(r, s, ct);
+        return new HrEventSourceRequestDto(r.Id, HrRequestNumber.Format(r.Number), r.Status, r.Status == HrRequestStatuses.Done);
+    }
+
     public async Task<HrRequestHrEventDto?> ForRequest(Guid requestId, CancellationToken ct)
     {
         var sourceRef = HrEvent.RequestSourceRef(requestId);
         var row = await db.HrEvents.AsNoTracking().Where(e => e.SourceRef == sourceRef)
             .Select(e => new { e.Id, e.Number, e.Status, e.CurrentStep }).FirstOrDefaultAsync(ct);
-        return row is null ? null : new HrRequestHrEventDto(row.Id, HrEventNumber.Format(row.Number), row.Status, row.CurrentStep);
+        return row is null ? null : new HrRequestHrEventDto(row.Id, HrEventNumber.Format(row.Number), row.Status, row.CurrentStep,
+            row.CurrentStep is { } step ? HrEventCatalog.StepName(step) : null);
     }
 }

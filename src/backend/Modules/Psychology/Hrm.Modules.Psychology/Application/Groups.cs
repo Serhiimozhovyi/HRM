@@ -44,8 +44,10 @@ public sealed record GroupEventDto(
     string? CancelledReason, DateTimeOffset? CancelledAt, bool CanEdit, bool CanSeeParticipants, uint Version,
     int? HeldCount = null, string? Summary = null);
 
+/// <summary>Учасник. PR 4: <c>WaitlistPosition</c> — місце в листі очікування (1 — перший), <c>OfferExpiresAt</c> — строк запропонованого місця.</summary>
 public sealed record GroupParticipantDto(
-    Guid Id, ClientView Client, string Status, string Source, int ConsentVersion, string ConsentSource, DateTimeOffset CreatedAt);
+    Guid Id, ClientView Client, string Status, string Source, int ConsentVersion, string ConsentSource, DateTimeOffset CreatedAt,
+    int? WaitlistPosition = null, DateTimeOffset? OfferExpiresAt = null);
 
 /// <summary>
 /// Групові заходи психслужби (TDD «Психологія, зріз 3», PR 1; ADR-0026). Картки бачать усі психологи служби; учасників — лише ведучий
@@ -53,7 +55,7 @@ public sealed record GroupParticipantDto(
 /// </summary>
 public sealed class GroupService(
     PsychDbContext db, PsychGate gate, ClientService clients, PsychCrypto crypto, PsychAccessLogger log, PsychSettings settings, TimeProvider time,
-    Hrm.Modules.Org.Contracts.IEmployeeDirectory org)
+    Hrm.Modules.Org.Contracts.IEmployeeDirectory org, GroupWaitlist waitlist)
 {
     /// <summary>Підприємства Org для вибору аудиторії заходу (PR 3).</summary>
     public async Task<IReadOnlyList<PsychEnterpriseDto>> Enterprises(CancellationToken ct)
@@ -124,6 +126,10 @@ public sealed class GroupService(
             throw new AppException("group_in_past", "Анонсований захід не можна перенести в минуле.");
         if (request.Version is { } version) db.Entry(e).Property<uint>("xmin").OriginalValue = version;
         Apply(e, request);
+        // Перенесення обрізає строки виданих пропозицій; збільшена місткість — вільні місця одразу пропонуються листу очікування (PR 4).
+        // Зменшення нижче зайнятих (з пропозиціями) — 409 capacity_below_taken у SetCard.
+        await waitlist.ClampOffers(e, ct);
+        await waitlist.OfferFreeSeats(e, ct);
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.GroupEvent, [id]);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -169,6 +175,21 @@ public sealed class GroupService(
         if (!e.CanEdit(me)) throw PsychErrors.NotFound();
         if (request.Version is { } version) db.Entry(e).Property<uint>("xmin").OriginalValue = version;
         e.Cancel(crypto.Protect("group_event", e.Id, "cancelled_reason", reason), time.GetUtcNow());
+        // Сигнал кожному учасникові (зареєстрованим, з пропозицією й з листа очікування) окремою подією з випадковим рознесенням доставки
+        // в межах psych.groups.cancel-spread-minutes: у notify не з'являється пачка одного часу. Статуси участі не змінюються.
+        var spread = TimeSpan.FromMinutes(await settings.GroupsCancelSpreadMinutes(ct));
+        var active = await db.GroupParticipants.Where(p => p.EventId == e.Id && (p.Status == GroupParticipantStatuses.Registered
+            || p.Status == GroupParticipantStatuses.Offered || p.Status == GroupParticipantStatuses.Waitlisted)).ToListAsync(ct);
+        foreach (var p in active)
+        {
+            // Пропозиції знімаються в тій самій транзакції: місце скасованого заходу прийняти не можна.
+            if (p.Status == GroupParticipantStatuses.Offered)
+            {
+                p.Cancel();
+                e.ReleaseSeat();
+            }
+            p.RaiseEventCancelled(TimeSpan.FromSeconds(Random.Shared.NextDouble() * spread.TotalSeconds));
+        }
         log.Add(me.Kind, AccessActions.Cancel, AccessEntityTypes.GroupEvent, [id]);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -179,14 +200,19 @@ public sealed class GroupService(
     {
         var me = await gate.RequireStaff(ct);
         var e = await ManagedEvent(id, me, ct);
-        var rows = await db.GroupParticipants.AsNoTracking().Where(p => p.EventId == e.Id && p.Status != GroupParticipantStatuses.Cancelled)
-            .OrderBy(p => p.CreatedAt).ToListAsync(ct);
+        // Спершу учасники з місцем (за часом додавання), потім лист очікування за порядком у черзі.
+        var rows = (await db.GroupParticipants.AsNoTracking().Where(p => p.EventId == e.Id && p.Status != GroupParticipantStatuses.Cancelled)
+            .ToListAsync(ct)).OrderBy(p => p.Status == GroupParticipantStatuses.Waitlisted).ThenBy(p => p.WaitlistSeq ?? 0).ThenBy(p => p.CreatedAt).ToList();
+        var positions = rows.Where(p => p.Status == GroupParticipantStatuses.Waitlisted).Select((p, i) => (p.Id, Pos: i + 1)).ToDictionary(x => x.Id, x => x.Pos);
         // Fail-closed: журнал (з id учасників) зберігається до розшифрування клієнтів.
         await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.GroupParticipant, rows.Select(r => r.Id).Append(e.Id), ct);
         var ids = rows.Select(r => r.ClientId).Distinct().ToList();
         var clientRows = await db.Clients.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
         var onDemand = await clients.NamesOnDemand(ct);
-        return rows.Select(r => ToDto(r, clients.Describe(clientRows[r.ClientId], onDemand))).ToList();
+        return rows.Select(r => ToDto(r, clients.Describe(clientRows[r.ClientId], onDemand)) with
+        {
+            WaitlistPosition = positions.TryGetValue(r.Id, out var pos) ? pos : null
+        }).ToList();
     }
 
     public async Task<GroupParticipantDto> AddParticipant(Guid id, AddGroupParticipantRequest request, CancellationToken ct)
@@ -252,8 +278,10 @@ public sealed class GroupService(
         var participant = await db.GroupParticipants.FirstOrDefaultAsync(p => p.Id == participantId && p.EventId == id, ct)
             ?? throw PsychErrors.NotFound();
         if (participant.Status == GroupParticipantStatuses.Cancelled) throw PsychErrors.NotFound();
-        if (participant.TakesSeat) e.ReleaseSeat();
+        var freed = participant.TakesSeat;
+        if (freed) e.ReleaseSeat();
         participant.Cancel();
+        if (freed) await waitlist.OfferFreeSeats(e, ct);
         log.Add(me.Kind, AccessActions.Delete, AccessEntityTypes.GroupParticipant, [participant.Id, e.Id]);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -393,5 +421,5 @@ public sealed class GroupService(
     }
 
     private static GroupParticipantDto ToDto(GroupParticipant p, ClientView client) =>
-        new(p.Id, client, p.Status, p.Source, p.ConsentVersion, p.ConsentSource, p.CreatedAt);
+        new(p.Id, client, p.Status, p.Source, p.ConsentVersion, p.ConsentSource, p.CreatedAt, null, p.OfferExpiresAt);
 }

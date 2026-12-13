@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
@@ -14,6 +14,8 @@ import { SlaBadge } from '../sla';
 import { QuestionnaireCard } from '../../portal/questionnaire-card';
 import { InterviewQuestions } from '../ai/interview-questions';
 import { OnboardingCaseLink } from '../../onboarding/onboarding-case-link';
+import { PsychConclusionBlock } from './psych-conclusion-block';
+import { HttpErrorResponse } from '@angular/common/http';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
 const SECTIONS = ['description', 'responsibilities', 'requirements', 'conditions'] as const;
@@ -36,7 +38,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, OnboardingCaseLink,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, OnboardingCaseLink, PsychConclusionBlock,
   ],
   template: `
     @if (card(); as c) {
@@ -123,6 +125,11 @@ export function requirementSections(fields: unknown): RequirementSection[] {
           <app-onboarding-case-link [applicationId]="c.application.id" />
         }
 
+        @if (c.psychConclusion; as pc) {
+          <app-psych-conclusion-block class="wide" [applicationId]="c.application.id" [conclusion]="pc"
+                                      (updated)="patchPsych($event)" (stale)="load()" />
+        }
+
         <app-questionnaire-card *hasPermission="perms.questionnaireStatus" [applicationId]="c.application.id"
                                 [info]="c.questionnaire" [security]="c.securityConclusion"
                                 [applicationStatus]="c.application.status" (changed)="load()" />
@@ -189,7 +196,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
       @if (moving()) {
         <app-move-dialog [applicationId]="c.application.id" [candidateName]="c.candidate.fullName"
                          [currentStage]="c.application.stage" [stages]="stages()"
-                         (closed)="moving.set(false)" (moved)="onMoved()" />
+                         (closed)="moving.set(false)" (moved)="onMoved()" (failed)="onMoveFailed($event)" />
       }
     }
   `,
@@ -315,6 +322,18 @@ export class HiringCard implements OnInit {
     }
     this.run(this.api.decideApplication({ id: this.id(), body: { decision, comment: comment || null } }),
       'hiring.decisionSaved', () => this.decisionForm.reset({ comment: '' }));
+  }
+
+  private readonly psychBlock = viewChild(PsychConclusionBlock);
+
+  protected patchPsych(pc: NonNullable<HiringCardDto['psychConclusion']>): void {
+    const c = this.card();
+    if (c) this.card.set({ ...c, psychConclusion: pc });
+  }
+
+  /** 422 psych_responsibility_required: діалог лишається з поясненням, блок висновку перечитується. */
+  protected onMoveFailed(e: HttpErrorResponse): void {
+    if ((e.error as { code?: string } | null)?.code === 'psych_responsibility_required') { this.load(); this.psychBlock()?.markChanged(); }
   }
 
   protected onMoved(): void {
