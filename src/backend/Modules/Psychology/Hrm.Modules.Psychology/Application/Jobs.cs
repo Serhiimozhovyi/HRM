@@ -66,8 +66,11 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
 
         await FlushQueues(now, ct);
 
+        var closeBefore = now.AddMinutes(-FeedbackCloseGraceMinutes);
         var toClose = await db.GroupEvents.AsNoTracking()
-            .Where(e => e.FeedbackClosesAt != null && e.FeedbackClosesAt <= now && e.FeedbackClosedAt == null)
+            // Закриття — завжди через FeedbackCloseGraceMinutes після кінця вікна, незалежно від голосів «у дорозі»: затримка показу
+            // не сигналізує про свіжий голос. Голоси, що встигли, перемішуються з усіма; пізніші джоба відкидає (FlushQueues).
+            .Where(e => e.FeedbackClosesAt != null && e.FeedbackClosesAt <= closeBefore && e.FeedbackClosedAt == null)
             .OrderBy(e => e.FeedbackClosesAt).Select(e => e.Id).Take(Batch).ToListAsync(ct);
         var closed = 0;
         foreach (var id in toClose)
@@ -145,7 +148,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         db.GroupFeedbackPendingTokens.RemoveRange(pending);
     }
 
-    /// <summary>Скільки хвилин після кінця вікна закриття чекає голоси «в дорозі» (токен є, голосу в черзі ще немає).</summary>
+    /// <summary>Закриття вікна — завжди через стільки хвилин після його кінця: голоси «в дорозі» (токен є, голосу ще немає) встигають.</summary>
     public const int FeedbackCloseGraceMinutes = 10;
 
     private string? Recrypt(string fromTable, Guid fromId, string toTable, Guid toId, string? ciphertext) =>
@@ -162,11 +165,6 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").FirstOrDefaultAsync(ct);
         if (e is null || e.FeedbackClosedAt is not null) return false;
-        // Голос «у дорозі»: токенів більше, ніж голосів (запит між транзакціями токена й голосу). Закриття відкладається до наступного
-        // запуску, не довше за FeedbackCloseGraceMinutes: пізніший голос буде відкинуто, а не додано до вже показаних результатів.
-        var tokenCount = await db.GroupFeedbackTokens.CountAsync(t => t.EventId == id, ct) + await db.GroupFeedbackPendingTokens.CountAsync(t => t.EventId == id, ct);
-        var voteCount = await db.GroupFeedbackBuffer.CountAsync(b => b.EventId == id, ct) + await db.GroupFeedbackQueue.CountAsync(q => q.EventId == id, ct);
-        if (tokenCount > voteCount && now < e.FeedbackClosesAt!.Value.AddMinutes(FeedbackCloseGraceMinutes)) return false;
         // Буфер і залишок черги (менше пакета) — разом, перемішано.
         var buffer = await db.GroupFeedbackBuffer.Where(b => b.EventId == id).ToListAsync(ct);
         var queue = await db.GroupFeedbackQueue.Where(q => q.EventId == id).ToListAsync(ct);

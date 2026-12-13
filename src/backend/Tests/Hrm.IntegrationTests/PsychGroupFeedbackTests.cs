@@ -60,7 +60,7 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
 
     private async Task Close(Guid id)
     {
-        await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '1 minute' where id = '{id}'");
+        await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '11 minutes' where id = '{id}'");
         await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
     }
 
@@ -307,19 +307,20 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task A_vote_in_flight_delays_closing_and_a_late_vote_never_changes_shown_results()
+    public async Task Closing_waits_the_grace_period_so_a_vote_in_flight_is_shuffled_and_a_late_vote_never_changes_shown_results()
     {
         var (host, id, voters, _) = await HeldEvent(5);
         await Open();
         for (var i = 0; i < 4; i++) (await Vote(voters[i].Client, id, 5)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        // П'ятий голос: між транзакціями токена й голосу настає кінець вікна і проходить джоба — закриття відкладено.
+        // П'ятий голос: між транзакціями токена й голосу настає кінець вікна і проходить джоба — до кінця межі очікування не закрито.
         await SubmitWithHook(voters[4], id, 1, async () =>
         {
             await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '1 minute' where id = '{id}'");
             await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
             (await fx.Sql<bool>($"select feedback_closed_at is null as \"Value\" from psych.group_event where id = '{id}'")).ShouldBeTrue();
         }, CancellationToken.None);
+        await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '11 minutes' where id = '{id}'");
         await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
         (await fx.Sql<int>($"select feedback_count as \"Value\" from psych.group_event where id = '{id}'")).ShouldBe(5);
         (await Count("group_feedback", id)).ShouldBe(5);
@@ -335,7 +336,7 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task A_missing_vote_delays_closing_only_for_the_grace_period()
+    public async Task Closing_happens_after_the_grace_period_even_with_a_missing_vote()
     {
         var (_, id, voters, _) = await HeldEvent(1);
         await Open();
