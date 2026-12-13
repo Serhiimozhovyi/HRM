@@ -1,8 +1,9 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, provideRouter } from '@angular/router';
 import { PsychologyService } from 'api';
 import { UiToastService } from 'ui';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { CareBooking } from './care-booking';
 
@@ -14,7 +15,7 @@ describe('CareBooking', () => {
   const rescheduled = vi.fn(() => of({ id: 'b2' }));
   const slots = vi.fn(() => of([slot]));
 
-  async function setup(query: Record<string, string> = {}) {
+  async function setup(query: Record<string, string> = {}, groups: () => unknown = () => of([])) {
     created.mockClear(); rescheduled.mockClear(); slots.mockClear();
     TestBed.configureTestingModule({
       providers: [provideTestI18n(), provideFakeAuth(['psych.booking.self']), provideRouter([]),
@@ -22,11 +23,12 @@ describe('CareBooking', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: { get: (k: string) => query[k] ?? null } } } },
         { provide: PsychologyService, useValue: {
           listPsychStaffPublic: () => of([staff]), getPsychConsent: () => of({ text: 'Тестовий текст згоди', version: 3 }),
-          listPsychFreeSlots: slots, createPsychBooking: created, reschedulePsychBooking: rescheduled } }],
+          listPsychFreeSlots: slots, createPsychBooking: created, reschedulePsychBooking: rescheduled, listMyPsychGroups: groups } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(CareBooking);
     await fixture.whenStable();
+    await new Promise((r) => setTimeout(r)); fixture.detectChanges(); await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     const click = async (sel: string) => { (el.querySelector(sel) as HTMLElement).click(); fixture.detectChanges(); await fixture.whenStable(); };
     return { fixture, el, click, navigate };
@@ -66,5 +68,12 @@ describe('CareBooking', () => {
     await click('[data-test="confirm"]');
     expect(rescheduled).toHaveBeenCalledWith({ id: 'b1', body: { slotId: 'sl1' } });
     expect(created).not.toHaveBeenCalled();
+  });
+  it('кнопка «Заходи» — лише коли самозапис на заходи доступний', async () => {
+    const on = await setup();
+    expect(on.el.querySelector('[data-test="to-groups"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const off = await setup({}, () => throwError(() => new HttpErrorResponse({ status: 404 })));
+    expect(off.el.querySelector('[data-test="to-groups"]')).toBeNull();
   });
 });

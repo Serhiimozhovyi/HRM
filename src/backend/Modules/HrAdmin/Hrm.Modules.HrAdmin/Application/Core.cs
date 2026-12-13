@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Modules.HrAdmin.Domain;
 using Hrm.Modules.HrAdmin.Infrastructure;
@@ -104,7 +105,7 @@ internal sealed record RequestScopes(
 /// усі види своєї області; суб'єкт запиту (<c>EmployeeId</c> чи обліковий запис) не бачить запит про себе, крім власних. Чужий запит — 404.
 /// Чернетки бачить лише ініціатор. Фільтрація в SQL.
 /// </summary>
-internal sealed class RequestAccess(HrAdminDbContext db, IDataScope scope, ICurrentUser user)
+internal sealed class RequestAccess(HrAdminDbContext db, IDataScope scope, ICurrentUser user, IAccessLog accessLog)
 {
     private Task<RequestScopes>? _scopes;
 
@@ -122,6 +123,12 @@ internal sealed class RequestAccess(HrAdminDbContext db, IDataScope scope, ICurr
         return new RequestScopes(me, user.EmployeeId, types,
             await Of(HrAdminPermissionCodes.RequestCreate), await Of(HrAdminPermissionCodes.RequestRead), await Of(HrAdminPermissionCodes.RequestHandle),
             await Of(HrAdminPermissionCodes.RequestDecide), await Of(HrAdminPermissionCodes.RequestDecidePay), await Of(HrAdminPermissionCodes.RequestDecideDevelopment));
+    }
+
+    /// <summary>Показ обмеженого запиту (номер, статус, картка) не ініціатору пишеться в <c>audit.access_log</c> (SDR-0001).</summary>
+    public async Task RecordView(HrRequest r, RequestScopes s, CancellationToken ct)
+    {
+        if (s.IsRestricted(r) && !s.IsInitiator(r)) await accessLog.Record("hr_request", r.Id, AccessActions.View, ct);
     }
 
     /// <summary>Запити, які користувач бачить (без чужих чернеток).</summary>
@@ -221,5 +228,8 @@ public sealed record HrRequestCardDto(
     HrRequestProcessDto Process, IReadOnlyList<HrRequestFileDto> Files, IReadOnlyList<HrRequestEventDto> History, IReadOnlyList<HrRequestCommentDto> Comments,
     HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent);
 
-/// <summary>Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок (без кроків, приміток і сум).</summary>
-public sealed record HrRequestHrEventDto(Guid Id, string Number, string Status, string? CurrentStep);
+/// <summary>
+/// Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок з назвою (<c>HrEventCatalog.StepName</c>). Без кроків, строків,
+/// реквізитів наказу, приміток і сум (F-704).
+/// </summary>
+public sealed record HrRequestHrEventDto(Guid Id, string Number, string Status, string? CurrentStep, string? CurrentStepName);

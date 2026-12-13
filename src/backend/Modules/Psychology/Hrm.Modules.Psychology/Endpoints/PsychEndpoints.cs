@@ -73,6 +73,38 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelMyPsychBooking").RequirePermission(perm).RequirePsych(self);
+
+        // Самозапис на групові заходи (TDD «Психологія, зріз 3», PR 3): тогли psych.groups і psych.groups.self-registration.
+        var groups = new[] { PsychologyModule.Groups.Key, PsychologyModule.GroupsSelfRegistration.Key };
+        g.MapGet("/groups", (SelfGroupService s, CancellationToken ct) => s.My(ct))
+            .WithName("listMyPsychGroups")
+            .WithDescription("Анонсовані заходи своєї аудиторії з вільними місцями й власна участь. Опис і посилання — лише зареєстрованому; " +
+                             "рядок журналу (дія клієнта) зберігається до розшифрування: збій — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(groups);
+        g.MapPost("/groups/{id:guid}/register", async (Guid id, RegisterGroupRequest r, SelfGroupService s, CancellationToken ct) =>
+            {
+                var created = await s.Register(id, r, ct);
+                return TypedResults.Created($"/api/v1/psych/my/groups/{id}", created);
+            })
+            .WithName("registerMyPsychGroup")
+            .WithDescription("Реєстрація зі згодою: 201 registered або waitlisted (лист очікування за тоглом psych.groups.waitlist). " +
+                             "404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full (без листа очікування), already_registered; " +
+                             "422 registration_closed, consent_required.")
+            .RequirePermission(perm).RequirePsych(groups);
+        g.MapPost("/groups/{id:guid}/cancel", async (Guid id, SelfGroupService s, CancellationToken ct) =>
+            {
+                await s.Cancel(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("cancelMyPsychGroup")
+            .WithDescription("Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). " +
+                             "404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
+            .RequirePermission(perm).RequirePsych(groups);
+        g.MapPost("/groups/{id:guid}/accept-offer", (Guid id, SelfGroupService s, CancellationToken ct) => s.AcceptOffer(id, ct))
+            .WithName("acceptMyPsychGroupOffer")
+            .WithDescription("Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.")
+            .RequirePermission(perm).RequirePsych(groups);
     }
 
     private static void MapWorkspace(RouteGroupBuilder g)
@@ -287,6 +319,10 @@ internal static class PsychEndpoints
         g.MapGet("", (DateTimeOffset? from, DateTimeOffset? to, string? status, string? kind, GroupService s, CancellationToken ct) => s.List(from, to, status, kind, ct))
             .WithName("listPsychGroups")
             .WithDescription("Заходи служби (картки бачить кожен психолог; учасників — ні). Без посилання на зустріч і причини скасування.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapGet("/enterprises", (GroupService s, CancellationToken ct) => s.Enterprises(ct))
+            .WithName("listPsychGroupEnterprises")
+            .WithDescription("Підприємства Org для поля «Аудиторія» (id і назва).")
             .RequirePermission(perm).RequirePsych(feature);
         g.MapPost("", async (GroupEventRequest r, GroupService s, CancellationToken ct) =>
             {

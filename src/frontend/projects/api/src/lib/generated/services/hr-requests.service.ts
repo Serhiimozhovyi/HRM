@@ -167,6 +167,8 @@ export class HrRequestsService extends BaseService {
   static readonly GetHrRequestPath = '/api/v1/hr-requests/{id}';
 
   /**
+   * Картка запиту. Новий оклад (form.newSalary у переведенні й зміні окладу) отримує ініціатор або користувач з hradmin.hr-event.pay, область якого містить підрозділ запиту; показ не ініціатору пишеться в audit.access_log (details = salary). Іншим поля newSalary у form немає (ключ відсутній). Списки й «Вхідні» окладу не містять (Q-210).
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `getHrRequest()` instead.
    *
@@ -178,6 +180,8 @@ export class HrRequestsService extends BaseService {
   }
 
   /**
+   * Картка запиту. Новий оклад (form.newSalary у переведенні й зміні окладу) отримує ініціатор або користувач з hradmin.hr-event.pay, область якого містить підрозділ запиту; показ не ініціатору пишеться в audit.access_log (details = salary). Іншим поля newSalary у form немає (ключ відсутній). Списки й «Вхідні» окладу не містять (Q-210).
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `getHrRequest$Response()` instead.
    *

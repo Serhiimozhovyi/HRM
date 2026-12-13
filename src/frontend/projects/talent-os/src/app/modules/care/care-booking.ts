@@ -4,6 +4,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ConsentDto, FreeSlotDto, PsychologyService, PublicStaffDto } from 'api';
 import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } from 'ui';
 import { PSYCH_STYLES, isUnavailable, kyivDayLong, kyivHm, kyivInstant, kyivToday, kyivYmd, addDays, trimOrNull } from '../psych/psych-common';
+import { PsychFeatures } from '../psych/psych-features';
 import { PsychUnavailable } from '../psych/psych-unavailable';
 
 const HORIZON_DAYS = 30;
@@ -18,6 +19,9 @@ const HORIZON_DAYS = 30;
   template: `
     <ui-page-header [title]="(rescheduleId() ? 'care.booking.rescheduleTitle' : 'care.booking.title') | transloco"
                     [subtitle]="'care.booking.subtitle' | transloco">
+      @if (features.groupsOn()) {
+        <a uiButton routerLink="/care/groups" data-test="to-groups">{{ 'care.nav.groups' | transloco }}</a>
+      }
       <a uiButton routerLink="/care/bookings" data-test="to-bookings">{{ 'care.nav.bookings' | transloco }}</a>
     </ui-page-header>
 
@@ -117,6 +121,7 @@ const HORIZON_DAYS = 30;
 })
 export class CareBooking implements OnInit {
   private readonly api = inject(PsychologyService);
+  protected readonly features = inject(PsychFeatures);
   private readonly router = inject(Router);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
@@ -150,6 +155,7 @@ export class CareBooking implements OnInit {
   protected readonly hm = kyivHm;
 
   ngOnInit(): void {
+    void this.features.load();
     const reschedule = this.route.snapshot.queryParamMap.get('reschedule');
     this.rescheduleId.set(reschedule);
     this.api.listPsychStaffPublic().subscribe({

@@ -62,6 +62,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/hr-requests/hr-requests.routes').then((m) => m.HR_REQUEST_ROUTES),
       },
       {
+        path: 'hr-events',
+        canActivate: [permissionGuard(PERMISSIONS.hrEventRead)],
+        loadChildren: () => import('./modules/hr-events/hr-events.routes').then((m) => m.HR_EVENT_ROUTES),
+      },
+      {
         // Кожен маршрут модуля має власний дозвіл (екран, задача, повідомлення керівника).
         path: 'hr-control',
         loadChildren: () => import('./modules/hr-control/hr-control.routes').then((m) => m.HR_CONTROL_ROUTES),

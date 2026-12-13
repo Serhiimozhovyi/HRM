@@ -22,6 +22,15 @@ public interface IIntegrationEventHandler<in TEvent> where TEvent : IIntegration
 /// </summary>
 public interface ILocalIntegrationEvent : IIntegrationEvent;
 
+/// <summary>
+/// Подія з відкладеною доставкою: outbox ставить першу спробу на <c>now + DeliverAfter</c> (напр. рознесення масової розсилки в часі,
+/// щоб у журналі сповіщень не з'являлась пачка одного часу).
+/// </summary>
+public interface IDeferredIntegrationEvent : IIntegrationEvent
+{
+    TimeSpan DeliverAfter { get; }
+}
+
 /// <summary>Реєстр подій одного outbox: ім'я ↔ тип.</summary>
 public interface IOutboxEventRegistry<TContext>
 {

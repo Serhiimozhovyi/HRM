@@ -54,8 +54,11 @@ public static class CareTemplateCodes
     public const string StaffNewBooking = "care.staff-new-booking";
     public const string StaffBookingCancelled = "care.staff-booking-cancelled";
 
-    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат — ні імен, ні тематики, ні опису.</summary>
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format"];
+    /// <summary>Звільнене місце з листа очікування (психслужба, групові заходи): дата, час, формат і строк підтвердження.</summary>
+    public const string SeatOffered = "care.seat-offered";
+
+    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат і строк підтвердження (<c>until</c>) — ні імен, ні тематики, ні опису.</summary>
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format", "until"];
 }
 
 /// <summary>

@@ -13,6 +13,7 @@ import { MeetingAction } from './meeting-action';
 import { LearningAssignAction, LearningReviewAction, LearningRunAction } from '../development/learning-actions';
 import { LearningTriggerRunDto, VeteranSuggestionDto } from 'api';
 import { HrAlertAction } from '../reports/hr-alert-action';
+import { HrRequestAction } from './hr-request-action';
 import { VeteranAcceptAction, VeteranApproveAction, VeteranHandOverAction, VeteranNextAction } from '../veterans/veteran-actions';
 
 /** Рядок черги на головній: нейтральний заголовок, предмет, строк і посилання на екран дії. */
@@ -80,7 +81,8 @@ export type HomeAction =
   | { kind: 'veteranNextAction'; caseId: string }
   | { kind: 'veteranHandOver'; caseId: string }
   | { kind: 'veteranApprove'; postId: string }
-  | { kind: 'hrAlert'; alertId: string };
+  | { kind: 'hrAlert'; alertId: string }
+  | { kind: 'hrRequest'; requestId: string };
 
 type Failure = 'error' | 'forbidden' | 'off';
 
@@ -91,7 +93,7 @@ type Failure = 'error' | 'forbidden' | 'off';
 @Component({
   selector: 'app-home-queue',
   imports: [RouterLink, TranslocoPipe, UiButton, UiDrawer, UiEmptyState, UiStatusBadge, KyivDatePipe, DecisionAction, MeetingAction, CompleteDialog, LearningAssignAction, LearningRunAction, LearningReviewAction,
-    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction, HrAlertAction],
+    VeteranAcceptAction, VeteranNextAction, VeteranHandOverAction, VeteranApproveAction, HrAlertAction, HrRequestAction],
   template: `
     @let c = config();
     @let t = 'home.queue.' + c.role;
@@ -175,8 +177,8 @@ type Failure = 'error' | 'forbidden' | 'off';
     </section>
 
     @if (peekRow(); as r) {
-      <ui-drawer [title]="r.title" [subtitle]="r.subject ?? null" [position]="position()" [canPrev]="peekIndex() > 0"
-                 [canNext]="peekIndex() >= 0 && peekIndex() < visible().length - 1"
+      <ui-drawer [title]="r.title" [subtitle]="r.subject ?? null" [position]="position()" [canPrev]="peekIndex() > 0 && !actionBusy()"
+                 [canNext]="peekIndex() >= 0 && peekIndex() < visible().length - 1 && !actionBusy()"
                  [closeLabel]="'peek.close' | transloco" [prevLabel]="'home.queue.common.prev' | transloco" [nextLabel]="'home.queue.common.next' | transloco"
                  (closed)="closePeek()" (prev)="step(-1)" (next)="step(1)">
         <dl class="facts" data-test="hq-detail">
@@ -205,6 +207,7 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
           @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" (kept)="onKept()" /> }
           @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" (kept)="onKept()" /> }
+          @case ('hrRequest') { <app-hr-request-action [requestId]="$any(actionOf(r)).requestId" (changed)="onKept()" (busyChange)="actionBusy.set($event)" /> }
           @case ('hrAlert') { <app-hr-alert [alertId]="$any(actionOf(r)).alertId" (done)="onDone()" (kept)="onKept()" /> }
           @default {
             @switch (target(r).state) {
@@ -367,7 +370,11 @@ export class HomeQueue {
       replaceUrl: !!this.peekKey() });
   }
 
+  /** Дія в панелі триває (запит до сервера): перехід до іншого пункту заблоковано. */
+  protected readonly actionBusy = signal(false);
+
   protected step(d: number): void {
+    if (this.actionBusy()) return;
     const r = this.visible()[this.peekIndex() + d];
     if (r) this.open(r);
   }
@@ -375,6 +382,7 @@ export class HomeQueue {
   protected closePeek(focus = true): void {
     const key = this.peekKey();
     this.held.set(null);
+    this.actionBusy.set(false);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { peek: null }, queryParamsHandling: 'merge', replaceUrl: true }).then(() => {
       if (focus) setTimeout(() => this.rowEl(key)?.focus());
     });

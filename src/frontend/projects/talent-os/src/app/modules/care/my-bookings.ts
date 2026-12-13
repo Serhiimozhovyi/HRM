@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { MyBookingDto, PsychologyService } from 'api';
+import { MyBookingDto, MyGroupDto, PsychologyService } from 'api';
 import { UiButton, UiDialog, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
-import { BOOKING_TONE, PSYCH_STYLES, isUnavailable, kyivHm } from '../psych/psych-common';
+import { BOOKING_TONE, PSYCH_STYLES, isUnavailable, kyivHm, quiet } from '../psych/psych-common';
 import { PsychUnavailable } from '../psych/psych-unavailable';
 
 /** «Мої записи»: лише власні записи працівника; скасування й перенесення — у межах `psych.booking.cancel-min-hours` (`canChange`). */
@@ -45,6 +45,32 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
           </li>
         }
       </ul>
+      @if (myGroups().length > 0) {
+        <h2 class="section-title" data-test="groups-section">{{ 'care.groups.section' | transloco }}</h2>
+        <ul class="list">
+          @for (g of myGroups(); track g.id) {
+            <li class="booking" data-test="my-group">
+              <div class="grow">
+                <strong>{{ g.startsAt | kyivDate: true }}</strong> · {{ 'psych.format.' + g.format | transloco }} · {{ g.title }}
+                @if (g.meetingLink; as link) {
+                  <div class="small"><a [href]="link" target="_blank" rel="noopener noreferrer" data-test="group-link">{{ 'care.bookings.link' | transloco }}</a></div>
+                }
+                @if (g.myStatus === 'waitlisted' && g.waitlistPosition) {
+                  <div class="small" data-test="group-position">{{ 'care.groups.position' | transloco: { n: g.waitlistPosition } }}</div>
+                }
+                @if (g.canAcceptOffer && g.offerExpiresAt) {
+                  <div class="small" data-test="group-offer-until">{{ 'care.groups.offerUntil' | transloco: { date: (g.offerExpiresAt | kyivDate), time: hm(g.offerExpiresAt) } }}</div>
+                }
+              </div>
+              <ui-status-badge [tone]="g.myStatus === 'registered' || g.myStatus === 'attended' ? 'ok' : 'neutral'">{{ 'care.groups.my.' + g.myStatus | transloco }}</ui-status-badge>
+              @if (g.canAcceptOffer) {
+                <button uiButton size="sm" variant="primary" type="button" (click)="acceptOffer(g)" data-test="group-accept">{{ 'care.groups.accept' | transloco }}</button>
+              }
+              <a uiButton size="sm" routerLink="/care/groups" data-test="to-groups">{{ 'care.groups.all' | transloco }}</a>
+            </li>
+          }
+        </ul>
+      }
     }
 
     @if (confirmCancel(); as b) {
@@ -57,7 +83,8 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
       </ui-dialog>
     }
   `,
-  styles: `${PSYCH_STYLES}`,
+  styles: `${PSYCH_STYLES}
+    .section-title { font-size: 15px; margin: 20px 0 8px; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MyBookings implements OnInit {
@@ -67,6 +94,7 @@ export class MyBookings implements OnInit {
   private readonly i18n = inject(TranslocoService);
 
   protected readonly bookings = signal<MyBookingDto[]>([]);
+  protected readonly myGroups = signal<MyGroupDto[]>([]);
   protected readonly loaded = signal(false);
   protected readonly unavailable = signal(false);
   protected readonly confirmCancel = signal<MyBookingDto | null>(null);
@@ -81,6 +109,11 @@ export class MyBookings implements OnInit {
       next: (b) => { this.bookings.set(b); this.loaded.set(true); },
       error: (e) => { this.loaded.set(true); this.unavailable.set(isUnavailable(e)); },
     });
+    // Заходи (тогл psych.groups.self-registration): вимкнено — 404, тоді розділу просто немає.
+    this.api.listMyPsychGroups({}, quiet()).subscribe({
+      next: (g) => this.myGroups.set(g.filter((x) => !!x.myStatus)),
+      error: () => this.myGroups.set([]),
+    });
   }
 
   protected reschedule(b: MyBookingDto): void {
@@ -91,6 +124,14 @@ export class MyBookings implements OnInit {
     this.confirmCancel.set(null);
     this.api.cancelMyPsychBooking({ id: b.id }).subscribe({
       next: () => { this.toast.success(this.i18n.translate('care.bookings.cancelled')); this.load(); },
+      error: () => this.load(),
+    });
+  }
+
+  /** Прийняти запропоноване з листа очікування місце (PR 4) до строку пропозиції. */
+  protected acceptOffer(g: MyGroupDto): void {
+    this.api.acceptMyPsychGroupOffer({ id: g.id }).subscribe({
+      next: () => { this.toast.success(this.i18n.translate('care.groups.registered')); this.load(); },
       error: () => this.load(),
     });
   }

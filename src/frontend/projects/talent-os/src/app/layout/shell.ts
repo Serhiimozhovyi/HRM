@@ -12,6 +12,7 @@ import { RealtimeService } from '../core/realtime/realtime.service';
 import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
 import { ControlFeatures } from '../modules/hr-control/control-features';
+import { HrEventsFeatures } from '../modules/hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
 import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboarding-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
@@ -47,6 +48,7 @@ export class Shell {
   private readonly onboarding = inject(OnboardingFeatures);
   private readonly offboarding = inject(OffboardingFeatures);
   private readonly hrRequests = inject(HrRequestsFeatures);
+  private readonly hrEvents = inject(HrEventsFeatures);
   private readonly control = inject(ControlFeatures);
   protected readonly psych = inject(PsychFeatures);
   private readonly manager = inject(ManagerScope);
@@ -59,6 +61,7 @@ export class Shell {
     void this.onboarding.load();
     void this.offboarding.load();
     void this.hrRequests.load();
+    void this.hrEvents.load();
     void this.control.load();
     void this.psych.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
@@ -109,7 +112,8 @@ export class Shell {
           ...slice('log-out', 'offboarding', '/offboarding', PERMISSIONS.offboardingCaseRead),
           ...(this.offboarding.hasMyExit() ? slice('log-out', 'myExit', '/my-exit', PERMISSIONS.offboardingMyExit) : []),
         ] : []),
-        off('file-text', 'events'),
+        // Кадрові події: пункт лише з правом читання журналу й увімкненим тоглом.
+        ...(this.hrEvents.moduleOn() ? slice('file-text', 'events', '/hr-events', PERMISSIONS.hrEventRead) : []),
         ...(this.control.moduleOn() && CONTROL_PERMISSIONS.some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.hrControl'), icon: 'calendar' as const, link: '/hr-control' }] : []),
         // Військовий облік бачать лише військово-облікові ролі.

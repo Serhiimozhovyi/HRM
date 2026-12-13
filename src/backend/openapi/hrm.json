@@ -3623,6 +3623,139 @@
         }
       }
     },
+    "/api/v1/psych/my/groups": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Анонсовані заходи своєї аудиторії з вільними місцями й власна участь. Опис і посилання — лише зареєстрованому; рядок журналу (дія клієнта) зберігається до розшифрування: збій — 503 access_log_unavailable.",
+        "operationId": "listMyPsychGroups",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyGroupDto"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/register": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Реєстрація зі згодою: 201 registered або waitlisted (лист очікування за тоглом psych.groups.waitlist). 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full (без листа очікування), already_registered; 422 registration_closed, consent_required.",
+        "operationId": "registerMyPsychGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyGroupDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).",
+        "operationId": "cancelMyPsychGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/accept-offer": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.",
+        "operationId": "acceptMyPsychGroupOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyGroupDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/dashboard": {
       "get": {
         "tags": [
@@ -5213,6 +5346,30 @@
         }
       }
     },
+    "/api/v1/psych/groups/enterprises": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Підприємства Org для поля «Аудиторія» (id і назва).",
+        "operationId": "listPsychGroupEnterprises",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PsychEnterpriseDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/groups/{id}": {
       "get": {
         "tags": [
@@ -5727,6 +5884,7 @@
         "tags": [
           "HrRequests"
         ],
+        "description": "Картка запиту. Новий оклад (form.newSalary у переведенні й зміні окладу) отримує ініціатор або користувач з hradmin.hr-event.pay, область якого містить підрозділ запиту; показ не ініціатору пишеться в audit.access_log (details = salary). Іншим поля newSalary у form немає (ключ відсутній). Списки й «Вхідні» окладу не містять (Q-210).",
         "operationId": "getHrRequest",
         "parameters": [
           {
@@ -24610,6 +24768,22 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "waitlistPosition": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "offerExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -25794,7 +25968,8 @@
           "version",
           "sourceStatus",
           "sourceSyncedAt",
-          "sourceAttachedAt"
+          "sourceAttachedAt",
+          "request"
         ],
         "type": "object",
         "properties": {
@@ -25897,6 +26072,16 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "request": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrEventSourceRequestDto"
+              }
+            ]
           }
         }
       },
@@ -26358,6 +26543,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "HrEventSourceRequestDto": {
+        "required": [
+          "id",
+          "number",
+          "status",
+          "closed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
           }
         }
       },
@@ -27711,7 +27920,8 @@
           "id",
           "number",
           "status",
-          "currentStep"
+          "currentStep",
+          "currentStepName"
         ],
         "type": "object",
         "properties": {
@@ -27726,6 +27936,12 @@
             "type": "string"
           },
           "currentStep": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentStepName": {
             "type": [
               "null",
               "string"
@@ -32819,6 +33035,128 @@
           }
         }
       },
+      "MyGroupDto": {
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "startsAt",
+          "endsAt",
+          "format",
+          "location",
+          "capacity",
+          "freeSeats",
+          "registrationClosesAt",
+          "status",
+          "myStatus",
+          "description",
+          "meetingLink",
+          "canRegister",
+          "canCancel"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSeats": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "registrationClosesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "myStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRegister": {
+            "type": "boolean"
+          },
+          "canCancel": {
+            "type": "boolean"
+          },
+          "waitlistPosition": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "offerExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "canAcceptOffer": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "MyLearningProgramCourseDto": {
         "required": [
           "courseId",
@@ -34549,7 +34887,6 @@
           "conclusion",
           "status",
           "revision",
-          "candidateFullName",
           "vacancyTitle",
           "departmentName"
         ],
@@ -34601,12 +34938,6 @@
             ],
             "format": "int32"
           },
-          "candidateFullName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "vacancyTitle": {
             "type": [
               "null",
@@ -34645,10 +34976,9 @@
       "PsychAssessmentQueueItemDto": {
         "required": [
           "applicationId",
-          "candidateFullName",
+          "queueCode",
           "vacancyTitle",
-          "departmentName",
-          "recruiterName",
+          "enterpriseName",
           "stageEnteredAt",
           "daysOnStage",
           "slaDueAt",
@@ -34661,16 +34991,16 @@
             "type": "string",
             "format": "uuid"
           },
-          "candidateFullName": {
+          "queueCode": {
             "type": "string"
           },
           "vacancyTitle": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
-          "departmentName": {
-            "type": "string"
-          },
-          "recruiterName": {
+          "enterpriseName": {
             "type": [
               "null",
               "string"
@@ -34907,6 +35237,22 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PsychEnterpriseDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -35699,6 +36045,22 @@
           },
           "welcomeAutoSend": {
             "type": "boolean"
+          }
+        }
+      },
+      "RegisterGroupRequest": {
+        "required": [
+          "consentVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "consentVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

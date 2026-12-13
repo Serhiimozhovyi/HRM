@@ -25,6 +25,9 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         // Психологічна підтримка: власний outbox щохвилини, нагадування кожні 5 хвилин, ретенція о 02:30 і care-повідомлення о 02:45 за Києвом.
         jobs.AddOrUpdate<PsychOutboxJob>("psych-outbox-dispatch", j => j.Run(CancellationToken.None), Cron.Minutely());
         jobs.AddOrUpdate<PsychRemindersJob>("psych-reminders", j => j.Run(CancellationToken.None), "*/5 * * * *");
+        // Групові заходи: нагадування й прострочені пропозиції листа очікування — щохвилини.
+        jobs.AddOrUpdate<PsychGroupRemindersJob>("psych-group-reminders", j => j.Run(CancellationToken.None), Cron.Minutely());
+        jobs.AddOrUpdate<PsychGroupOffersJob>("psych-group-offers", j => j.Run(CancellationToken.None), Cron.Minutely());
         jobs.AddOrUpdate<PsychRetentionJob>("psych-retention", j => j.Run(CancellationToken.None), "30 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<CareRetentionJob>("care-retention", j => j.Run(CancellationToken.None), "45 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Адаптація: щодня о 07:00 переходи й точки, о 08:10 нагадування, о 03:40 ретенція (за Києвом).

@@ -26,6 +26,7 @@ describe('PsychGroups', () => {
   const api = {
     listPsychGroups: vi.fn(() => of(rows)),
     listPsychTeam: () => of([{ id: 's1', kind: 'psychologist', name: 'Тестовий Ведучий' }]),
+    listPsychGroupEnterprises: () => of([{ id: 'e1', name: 'Тестове Підприємство' }, { id: 'e2', name: 'Друге Підприємство' }]),
     getPsychGroup: vi.fn((p: { id: string }) => of(rows.find((r) => r.id === p.id)!)),
     createPsychGroup: vi.fn(() => of(base)),
     updatePsychGroup: vi.fn(() => of(base)),
@@ -33,7 +34,9 @@ describe('PsychGroups', () => {
     cancelPsychGroup: vi.fn(() => of({ ...base, status: 'cancelled', cancelledReason: 'Тестова причина' })),
     copyPsychGroup: vi.fn(() => of({ ...base, id: 'g4' })),
     listPsychGroupParticipants: vi.fn(() => of([{ id: 'p1', client: { id: 'c1', fullName: 'Учасник Вигаданий', category: 'employee', enterprise: null, department: null, position: null, source: 'manual', enterpriseId: null, code: 7 },
-      status: 'registered', source: 'staff', consentVersion: 1, consentSource: 'psychologist', createdAt: future }])),
+      status: 'registered', source: 'staff', consentVersion: 1, consentSource: 'psychologist', createdAt: future },
+    { id: 'p2', client: { id: 'c2', fullName: 'Черговий Вигаданий', category: 'employee', enterprise: null, department: null, position: null, source: 'manual', enterpriseId: null, code: 8 },
+      status: 'waitlisted', source: 'self', consentVersion: 1, consentSource: 'self', createdAt: future, waitlistPosition: 1 }])),
     addPsychGroupParticipant: vi.fn(() => of({})),
     removePsychGroupParticipant: vi.fn(() => of(undefined)),
     savePsychGroupAttendance: vi.fn(() => of({ ...base, id: 'g2', startsAt: past, endsAt: past, status: 'held', heldCount: 1, summary: 'Тестова нотатка' })),
@@ -99,6 +102,8 @@ describe('PsychGroups', () => {
     await click('[data-test="tab-participants"]');
     expect(api.listPsychGroupParticipants).toHaveBeenCalledWith({ id: 'g1' });
     expect(q('[data-test="participants"]').textContent).toContain('Учасник Вигаданий');
+    // Лист очікування видно психологу з позицією в черзі (PR 4).
+    expect(q('[data-test="participant-queue"]').textContent).toContain('У черзі: 1');
     vi.useFakeTimers();
     try {
       const search = q('[data-test="participant-search"]') as HTMLInputElement;
@@ -125,6 +130,22 @@ describe('PsychGroups', () => {
     await click('[data-test="form-save"]');
     expect(api.createPsychGroup).toHaveBeenCalledWith({ body: expect.objectContaining({
       title: 'Новий тестовий захід', hostStaffId: null, hostExternal: 'Зовнішній Тренер', capacity: 12, kind: 'training' }) });
+  });
+
+  it('самозапис, закриття реєстрації й аудиторія з підприємств ідуть у запит', async () => {
+    const { fixture, q, click } = await setup();
+    await click('[data-test="group-new"]');
+    const check = async (sel: string) => { const i = q(sel) as HTMLInputElement; i.checked = true; i.dispatchEvent(new Event('change')); fixture.detectChanges(); await fixture.whenStable(); };
+    const set = (sel: string, v: string) => { const i = q(sel) as HTMLInputElement; i.value = v; i.dispatchEvent(new Event('input')); fixture.detectChanges(); };
+    set('[data-test="form-title"]', 'Захід із самозаписом');
+    expect(q('[data-test="form-closes-date"]')).toBeNull();
+    await check('[data-test="form-self"]');
+    set('[data-test="form-closes-date"]', '2026-12-20');
+    set('[data-test="form-closes-time"]', '12:00');
+    await check('[data-test="form-audience-e2"]');
+    await click('[data-test="form-save"]');
+    expect(api.createPsychGroup).toHaveBeenCalledWith({ body: expect.objectContaining({
+      selfRegistration: true, audienceEnterpriseIds: ['e2'], registrationClosesAt: '2026-12-20T10:00:00.000Z' }) });
   });
 
   it('вимкнений тогл — повідомлення замість списку', async () => {

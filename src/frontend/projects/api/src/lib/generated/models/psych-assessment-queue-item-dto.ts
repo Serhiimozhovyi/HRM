@@ -5,12 +5,11 @@ import { PsychAssessmentRefDto } from '../models/psych-assessment-ref-dto';
 export interface PsychAssessmentQueueItemDto {
   applicationId: string;
   assessments: Array<PsychAssessmentRefDto>;
-  candidateFullName: string;
   daysOnStage: (number | string);
-  departmentName: string;
+  enterpriseName: (string | null);
   isOverdue: boolean;
-  recruiterName: (string | null);
+  queueCode: string;
   slaDueAt: (string | null);
   stageEnteredAt: string;
-  vacancyTitle: string;
+  vacancyTitle: (string | null);
 }
