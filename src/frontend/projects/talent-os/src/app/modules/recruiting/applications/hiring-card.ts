@@ -331,9 +331,12 @@ export class HiringCard implements OnInit {
     if (c) this.card.set({ ...c, psychConclusion: pc });
   }
 
-  /** 422 psych_responsibility_required: діалог лишається з поясненням, блок висновку перечитується. */
+  /**
+   * 422 psych_responsibility_required: діалог лишається з поясненням, блок висновку перечитується й отримує фокус.
+   * Це не ознака нової редакції (редакція могла не змінитись), тож «Є нова редакція» тут не показуємо; її показує сам блок на 409/422 прийняття.
+   */
   protected onMoveFailed(e: HttpErrorResponse): void {
-    if ((e.error as { code?: string } | null)?.code === 'psych_responsibility_required') { this.load(); this.psychBlock()?.markChanged(); }
+    if ((e.error as { code?: string } | null)?.code === 'psych_responsibility_required') { this.load(); this.psychBlock()?.focus(); }
   }
 
   protected onMoved(): void {

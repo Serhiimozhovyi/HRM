@@ -99,6 +99,9 @@ export class PsychConclusionBlock {
   /** Показати «Є нова редакція» (409 тут або 422 при переході). */
   markChanged(): void { this.changed.set(true); this.focusHeading(); }
 
+  /** Фокус на блок без позначки «нова редакція»: напр. після 422 psych_responsibility_required, коли редакція не мінялась. */
+  focus(): void { this.focusHeading(); }
+
   protected accept(it: PsychConclusionItemDto): void {
     if (this.busy()) return;
     this.busy.set(true);

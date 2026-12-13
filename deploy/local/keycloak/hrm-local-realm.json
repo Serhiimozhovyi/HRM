@@ -316,13 +316,29 @@
       "username": "cnb",
       "enabled": true,
       "emailVerified": true,
-      "firstName": "C&B",
+      "firstName": "Компенсації",
       "lastName": "Тестова",
       "email": "cnb@talent-os.local",
       "credentials": [
         {
           "type": "password",
           "value": "cnb-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "40404040-4040-4040-8040-404040404040",
+      "username": "payapprover",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Погоджувач",
+      "lastName": "Тестовий",
+      "email": "payapprover@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "payapprover-dev",
           "temporary": false
         }
       ]

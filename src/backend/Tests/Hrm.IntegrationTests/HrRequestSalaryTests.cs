@@ -97,6 +97,59 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         (await SalaryViews(id)).ShouldBe(0);
     }
 
+    /// <summary>Сума в усіх поширених записах: цілі, з пробілом, з U+00A0 і U+202F, з комою й крапкою.</summary>
+    private static readonly string[] SalaryForms = ["48271", "48 271", "48\u00A0271", "48\u202F271", "48271,37", "48271.37", "48 271,37", "48\u00A0271,37"];
+
+    private static bool LeaksSalary(string? text) => text is not null && SalaryForms.Any(text.Contains);
+
+    /// <summary>
+    /// Проміжна поведінка за Q-210 (підпитання «а»), а не вимога: погоджувач з decide-pay без hradmin.hr-event.pay погоджує наосліп.
+    /// Тест фіксує поточний стан; якщо бізнес вирішить інакше, його треба переписати разом із Q-210.
+    /// </summary>
+    [Fact]
+    public async Task Pay_approver_without_pay_sees_the_item_and_approves_but_salary_is_nowhere_in_inbox_notice_or_mail()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var roleCode = await fx.CreateRole(HrAdminPermissionCodes.RequestRead, HrAdminPermissionCodes.RequestDecidePay);
+        var approverUser = await fx.CreateUser(roleCode, ScopeKind.Subtree, w.Dept.Id);
+        var approver = fx.ClientFor(approverUser);
+        var sent = await Sent(w.Manager, "salary_change",
+            new { newSalary = 48271.37m, effectiveDate = Today().AddDays(3), justification = "Вигадане обґрунтування" }, e.Employment.Id);
+        var id = IdOf(sent);
+        var runId = sent["process"]!["runId"]!.GetValue<Guid>();
+        await fx.Drain();
+
+        // Крок погодження в «Вхідних» і сповіщення є, суми в них немає.
+        (await InboxKeys(approver)).ShouldContain($"processes.approval:{runId}");
+        (await Notices(approverUser.Id, $"hr-requests.submitted:{id}")).ShouldBe(1);
+        LeaksSalary(await (await approver.Get("/api/v1/manager/inbox?limit=200")).Content.ReadAsStringAsync()).ShouldBeFalse();
+
+        var card = await Card(approver, id);
+        HasSalary(card).ShouldBeFalse();
+        LeaksSalary(card.ToJsonString()).ShouldBeFalse();
+        // Усі подання списку: «все», «черга» (на погодженні в мене), «мої».
+        foreach (var view in new[] { "all", "queue", "mine" })
+            LeaksSalary(await (await approver.Get($"{Api}?view={view}&limit=100")).Content.ReadAsStringAsync()).ShouldBeFalse(view);
+        (await (await approver.Get($"{Api}?view=queue&limit=100")).Content.ReadAsStringAsync()).ShouldContain(id.ToString());
+
+        // Погодити може.
+        var decision = await Decide(approver, id, true);
+        decision.StatusCode.ShouldBe(HttpStatusCode.OK, await decision.Content.ReadAsStringAsync());
+        LeaksSalary(await decision.Content.ReadAsStringAsync()).ShouldBeFalse();
+        await fx.Drain();
+        StatusOf(await Card(approver, id)).ShouldBe("approved");
+
+        // Сповіщення й листи погоджувача, а також усі повідомлення outbox (без умови на id запиту) суми не містять.
+        var notices = await fx.Sql<string>($"select coalesce(string_agg(coalesce(title,'') || ' ' || coalesce(body,''), ' | '), '') from notify.inbox_item where user_id = '{approverUser.Id}'");
+        LeaksSalary(notices).ShouldBeFalse();
+        var mails = await fx.Sql<string>($"select coalesce(string_agg(coalesce(subject,'') || ' ' || coalesce(body,''), ' | '), '') from notify.email_outbox where lower(to_email) = lower('{approverUser.Email}')");
+        LeaksSalary(mails).ShouldBeFalse();
+        var outbox = await fx.Sql<string>($"select coalesce(string_agg(payload::text, ' | '), '') from platform.outbox_message where created_at >= '{_started}'::timestamptz");
+        LeaksSalary(outbox).ShouldBeFalse();
+        (await SalaryViews(id)).ShouldBe(0);
+    }
+
     [Fact]
     public async Task Pay_in_another_department_does_not_reveal_salary()
     {

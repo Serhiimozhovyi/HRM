@@ -77,7 +77,7 @@ type Tile = 'unfinished' | 'overdue' | 'missing' | 'onec';
           <ui-form-field #dp [label]="'hrEvents.filters.department' | transloco">
             <select [id]="dp.controlId" (change)="setFilter('departmentId', $any($event.target).value)" data-test="filter-department">
               <option value="">{{ 'hrEvents.filters.any' | transloco }}</option>
-              @for (x of departments(); track x.id) { <option [value]="x.id" [selected]="filters().departmentId === x.id">{{ x.path || x.name }}</option> }
+              @for (x of departments(); track x.id) { <option [value]="x.id" [selected]="filters().departmentId === x.id">{{ x.name }}</option> }
             </select>
           </ui-form-field>
         }

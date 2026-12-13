@@ -41,17 +41,18 @@ describe('Запити до HR: панель рішення, «Мої запит
   const getHrRequest = vi.fn();
   const claimHrRequest = vi.fn();
   const decideHrRequest = vi.fn();
+  const commentHrRequest = vi.fn();
   const completeHrRequest = vi.fn();
   const listHrRequests = vi.fn();
   const refresh = vi.fn();
 
   function setup(perms = ['hradmin.request.read', 'hradmin.request.decide'], extra: Routes = []) {
-    for (const f of [getManagerInbox, getHrRequest, claimHrRequest, decideHrRequest, completeHrRequest, listHrRequests, refresh]) f.mockReset();
+    for (const f of [getManagerInbox, getHrRequest, claimHrRequest, decideHrRequest, commentHrRequest, completeHrRequest, listHrRequests, refresh]) f.mockReset();
     getManagerInbox.mockReturnValue(of(inboxFx([item(), item({ key: 'k2', kind: 'recruiting.manager-decision', link: '/recruiting/applications/00000000-0000-0000-0000-000000000001' })])));
     TestBed.configureTestingModule({ providers: [
       provideRouter(routes(extra)), provideTestI18n(), provideFakeAuth(perms),
       { provide: ManagerCabinetService, useValue: { getManagerInbox } },
-      { provide: HrRequestsService, useValue: { getHrRequest, claimHrRequest, decideHrRequest, completeHrRequest, listHrRequests } },
+      { provide: HrRequestsService, useValue: { getHrRequest, claimHrRequest, decideHrRequest, commentHrRequest, completeHrRequest, listHrRequests } },
       { provide: ManagerInbox, useValue: { refresh, total: signal<number | null>(null), overdue: signal(0) } },
       { provide: ManagerScope, useValue: { off: signal(false) } },
       { provide: OnboardingFeatures, useValue: { moduleOn: signal(true), cabinetOn: signal(true) } },
@@ -120,6 +121,8 @@ describe('Запити до HR: панель рішення, «Мої запит
     const before = getManagerInbox.mock.calls.length;
     $(document.body, '[data-test="hra-approve"]')!.click();
     await stable();
+    $(document.body, '[data-test="dialog-confirm"]')!.click();
+    await stable();
     expect(decideHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { approve: true, comment: null } }, expect.anything());
     const result = $(document.body, '[data-test="hra-result"]')!;
     expect(result.textContent).toContain('Запит погоджено');
@@ -128,6 +131,46 @@ describe('Запити до HR: панель рішення, «Мої запит
     expect(getManagerInbox.mock.calls.length).toBeGreaterThan(before);
     expect(refresh).toHaveBeenCalled();
     expect($(document.body, '[data-test="hra-approve"]')).toBeNull();
+  });
+
+  it('«Погодити» у панелі спершу просить підтвердження: скасування діалогу рішення не надсилає', async () => {
+    setup();
+    getHrRequest.mockReturnValue(of(withDecide()));
+    decideHrRequest.mockReturnValue(of(hrCard({ status: 'approved', actions: noActions })));
+    const { stable } = await mount(decisions, '/?peek=hrDecisions:k1');
+    await stable();
+    $(document.body, '[data-test="hra-approve"]')!.click();
+    await stable();
+    expect($(document.body, '[data-test="dialog-message"]')).not.toBeNull();
+    $(document.body, '[data-test="dialog-cancel"]')!.click();
+    await stable();
+    expect(decideHrRequest).not.toHaveBeenCalled();
+    $(document.body, '[data-test="hra-approve"]')!.click();
+    await stable();
+    $(document.body, '[data-test="dialog-confirm"]')!.click();
+    await stable();
+    expect(decideHrRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('«Уточнення від HR»: текст питання, поле відповіді й «Надіслати відповідь» (кнопок рішення немає)', async () => {
+    setup();
+    const question = { id: 'c1', authorUserId: 'u9', authorName: 'Кадровик', kind: 'question', internal: false, body: 'Вкажіть дату початку', createdAt: '2026-12-10T10:00:00Z' };
+    getHrRequest.mockReturnValue(of(hrCard({ awaiting: 'initiator', comments: [question], actions: { ...noActions, canComment: true } })));
+    commentHrRequest.mockReturnValue(of(hrCard({ awaiting: 'handler', actions: noActions })));
+    const { stable } = await mount(decisions, '/?peek=hrDecisions:k1');
+    await stable();
+    expect($(document.body, '[data-test="hra-question"]')?.textContent).toContain('Вкажіть дату початку');
+    expect($(document.body, '[data-test="hra-approve"]')).toBeNull();
+    $(document.body, '[data-test="hra-answer"]')!.click();
+    await stable();
+    expect(commentHrRequest).not.toHaveBeenCalled();
+    const area = $(document.body, '[data-test="hra-answer-text"]') as HTMLTextAreaElement;
+    area.value = '1 січня';
+    area.dispatchEvent(new Event('input'));
+    $(document.body, '[data-test="hra-answer"]')!.click();
+    await stable();
+    expect(commentHrRequest).toHaveBeenCalledWith({ id: 'r1', body: { kind: 'answer', body: '1 січня', internal: false } }, expect.anything());
+    expect($(document.body, '[data-test="hra-result"]')?.textContent).toContain('Відповідь надіслано');
   });
 
   it('F-601/4: «Відхилити» з причиною передає її серверу', async () => {
@@ -180,6 +223,8 @@ describe('Запити до HR: панель рішення, «Мої запит
     const inboxReads = getManagerInbox.mock.calls.length;
     getHrRequest.mockReturnValue(of(hrCard({ handlerName: 'Інший кадровик', actions: noActions })));
     $(document.body, '[data-test="hra-approve"]')!.click();
+    await stable();
+    $(document.body, '[data-test="dialog-confirm"]')!.click();
     await stable();
     const msg = $(document.body, '[data-test="hra-conflict"]')!;
     expect(msg.textContent).toContain('Запит змінився. Перегляньте актуальний стан');
@@ -279,6 +324,8 @@ describe('Запити до HR: панель рішення, «Мої запит
     await stable();
     $(document.body, '[data-test="hra-approve"]')!.click();
     await stable();
+    $(document.body, '[data-test="dialog-confirm"]')!.click();
+    await stable();
     const next = $(document.body, '[data-test="drawer-next"]') as HTMLButtonElement;
     expect(next.disabled).toBe(true);
     // Відповідь приходить, коли панель уже на іншому запиті (перехід у обхід кнопки, напр. зміною адреси).
@@ -360,6 +407,8 @@ describe('Запити до HR: панель рішення, «Мої запит
     await tick(); await harness.fixture.whenStable();
     const before = getManagerInbox.mock.calls.length;
     $(document.body, '[data-test="hra-approve"]')!.click();
+    await tick(); await harness.fixture.whenStable();
+    $(document.body, '[data-test="dialog-confirm"]')!.click();
     await tick(); await harness.fixture.whenStable();
     expect(decideHrRequest).toHaveBeenCalled();
     expect(getManagerInbox.mock.calls.length).toBeGreaterThan(before);
