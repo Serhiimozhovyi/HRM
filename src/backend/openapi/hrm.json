@@ -34887,7 +34887,6 @@
           "conclusion",
           "status",
           "revision",
-          "candidateFullName",
           "vacancyTitle",
           "departmentName"
         ],
@@ -34939,12 +34938,6 @@
             ],
             "format": "int32"
           },
-          "candidateFullName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "vacancyTitle": {
             "type": [
               "null",
@@ -34983,10 +34976,9 @@
       "PsychAssessmentQueueItemDto": {
         "required": [
           "applicationId",
-          "candidateFullName",
+          "queueCode",
           "vacancyTitle",
-          "departmentName",
-          "recruiterName",
+          "enterpriseName",
           "stageEnteredAt",
           "daysOnStage",
           "slaDueAt",
@@ -34999,16 +34991,16 @@
             "type": "string",
             "format": "uuid"
           },
-          "candidateFullName": {
+          "queueCode": {
             "type": "string"
           },
           "vacancyTitle": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
-          "departmentName": {
-            "type": "string"
-          },
-          "recruiterName": {
+          "enterpriseName": {
             "type": [
               "null",
               "string"
