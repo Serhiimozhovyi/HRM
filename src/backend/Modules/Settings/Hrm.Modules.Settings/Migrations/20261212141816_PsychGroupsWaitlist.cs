@@ -11,7 +11,7 @@ namespace Hrm.Modules.Settings.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // Психологія, зріз 3, PR 4 (TDD group-events): тогл листа очікування вимкнено (Local вмикає LocalSeeder).
-            migrationBuilder.Sql(@"insert into settings.feature_toggle (id, key, ticket, title, purpose, enabled, created_at) values (md5('settings.feature_toggle:psych.groups.waitlist')::uuid, 'psych.groups.waitlist', '—', 'Лист очікування на групові заходи', 'Коли місць немає, працівник записується в лист очікування; звільнене місце пропонується першому в черзі з обмеженим часом на підтвердження (psych.groups.offer-hours), прострочена пропозиція переходить до наступного (ADR-0026). Вимкнено — повний захід відповідає 409 group_full.', false, now()) on conflict (key) do nothing;");
+            migrationBuilder.Sql(@"insert into settings.feature_toggle (id, key, ticket, title, purpose, enabled, created_at) values (md5('settings.feature_toggle:psych.groups.waitlist')::uuid, 'psych.groups.waitlist', '—', 'Лист очікування на групові заходи', 'Коли місць немає, працівник записується в лист очікування; звільнене місце пропонується першому в черзі з обмеженим часом на підтвердження (psych.groups.offer-hours), прострочена пропозиція переходить до наступного (ADR-0026). Вимкнено — нових записів у чергу немає (повний захід відповідає 409 group_full), а наявна черга дообслуговується: пропозиції й далі видаються й спливають.', false, now()) on conflict (key) do nothing;");
         }
 
         /// <inheritdoc />

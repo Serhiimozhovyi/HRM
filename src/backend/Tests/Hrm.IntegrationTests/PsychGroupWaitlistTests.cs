@@ -35,16 +35,18 @@ public class PsychGroupWaitlistTests(HrmFixture fx)
         var host = await _psych.NewPsychologist();
         var start = DateTimeOffset.UtcNow.AddHours(hours);
         start = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, start.Minute, 0, TimeSpan.Zero);
-        var created = await Ok(await host.Client.Post(B, new
-        {
-            kind = "support_group", title = Title, description = Description, goal = "Мета", hostStaffId = host.StaffId, hostExternal = (string?)null,
-            startsAt = start, endsAt = start.AddHours(1), format = "online", location = (string?)null, meetingLink = "https://meet.example.test/черга",
-            capacity, audienceEnterpriseIds = Array.Empty<Guid>(), selfRegistration = true, registrationClosesAt = (DateTimeOffset?)null, version = (uint?)null
-        }), HttpStatusCode.Created);
+        var created = await Ok(await host.Client.Post(B, Card(host, start, capacity, null)), HttpStatusCode.Created);
         var id = created["id"]!.GetValue<Guid>();
         await Ok(await host.Client.Post($"{B}/{id}/announce"));
         return (host, id);
     }
+
+    private static object Card(PsychUser host, DateTimeOffset start, int capacity, uint? version) => new
+    {
+        kind = "support_group", title = Title, description = Description, goal = "Мета", hostStaffId = host.StaffId, hostExternal = (string?)null,
+        startsAt = start, endsAt = start.AddHours(1), format = "online", location = (string?)null, meetingLink = "https://meet.example.test/черга",
+        capacity, audienceEnterpriseIds = Array.Empty<Guid>(), selfRegistration = true, registrationClosesAt = (DateTimeOffset?)null, version
+    };
 
     private static Task<HttpResponseMessage> Register(ApiClient e, Guid id) => e.Post($"{My}/{id}/register", new { consentVersion = 1 });
 
@@ -251,6 +253,121 @@ public class PsychGroupWaitlistTests(HrmFixture fx)
             text.ShouldNotBeNullOrEmpty();
             text.ShouldNotContain(Title);
             text.ShouldNotContain("Тестова причина");
+        }
+    }
+
+    [Fact]
+    public async Task Without_the_toggle_parallel_registration_fills_exactly_the_capacity()
+    {
+        const int capacity = 3;
+        var (_, id) = await Announced(capacity);
+        var people = await Employees(8);
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'psych.groups.waitlist'");
+        try
+        {
+            var results = await Task.WhenAll(people.Select(p => Register(p.Client, id)));
+            results.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(capacity);
+            foreach (var r in results.Where(r => r.StatusCode != HttpStatusCode.Created)) await Code(r, HttpStatusCode.Conflict, "group_full");
+        }
+        finally { await fx.EnableAllToggles(); }
+        (await Taken(id)).ShouldBe(capacity);
+        (await Count(id, "registered")).ShouldBe(capacity);
+        (await Count(id, "waitlisted")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Rescheduling_clamps_offers_and_late_acceptance_is_refused()
+    {
+        var (host, id) = await Announced(1);
+        var people = await Employees(2);
+        await Ok(await Register(people[0].Client, id), HttpStatusCode.Created);
+        await Ok(await Register(people[1].Client, id), HttpStatusCode.Created);
+        (await people[0].Client.Post($"{My}/{id}/cancel")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Count(id, "offered")).ShouldBe(1);
+
+        var version = (await Ok(await host.Client.Get($"{B}/{id}")))["version"]!.GetValue<uint>();
+        var start = DateTimeOffset.UtcNow.AddHours(3);
+        start = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, start.Minute, 0, TimeSpan.Zero);
+        await Ok(await host.Client.Put($"{B}/{id}", Card(host, start, 1, version)));
+        (await fx.Sql<int>($"""
+            select count(*)::int as "Value" from psych.group_participant p join psych.group_event e on e.id = p.event_id
+            where p.event_id = '{id}' and p.status = 'offered' and p.offer_expires_at <= e.starts_at - interval '2 hours'
+            """)).ShouldBe(1);
+        // Захід зсунули ближче (в обхід API): строк пропозиції ще не минув, але до початку менше за cancel-min-hours.
+        await fx.Exec($"update psych.group_event set starts_at = now() + interval '1 hour', ends_at = now() + interval '2 hours' where id = '{id}'");
+        await Code(await people[1].Client.Post($"{My}/{id}/accept-offer"), HttpStatusCode.Conflict, "offer_expired");
+    }
+
+    [Fact]
+    public async Task Queued_employee_takes_a_late_freed_seat_by_registering()
+    {
+        var (host, id) = await Announced(1, hours: 1);
+        var people = await Employees(2);
+        await Ok(await Register(people[0].Client, id), HttpStatusCode.Created);
+        await Ok(await Register(people[1].Client, id), HttpStatusCode.Created);
+        var seat = (await Ok(await host.Client.Get($"{B}/{id}/participants"))).AsArray()
+            .First(x => x!["status"]!.GetValue<string>() == "registered")!["id"]!.GetValue<Guid>();
+        (await host.Client.Delete($"{B}/{id}/participants/{seat}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        // Пізно: пропозиції немає, місце вільне для самозапису — учасник черги реєструється сам.
+        (await Count(id, "offered")).ShouldBe(0);
+        (await Find(people[1].Client, id))["canRegister"]!.GetValue<bool>().ShouldBeTrue();
+        (await Ok(await Register(people[1].Client, id), HttpStatusCode.Created))["myStatus"]!.GetValue<string>().ShouldBe("registered");
+        (await Taken(id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_event_withdraws_offers_at_once()
+    {
+        var (host, id) = await Announced(1);
+        var people = await Employees(2);
+        await Ok(await Register(people[0].Client, id), HttpStatusCode.Created);
+        await Ok(await Register(people[1].Client, id), HttpStatusCode.Created);
+        (await people[0].Client.Post($"{My}/{id}/cancel")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var version = (await Ok(await host.Client.Get($"{B}/{id}")))["version"]!.GetValue<uint>();
+        await Ok(await host.Client.Post($"{B}/{id}/cancel", new { reason = "Тестова причина", version }));
+        (await Count(id, "offered")).ShouldBe(0);
+        (await Taken(id)).ShouldBe(0);
+        await Code(await people[1].Client.Post($"{My}/{id}/accept-offer"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Many_skipped_participants_do_not_block_reminders_of_later_events()
+    {
+        // Ранній захід (через 5 год) з учасником, зареєстрованим уже у вікні «за день», — 230 копій: усі пропускаються.
+        var (_, early) = await Announced(1, hours: 5);
+        var people = await Employees(2);
+        await Ok(await Register(people[0].Client, early), HttpStatusCode.Created);
+        var marker = $"ТЕСТ-ПРОПУСК-{Guid.NewGuid():N}"[..24];
+        await fx.Exec($"update psych.group_event set title = '{marker}' where id = '{early}'");
+        var eventColumns = await fx.Sql<string>("""
+            select string_agg(quote_ident(column_name), ',') as "Value" from information_schema.columns
+            where table_schema = 'psych' and table_name = 'group_event' and column_name not in ('id')
+            """);
+        var participantColumns = await fx.Sql<string>("""
+            select string_agg('p.' || quote_ident(column_name), ',') as "Value" from information_schema.columns
+            where table_schema = 'psych' and table_name = 'group_participant' and column_name not in ('id', 'event_id')
+            """);
+        await fx.Exec($"insert into psych.group_event (id, {eventColumns}) select gen_random_uuid(), {eventColumns} from psych.group_event, generate_series(1, 230) where id = '{early}'");
+        await fx.Exec($"""
+            insert into psych.group_participant (id, event_id, {participantColumns.Replace("p.", "")})
+            select gen_random_uuid(), e.id, {participantColumns} from psych.group_participant p, psych.group_event e
+            where p.event_id = '{early}' and e.title = '{marker}' and e.id <> '{early}'
+            """);
+        await fx.Exec($"update psych.group_participant set created_at = now(), updated_at = null where event_id in (select id from psych.group_event where title = '{marker}')");
+
+        var (_, later) = await Announced(1, hours: 20);
+        await Ok(await Register(people[1].Client, later), HttpStatusCode.Created);
+        await fx.Exec($"update psych.group_participant set created_at = now() - interval '3 days', updated_at = null where event_id = '{later}'");
+        try
+        {
+            await _psych.Jobs(j => j.RunGroupReminders(CancellationToken.None));
+            (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_participant where event_id = '{later}' and reminded_day_at is not null")).ShouldBe(1);
+            (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_participant p join psych.group_event e on e.id = p.event_id where e.title = '{marker}' and p.reminded_day_at is not null")).ShouldBe(0);
+        }
+        finally
+        {
+            await fx.Exec($"delete from psych.group_participant where event_id in (select id from psych.group_event where title = '{marker}')");
+            await fx.Exec($"delete from psych.group_event where title = '{marker}'");
         }
     }
 }

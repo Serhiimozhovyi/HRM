@@ -289,6 +289,12 @@ public sealed class GroupParticipant : Entity
         Raise(new GroupOffered(Id, Guid.NewGuid()));
     }
 
+    /// <summary>Захід перенесено: строк виданої пропозиції не пізніше за <paramref name="latest"/> (<c>starts_at − cancel-min-hours</c>).</summary>
+    public void ClampOffer(DateTimeOffset latest)
+    {
+        if (Status == GroupParticipantStatuses.Offered && OfferExpiresAt is { } until && until > latest) OfferExpiresAt = latest;
+    }
+
     public bool OfferActive(DateTimeOffset now) => Status == GroupParticipantStatuses.Offered && OfferExpiresAt is { } until && now < until;
 
     /// <summary>Пропозицію прийнято в строк: учасник зареєстрований, отримує підтвердження.</summary>

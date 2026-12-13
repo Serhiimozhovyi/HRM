@@ -126,7 +126,9 @@ public sealed class GroupService(
             throw new AppException("group_in_past", "Анонсований захід не можна перенести в минуле.");
         if (request.Version is { } version) db.Entry(e).Property<uint>("xmin").OriginalValue = version;
         Apply(e, request);
-        // Збільшена місткість — вільні місця одразу пропонуються листу очікування (PR 4).
+        // Перенесення обрізає строки виданих пропозицій; збільшена місткість — вільні місця одразу пропонуються листу очікування (PR 4).
+        // Зменшення нижче зайнятих (з пропозиціями) — 409 capacity_below_taken у SetCard.
+        await waitlist.ClampOffers(e, ct);
         await waitlist.OfferFreeSeats(e, ct);
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.GroupEvent, [id]);
         await db.SaveChangesAsync(ct);
@@ -179,7 +181,15 @@ public sealed class GroupService(
         var active = await db.GroupParticipants.Where(p => p.EventId == e.Id && (p.Status == GroupParticipantStatuses.Registered
             || p.Status == GroupParticipantStatuses.Offered || p.Status == GroupParticipantStatuses.Waitlisted)).ToListAsync(ct);
         foreach (var p in active)
+        {
+            // Пропозиції знімаються в тій самій транзакції: місце скасованого заходу прийняти не можна.
+            if (p.Status == GroupParticipantStatuses.Offered)
+            {
+                p.Cancel();
+                e.ReleaseSeat();
+            }
             p.RaiseEventCancelled(TimeSpan.FromSeconds(Random.Shared.NextDouble() * spread.TotalSeconds));
+        }
         log.Add(me.Kind, AccessActions.Cancel, AccessEntityTypes.GroupEvent, [id]);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

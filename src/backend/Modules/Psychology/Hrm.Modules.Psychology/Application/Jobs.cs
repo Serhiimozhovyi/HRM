@@ -68,14 +68,12 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
                               && e.StartsAt > now && e.StartsAt <= horizon
                         select new { p, e.StartsAt };
             query = kind == "day" ? query.Where(x => x.p.RemindedDayAt == null) : query.Where(x => x.p.Reminded2hAt == null);
+            // Пропущені — у SQL (як у RunReminders): учасник, зареєстрований уже у вікні нагадування (остання зміна рядка), і запізніле «за день».
+            query = query.Where(x => (x.p.UpdatedAt ?? x.p.CreatedAt) < x.StartsAt - offset);
+            if (kind == "day") query = query.Where(x => x.StartsAt > now + TimeSpan.FromMinutes(two));
             var due = await query.OrderBy(x => x.StartsAt).Take(Batch).ToListAsync(ct);
             foreach (var x in due)
-            {
-                // Учасник, зареєстрований уже у вікні нагадування, його не отримує: підтвердження вже було.
-                if (x.p.UpdatedAt is { } changed ? changed >= x.StartsAt - offset : x.p.CreatedAt >= x.StartsAt - offset) continue;
-                if (kind == "day" && x.StartsAt - now <= TimeSpan.FromMinutes(two)) continue;
                 if (x.p.MarkReminded(kind, now)) marked++;
-            }
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); }
         }

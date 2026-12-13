@@ -48,13 +48,15 @@ public sealed class GroupWaitlist(PsychDbContext db, PsychSettings settings, Tim
         var now = time.GetUtcNow();
         var events = await db.GroupParticipants.AsNoTracking()
             .Where(p => p.Status == GroupParticipantStatuses.Offered && p.OfferExpiresAt <= now)
+            // Закриті заходи не чіпаємо: скасування заходу знімає пропозиції саме, проведений — лишається як є.
+            .Where(p => db.GroupEvents.Any(e => e.Id == p.EventId && (e.Status == GroupStatuses.Draft || e.Status == GroupStatuses.Announced)))
             .Select(p => p.EventId).Distinct().OrderBy(x => x).Take(EventsPerRun).ToListAsync(ct);
         var expired = 0;
         foreach (var id in events)
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var e = await Lock(id, ct);
-            if (e is null) continue;
+            if (e is null || !e.IsOpen) continue;
             var stale = await db.GroupParticipants
                 .Where(p => p.EventId == id && p.Status == GroupParticipantStatuses.Offered && p.OfferExpiresAt <= now).ToListAsync(ct);
             foreach (var p in stale)
@@ -69,6 +71,14 @@ public sealed class GroupWaitlist(PsychDbContext db, PsychSettings settings, Tim
             expired += stale.Count;
         }
         return expired;
+    }
+
+    /// <summary>Перенесення заходу (під блокуванням): строки виданих пропозицій обрізаються до <c>starts_at − cancel-min-hours</c>.</summary>
+    public async Task ClampOffers(GroupEvent e, CancellationToken ct)
+    {
+        var latest = e.StartsAt - TimeSpan.FromHours(await settings.GroupsCancelMinHours(ct));
+        var offered = await db.GroupParticipants.Where(p => p.EventId == e.Id && p.Status == GroupParticipantStatuses.Offered).ToListAsync(ct);
+        foreach (var p in offered) p.ClampOffer(latest);
     }
 
     /// <summary>Позиція в черзі: скільки учасників очікують не пізніше за цього (1 — перший).</summary>

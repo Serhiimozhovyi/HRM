@@ -95,7 +95,8 @@ public sealed class SelfGroupService(
         if (!e.VisibleToEmployee(enterprise)) throw PsychErrors.NotFound();
         EnsureRegistrationOpen(e, now);
         var participant = await db.GroupParticipants.FirstOrDefaultAsync(p => p.EventId == e.Id && p.ClientId == client.Id, ct);
-        if (participant is { TakesSeat: true } or { Status: GroupParticipantStatuses.Waitlisted })
+        // Учасник черги може зайняти місце, що звільнилось пізно (без пропозиції, вільне для самозапису).
+        if (participant is { TakesSeat: true } || (participant is { Status: GroupParticipantStatuses.Waitlisted } && !e.HasFreeSeat))
             throw new AppException("already_registered", "Ви вже зареєстровані на цей захід.", StatusCodes.Status409Conflict);
         e.EnsureOpen();
         // Місць немає: за увімкненого тогла psych.groups.waitlist — лист очікування (позиція — порядковий номер під блокуванням), інакше 409.
@@ -184,7 +185,7 @@ public sealed class SelfGroupService(
             throw new AppException("group_closed", "Захід проведено або скасовано: змінити участь не можна.", StatusCodes.Status409Conflict);
         if (participant.Status != GroupParticipantStatuses.Offered)
             throw new AppException("no_offer", "Місце вам не пропонувалось.", StatusCodes.Status409Conflict);
-        if (!participant.OfferActive(now))
+        if (!participant.OfferActive(now) || now >= e.StartsAt - TimeSpan.FromHours(await settings.GroupsCancelMinHours(ct)))
             throw new AppException("offer_expired", "Строк підтвердження минув.", StatusCodes.Status409Conflict);
         participant.AcceptOffer();
         client.Touch(now);
@@ -220,8 +221,9 @@ public sealed class SelfGroupService(
         var registered = p is not null && HasPlace(p);
         var link = registered && e.Format == Formats.Online
             ? crypto.UnprotectOrNull("group_event", e.Id, "meeting_link", e.MeetingLinkProtected) : null;
-        var canRegister = (p is null || p.Status == GroupParticipantStatuses.Cancelled)
-                          && e.VisibleToEmployee(enterprise) && e.RegistrationOpen(now) && (e.HasFreeSeat || queueOn);
+        var canRegister = e.VisibleToEmployee(enterprise) && e.RegistrationOpen(now)
+                          && (((p is null || p.Status == GroupParticipantStatuses.Cancelled) && (e.HasFreeSeat || queueOn))
+                              || (p is { Status: GroupParticipantStatuses.Waitlisted } && e.HasFreeSeat));
         var offerActive = p is not null && p.OfferActive(now) && e.IsOpen;
         var canCancel = e.IsOpen && (p is { Status: GroupParticipantStatuses.Waitlisted } || offerActive
                         || (p is { Status: GroupParticipantStatuses.Registered, Source: GroupParticipantSources.Self } && e.StartsAt - now >= TimeSpan.FromHours(cancelHours)));
