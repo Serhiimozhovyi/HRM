@@ -1165,6 +1165,58 @@
         }
       }
     },
+    "/api/v1/recruiting/requisitions/{id}/advert-salary": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. Змінює власник org.salary.read на підрозділ заявки (C&B, керівник найму, HR-адміністратор); інші — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.",
+        "operationId": "setRequisitionAdvertSalary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvertSalaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequisitionDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/vacancies": {
       "get": {
         "tags": [
@@ -18128,6 +18180,40 @@
             "format": "date-time"
           },
           "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AdvertSalaryRequest": {
+        "required": [
+          "min",
+          "max",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "min": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "max": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "note": {
             "type": [
               "null",
               "string"
@@ -36438,7 +36524,11 @@
           "submittedAt",
           "decidedAt",
           "decisionComment",
-          "salaryVisible"
+          "salaryVisible",
+          "advertSalaryMin",
+          "advertSalaryMax",
+          "advertSalaryNote",
+          "canEditAdvertSalary"
         ],
         "type": "object",
         "properties": {
@@ -36514,6 +36604,33 @@
             ]
           },
           "salaryVisible": {
+            "type": "boolean"
+          },
+          "advertSalaryMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryMax": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canEditAdvertSalary": {
             "type": "boolean"
           }
         }
@@ -40995,7 +41112,10 @@
           "openings",
           "status",
           "openedAt",
-          "salaryVisible"
+          "salaryVisible",
+          "advertSalaryMin",
+          "advertSalaryMax",
+          "advertSalaryNote"
         ],
         "type": "object",
         "properties": {
@@ -41043,6 +41163,30 @@
           },
           "salaryVisible": {
             "type": "boolean"
+          },
+          "advertSalaryMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryMax": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

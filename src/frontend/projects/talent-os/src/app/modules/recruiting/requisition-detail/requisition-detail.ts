@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingService, RequisitionDto } from 'api';
@@ -9,6 +9,7 @@ import { HasPermissionDirective } from '../../../core/auth/has-permission.direct
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
 import { requirementSections } from '../applications/hiring-card';
+import { advertSalaryText } from '../advert-salary';
 import { RequisitionStatusBadge } from '../requisition-status-badge';
 
 @Component({
@@ -45,8 +46,39 @@ export class RequisitionDetail implements OnInit {
     };
   });
 
+  /** Вилка для оголошення (Q-282): редагують C&B, керівник найму, HR-адміністратор (сервер — `canEditAdvertSalary`); решта бачить текстом. */
+  protected readonly advertText = computed(() => advertSalaryText(this.i18n, this.requisition()));
+  protected readonly advertForm = new FormGroup({
+    min: new FormControl<number | null>(null),
+    max: new FormControl<number | null>(null),
+    note: new FormControl('', { nonNullable: true }),
+  });
+  protected readonly advertError = signal<string | null>(null);
+
   ngOnInit(): void {
-    this.api.getRequisition({ id: this.id() }).subscribe((r) => this.requisition.set(r));
+    this.api.getRequisition({ id: this.id() }).subscribe((r) => this.setRequisition(r));
+  }
+
+  protected saveAdvert(): void {
+    const { min, max, note } = this.advertForm.getRawValue();
+    const lo = min === null || (min as unknown) === '' ? null : Number(min);
+    const hi = max === null || (max as unknown) === '' ? null : Number(max);
+    if ((lo !== null && lo < 0) || (hi !== null && hi < 0)) return this.advertError.set('requisitions.advert.negative');
+    if (lo !== null && hi !== null && lo > hi) return this.advertError.set('requisitions.advert.minGreaterThanMax');
+    this.advertError.set(null);
+    this.run(
+      this.api.setRequisitionAdvertSalary({ id: this.id(), body: { min: lo, max: hi, note: note.trim() || null } }),
+      'requisitions.advert.saved',
+    );
+  }
+
+  private setRequisition(r: RequisitionDto): void {
+    this.requisition.set(r);
+    this.advertForm.setValue({
+      min: r.advertSalaryMin == null ? null : Number(r.advertSalaryMin),
+      max: r.advertSalaryMax == null ? null : Number(r.advertSalaryMax),
+      note: r.advertSalaryNote ?? '',
+    });
   }
 
   protected submit(): void {
@@ -70,7 +102,7 @@ export class RequisitionDetail implements OnInit {
     this.busy.set(true);
     call.subscribe({
       next: (r) => {
-        this.requisition.set(r);
+        this.setRequisition(r);
         this.toast.success(this.i18n.translate(messageKey));
         this.busy.set(false);
         done?.();

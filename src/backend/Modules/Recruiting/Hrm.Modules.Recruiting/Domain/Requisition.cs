@@ -25,6 +25,14 @@ public sealed class Requisition : Entity
     public Guid? DecidedBy { get; private set; }
     public string? DecisionComment { get; private set; }
 
+    /// <summary>
+    /// Вилка окладу для оголошення (Q-282): публічна, на відміну від <see cref="Salary"/>. Заповнює C&amp;B або керівник найму
+    /// (власник <c>org.salary.read</c> на підрозділ заявки), бачать усі читачі заявки й вакансії, потрапляє в текст публікації.
+    /// </summary>
+    public decimal? AdvertSalaryMin { get; private set; }
+    public decimal? AdvertSalaryMax { get; private set; }
+    public string? AdvertSalaryNote { get; private set; }
+
     private Requisition() { }
 
     /// <summary>Знімок посади, окладу, підрозділу й керівника береться зі штатної одиниці на момент створення.</summary>
@@ -65,6 +73,15 @@ public sealed class Requisition : Entity
         EnsureStatus(RequisitionStatus.Submitted, "Відхилити можна лише подану заявку.");
         EnsureNotAuthor(by);
         Decide(RequisitionStatus.Rejected, by, now, comment);
+    }
+
+    public void SetAdvertSalary(decimal? min, decimal? max, string? note)
+    {
+        if (Status == RequisitionStatus.Rejected)
+            throw new AppException("requisition_invalid_status", "Відхиленій заявці вилку для оголошення не змінюють.", 409);
+        AdvertSalaryMin = min;
+        AdvertSalaryMax = max;
+        AdvertSalaryNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
     }
 
     private void Decide(RequisitionStatus status, Guid? by, DateTimeOffset now, string? comment)

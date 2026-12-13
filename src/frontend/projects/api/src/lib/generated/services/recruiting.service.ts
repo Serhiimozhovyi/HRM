@@ -124,6 +124,8 @@ import { SearchCandidates$Params } from '../fn/recruiting/search-candidates';
 import { SecurityCheckDto } from '../models/security-check-dto';
 import { setApplicationShortlist } from '../fn/recruiting/set-application-shortlist';
 import { SetApplicationShortlist$Params } from '../fn/recruiting/set-application-shortlist';
+import { setRequisitionAdvertSalary } from '../fn/recruiting/set-requisition-advert-salary';
+import { SetRequisitionAdvertSalary$Params } from '../fn/recruiting/set-requisition-advert-salary';
 import { ShortlistDto } from '../models/shortlist-dto';
 import { ShortlistMarkDto } from '../models/shortlist-mark-dto';
 import { SourceDto } from '../models/source-dto';
@@ -306,6 +308,37 @@ export class RecruitingService extends BaseService {
    */
   rejectRequisition(params: RejectRequisition$Params, context?: HttpContext): Observable<RequisitionDto> {
     const resp = this.rejectRequisition$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setRequisitionAdvertSalary()` */
+  static readonly SetRequisitionAdvertSalaryPath = '/api/v1/recruiting/requisitions/{id}/advert-salary';
+
+  /**
+   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. Змінює власник org.salary.read на підрозділ заявки (C&B, керівник найму, HR-адміністратор); інші — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setRequisitionAdvertSalary()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setRequisitionAdvertSalary$Response(params: SetRequisitionAdvertSalary$Params, context?: HttpContext): Observable<StrictHttpResponse<RequisitionDto>> {
+    const obs = setRequisitionAdvertSalary(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. Змінює власник org.salary.read на підрозділ заявки (C&B, керівник найму, HR-адміністратор); інші — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setRequisitionAdvertSalary$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setRequisitionAdvertSalary(params: SetRequisitionAdvertSalary$Params, context?: HttpContext): Observable<RequisitionDto> {
+    const resp = this.setRequisitionAdvertSalary$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
     );

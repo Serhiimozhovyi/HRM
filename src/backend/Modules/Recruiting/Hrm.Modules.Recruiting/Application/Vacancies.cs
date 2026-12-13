@@ -98,7 +98,7 @@ public sealed record PublicationTextQuery(Guid VacancyId) : IQuery<PublicationTe
 
 /// <summary>
 /// Текст для ручної публікації (ADR-0011): лише публічні поля заявки (description, responsibilities, requirements,
-/// conditions); внутрішні (причина відкриття, оклад) у текст не потрапляють.
+/// conditions) і вилка для оголошення (Q-282); внутрішні (причина відкриття, точний оклад) у текст не потрапляють.
 /// </summary>
 internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility visibility)
     : IQueryHandler<PublicationTextQuery, PublicationTextDto>
@@ -114,13 +114,15 @@ internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility 
     public async Task<PublicationTextDto> Handle(PublicationTextQuery query, CancellationToken ct)
     {
         var vacancy = await visibility.Vacancy(query.VacancyId, RecruitingPermissions.VacancyRead, ct);
-        var fieldsJson = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId)
-            .Select(r => r.FieldsJson).FirstOrDefaultAsync(ct) ?? "{}";
-        var fields = RequisitionFields.PublicOnly(fieldsJson);
+        var source = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId)
+            .Select(r => new { r.FieldsJson, r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote }).FirstOrDefaultAsync(ct);
+        var fields = RequisitionFields.PublicOnly(source?.FieldsJson ?? "{}");
 
         var text = new StringBuilder();
         text.AppendLine(vacancy.Title).AppendLine($"Підрозділ: {vacancy.DepartmentName}");
         if (vacancy.Openings > 1) text.AppendLine($"Кількість місць: {vacancy.Openings}");
+        if (AdvertSalary.Format(source?.AdvertSalaryMin, source?.AdvertSalaryMax, source?.AdvertSalaryNote) is { } salary)
+            text.AppendLine($"Заробітна плата: {salary}");
         foreach (var (key, heading) in Sections)
         {
             if (!fields.TryGetProperty(key, out var value)) continue;
@@ -137,5 +139,35 @@ internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility 
         }
         text.AppendLine().AppendLine("Надсилайте резюме відповіддю на це оголошення.");
         return new PublicationTextDto(vacancy.Id, vacancy.Title, text.ToString().TrimEnd());
+    }
+}
+
+/// <summary>Вилка для оголошення текстом: «25 000–30 000 грн», «від 25 000 грн», «до 30 000 грн» (+ примітка); null, якщо не задано.</summary>
+public static class AdvertSalary
+{
+    private static readonly System.Globalization.NumberFormatInfo Separators =
+        new() { NumberGroupSeparator = " ", NumberDecimalSeparator = ",", NumberGroupSizes = [3] };
+
+    private static string Amount(decimal value) =>
+        value.ToString(value == decimal.Truncate(value) ? "#,0" : "#,0.00", Separators);
+
+    public static string? Format(decimal? min, decimal? max, string? note)
+    {
+        var range = (min, max) switch
+        {
+            ({ } a, { } b) when a == b => $"{Amount(a)} грн",
+            ({ } a, { } b) => $"{Amount(a)}–{Amount(b)} грн",
+            ({ } a, null) => $"від {Amount(a)} грн",
+            (null, { } b) => $"до {Amount(b)} грн",
+            _ => null
+        };
+        var extra = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        return (range, extra) switch
+        {
+            (null, null) => null,
+            (null, { } n) => n,
+            ({ } r, null) => r,
+            ({ } r, { } n) => $"{r} ({n})"
+        };
     }
 }

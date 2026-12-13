@@ -45,6 +45,32 @@
       }
     </dl>
   </section>
+  <section class="card" data-test="advert-salary">
+    <h3>{{ 'requisitions.advert.title' | transloco }}</h3>
+    @if (r.canEditAdvertSalary) {
+      <form class="advert" [formGroup]="advertForm" (ngSubmit)="saveAdvert()" novalidate>
+        <div class="row">
+          <ui-form-field #amin [label]="'requisitions.advert.min' | transloco">
+            <input [id]="amin.controlId" type="number" min="0" step="100" formControlName="min" data-test="advert-min" />
+          </ui-form-field>
+          <ui-form-field #amax [label]="'requisitions.advert.max' | transloco">
+            <input [id]="amax.controlId" type="number" min="0" step="100" formControlName="max" data-test="advert-max" />
+          </ui-form-field>
+        </div>
+        <ui-form-field #anote [label]="'requisitions.advert.note' | transloco">
+          <input [id]="anote.controlId" type="text" maxlength="200" formControlName="note"
+                 [placeholder]="'requisitions.advert.notePlaceholder' | transloco" data-test="advert-note" />
+        </ui-form-field>
+        @if (advertError(); as e) { <p class="error" role="alert" data-test="advert-error">{{ e | transloco }}</p> }
+        <p class="ui-mute hint">{{ 'requisitions.advert.hint' | transloco }}</p>
+        <div class="row">
+          <button uiButton variant="primary" type="submit" [disabled]="busy()" data-test="advert-save">{{ 'requisitions.advert.save' | transloco }}</button>
+        </div>
+      </form>
+    } @else {
+      <p data-test="advert-text">{{ advertText() || ('requisitions.advert.notSet' | transloco) }}</p>
+    }
+  </section>
   <section class="card" data-test="requisition-fields">
     <dl>
       @if (meta().vacancyType; as t) {
