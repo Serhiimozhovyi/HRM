@@ -30554,7 +30554,8 @@
           "courseId",
           "status",
           "requestedAt",
-          "calculatedAt"
+          "calculatedAt",
+          "failReason"
         ],
         "type": "object",
         "properties": {
@@ -30590,6 +30591,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "failReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -324,7 +324,11 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.ToTable("need_calc");
             b.Property(x => x.Status).HasMaxLength(16);
             b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.Property(x => x.FailReason).HasMaxLength(32);
             b.HasIndex(x => new { x.Year, x.CalculatedAt });
+            // Один розрахунок у черзі на пару «рік × вид»; окремо для «усіх видів» (NULL у унікальному індексі не збігаються).
+            b.HasIndex(x => new { x.Year, x.CourseId }).IsUnique().HasDatabaseName("ux_need_calc_running_course").HasFilter("status = 'running' and course_id is not null");
+            b.HasIndex(x => x.Year).IsUnique().HasDatabaseName("ux_need_calc_running_all").HasFilter("status = 'running' and course_id is null");
         });
         modelBuilder.Entity<NeedRow>(b =>
         {

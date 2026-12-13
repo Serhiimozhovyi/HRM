@@ -9,7 +9,7 @@ import { Needs } from './needs';
 
 const year = new Date().getFullYear();
 const calc = (status: string, over: Partial<LearningNeedCalcDto> = {}): LearningNeedCalcDto => ({
-  id: 'k1', year, courseId: null, status, requestedAt: '2026-12-14T10:00:00Z', calculatedAt: status === 'done' ? '2026-12-14T10:01:00Z' : null, ...over,
+  id: 'k1', year, courseId: null, status, requestedAt: '2026-12-14T10:00:00Z', calculatedAt: status === 'done' ? '2026-12-14T10:01:00Z' : null, failReason: null, ...over,
 });
 const row = (over: Partial<LearningNeedRowDto> = {}): LearningNeedRowDto => ({
   courseId: 'c1', courseTitle: 'Вигадана охорона праці', periodicityMonths: 12, enterpriseId: 'e1', enterpriseName: 'Вигадане підприємство', cluster: null,

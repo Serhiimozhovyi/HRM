@@ -146,6 +146,45 @@ public class DevelopmentNeedTests(HrmFixture fixture) : DevelopmentHarness(fixtu
     }
 
     [Fact]
+    public async Task Parallel_requests_for_the_same_year_and_type_share_one_running_calculation()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var course = await MandatoryCourse(w, 12);
+            var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => w.Admin.Post(Needs, new { year = Year, courseId = course })));
+            responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.Accepted);
+            var ids = (await Task.WhenAll(responses.Select(r => w.Admin.Read<JsonNode>(r)))).Select(n => n["id"]!.GetValue<Guid>()).Distinct().ToList();
+            ids.Count.ShouldBe(1);
+            (await Count($"develop.need_calc where course_id = '{course}' and status = 'running'")).ShouldBe(1);
+            await RunNeed();
+        });
+    }
+
+    [Theory]
+    [InlineData("attempts = 3", "attempts_exceeded")]
+    [InlineData("attempts = 1, started_at = now() - interval '3 hours'", "timeout")]
+    public async Task A_calculation_that_ran_out_of_attempts_or_time_is_failed_with_a_reason(string set, string reason)
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var course = await MandatoryCourse(w, 12);
+            var calc = (await w.Admin.Read<JsonNode>(await w.Admin.Post(Needs, new { year = Year, courseId = course })))["id"]!.GetValue<Guid>();
+            await fx.Exec($"update develop.need_calc set {set} where id = '{calc}'");
+            await RunNeed();
+            var got = await w.Admin.GetJson($"{Needs}?year={Year}");
+            var item = got["items"]!.AsArray().Single(c => c!["id"]!.GetValue<Guid>() == calc)!;
+            item["status"]!.GetValue<string>().ShouldBe("failed");
+            item["failReason"]!.GetValue<string>().ShouldBe(reason);
+            // Закритий розрахунок звільняє місце: новий запит створює новий.
+            var again = await w.Admin.Read<JsonNode>(await w.Admin.Post(Needs, new { year = Year, courseId = course }));
+            again["id"]!.GetValue<Guid>().ShouldNotBe(calc);
+            await RunNeed();
+        });
+    }
+
+    [Fact]
     public async Task Request_validates_year_and_course()
     {
         await using var w = await NewWorld();

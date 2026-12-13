@@ -4,6 +4,7 @@
 export interface LearningNeedCalcDto {
   calculatedAt: (string | null);
   courseId: (string | null);
+  failReason: (string | null);
   id: string;
   requestedAt: string;
   status: string;

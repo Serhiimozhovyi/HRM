@@ -12,6 +12,13 @@ public static class NeedCalcStatuses
     public const string Failed = "failed";
 }
 
+public static class NeedFailReasons
+{
+    public const string Error = "error";
+    public const string Timeout = "timeout";
+    public const string AttemptsExceeded = "attempts_exceeded";
+}
+
 public static class TrainingEventStatuses
 {
     public const string Planned = "planned";
@@ -38,7 +45,29 @@ public sealed class NeedCalc : Entity
     public Guid ByUserId { get; private set; }
     public string Status { get; private set; } = NeedCalcStatuses.Running;
 
+    /// <summary>Скільки разів розрахунок брали в роботу (рахується до початку, тож і перерваний збоєм воркера спроба враховується).</summary>
+    public int Attempts { get; private set; }
+
+    public DateTimeOffset? StartedAt { get; private set; }
+
+    /// <summary>Чому розрахунок завершився <c>failed</c>: <c>error</c>, <c>timeout</c>, <c>attempts_exceeded</c>.</summary>
+    public string? FailReason { get; private set; }
+
     private NeedCalc() { }
+
+    public const int MaxAttempts = 3;
+    public static readonly TimeSpan Timeout = TimeSpan.FromHours(1);
+
+    /// <summary>Береться в роботу: нова спроба й час початку.</summary>
+    public void Begin(DateTimeOffset now)
+    {
+        Attempts++;
+        StartedAt = now;
+    }
+
+    /// <summary>Спроби вичерпано або останній початок давно минув без завершення (воркер впав чи завис).</summary>
+    public string? StaleReason(DateTimeOffset now) =>
+        Attempts >= MaxAttempts ? NeedFailReasons.AttemptsExceeded : StartedAt is { } at && now - at > Timeout ? NeedFailReasons.Timeout : null;
 
     /// <summary>Запит на розрахунок: стоїть у черзі зі статусом <c>running</c>, поки його не підхопить джоба <c>development-need</c>.</summary>
     public static NeedCalc Request(int year, Guid? courseId, Guid byUserId) => new() { Year = year, CourseId = courseId, ByUserId = byUserId };
@@ -49,10 +78,11 @@ public sealed class NeedCalc : Entity
         CalculatedAt = now;
     }
 
-    public void Fail(DateTimeOffset now)
+    public void Fail(DateTimeOffset now, string reason)
     {
         Status = NeedCalcStatuses.Failed;
         CalculatedAt = now;
+        FailReason = reason;
     }
 }
 

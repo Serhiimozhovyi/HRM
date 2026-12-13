@@ -1674,6 +1674,10 @@ namespace Hrm.Modules.Development.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
                     b.Property<Guid>("ByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("by_user_id");
@@ -1693,6 +1697,15 @@ namespace Hrm.Modules.Development.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<string>("FailReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("fail_reason");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1724,8 +1737,18 @@ namespace Hrm.Modules.Development.Migrations
                     b.HasIndex("CourseId")
                         .HasDatabaseName("ix_need_calc_course_id");
 
+                    b.HasIndex("Year")
+                        .IsUnique()
+                        .HasDatabaseName("ux_need_calc_running_all")
+                        .HasFilter("status = 'running' and course_id is null");
+
                     b.HasIndex("Year", "CalculatedAt")
                         .HasDatabaseName("ix_need_calc_year_calculated_at");
+
+                    b.HasIndex("Year", "CourseId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_need_calc_running_course")
+                        .HasFilter("status = 'running' and course_id is not null");
 
                     b.ToTable("need_calc", "develop");
                 });

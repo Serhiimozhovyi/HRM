@@ -7,6 +7,7 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Hrm.Modules.Development.Application;
 
@@ -33,10 +34,22 @@ internal sealed class NeedCalculator(DevelopmentDbContext db, IEmploymentFacts f
     {
         var calc = await db.NeedCalcs.FirstOrDefaultAsync(c => c.Id == calcId && c.Status == NeedCalcStatuses.Running, ct);
         if (calc is null) return;
+        // Ліміт спроб і тайм-аут: розрахунок, який кілька разів не дійшов до кінця (воркер падав) чи висить понад годину, закриваємо як failed з причиною.
+        if (calc.StaleReason(time.GetUtcNow()) is { } stale)
+        {
+            calc.Fail(time.GetUtcNow(), stale);
+            db.Touch(calc);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        calc.Begin(time.GetUtcNow());
+        db.Touch(calc);
+        await db.SaveChangesAsync(ct);
+        var started = calc.StartedAt!.Value;
         try
         {
             await ClearResult(calcId, ct);
-            await Compute(calc, ct);
+            await Compute(calc, started, ct);
             calc.Finish(time.GetUtcNow());
             db.Touch(calc);
             await db.SaveChangesAsync(ct);
@@ -47,7 +60,7 @@ internal sealed class NeedCalculator(DevelopmentDbContext db, IEmploymentFacts f
             db.ChangeTracker.Clear();
             await ClearResult(calcId, ct);
             var failed = await db.NeedCalcs.FirstAsync(c => c.Id == calcId, ct);
-            failed.Fail(time.GetUtcNow());
+            failed.Fail(time.GetUtcNow(), ex is TimeoutException ? NeedFailReasons.Timeout : NeedFailReasons.Error);
             db.Touch(failed);
             await db.SaveChangesAsync(ct);
             return;
@@ -55,7 +68,7 @@ internal sealed class NeedCalculator(DevelopmentDbContext db, IEmploymentFacts f
         await Prune(calc.Year, calc.CourseId, ct);
     }
 
-    private async Task Compute(NeedCalc calc, CancellationToken ct)
+    private async Task Compute(NeedCalc calc, DateTimeOffset started, CancellationToken ct)
     {
         var courses = await db.Courses.AsNoTracking()
             .Where(c => c.IsMandatory && c.Status == CourseStatuses.Active && (calc.CourseId == null || c.Id == calc.CourseId)).ToListAsync(ct);
@@ -68,6 +81,7 @@ internal sealed class NeedCalculator(DevelopmentDbContext db, IEmploymentFacts f
         Guid? after = null;
         do
         {
+            if (time.GetUtcNow() - started > NeedCalc.Timeout) throw new TimeoutException();
             var page = await facts.ListMainPlacements(after, Page, today, ct);
             after = page.LastPersonId;
             if (page.Items.Count == 0) continue;
@@ -140,7 +154,18 @@ internal sealed class AnnualNeed(
         if (existing is not null) return Dto(existing);
         var calc = NeedCalc.Request(body.Year, body.CourseId, access.Me);
         db.NeedCalcs.Add(calc);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Паралельний запит встиг раніше (унікальний індекс «один running на рік і вид»): віддаємо наявний.
+            db.Entry(calc).State = EntityState.Detached;
+            var winner = await db.NeedCalcs.AsNoTracking().FirstOrDefaultAsync(c => c.Year == body.Year && c.CourseId == body.CourseId && c.Status == NeedCalcStatuses.Running, ct);
+            if (winner is not null) return Dto(winner);
+            throw;
+        }
         return Dto(calc);
     }
 
@@ -208,7 +233,7 @@ internal sealed class AnnualNeed(
 
     private static NotFoundException NotFound() => new("need_calc_not_found", "Розрахунок потреби не знайдено.");
 
-    private static LearningNeedCalcDto Dto(NeedCalc c) => new(c.Id, c.Year, c.CourseId, c.Status, c.CreatedAt, c.CalculatedAt);
+    private static LearningNeedCalcDto Dto(NeedCalc c) => new(c.Id, c.Year, c.CourseId, c.Status, c.CreatedAt, c.CalculatedAt, c.FailReason);
 
     private static LearningNeedRowDto Row(Guid courseId, Guid enterpriseId, int people, int? covered, int? valid, IReadOnlyDictionary<Guid, CourseInfo> titles, IReadOnlyDictionary<Guid, string> enterprises)
     {
@@ -231,8 +256,8 @@ public static class NeedReasons
 
 public sealed record LearningNeedBody(int Year, Guid? CourseId);
 
-/// <summary><c>Status</c>: <c>running</c> (у черзі або рахується), <c>done</c>, <c>failed</c>. <c>CalculatedAt</c> — коли завершено.</summary>
-public sealed record LearningNeedCalcDto(Guid Id, int Year, Guid? CourseId, string Status, DateTimeOffset RequestedAt, DateTimeOffset? CalculatedAt);
+/// <summary><c>Status</c>: <c>running</c> (у черзі або рахується), <c>done</c>, <c>failed</c>. <c>CalculatedAt</c> — коли завершено; <c>FailReason</c> при <c>failed</c>: error, timeout, attempts_exceeded.</summary>
+public sealed record LearningNeedCalcDto(Guid Id, int Year, Guid? CourseId, string Status, DateTimeOffset RequestedAt, DateTimeOffset? CalculatedAt, string? FailReason);
 
 public sealed record LearningNeedCalcListDto(IReadOnlyList<LearningNeedCalcDto> Items);
 

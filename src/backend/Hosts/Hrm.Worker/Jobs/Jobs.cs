@@ -521,7 +521,9 @@ public sealed class DevelopmentWeeklyJob(IFeatureToggles toggles, IDevelopmentJo
 /// <summary>Щохвилини: розрахунок річної потреби обов'язкового навчання для запитів у черзі (<c>POST /development/needs</c> лише ставить запит; Web не тримає клієнта Hangfire). Без запитів — порожній прохід.</summary>
 public sealed class DevelopmentNeedJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentNeedJob> log)
 {
-    [DisableConcurrentExecution(timeoutInSeconds: 3600)]
+    // Хвилинна джоба не стоїть у черзі на блокуванні: якщо попередній розрахунок ще йде, цей запуск пропускається (видаляється без повтору).
+    [DisableConcurrentExecution(timeoutInSeconds: 0)]
+    [AutomaticRetry(Attempts = 0, OnAttemptsExceeded = AttemptsExceededAction.Delete)]
     public async Task Run(CancellationToken ct)
     {
         if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(DevelopmentModule.EventsFeature.Key, ct)) return;
