@@ -98,6 +98,44 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
     }
 
     [Fact]
+    public async Task Pay_approver_without_pay_sees_the_item_and_approves_but_salary_is_nowhere_in_inbox_notice_or_mail()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var roleCode = await fx.CreateRole(HrAdminPermissionCodes.RequestRead, HrAdminPermissionCodes.RequestDecidePay);
+        var approverUser = await fx.CreateUser(roleCode, ScopeKind.Subtree, w.Dept.Id);
+        var approver = fx.ClientFor(approverUser);
+        var sent = await Sent(w.Manager, "salary_change", SalaryForm(), e.Employment.Id);
+        var id = IdOf(sent);
+        var runId = sent["process"]!["runId"]!.GetValue<Guid>();
+        await fx.Drain();
+
+        // Крок погодження в «Вхідних» і сповіщення є, суми в них немає.
+        (await InboxKeys(approver)).ShouldContain($"processes.approval:{runId}");
+        (await Notices(approverUser.Id, $"hr-requests.submitted:{id}")).ShouldBe(1);
+        var inbox = await (await approver.Get("/api/v1/manager/inbox?limit=200")).Content.ReadAsStringAsync();
+        inbox.ShouldNotContain("31000");
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where user_id = '{approverUser.Id}' and (body like '%31000%' or title like '%31000%')")).ShouldBe(0);
+
+        var card = await Card(approver, id);
+        HasSalary(card).ShouldBeFalse();
+        card.ToJsonString().ShouldNotContain("31000");
+        (await (await approver.Get($"{Api}?view=all")).Content.ReadAsStringAsync()).ShouldNotContain("31000");
+
+        // Погодити може.
+        var decision = await Decide(approver, id, true);
+        decision.StatusCode.ShouldBe(HttpStatusCode.OK, await decision.Content.ReadAsStringAsync());
+        await fx.Drain();
+        StatusOf(await Card(approver, id)).ShouldBe("approved");
+
+        // Ні в outbox подій, ні в листах, ні в сповіщеннях суми немає.
+        (await fx.Sql<int>($"select count(*)::int from platform.outbox_message where payload::text like '%{id}%' and payload::text like '%31000%'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from notify.email_outbox where (dedupe_key like '%{id}%' or body like '%{id}%') and (body like '%31000%' or subject like '%31000%')")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where dedupe_key like '%{id}%' and (body like '%31000%' or title like '%31000%')")).ShouldBe(0);
+        (await SalaryViews(id)).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Pay_in_another_department_does_not_reveal_salary()
     {
         await using var w = await NewWorld();

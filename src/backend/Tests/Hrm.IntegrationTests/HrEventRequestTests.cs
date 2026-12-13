@@ -507,6 +507,21 @@ public class HrEventRequestTests(HrmFixture fixture) : HrRequestHarness(fixture)
     }
 
     [Fact]
+    public async Task Request_handed_to_hr_event_cannot_be_claimed_and_card_offers_no_claim()
+    {
+        await using var w = await NewWorld();
+        var handed = await Approved(w, "transfer", TransferForm(w), (await NewEmployee(w)).Employment.Id, w.Manager, w.Hr);
+        var id = IdOf(handed);
+        var card = await Card(w.Hr, id);
+        card["hrEvent"].ShouldNotBeNull();
+        card["actions"]!["canClaim"]!.GetValue<bool>().ShouldBeFalse();
+        card["actions"]!["canDone"]!.GetValue<bool>().ShouldBeFalse();
+        var claim = await w.Hr.Post($"{Api}/{id}/claim");
+        claim.StatusCode.ShouldBe(HttpStatusCode.Conflict, await claim.Content.ReadAsStringAsync());
+        (await claim.Code()).ShouldBe("invalid_status");
+    }
+
+    [Fact]
     public async Task Cancelled_request_cancels_hr_event_before_onec_and_is_refused_after()
     {
         await using var w = await NewWorld();

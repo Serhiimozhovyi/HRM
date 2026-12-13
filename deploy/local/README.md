@@ -58,6 +58,7 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 | `veterancoord` | `veterancoord-dev` | veteran_coordinator, область «піддерево зразка» («Координатор ветеранів Тестовий»: картки й запити ветеранського напряму у своїй області; вигадані картки В-001…В-005) |
 | `veteranlead` | `veteranlead-dev` | veteran_lead, область `all` («Відповідальний за ветеранів Тестовий»: усі картки, передача координатора) |
 | `learning` | `learning-dev` | learning_admin, область `all` («Навчання Тестовий»: каталог курсів, призначення, проходження, запити HR на навчання, імпорт і запис у LMS) |
+| `payapprover` | (у realm-файлі, як в інших) | роль `pay_approver` (лише Local: `hradmin.request.read` + `hradmin.request.decide-pay`, без `hradmin.hr-event.pay`), піддерево «Комерційний департамент» («Погоджувач Тестовий»: бачить у «Вхідних» і погоджує запит на зміну окладу, але нового окладу ніде не бачить; Q-210 підпитання «а») |
 | `newcomer` | `newcomer-dev` | employee, область `own`; підтверджений email `newcomer@talent-os.local` прив'язує до сідової справи |
 
 Ролі видає `Hrm.Migrator` лише в середовищі `Local` з `LocalSeed:Enabled=true`: спершу він імпортує `samples/org-import.xlsx` (джерело `file:org`, якщо ще не імпортовано), потім видає ролі з областями піддерева на підрозділ `D-SALES`. Сід ідемпотентний, повторний запуск виправляє області. Ідентифікатори користувачів фіксовані в `keycloak/hrm-local-realm.json`. Клієнт `hrm-web` — confidential, секрет `hrm-local-dev-secret` (лише локально).
@@ -65,13 +66,13 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 ### Нові користувачі в realm-файлі
 
 Keycloak імпортує `keycloak/hrm-local-realm.json` лише при першому старті контейнера (`--import-realm` пропускає наявний realm).
-Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, `military`, `militarylead`, `learning`, `veterancoord`, `veteranlead`, вони в Keycloak відсутні. Варіанти:
+Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, `military`, `militarylead`, `learning`, `veterancoord`, `veteranlead`, `payapprover`, вони в Keycloak відсутні. Варіанти:
 
 ```bash
 # 1) перестворити лише контейнер Keycloak (дані realm живуть у контейнері — імпорт відбудеться заново; сесії скинуться)
 docker compose -f deploy/local/docker-compose.yml up -d --force-recreate --wait keycloak
 # 2) або без перезапуску: partial import користувачів із файлу (OVERWRITE, id ті самі)
-python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp,military,militarylead,learning,veterancoord,veteranlead
+python3 deploy/local/keycloak/sync-users.py --only mentor,it,facilities,newcomer,hrbp,military,militarylead,learning,veterancoord,veteranlead,payapprover
 # 3) або повністю з нуля (видаляє й БД стенду, далі ./build.sh up)
 docker compose -f deploy/local/docker-compose.yml down -v
 ```

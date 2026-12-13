@@ -70,8 +70,13 @@ internal static class LocalSeeder
         new(VeteranCoordinatorSubject, "Координатор ветеранів Тестовий", [("veteran_coordinator", ScopeKind.Subtree)]),
         new(VeteranLeadSubject, "Відповідальний за ветеранів Тестовий", [("veteran_lead", ScopeKind.All)]),
         // Компенсації (ADR-0021): вигадана C&B з областю «все» — діапазони, статистика окладів, список нижче діапазону, алерт окладів.
-        new(CnbSubject, "C&B Тестова", [("cnb", ScopeKind.All)])
+        new(CnbSubject, "C&B Тестова", [("cnb", ScopeKind.All)]),
+        // Погоджувач окладів без права hradmin.hr-event.pay: бачить і погоджує запит на зміну окладу, але суми не бачить (Q-210, підпитання «а»).
+        new(PayApproverSubject, "Погоджувач Тестовий", [(PayApproverRole, ScopeKind.Subtree)])
     ];
+
+    private const string PayApproverRole = "pay_approver";
+    private const string PayApproverSubject = "40404040-4040-4040-8040-404040404040";
 
     // Вигадані користувачі психологічної підтримки (realm hrm-local); жодного змісту консультацій.
     private const string RecruiterSubject = "11111111-1111-4111-8111-111111111111";
@@ -833,6 +838,14 @@ internal static class LocalSeeder
 
     private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, Guid? poltavaRoot, CancellationToken ct)
     {
+        // Local-роль «Погоджувач окладів»: рішення по запитах про оклад (decide-pay) і читання запитів, без hradmin.hr-event.pay. Лише демо-дані, у прод не потрапляє.
+        await db.Database.ExecuteSqlRawAsync(
+            "insert into access.role (id, code, name, is_system, created_at) values (md5('access.role:pay_approver')::uuid, 'pay_approver', 'Погоджувач окладів (Local)', false, now()) on conflict (code) do nothing", ct);
+        await db.Database.ExecuteSqlRawAsync(
+            @"insert into access.role_permission (role_id, permission_code)
+select r.id, g.code from access.role r
+join (values ('pay_approver', 'hradmin.request.read'), ('pay_approver', 'hradmin.request.decide-pay')) as g(role, code) on g.role = r.code
+on conflict do nothing", ct);
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
         foreach (var seed in Users)
         {
