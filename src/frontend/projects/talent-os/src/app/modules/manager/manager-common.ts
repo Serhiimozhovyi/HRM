@@ -1,7 +1,7 @@
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { AbsenceFreshnessDto, ManagerCabinetService, ScopeDto } from 'api';
-import { firstValueFrom } from 'rxjs';
+import { AbsenceFreshnessDto, InboxDto, ManagerCabinetService, ScopeDto } from 'api';
+import { Observable, firstValueFrom, shareReplay, tap } from 'rxjs';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 
 /** API віддає числа як `number | string`; для відображення й порівнянь. */
@@ -101,28 +101,33 @@ export class ManagerScope {
   }
 }
 
-/** Лічильник «Вхідні» в меню. Оновлюється при зміні маршруту (без опитування); 404 — кабінет вимкнено, пункт неактивний. */
+/**
+ * Лічильник «Вхідні» в меню й спільне читання вхідних без фільтра: меню, головна (черга й плитки керівника) ділять один запит,
+ * поки він у польоті (S2). Оновлюється при зміні маршруту (без опитування); 404 — кабінет вимкнено, пункт неактивний.
+ */
 @Injectable({ providedIn: 'root' })
 export class ManagerInbox {
   private readonly api = inject(ManagerCabinetService);
   readonly total = signal<number | null>(null);
   readonly overdue = signal(0);
   readonly off = signal(false);
-  private busy = false;
+  private inflight: Observable<InboxDto> | null = null;
+
+  /** Вхідні без фільтра; одночасні виклики отримують ту саму відповідь, лічильники оновлюються один раз. */
+  read(): Observable<InboxDto> {
+    this.inflight ??= this.api.getManagerInbox({}, quiet()).pipe(
+      tap({
+        next: (r) => { this.total.set(num(r.total)); this.overdue.set(num(r.overdueTotal)); this.off.set(false); },
+        error: (e) => { if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); },
+        finalize: () => { this.inflight = null; },
+      }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
+    return this.inflight;
+  }
 
   async refresh(): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
-    try {
-      const r = await firstValueFrom(this.api.getManagerInbox({}, quiet()));
-      this.total.set(num(r.total));
-      this.overdue.set(num(r.overdueTotal));
-      this.off.set(false);
-    } catch (e) {
-      if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true);
-    } finally {
-      this.busy = false;
-    }
+    try { await firstValueFrom(this.read()); } catch { /* 404 — off; інше лишає попередні числа */ }
   }
 
   clear(): void {

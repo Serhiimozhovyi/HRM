@@ -48,7 +48,7 @@ export interface InboxReview { key: string; id: string; title: string; subject: 
                 <button type="button" class="linkbtn" aria-haspopup="dialog" (click)="review.emit({ key: it.key, id: rid, title: kindLabel(it), subject: it.subject })" [attr.data-key]="it.key" data-test="inbox-review">{{ 'hrRequests.panel.review' | transloco }}</button>
               }
               @switch (target(it).state) {
-                @case ('open') { <a [routerLink]="link(it)" data-test="inbox-open">{{ 'manager.inbox.open' | transloco }}</a> }
+                @case ('open') { <a [routerLink]="link(it)" data-test="inbox-open">{{ openLabel(it) }}</a> }
                 @case ('off') { <span class="mute small" data-test="inbox-section-off">{{ 'home.queue.common.sectionOff' | transloco }}</span> }
                 @default { <span class="mute small" data-test="inbox-section-closed">{{ 'home.queue.common.sectionClosed' | transloco }}</span> }
               }
@@ -74,8 +74,18 @@ export class InboxItems {
   /** Кадрові строки, помилки даних і військовий облік мають власні назви: модуль HrAdmin у вхідних один, а вид дії різний. */
   protected readonly moduleKey = (it: InboxItemDto) =>
     it.kind.startsWith('hr-military.') ? 'militaryrecords' : it.kind.startsWith('hr-events.') ? 'hrevents' : it.kind.startsWith('hr-deadlines.') || it.kind.startsWith('hr-data.') ? 'hrcontrol' : it.module.toLowerCase();
+  /** Підпис переходу — конкретна мета за видом пункту («До кроків», «Погодити»…); для невідомого виду — «Відкрити». */
+  protected readonly openLabel = (it: InboxItemDto) => this.i18n.translate(OPEN_LABELS.has(it.kind) ? `manager.inbox.openKind.${it.kind}` : 'manager.inbox.open');
   protected readonly kindLabel = (it: InboxItemDto) => (KIND_LABELS.has(it.kind) ? this.i18n.translate(`manager.kind.${it.kind}`) : it.title);
 }
+
+const OPEN_LABELS = new Set([
+  'recruiting.manager-decision', 'recruiting.requisition-approval', 'onboarding.task-approval', 'onboarding.task', 'onboarding.checkpoint-form',
+  'onboarding.probation-decision', 'onboarding.overdue', 'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
+  'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted',
+  'hr-events.step', 'hr-events.mismatch', 'hr-events.adapter-failed', 'hr-deadlines.task', 'hr-data.issue', 'hr-military.task',
+  'development.request', 'veterans.post-review',
+]);
 
 const KIND_LABELS = new Set([
   'recruiting.manager-decision', 'recruiting.requisition-approval', 'onboarding.task-approval', 'onboarding.task',

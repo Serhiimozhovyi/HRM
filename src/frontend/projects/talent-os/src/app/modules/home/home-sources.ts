@@ -4,7 +4,7 @@ import { DevelopmentService, HrRequestsService, InboxItemDto, ManagerCabinetServ
 import { veteranCode } from '../veterans/veteran-actions';
 import { alertMonth } from '../reports/hr-alert-action';
 import { map } from 'rxjs';
-import { ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
+import { ManagerInbox, ManagerScope, addDays, kyivToday, num, quiet } from '../manager/manager-common';
 import { kyivInstant } from '../psych/psych-common';
 import { HomePage, HomeQueueConfig, HomeRow } from './home-queue';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
@@ -78,6 +78,8 @@ export class HomeSources {
   private readonly veterans = inject(VeteransService);
   private readonly auth = inject(AuthService);
   private readonly managerScope = inject(ManagerScope);
+  /** Спільне читання вхідних без фільтра: головна, плитки керівника й меню — один запит. */
+  private readonly sharedInbox = inject(ManagerInbox);
   private readonly i18n = inject(TranslocoService);
   private readonly hrRequestsApi = inject(HrRequestsService);
   private readonly hrRequestsFeatures = inject(HrRequestsFeatures);
@@ -93,7 +95,7 @@ export class HomeSources {
    * плитки за видом дії фільтрують отриману вибірку й підписані «У показаних» (F-302).
    */
   manager(): HomeQueueConfig {
-    const load = () => this.inbox.getManagerInbox({}, quiet()).pipe(map((r) => inboxPage(r, this.kindLabel)));
+    const load = () => this.sharedInbox.read().pipe(map((r) => inboxPage(r, this.kindLabel)));
     return {
       role: 'manager',
       tiles: [
@@ -106,6 +108,7 @@ export class HomeSources {
       load,
       all: { kind: 'inbox', url: '/manager/inbox' },
       off: () => this.managerScope.off(),
+      compactEmpty: true,
       limit: 8,
       action: (r) => {
         const id = decisionApplicationId(r);
@@ -122,7 +125,7 @@ export class HomeSources {
    * (без окремого права; 404 — вимкнено тогл кабінету керівника, Q-229).
    */
   hrDecisions(): HomeQueueConfig {
-    const load = () => this.inbox.getManagerInbox({}, quiet()).pipe(
+    const load = () => this.sharedInbox.read().pipe(
       map((r) => {
         const rows = r.items.filter((it) => DECISION_KINDS.includes(it.kind)).map((it) => inboxRow(it, this.kindLabel)).filter((x) => hrRequestId(x) !== null);
         return { rows, total: rows.length, overdueTotal: rows.filter((x) => x.overdue).length, truncated: r.truncated } as HomePage;
@@ -254,6 +257,7 @@ export class HomeSources {
         return t ? { kind: 'complete', taskId: t.taskId, title: t.title, category: t.category, workEmail: t.workEmail } : null;
       },
       all: { kind: 'registry', url: '/onboarding/tasks' },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -286,6 +290,7 @@ export class HomeSources {
         }))),
       off: () => !this.offFeatures.moduleOn(),
       all: { kind: 'registry', url: '/offboarding', queryParams: { ...week } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -472,6 +477,7 @@ export class HomeSources {
       }))),
       action: (r) => (r.extra?.['ready'] ? { kind: 'meeting', checkpointId: r.key } : null),
       all: { kind: 'registry', url: '/my/mentees' },
+      compactEmpty: true,
       limit: 12,
     };
   }
