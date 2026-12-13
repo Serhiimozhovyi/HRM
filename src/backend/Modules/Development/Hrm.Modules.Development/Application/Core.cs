@@ -158,6 +158,8 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Rules(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RuleManage, ct);
     public Task<DepartmentScope> ReserveManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveManage, ct);
     public Task<DepartmentScope> ReserveRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveRead, ct);
+    public Task<DepartmentScope> EventsManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsManage, ct);
+    public Task<DepartmentScope> EventsReport(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsReport, ct);
     public Task<DepartmentScope> Idp(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.IdpManage, ct);
 
     /// <summary>Проходи виявлення й рішення щодо них — лише область «все» (як імпорт LMS): інакше 403.</summary>

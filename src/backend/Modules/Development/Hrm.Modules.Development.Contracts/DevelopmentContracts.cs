@@ -192,4 +192,7 @@ public interface IDevelopmentJobs
 
     /// <summary><c>development-retention</c>: видалення старих даних.</summary>
     Task<int> RunRetention(CancellationToken ct = default);
+
+    /// <summary><c>development-need</c> (ТЗ 8, PR 2): розрахунок річної потреби для запитів у черзі (<c>need_calc.status = running</c>). Повертає кількість оброблених розрахунків; тогл <c>development.events</c> вимкнено — 0.</summary>
+    Task<int> RunNeed(CancellationToken ct = default);
 }

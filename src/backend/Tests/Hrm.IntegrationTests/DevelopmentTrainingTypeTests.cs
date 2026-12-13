@@ -14,14 +14,6 @@ public class DevelopmentTrainingTypeTests(HrmFixture fixture) : DevelopmentHarne
 {
     private const string Types = Api + "/training-types";
 
-    private async Task WithEvents(bool enabled, Func<Task> action)
-    {
-        var was = await fx.Sql<bool>("select enabled from settings.feature_toggle where key = 'development.events'");
-        await fx.Exec($"update settings.feature_toggle set enabled = {enabled} where key = 'development.events'");
-        try { await action(); }
-        finally { await fx.Exec($"update settings.feature_toggle set enabled = {was} where key = 'development.events'"); }
-    }
-
     [Fact]
     public async Task Learning_admin_marks_a_course_mandatory_with_periodicity_and_coverage()
     {

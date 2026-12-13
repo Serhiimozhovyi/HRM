@@ -87,7 +87,29 @@ internal static class DevelopmentEndpoints
 
         types.MapPut("/courses/{id:guid}/mandatory", (Guid id, LearningTrainingTypeBody body, TrainingTypes t, CancellationToken ct) => t.Update(id, body, ct))
             .WithName("updateTrainingType").RequirePermission(DevelopmentPermissionCodes.CatalogManage)
-            .WithDescription("Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).");
+            .WithDescription("Повна заміна: ознака, періодичність, тривалість і всі чотири списки охоплення беруться з тіла цілком; пропущений або порожній список означає «усі», пропущена періодичність — «одноразово», пропущена тривалість очищає значення. version — версія з GET (xmin): без неї перевірки на паралельну зміну немає, з застарілою — 409. Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).");
+
+        // ---- Річна потреба (зріз 3, ТЗ 8, БВ-10) ----
+        types.MapPost("/needs", async (LearningNeedBody body, AnnualNeed n, CancellationToken ct) =>
+            {
+                var calc = await n.Request(body, ct);
+                return Results.Accepted($"/api/v1/development/needs/{calc.Id}", calc);
+            })
+            .WithName("requestNeedCalc").Produces<LearningNeedCalcDto>(StatusCodes.Status202Accepted).RequirePermission(DevelopmentPermissionCodes.EventsManage)
+            .WithDescription("Ставить розрахунок річної потреби в чергу (джоба development-need підхоплює його за хвилину); статус опитується через GET /needs/{calcId}. Запит на ту саму пару «рік × вид», що вже чекає чи рахується, повертає наявний. Коди: year_invalid, course_not_mandatory (422); course_not_found (404).");
+
+        types.MapGet("/needs", (int? year, AnnualNeed n, CancellationToken ct) => n.List(year, ct))
+            .WithName("listNeedCalcs").RequireAnyPermission(DevelopmentPermissionCodes.EventsManage, DevelopmentPermissionCodes.EventsReport)
+            .WithDescription("Розрахунки потреби (останні 30), за роком. Статуси: running, done, failed.");
+
+        types.MapGet("/needs/{calcId:guid}", (Guid calcId, AnnualNeed n, CancellationToken ct) => n.Get(calcId, ct))
+            .WithName("getNeedCalc").RequireAnyPermission(DevelopmentPermissionCodes.EventsManage, DevelopmentPermissionCodes.EventsReport)
+            .WithDescription("Кількості за видом і підприємством. Область вужча за «все» — рядки лише за підрозділами області (partial = true, охоплені й чинні не повертаються). Без ПІБ. Код: need_calc_not_found (404).");
+
+        types.MapGet("/needs/{calcId:guid}/people", (Guid calcId, Guid courseId, Guid? enterpriseId, string? cursor, int? limit, AnnualNeed n, CancellationToken ct) =>
+                n.People(calcId, courseId, enterpriseId, cursor, limit, ct))
+            .WithName("listNeedPeople").RequirePermission(DevelopmentPermissionCodes.EventsManage)
+            .WithDescription("Поіменна розгортка потреби за видом (і підприємством): ПІБ, підрозділ, посада, строк і причина (never, expired, expiring). Лише в області користувача; кожен перегляд пишеться в журнал доступу.");
 
         // ---- Призначення ----
         g.MapGet("/assignments", (Guid? courseId, Guid? departmentId, string? status, string? kind, string? source, bool? overdue, string? cursor, int? limit,
