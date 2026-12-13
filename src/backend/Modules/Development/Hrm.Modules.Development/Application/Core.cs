@@ -159,6 +159,8 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> ReserveManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveManage, ct);
     public Task<DepartmentScope> ReserveRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveRead, ct);
     public Task<DepartmentScope> EventsManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsManage, ct);
+    public Task<DepartmentScope> EventsRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsRead, ct);
+    public Task<DepartmentScope> EventsFact(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsFact, ct);
     public Task<DepartmentScope> EventsReport(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsReport, ct);
     public Task<DepartmentScope> Idp(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.IdpManage, ct);
 

@@ -111,6 +111,45 @@ internal static class DevelopmentEndpoints
             .WithName("listNeedPeople").RequirePermission(DevelopmentPermissionCodes.EventsManage)
             .WithDescription("Поіменна розгортка потреби за видом (і підприємством): ПІБ, підрозділ, посада, строк і причина (never, expired, expiring). Лише в області користувача; кожен перегляд пишеться в журнал доступу.");
 
+        // ---- Заходи й учасники (зріз 3, ТЗ 8, PR 3) ----
+        const string read = DevelopmentPermissionCodes.EventsRead, manage = DevelopmentPermissionCodes.EventsManage, fact = DevelopmentPermissionCodes.EventsFact;
+        types.MapGet("/events", (DateOnly? from, DateOnly? to, Guid? courseId, string? status, TrainingEvents e, CancellationToken ct) => e.List(from, to, courseId, status, ct))
+            .WithName("listTrainingEvents").RequirePermission(read)
+            .WithDescription("Заходи, що перетинають період from…to (дати за Києвом; за замовчуванням −31…+120 днів, не довше 400). Область вужча за «все» — заходи без підприємства й підприємств області. До 500 (truncated). Код: range_invalid (422).");
+        types.MapGet("/calendar", (DateOnly? from, DateOnly? to, Guid? courseId, TrainingEvents e, CancellationToken ct) => e.List(from, to, courseId, null, ct))
+            .WithName("getTrainingCalendar").RequirePermission(read)
+            .WithDescription("Календар заходів за період (те саме, що /events, без фільтра статусу).");
+        types.MapGet("/events/{id:guid}", (Guid id, TrainingEvents e, CancellationToken ct) => e.Get(id, ct))
+            .WithName("getTrainingEvent").RequirePermission(read).WithDescription("Код: event_not_found (404).");
+        types.MapPost("/events", (LearningEventBody body, TrainingEvents e, CancellationToken ct) => e.Create(body, ct))
+            .WithName("createTrainingEvent").RequirePermission(manage)
+            .WithDescription("Коди: course_not_found (404); course_archived (409); dates_invalid, duration_invalid, capacity_invalid, responsible_not_found, enterprise_not_found, enterprise_required, title_too_long, location_too_long, link_too_long (422).");
+        types.MapPut("/events/{id:guid}", (Guid id, LearningEventBody body, TrainingEvents e, CancellationToken ct) => e.Update(id, body, ct))
+            .WithName("updateTrainingEvent").RequirePermission(manage)
+            .WithDescription("Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, concurrency (409); capacity_below_participants та коди створення (422).");
+        types.MapGet("/events/{id:guid}/participants", (Guid id, string? cursor, int? limit, TrainingEvents e, CancellationToken ct) => e.Participants(id, cursor, limit, ct))
+            .WithName("listTrainingEventParticipants").RequirePermission(read)
+            .WithDescription("Поіменно — лише учасники з підрозділів області; кожен перегляд пишеться в журнал доступу.");
+        types.MapPost("/events/{id:guid}/participants", (Guid id, LearningEventParticipantsBody body, TrainingEvents e, CancellationToken ct) => e.AddParticipants(id, body, ct))
+            .WithName("addTrainingEventParticipants").RequireAnyPermission(manage, fact)
+            .WithDescription("Масовий запис: підрозділи з піддеревом (positionIds — фільтр), особи, fromNeed (лише events.manage). Керівник — лише люди свого піддерева (Q-293). Усе або нічого: capacity_exceeded (409, free, requested). Коди: event_not_found, department_not_found, person_not_found, need_calc_not_found (404); event_closed, need_not_ready (409); participants_required, too_many_people (422).");
+        types.MapDelete("/events/{id:guid}/participants/{personId:guid}", async (Guid id, Guid personId, TrainingEvents e, CancellationToken ct) =>
+            {
+                await e.RemoveParticipant(id, personId, ct);
+                return Results.NoContent();
+            })
+            .WithName("removeTrainingEventParticipant").RequireAnyPermission(manage, fact)
+            .WithDescription("Лише учасник з підрозділу області запису. Коди: participant_not_found, event_not_found (404); event_closed (409).");
+        types.MapGet("/events/{id:guid}/fill", (Guid id, TrainingEvents e, CancellationToken ct) => e.Fill(id, ct))
+            .WithName("getTrainingEventFill").RequirePermission(read)
+            .WithDescription("Наповнення за підрозділами області; учасники поза областю — otherCount без назв.");
+        types.MapGet("/events/departments", (TrainingEvents e, CancellationToken ct) => e.Departments(ct))
+            .WithName("listTrainingEventDepartments").RequireAnyPermission(manage, fact)
+            .WithDescription("Підрозділи області запису (для вибору піддерева), впорядковані за шляхом.");
+        types.MapGet("/events/people", (string? q, TrainingEvents e, CancellationToken ct) => e.SearchPeople(q, ct))
+            .WithName("searchTrainingEventPeople").RequireAnyPermission(manage, fact)
+            .WithDescription("Пошук працівників за ПІБ (від 3 символів, до 20) в області запису: відповідальний і окремі учасники.");
+
         // ---- Призначення ----
         g.MapGet("/assignments", (Guid? courseId, Guid? departmentId, string? status, string? kind, string? source, bool? overdue, string? cursor, int? limit,
                 LearningAssignments a, CancellationToken ct) => a.List(new LearningAssignmentFilter(courseId, departmentId, status, kind, source, overdue), cursor, limit, ct))

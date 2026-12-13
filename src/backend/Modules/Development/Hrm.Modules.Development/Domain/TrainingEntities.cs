@@ -155,7 +155,33 @@ public sealed class TrainingEvent : Entity
     public DateTimeOffset? FactAt { get; private set; }
 
     private TrainingEvent() { }
+
+    public const int MaxCapacity = 1000;
+
+    public static TrainingEvent Create(Guid courseId, TrainingEventFields f) { var e = new TrainingEvent { CourseId = courseId }; e.Apply(f); return e; }
+
+    /// <summary>Зміна полів (PR 3). Дати змінюються тут лише до перенесень PR 4; після них — через перенесення з повідомленнями.</summary>
+    public void Apply(TrainingEventFields f)
+    {
+        Title = f.Title;
+        StartsAt = f.StartsAt;
+        EndsAt = f.EndsAt;
+        DurationHours = f.DurationHours;
+        Location = f.Location;
+        OnlineLinkText = f.OnlineLinkText;
+        ResponsiblePersonId = f.ResponsiblePersonId;
+        ResponsibleUserId = f.ResponsibleUserId;
+        Capacity = f.Capacity;
+        EnterpriseId = f.EnterpriseId;
+    }
+
+    public bool Open => Status == TrainingEventStatuses.Planned;
 }
+
+/// <summary>Поля заходу, які задає адміністратор навчання (без статусу й факту).</summary>
+public sealed record TrainingEventFields(
+    string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal DurationHours, string? Location, string? OnlineLinkText,
+    Guid ResponsiblePersonId, Guid? ResponsibleUserId, int Capacity, Guid? EnterpriseId);
 
 public sealed class TrainingEventReschedule : Entity
 {
@@ -185,6 +211,19 @@ public sealed class TrainingParticipant : Entity
     public DateTimeOffset AddedAt { get; private set; }
 
     private TrainingParticipant() { }
+
+    /// <summary>Запланований учасник: підрозділ і підприємство — знімок основного місця роботи на момент запису.</summary>
+    public TrainingParticipant(Guid eventId, Guid personId, Guid departmentId, Guid enterpriseId, Guid? userId, Guid addedBy, DateTimeOffset at)
+    {
+        EventId = eventId;
+        PersonId = personId;
+        DepartmentId = departmentId;
+        EnterpriseId = enterpriseId;
+        UserId = userId;
+        Planned = true;
+        AddedByUserId = addedBy;
+        AddedAt = at;
+    }
 }
 
 /// <summary>Місцевий інструктаж: поіменно; кількістю — лише люди, яких немає в системі (Q-294).</summary>
