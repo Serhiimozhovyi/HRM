@@ -7367,7 +7367,7 @@
         "tags": [
           "HrEvents"
         ],
-        "description": "Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.",
+        "description": "Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. overdue — є прострочений активний крок; missingDocuments — прострочений активний крок prepare (плитка «бракує документів»). Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.",
         "operationId": "listHrEvents",
         "parameters": [
           {
@@ -7408,6 +7408,13 @@
           },
           {
             "name": "mismatch",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "missingDocuments",
             "in": "query",
             "schema": {
               "type": "boolean"

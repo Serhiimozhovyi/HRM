@@ -88,7 +88,7 @@ export class HrEventsService extends BaseService {
   static readonly ListHrEventsPath = '/api/v1/hr-events';
 
   /**
-   * Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.
+   * Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. overdue — є прострочений активний крок; missingDocuments — прострочений активний крок prepare (плитка «бракує документів»). Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `listHrEvents()` instead.
@@ -101,7 +101,7 @@ export class HrEventsService extends BaseService {
   }
 
   /**
-   * Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.
+   * Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, awaiting_confirmation), all або конкретний статус. step — активний крок. overdue — є прострочений активний крок; missingDocuments — прострочений активний крок prepare (плитка «бракує документів»). Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `listHrEvents$Response()` instead.

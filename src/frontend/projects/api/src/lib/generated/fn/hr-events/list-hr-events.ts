@@ -16,6 +16,7 @@ export interface ListHrEvents$Params {
   departmentId?: string;
   overdue?: boolean;
   mismatch?: boolean;
+  missingDocuments?: boolean;
   mine?: boolean;
   cursor?: string;
   limit?: (number | string);
@@ -30,6 +31,7 @@ export function listHrEvents(http: HttpClient, rootUrl: string, params?: ListHrE
     rb.query('departmentId', params.departmentId, {});
     rb.query('overdue', params.overdue, {});
     rb.query('mismatch', params.mismatch, {});
+    rb.query('missingDocuments', params.missingDocuments, {});
     rb.query('mine', params.mine, {});
     rb.query('cursor', params.cursor, {});
     rb.query('limit', params.limit, {});
