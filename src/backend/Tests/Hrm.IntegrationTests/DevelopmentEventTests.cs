@@ -200,6 +200,52 @@ public class DevelopmentEventTests(HrmFixture fixture) : DevelopmentHarness(fixt
     }
 
     [Fact]
+    public async Task Foreign_enterprise_manager_gets_404_and_scoped_readers_see_only_their_people()
+    {
+        await using var w = await NewWorld();
+        await using var foreignOrg = await OrgData.Create(fx);
+        var foreignDept = await foreignOrg.Dept("Інше підприємство Навчання");
+        await WithEvents(true, async () =>
+        {
+            var (_, ev, _) = await NewEvent(w, capacity: 10);
+            var mine = await NewEmployee(w);
+            var other = await NewEmployee(w, w.Other);
+            var otherTwo = await NewEmployee(w, w.Other);
+            (await w.Admin.Post($"{Events}/{ev}/participants", new { personIds = new[] { mine.Person.Id, other.Person.Id, otherTwo.Person.Id } })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // Керівник іншого підприємства: захід підприємства світу — 404 скрізь.
+            var stranger = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, foreignDept.Id));
+            (await stranger.Get($"{Events}/{ev}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await stranger.Get($"{Events}/{ev}/participants")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await stranger.Get($"{Events}/{ev}/fill")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await stranger.Post($"{Events}/{ev}/participants", new { departmentIds = new[] { foreignDept.Id } })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await stranger.GetJson($"{Events}?from={Today():yyyy-MM-dd}&to={Today().AddDays(30):yyyy-MM-dd}"))["items"]!.AsArray()
+                .Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(ev);
+
+            // Керівник Dept: поіменно — лише свої; наповнення — 2 «інших» без назв.
+            var names = await (await w.Manager.Get($"{Events}/{ev}/participants")).Content.ReadAsStringAsync();
+            names.ShouldContain(mine.Person.LastName);
+            names.ShouldNotContain(other.Person.LastName);
+            names.ShouldNotContain(otherTwo.Person.LastName);
+            var fill = await w.Manager.GetJson($"{Events}/{ev}/fill");
+            fill["rows"]!.AsArray().Select(r => r!["departmentId"]!.GetValue<Guid>()).ShouldBe([w.Dept.Id]);
+            fill["rows"]!.AsArray()[0]!["count"]!.GetValue<int>().ShouldBe(1);
+            fill["otherCount"]!.GetValue<int>().ShouldBe(2);
+            fill["participantsCount"]!.GetValue<int>().ShouldBe(3);
+            (await w.ForeignManager.GetJson($"{Events}/{ev}/fill"))["otherCount"]!.GetValue<int>().ShouldBe(1);
+
+            // Пошук і підрозділи — лише область запису.
+            (await w.Manager.GetJson($"{Events}/people?q={other.Person.LastName}")).AsArray().ShouldBeEmpty();
+            (await w.ForeignManager.GetJson($"{Events}/people?q={other.Person.LastName}")).AsArray().Select(h => h!["personId"]!.GetValue<Guid>()).ShouldBe([other.Person.Id]);
+            var deps = (await w.Manager.GetJson($"{Events}/departments")).AsArray().Select(d => d!["id"]!.GetValue<Guid>()).ToList();
+            deps.ShouldContain(w.Dept.Id);
+            deps.ShouldNotContain(w.Other.Id);
+            deps.ShouldNotContain(foreignDept.Id);
+            (await stranger.GetJson($"{Events}/departments")).AsArray().Select(d => d!["id"]!.GetValue<Guid>()).ShouldBe([foreignDept.Id]);
+        });
+    }
+
+    [Fact]
     public async Task Events_answer_404_while_the_toggle_is_off()
     {
         await using var w = await NewWorld();

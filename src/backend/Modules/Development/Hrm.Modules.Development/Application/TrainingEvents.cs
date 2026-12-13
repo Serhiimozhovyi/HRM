@@ -80,6 +80,9 @@ internal sealed class TrainingEvents(
     public async Task<LearningEventDto> Update(Guid id, LearningEventBody body, CancellationToken ct)
     {
         var scope = await access.EventsManage(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Той самий замок, що й при записі учасників: паралельний запис не обійде перевірку місткості.
+        if (await db.Database.SqlQuery<Guid>($"select id as \"Value\" from develop.training_event where id = {id} for update").AnyAsync(ct) is false) throw NotFound();
         var e = await db.TrainingEvents.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw NotFound();
         if (!await InScope(e, scope, ct)) throw NotFound();
         if (!e.Open) throw Closed();
@@ -100,6 +103,7 @@ internal sealed class TrainingEvents(
         e.Apply(fields);
         db.Touch(e);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return (await Dtos([(e, db.Entry(e).Property<uint>("xmin").CurrentValue)], ct))[0];
     }
 
