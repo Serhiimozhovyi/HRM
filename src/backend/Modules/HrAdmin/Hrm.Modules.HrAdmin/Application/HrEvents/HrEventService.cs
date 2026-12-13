@@ -74,9 +74,12 @@ internal sealed class HrEventService(
         if (mine) q = q.Where(e => e.HandlerUserId == me);
         if (Cursor.Parse(cursor) is { } c) q = q.Where(e => e.EffectiveDate > c.Date || (e.EffectiveDate == c.Date && e.Id.CompareTo(c.Id) > 0));
         limit = Math.Clamp(limit, 1, MaxLimit);
-        var rows = await q.Include(e => e.Steps).OrderBy(e => e.EffectiveDate).ThenBy(e => e.Id).Take(limit + 1).ToListAsync(ct);
-        var next = rows.Count > limit ? Cursor.Format(rows[limit - 1].EffectiveDate, rows[limit - 1].Id) : null;
-        return new HrEventPage(await Items(rows.Take(limit).ToList(), me, today, ct), next);
+        // xmin — у тому самому SELECT, що й дані списку: версія відповідає прочитаному рядку (без другого запиту, який міг би розійтися з першим).
+        var rows = await q.Include(e => e.Steps).OrderBy(e => e.EffectiveDate).ThenBy(e => e.Id).Take(limit + 1)
+            .Select(e => new { Event = e, Version = EF.Property<uint>(e, "xmin") }).ToListAsync(ct);
+        var next = rows.Count > limit ? Cursor.Format(rows[limit - 1].Event.EffectiveDate, rows[limit - 1].Event.Id) : null;
+        var page = rows.Take(limit).ToList();
+        return new HrEventPage(await Items(page.Select(r => r.Event).ToList(), page.ToDictionary(r => r.Event.Id, r => r.Version), me, today, ct), next);
     }
 
     public async Task<HrEventCardDto> Card(Guid id, CancellationToken ct)
@@ -351,7 +354,7 @@ internal sealed class HrEventService(
         }
     }
 
-    private async Task<IReadOnlyList<HrEventItemDto>> Items(IReadOnlyList<HrEvent> events, Guid me, DateOnly today, CancellationToken ct)
+    private async Task<IReadOnlyList<HrEventItemDto>> Items(IReadOnlyList<HrEvent> events, IReadOnlyDictionary<Guid, uint> versions, Guid me, DateOnly today, CancellationToken ct)
     {
         var cards = (await people.GetCards(events.Where(e => e.PersonId != null).Select(e => e.PersonId!.Value).Distinct().ToList(), ct)).ToDictionary(c => c.PersonId);
         var departments = await facts.GetDepartmentNames(events.SelectMany(e => new[] { e.DepartmentId, e.TargetDepartmentId ?? e.DepartmentId }).Distinct().ToList(), ct);
@@ -369,7 +372,8 @@ internal sealed class HrEventService(
                 e.DepartmentId, departments.GetValueOrDefault(e.DepartmentId), e.TargetDepartmentId,
                 e.TargetDepartmentId is { } td ? departments.GetValueOrDefault(td) : null, e.TargetPositionId,
                 e.TargetPositionId is { } tp ? positions.GetValueOrDefault(tp) : null, e.EffectiveDate, e.HandlerUserId,
-                e.HandlerUserId is { } h && users.TryGetValue(h, out var u) ? u.Name : null, e.HandlerUserId == me, e.Checks, e.MismatchCode, e.Backfilled, e.CreatedAt);
+                e.HandlerUserId is { } h && users.TryGetValue(h, out var u) ? u.Name : null, e.HandlerUserId == me, e.Checks, e.MismatchCode, e.Backfilled, e.CreatedAt,
+                versions[e.Id]);
         }).ToList();
     }
 
@@ -386,7 +390,7 @@ internal sealed class HrEventService(
     private async Task<HrEventCardDto> ToCard(HrEvent e, HrEventScopes s, CancellationToken ct)
     {
         var today = Kyiv.Today(time);
-        var item = (await Items([e], s.Me, today, ct))[0];
+        var item = (await Items([e], new Dictionary<Guid, uint> { [e.Id] = db.Entry(e).Property<uint>("xmin").CurrentValue }, s.Me, today, ct))[0];
         var log = await db.HrEventLogs.AsNoTracking().Where(l => l.EventId == e.Id).OrderBy(l => l.At).ThenBy(l => l.Id).ToListAsync(ct);
         var steps = e.Steps.OrderBy(x => x.Seq).ToList();
         var live = e.IsLive;

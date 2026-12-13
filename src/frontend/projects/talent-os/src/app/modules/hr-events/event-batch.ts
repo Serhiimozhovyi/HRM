@@ -1,19 +1,20 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrEventBatchItemResultDto, HrEventItemDto, HrEventsService } from 'api';
-import { catchError, firstValueFrom, from, map, mergeMap, of, toArray } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { UiButton, UiDrawer, UiFormField } from 'ui';
 import { ManagerInbox } from '../manager/manager-common';
-import { EVENT_STYLES, errorText, fileNameFrom, kyivToday, num, quiet, readProblem } from './hr-events-common';
+import { EVENT_STYLES, errorText, fileNameFrom, kyivToday, newKey, quiet, readProblem } from './hr-events-common';
 
 type Code = 'onec' | 'docnet';
 interface RowResult { status: 'ok' | 'error'; code: string | null }
 
 /**
  * Пакетне закриття (`/hr-events/batch`, лише `.handle`): «Наказ у 1С» чи «Підписання в DocNet» для кількох подій. Кожен елемент — окрема
- * транзакція на сервері, результат показуємо по кожному рядку; «Повторити невдалі» чіпає лише їх. У списку подій версії немає, тому її
- * беремо з картки, коли рядок показано (не більше 5 запитів одночасно): версія відповідає тому, що бачив кадровик, а застарілу сервер
- * відхилить `version_conflict` по рядку. Рядки за замовчуванням не вибрані («Вибрати всі»). Також — експорт пакета на систему.
+ * транзакція на сервері, результат показуємо по кожному рядку; «Повторити невдалі» чіпає лише їх. Версію беремо з рядка списку на
+ * момент показу (`version` у `HrEventItemDto`): вона відповідає тому, що бачив кадровик, а застарілу сервер відхилить `version_conflict` по
+ * рядку; після відповіді список перечитується, щоб «Повторити невдалі» мало свіжі версії. Один `Idempotency-Key` на спробу: повтор тієї
+ * самої спроби (збій мережі) йде з тим самим ключем, «Повторити невдалі» — з новим. Рядки за замовчуванням не вибрані («Вибрати всі»). Також — експорт пакета на систему.
  */
 @Component({
   selector: 'app-event-batch',
@@ -68,7 +69,7 @@ interface RowResult { status: 'ok' | 'error'; code: string | null }
             <tbody>
               @for (r of rows(); track r.id) {
                 <tr data-test="batch-row" [attr.data-id]="r.id">
-                  <td><input type="checkbox" [checked]="selected()[r.id] === true" [disabled]="isDone(r.id) || busy() || (versions()[r.id] ?? null) === null" (change)="toggle(r.id, $any($event.target).checked)"
+                  <td><input type="checkbox" [checked]="selected()[r.id] === true" [disabled]="isDone(r.id) || busy()" (change)="toggle(r.id, $any($event.target).checked)"
                              [attr.aria-label]="'hrEvents.batch.selectRow' | transloco: { number: r.number }" data-test="batch-select" /></td>
                   <td class="mono">{{ r.number }}</td>
                   <td>{{ r.departmentName }}</td>
@@ -122,8 +123,6 @@ export class EventBatch {
   protected readonly state = signal<'loading' | 'ready' | 'error'>('loading');
   protected readonly loadError = signal('');
   protected readonly selected = signal<Record<string, boolean>>({});
-  /** Версії подій з карток, прочитаних під час показу рядків (у списку їх немає). */
-  protected readonly versions = signal<Record<string, number | null>>({});
   protected readonly truncated = signal(false);
   protected readonly refs = signal<Record<string, string>>({});
   protected readonly notes = signal<Record<string, string>>({});
@@ -133,13 +132,16 @@ export class EventBatch {
   protected readonly exportMessage = signal('');
   protected readonly exportError = signal('');
   protected readonly selectedIds = computed(() => this.rows().filter((r) => this.selected()[r.id] === true && !this.isDone(r.id)).map((r) => r.id));
-  protected readonly allSelected = computed(() => { const open = this.rows().filter((r) => this.versions()[r.id] != null && !this.isDone(r.id)); return open.length > 0 && open.every((r) => this.selected()[r.id] === true); });
+  protected readonly allSelected = computed(() => { const open = this.rows().filter((r) => !this.isDone(r.id)); return open.length > 0 && open.every((r) => this.selected()[r.id] === true); });
   protected readonly summary = computed(() => {
     const res = this.results();
     if (!res) return null;
     const all = Object.values(res);
     return { ok: all.filter((x) => x.status === 'ok').length, failed: all.filter((x) => x.status === 'error').length };
   });
+
+  /** Ключ ідемпотентності поточної спроби й відбиток її тіла: той самий ключ — лише для тієї самої відправки. */
+  private attempt: { key: string; fingerprint: string } | null = null;
 
   constructor() { this.load(); }
 
@@ -150,29 +152,38 @@ export class EventBatch {
         const rows = p.items.filter((e) => e.currentStep === this.code());
         this.rows.set(rows);
         this.truncated.set(!!p.nextCursor);
-        this.versions.set({});
         this.state.set('ready');
-        this.loadVersions(rows.map((r) => r.id));
       },
       error: (e) => { this.loadError.set(errorText(e, this.i18n)); this.state.set('error'); },
     });
   }
 
-  /** Версії з карток: не більше 5 запитів одночасно; недоступна картка лишає рядок без версії (не вибирається). */
-  private loadVersions(ids: string[]): Promise<void> {
+  /**
+   * Тихе перечитування списку після пакета: нові версії для невдалих рядків. Закриті рядки, яких уже немає в списку, лишаються з результатом;
+   * збій перечитування нічого не ламає (рядки зі старими версіями дадуть `version_conflict`).
+   */
+  private async refreshRows(): Promise<void> {
     const code = this.code();
-    return firstValueFrom(from(ids).pipe(
-      mergeMap((id) => this.api.getHrEvent({ id }, quiet()).pipe(map((c) => [id, num(c.version)] as const), catchError(() => of([id, null] as const))), 5), toArray(),
-    )).then((pairs) => { if (code === this.code()) this.versions.update((v) => ({ ...v, ...Object.fromEntries(pairs) })); });
+    try {
+      const p = await firstValueFrom(this.api.listHrEvents({ step: code, status: 'live', limit: 100 }, quiet()));
+      if (code !== this.code()) return;
+      const fresh = p.items.filter((e) => e.currentStep === code);
+      const byId = new Map(fresh.map((r) => [r.id, r]));
+      const old = this.rows();
+      const oldIds = new Set(old.map((r) => r.id));
+      // Порядок збережено: оновлений рядок на місці, закритий (його вже немає в списку) лишається з результатом.
+      this.rows.set([...old.flatMap((r) => byId.get(r.id) ?? (this.results()?.[r.id] != null ? [r] : [])), ...fresh.filter((r) => !oldIds.has(r.id))]);
+      this.truncated.set(!!p.nextCursor);
+    } catch { /* лишаємо показані рядки */ }
   }
 
   protected toggleAll(): void {
     const on = !this.allSelected();
-    this.selected.set(Object.fromEntries(this.rows().filter((r) => this.versions()[r.id] != null && !this.isDone(r.id)).map((r) => [r.id, on])));
+    this.selected.set(Object.fromEntries(this.rows().filter((r) => !this.isDone(r.id)).map((r) => [r.id, on])));
   }
 
   protected setCode(c: string): void { this.code.set(c === 'docnet' ? 'docnet' : 'onec'); this.reset(); }
-  protected reset(): void { this.results.set(null); this.selected.set({}); this.versions.set({}); this.refs.set({}); this.notes.set({}); this.error.set(''); this.load(); }
+  protected reset(): void { this.results.set(null); this.selected.set({}); this.attempt = null; this.refs.set({}); this.notes.set({}); this.error.set(''); this.load(); }
   protected toggle(id: string, on: boolean): void { this.selected.update((s) => ({ ...s, [id]: on })); }
   protected setRef(id: string, v: string): void { this.refs.update((s) => ({ ...s, [id]: v })); this.clearBad(id); }
   protected setNote(id: string, v: string): void { this.notes.update((s) => ({ ...s, [id]: v })); this.clearBad(id); }
@@ -205,18 +216,23 @@ export class EventBatch {
     if (this.code() === 'onec' && !this.date()) { this.dateError.set(true); this.focusSoon('[aria-invalid="true"]'); return; }
     this.busy.set(true);
     this.error.set('');
+    const byId = new Map(this.rows().map((r) => [r.id, r]));
     const missing: Record<string, RowResult> = {};
     const items = ids.flatMap((id) => {
-      const version = this.versions()[id];
-      if (version == null) { missing[id] = { status: 'error', code: 'hr_event_not_found' }; return []; }
-      return [{ id, version, reference: (this.refs()[id] ?? '').trim() || null, referenceDate: this.code() === 'onec' ? this.date() : null, note: (this.notes()[id] ?? '').trim() || null }];
+      const row = byId.get(id);
+      if (!row) missing[id] = { status: 'error', code: 'hr_event_not_found' };
+      return row ? [{ id, version: row.version, reference: (this.refs()[id] ?? '').trim() || null, referenceDate: this.code() === 'onec' ? this.date() : null, note: (this.notes()[id] ?? '').trim() || null }] : [];
     });
-    if (!items.length) { this.finish(prev, missing, []); return; }
-    this.api.completeHrEventSteps({ body: { code: this.code(), items } }, quiet()).subscribe({
+    if (!items.length) { this.finish(prev, missing); return; }
+    const body = { code: this.code(), items };
+    const fingerprint = JSON.stringify(body);
+    if (this.attempt?.fingerprint !== fingerprint) this.attempt = { key: newKey(), fingerprint };
+    this.api.completeHrEventSteps({ 'Idempotency-Key': this.attempt.key, body }, quiet()).subscribe({
       next: (res) => {
+        this.attempt = null;
         const merged: Record<string, RowResult> = { ...missing };
         for (const r of res.items as HrEventBatchItemResultDto[]) if (r.id) merged[r.id] = { status: r.status === 'ok' ? 'ok' : 'error', code: r.code ?? null };
-        this.finish(prev, merged, Object.keys(merged).filter((id) => merged[id].status === 'error'));
+        this.finish(prev, merged);
       },
       error: (e) => {
         this.busy.set(false);
@@ -226,12 +242,11 @@ export class EventBatch {
     });
   }
 
-  /** Невдалі рядки перечитують версію (подія могла змінитись), щоб «Повторити невдалі» не впиралось у застарілу. */
-  private finish(prev: Record<string, RowResult>, now: Record<string, RowResult>, failed: string[]): void {
+  private finish(prev: Record<string, RowResult>, now: Record<string, RowResult>): void {
     this.results.set({ ...prev, ...now });
     this.changed.emit();
     void this.inbox.refresh();
-    void this.loadVersions(failed).finally(() => {
+    void this.refreshRows().finally(() => {
       this.busy.set(false);
       this.focusSoon('[data-focus="summary"]');
     });

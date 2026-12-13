@@ -11,7 +11,7 @@ export function hrEventItem(over: Partial<HrEventItemDto> = {}): HrEventItemDto 
     id: 'e1', number: 'HE-000123', kind: 'transfer', kindName: 'Переведення', origin: 'manual', status: 'in_progress', currentStep: 'onec', currentStepName: 'Наказ у 1С',
     currentStepDueOn: '2026-12-16', overdue: false, personId: 'p1', personName: 'Працівник Вигаданий', positionName: 'Комірник', departmentId: 'd1', departmentName: 'Склад 2',
     targetDepartmentId: null, targetDepartmentName: null, targetPositionId: null, targetPositionName: null, effectiveDate: '2026-12-18', handlerUserId: 'u1', handlerName: 'Кадровик Т.',
-    mine: false, checks: [], mismatchCode: null, backfilled: false, createdAt: '2026-12-10T08:00:00Z', ...over,
+    mine: false, checks: [], mismatchCode: null, backfilled: false, createdAt: '2026-12-10T08:00:00Z', version: 3, ...over,
   };
 }
 

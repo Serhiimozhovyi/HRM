@@ -11,12 +11,14 @@ import { HrEventBatchCompleteBody } from '../../models/hr-event-batch-complete-b
 import { HrEventBatchResultDto } from '../../models/hr-event-batch-result-dto';
 
 export interface CompleteHrEventSteps$Params {
+  'Idempotency-Key'?: string;
       body: HrEventBatchCompleteBody
 }
 
 export function completeHrEventSteps(http: HttpClient, rootUrl: string, params: CompleteHrEventSteps$Params, context?: HttpContext): Observable<StrictHttpResponse<HrEventBatchResultDto>> {
   const rb = new RequestBuilder(rootUrl, completeHrEventSteps.PATH, 'post');
   if (params) {
+    rb.header('Idempotency-Key', params['Idempotency-Key'], {});
     rb.body(params.body, 'application/json');
   }
 

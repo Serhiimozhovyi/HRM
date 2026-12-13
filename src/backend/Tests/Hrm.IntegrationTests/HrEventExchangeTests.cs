@@ -299,6 +299,72 @@ public class HrEventExchangeTests(HrmFixture fixture) : HrRequestHarness(fixture
         (await (await w.Hr.Get($"{Events}/packages?system=onec&format=pdf")).Code()).ShouldBe("validation");
     }
 
+    [Fact]
+    public async Task List_version_equals_card_version_changes_after_a_step_and_drives_the_batch_with_a_stale_row_reported_by_version_conflict()
+    {
+        await using var w = await NewWorld();
+        var fresh = await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec");
+        var stale = await At(w.Hr, SalaryChange(await NewEmployee(w), Today()), "onec");
+
+        async Task<JsonNode> Row(Guid id) =>
+            (await w.Hr.GetJson($"{Events}?step=onec&status=live&limit=100"))["items"]!.AsArray().Single(i => i!["id"]!.GetValue<Guid>() == id)!;
+
+        var listed = (await Row(Id(fresh)))["version"]!.GetValue<uint>();
+        listed.ShouldBe(Version(fresh));
+        listed.ShouldBe(Version(await w.Hr.GetJson($"{Events}/{Id(fresh)}")));
+
+        var staleListed = (await Row(Id(stale)))["version"]!.GetValue<uint>();
+        await Act(w.Hr, Id(stale), "claim", new { version = staleListed });
+        (await Row(Id(stale)))["version"]!.GetValue<uint>().ShouldNotBe(staleListed);
+
+        var response = await w.Hr.Post($"{Events}/steps/complete-batch", new
+        {
+            code = "onec",
+            items = new object[]
+            {
+                new { id = Id(fresh), version = listed, reference = "31-ос", referenceDate = Today() },
+                new { id = Id(stale), version = staleListed, reference = "32-ос", referenceDate = Today() }
+            }
+        });
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var items = (await w.Hr.Read<JsonNode>(response))["items"]!.AsArray();
+        items[0]!["status"]!.GetValue<string>().ShouldBe("ok");
+        items[1]!["code"]!.GetValue<string>().ShouldBe("version_conflict");
+    }
+
+    [Fact]
+    public async Task Batch_with_idempotency_key_replays_for_the_same_body_and_is_422_idempotency_key_reused_for_another()
+    {
+        await using var w = await NewWorld();
+        var a = await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec");
+        var b = await At(w.Hr, Dismissal(await NewEmployee(w), Today()), "onec");
+        var key = Guid.NewGuid().ToString("N");
+
+        async Task<HttpResponseMessage> Send(object body)
+        {
+            await w.Hr.EnsureAntiforgery();
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{Events}/steps/complete-batch") { Content = System.Net.Http.Json.JsonContent.Create(body, options: ApiClient.Json) };
+            request.Headers.Add("Idempotency-Key", key);
+            return await w.Hr.Http.SendAsync(request);
+        }
+
+        var body1 = new { code = "onec", items = new[] { new { id = Id(a), version = Version(a), reference = "41-ос", referenceDate = Today() } } };
+        var first = await Send(body1);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        var firstText = await first.Content.ReadAsStringAsync();
+
+        var replay = await Send(body1);
+        replay.StatusCode.ShouldBe(HttpStatusCode.OK);
+        replay.Headers.GetValues("Idempotency-Replayed").Single().ShouldBe("true");
+        (await replay.Content.ReadAsStringAsync()).ShouldBe(firstText);
+        (await fx.Sql<int>($"select count(*)::int from hradmin.hr_event_exchange where operation = 'mark' and system = 'onec' and event_ids = array['{Id(a)}']::uuid[]")).ShouldBe(1);
+
+        var other = await Send(new { code = "onec", items = new[] { new { id = Id(b), version = Version(b), reference = "42-ос", referenceDate = Today() } } });
+        other.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await other.Code()).ShouldBe("idempotency_key_reused");
+        (await w.Hr.GetJson($"{Events}/{Id(b)}"))["event"]!["currentStep"]!.GetValue<string>().ShouldBe("onec");
+    }
+
     // 20
     [Fact]
     public async Task Batch_onec_marking_completes_valid_items_and_reports_errors_per_item()
