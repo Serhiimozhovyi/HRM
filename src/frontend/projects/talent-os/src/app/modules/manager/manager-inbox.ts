@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { InboxDto, InboxItemDto, ManagerCabinetService } from 'api';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -52,11 +52,15 @@ export function groupInbox(items: readonly InboxItemDto[], today: string): { key
           </ui-form-field>
         </div>
       }
+      @if (overdueOnly()) {
+        <p class="notice" data-test="inbox-overdue-filter">{{ 'manager.inbox.overdueOnly' | transloco }}
+          · <button type="button" class="linkbtn" (click)="setOverdue(false)" data-test="inbox-show-all">{{ 'manager.inbox.showAll' | transloco }}</button></p>
+      }
       @if (d.truncated) {
         <p class="notice" data-test="inbox-truncated">{{ 'manager.inbox.truncated' | transloco: { shown: d.items.length, total: num(d.total) } }}</p>
       }
-      @if (d.items.length === 0) {
-        <ui-empty-state icon="bell" [title]="'manager.inbox.empty' | transloco" [description]="'manager.inbox.emptyText' | transloco" data-test="inbox-empty" />
+      @if (groups().length === 0) {
+        <ui-empty-state icon="bell" [title]="(overdueOnly() ? 'manager.inbox.overdueEmpty' : 'manager.inbox.empty') | transloco" [description]="'manager.inbox.emptyText' | transloco" data-test="inbox-empty" />
       } @else {
         <div class="stack">
           @for (g of groups(); track g.key) {
@@ -74,7 +78,7 @@ export function groupInbox(items: readonly InboxItemDto[], today: string): { key
       </ui-drawer>
     }
   `,
-  styles: MANAGER_STYLES,
+  styles: MANAGER_STYLES + `.linkbtn { border: 0; background: none; color: var(--ui-acc); cursor: pointer; font: 13px var(--ui-sans); padding: 0; text-decoration: underline; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ManagerInboxPage implements OnInit {
@@ -90,14 +94,18 @@ export class ManagerInboxPage implements OnInit {
   protected readonly review = signal<InboxReview | null>(null);
   /** Перелік модулів для фільтра береться з відповіді без фільтра (з фільтром лишився б один модуль). */
   protected readonly modules = signal<InboxDto['modules']>([]);
-  protected readonly groups = computed(() => groupInbox(this.data()?.items ?? [], kyivToday()));
+  /** «Прострочено · M» з головної: той самий перелік, лише група прострочених (`?overdue=1`). */
+  protected readonly overdueOnly = signal(false);
+  protected readonly groups = computed(() => groupInbox(this.data()?.items ?? [], kyivToday()).filter((g) => !this.overdueOnly() || g.key === 'overdue'));
 
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   /** «Показати всі у Вхідних» з головної передає підтриманий фільтр модуля (`?module=`). */
   ngOnInit(): void {
     const m = this.route.snapshot.queryParamMap.get('module');
     if (m) this.module.set(m);
+    this.overdueOnly.set(this.route.snapshot.queryParamMap.get('overdue') === '1');
     this.load();
   }
 
@@ -106,6 +114,11 @@ export class ManagerInboxPage implements OnInit {
     const key = this.review()?.key;
     this.review.set(null);
     setTimeout(() => (document.querySelector<HTMLElement>(`[data-test="inbox-review"][data-key="${key}"]`) ?? document.querySelector<HTMLElement>('[data-test="inbox-table"]'))?.focus());
+  }
+
+  protected setOverdue(v: boolean): void {
+    this.overdueOnly.set(v);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { overdue: v ? '1' : null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   protected setModule(m: string): void {

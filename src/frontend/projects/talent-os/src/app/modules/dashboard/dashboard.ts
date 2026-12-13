@@ -7,24 +7,74 @@ import { PERMISSIONS } from '../../core/permissions';
 import { ManagerInbox, ManagerScope } from '../manager/manager-common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
 import { RecruiterHome } from './recruiter-home';
+import { ManagerTop } from './manager-top';
+import { RecruitingCompact } from './recruiting-compact';
 import { HomeQueue } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
 import { HrbpHome } from '../home/hrbp-home';
 import { HANDLER_PERMISSIONS } from '../hr-requests/hr-requests-common';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 
+type HomeRole = 'manager' | 'recruiter' | 'hrAdmin' | 'hrbp' | 'employee';
+type HomeBlock = 'managerTop' | 'managerQueue' | 'recruiterCompact' | 'recruiter' | 'hrbp' | 'exits' | 'tasks' | 'mentor' | 'cabinetCard' | 'myPlan';
+
+/** Кожен блок є в кожному списку: видимість блоку визначають права, а не роль; роль лише задає порядок. */
+export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
+  manager: ['managerTop', 'managerQueue', 'recruiterCompact', 'tasks', 'mentor', 'myPlan', 'exits', 'hrbp', 'recruiter', 'cabinetCard'],
+  recruiter: ['recruiter', 'managerQueue', 'tasks', 'mentor', 'exits', 'hrbp', 'cabinetCard', 'myPlan', 'managerTop', 'recruiterCompact'],
+  hrAdmin: ['managerQueue', 'exits', 'hrbp', 'cabinetCard', 'recruiter', 'tasks', 'mentor', 'myPlan', 'managerTop', 'recruiterCompact'],
+  hrbp: ['hrbp', 'managerQueue', 'cabinetCard', 'exits', 'recruiter', 'tasks', 'mentor', 'myPlan', 'managerTop', 'recruiterCompact'],
+  employee: ['myPlan', 'tasks', 'mentor', 'managerQueue', 'exits', 'hrbp', 'recruiter', 'cabinetCard', 'managerTop', 'recruiterCompact'],
+};
+
 @Component({
   selector: 'app-dashboard',
-  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome],
+  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome, ManagerTop, RecruitingCompact],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="'dashboard.subtitle' | transloco" />
-    @if (showRecruiter()) { <app-recruiter-home /> }
-    @if (showHrbp()) { <app-hrbp-home /> }
-    @if (showCabinet()) { <app-home-queue [config]="managerQueue" /> }
+    @for (b of order(); track b) {
+      @switch (b) {
+        @case ('managerTop') { @if (primary() === 'manager') { <app-manager-top /> } }
+        @case ('managerQueue') { @if (showCabinet()) { <app-home-queue [config]="managerQueue" /> } }
+        @case ('recruiterCompact') { @if (primary() === 'manager' && has(perms.vacancyRead)) { <app-recruiting-compact /> } }
+        @case ('recruiter') { @if (showRecruiter() && primary() !== 'manager') { <app-recruiter-home /> } }
+        @case ('hrbp') { @if (showHrbp()) { <app-hrbp-home /> } }
+        @case ('exits') { @if (showExits()) { <app-home-queue [config]="exitsQueue" /> } }
+        @case ('tasks') { @if (showTasks()) { <app-home-queue [config]="tasksQueue" /> } }
+        @case ('mentor') { @if (features.hasMentees()) { <app-home-queue [config]="mentorQueue" /> } }
+        @case ('cabinetCard') {
+          @if (showCabinet() && primary() !== 'manager') {
+            <section class="my-plan" data-test="home-manager">
+              <div>
+                <h2>{{ 'manager.title' | transloco }}</h2>
+                <p>{{ 'dashboard.managerText' | transloco }}</p>
+              </div>
+              <div class="actions">
+                <a uiButton variant="primary" routerLink="/manager" data-test="home-manager-link">{{ 'dashboard.managerOpen' | transloco }}</a>
+                <a uiButton routerLink="/manager/inbox" data-test="home-manager-inbox">{{ 'manager.tabs.inbox' | transloco }}@if (inbox.total()) { ({{ inbox.total() }}) }</a>
+              </div>
+            </section>
+          }
+        }
+        @case ('myPlan') {
+          @if (showMyPlan()) {
+            <section class="my-plan" data-test="home-my-plan">
+              <div>
+                <h2>{{ 'onboarding.my.title' | transloco }}</h2>
+                <p>{{ 'dashboard.myPlanText' | transloco }}</p>
+              </div>
+              <div class="actions">
+                <a uiButton variant="primary" routerLink="/my" data-test="home-my-plan-link">{{ 'dashboard.myPlanOpen' | transloco }}</a>
+                @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
+              </div>
+            </section>
+          }
+        }
+      }
+    }
     @if (showHrDecisions()) { <app-home-queue [config]="hrDecisionsQueue" /> }
     @if (showMyRequests()) { <app-home-queue [config]="myRequestsQueue" /> }
-    @if (showExits()) { <app-home-queue [config]="exitsQueue" /> }
     @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="learningRequests" /> }
     @if (has(perms.learningRuleManage)) { <app-home-queue [config]="learningRuns" /> }
     @if (has(perms.learningIdpManage)) { <app-home-queue [config]="learningPlans" /> }
@@ -36,32 +86,7 @@ import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
     @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
     @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
     @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
-    @if (showTasks()) { <app-home-queue [config]="tasksQueue" /> }
-    @if (features.hasMentees()) { <app-home-queue [config]="mentorQueue" /> }
-    @if (showCabinet()) {
-      <section class="my-plan" data-test="home-manager">
-        <div>
-          <h2>{{ 'manager.title' | transloco }}</h2>
-          <p>{{ 'dashboard.managerText' | transloco }}</p>
-        </div>
-        <div class="actions">
-          <a uiButton variant="primary" routerLink="/manager" data-test="home-manager-link">{{ 'dashboard.managerOpen' | transloco }}</a>
-          <a uiButton routerLink="/manager/inbox" data-test="home-manager-inbox">{{ 'manager.tabs.inbox' | transloco }}@if (inbox.total()) { ({{ inbox.total() }}) }</a>
-        </div>
-      </section>
-    }
-    @if (showMyPlan()) {
-      <section class="my-plan" data-test="home-my-plan">
-        <div>
-          <h2>{{ 'onboarding.my.title' | transloco }}</h2>
-          <p>{{ 'dashboard.myPlanText' | transloco }}</p>
-        </div>
-        <div class="actions">
-          <a uiButton variant="primary" routerLink="/my" data-test="home-my-plan-link">{{ 'dashboard.myPlanOpen' | transloco }}</a>
-          @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
-        </div>
-      </section>
-    } @else if (!showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showHrDecisions() && !showMyRequests() && !showLearning() && !showVeterans()) {
+    @if (!showMyPlan() && !showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showHrDecisions() && !showMyRequests() && !showLearning() && !showVeterans()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -80,9 +105,23 @@ export class Dashboard {
   private readonly manager = inject(ManagerScope);
   /** Картка переходу в «Кабінет керівника»: за дозволом `manager.cabinet.read` і ввімкненим тоглом `manager-cabinet`. */
   protected readonly showCabinet = computed(() => this.auth.hasPermission(PERMISSIONS.managerCabinetRead) && !this.manager.off());
-  /** «Мій план» на головній новачка й наставника: за дозволом і тоглом `onboarding.newcomer-cabinet`. */
   /** Робочий день рекрутера: черги SLA / нові відгуки / short list, воронка й вакансії — за дозволом читати кандидатів. */
   protected readonly showRecruiter = computed(() => this.auth.hasPermission(PERMISSIONS.candidateRead) && this.auth.hasPermission(PERMISSIONS.vacancyRead));
+  /**
+   * Основна роль за дозволами з /bff/user (S2): визначає порядок блоків головної.
+   * Кадровик — право вести кадрові події/справи звільнення; рекрутер — право змінювати кандидатів (керівник лише читає);
+   * HRBP — кабінет і аналітика звільнень без прав кадровика; керівник — лише кабінет; решта — працівник.
+   */
+  protected readonly primary = computed<HomeRole>(() => {
+    const p = (c: string) => this.auth.hasPermission(c);
+    if (p(PERMISSIONS.hrEventHandle) || p(PERMISSIONS.offboardingCaseManage)) return 'hrAdmin';
+    if (p(PERMISSIONS.candidateRead) && p(PERMISSIONS.vacancyRead) && p(PERMISSIONS.candidateWrite)) return 'recruiter';
+    if (this.showCabinet() && p(PERMISSIONS.offboardingAnalyticsRead)) return 'hrbp';
+    if (this.showCabinet()) return 'manager';
+    return 'employee';
+  });
+  /** Порядок блоків головної для основної ролі; решта черг — після них. */
+  protected readonly order = computed(() => ROLE_ORDER[this.primary()]);
   private readonly sources = inject(HomeSources);
   protected readonly managerQueue = this.sources.manager();
   protected readonly psychQueue = this.sources.psychToday();

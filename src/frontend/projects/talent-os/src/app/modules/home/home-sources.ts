@@ -106,6 +106,7 @@ export class HomeSources {
       load,
       all: { kind: 'inbox', url: '/manager/inbox' },
       off: () => this.managerScope.off(),
+      compactEmpty: true,
       limit: 8,
       action: (r) => {
         const id = decisionApplicationId(r);
@@ -254,6 +255,7 @@ export class HomeSources {
         return t ? { kind: 'complete', taskId: t.taskId, title: t.title, category: t.category, workEmail: t.workEmail } : null;
       },
       all: { kind: 'registry', url: '/onboarding/tasks' },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -286,6 +288,7 @@ export class HomeSources {
         }))),
       off: () => !this.offFeatures.moduleOn(),
       all: { kind: 'registry', url: '/offboarding', queryParams: { ...week } },
+      compactEmpty: true,
       limit: 12,
     };
   }
@@ -472,6 +475,7 @@ export class HomeSources {
       }))),
       action: (r) => (r.extra?.['ready'] ? { kind: 'meeting', checkpointId: r.key } : null),
       all: { kind: 'registry', url: '/my/mentees' },
+      compactEmpty: true,
       limit: 12,
     };
   }
