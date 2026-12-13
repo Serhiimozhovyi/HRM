@@ -14,6 +14,7 @@ export interface RequisitionDto {
   managerName: (string | null);
   positionName: string;
   salary: (number | string | null);
+  salaryVisible: boolean;
   staffingUnitId: string;
   status: string;
   submittedAt: (string | null);

@@ -243,7 +243,10 @@ export class RequestCard implements OnInit {
   protected readonly shownFields = computed<readonly FieldDef[]>(() => {
     const a = this.card()?.actions;
     const initiator = !!a && (a.canEdit || a.canCopy);
-    return initiator ? this.fields() : this.fields().filter((f) => f.key !== 'newSalary');
+    if (initiator) return this.fields();
+    // Суму й відсоток доплати сервер віддає лише власнику hradmin.hr-event.pay в області запиту; без них рядків не показуємо.
+    const form = (this.card()?.form ?? {}) as Record<string, unknown>;
+    return this.fields().filter((f) => f.key !== 'newSalary' && !((f.key === 'amount' || f.key === 'percent') && form[f.key] == null));
   });
   protected readonly tone = computed(() => REQUEST_STATUS_TONE[this.card()?.status ?? ''] ?? 'neutral');
   protected readonly typeName = computed(() => {

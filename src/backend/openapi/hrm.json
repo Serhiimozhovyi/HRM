@@ -36437,7 +36437,8 @@
           "createdAt",
           "submittedAt",
           "decidedAt",
-          "decisionComment"
+          "decisionComment",
+          "salaryVisible"
         ],
         "type": "object",
         "properties": {
@@ -36511,6 +36512,9 @@
               "null",
               "string"
             ]
+          },
+          "salaryVisible": {
+            "type": "boolean"
           }
         }
       },
@@ -40982,7 +40986,8 @@
           "salary",
           "openings",
           "status",
-          "openedAt"
+          "openedAt",
+          "salaryVisible"
         ],
         "type": "object",
         "properties": {
@@ -41027,6 +41032,9 @@
           "openedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "salaryVisible": {
+            "type": "boolean"
           }
         }
       },

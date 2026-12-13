@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingService, VacancyDto } from 'api';
@@ -14,7 +14,7 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
     <ui-page-header [title]="'vacancies.title' | transloco" [subtitle]="'vacancies.subtitle' | transloco" />
     <ui-data-table
       [caption]="'vacancies.title' | transloco"
-      [columns]="columns"
+      [columns]="columns()"
       [rows]="rows()"
       [loading]="loading()"
       [clickable]="true"
@@ -23,7 +23,7 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
       [loadingLabel]="'app.loading' | transloco"
       (rowActivate)="open($any($event))"
     >
-      <ng-template uiCell="salary" let-row>{{ $any(row).salary | uah }}</ng-template>
+      <ng-template uiCell="salary" let-row>{{ ($any(row).salary ?? null) !== null ? ($any(row).salary | uah) : $any(row).salaryVisible ? ('requisitions.salaryNotSet' | transloco) : '' }}</ng-template>
       <ng-template uiCell="status" let-row>
         <ui-status-badge [tone]="tone($any(row).status)">{{ 'vacancies.status.' + $any(row).status | transloco }}</ui-status-badge>
       </ng-template>
@@ -40,11 +40,15 @@ export class VacancyList implements OnInit {
   protected readonly rows = signal<VacancyDto[]>([]);
   protected readonly loading = signal(false);
 
-  protected readonly columns: UiColumn[] = ['title', 'department', 'openings', 'salary', 'status', 'openedAt'].map((k) => ({
+  private readonly allColumns: UiColumn[] = ['title', 'department', 'openings', 'salary', 'status', 'openedAt'].map((k) => ({
     key: k === 'department' ? 'departmentName' : k,
     header: this.i18n.translate(`vacancies.columns.${k}`),
     mono: k === 'openings' || k === 'salary' || k === 'openedAt',
   }));
+
+  /** Колонка «Оклад» — лише коли сервер дозволив оклад хоча б в одному рядку (org.salary.read на підрозділ). */
+  protected readonly columns = computed<UiColumn[]>(() =>
+    this.rows().some((r) => r.salaryVisible) ? this.allColumns : this.allColumns.filter((c) => c.key !== 'salary'));
 
   ngOnInit(): void {
     this.loading.set(true);

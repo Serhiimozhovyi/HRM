@@ -6,7 +6,7 @@
 
 <ui-data-table
   [caption]="'requisitions.title' | transloco"
-  [columns]="columns"
+  [columns]="columns()"
   [rows]="rows()"
   [hasMore]="nextCursor() !== null"
   [loading]="loading()"
@@ -18,7 +18,7 @@
   (loadMore)="load()"
   (rowActivate)="open($any($event))"
 >
-  <ng-template uiCell="salary" let-row>{{ $any(row).salary | uah }}</ng-template>
+  <ng-template uiCell="salary" let-row>{{ ($any(row).salary ?? null) !== null ? ($any(row).salary | uah) : $any(row).salaryVisible ? ('requisitions.salaryNotSet' | transloco) : '' }}</ng-template>
   <ng-template uiCell="status" let-row><app-requisition-status [status]="$any(row).status" /></ng-template>
   <ng-template uiCell="createdAt" let-row>{{ $any(row).createdAt | kyivDate }}</ng-template>
 </ui-data-table>

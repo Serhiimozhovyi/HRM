@@ -35,7 +35,10 @@
       <dt>{{ 'requisitions.columns.position' | transloco }}</dt><dd>{{ r.positionName }}</dd>
       <dt>{{ 'requisitions.columns.department' | transloco }}</dt><dd>{{ r.departmentName }}</dd>
       <dt>{{ 'requisitions.columns.manager' | transloco }}</dt><dd>{{ r.managerName }}</dd>
-      <dt>{{ 'requisitions.columns.salary' | transloco }}</dt><dd class="ui-mono">{{ r.salary | uah }}</dd>
+      @if (r.salaryVisible) {
+        <dt>{{ 'requisitions.columns.salary' | transloco }}</dt>
+        <dd class="ui-mono">{{ (r.salary ?? null) !== null ? (r.salary | uah) : ('requisitions.salaryNotSet' | transloco) }}</dd>
+      }
       <dt>{{ 'requisitions.detail.created' | transloco }}</dt><dd class="ui-mono">{{ r.createdAt | kyivDate: true }}</dd>
       @if (r.decisionComment) {
         <dt>{{ 'requisitions.detail.rejectReason' | transloco }}</dt><dd>{{ r.decisionComment }}</dd>

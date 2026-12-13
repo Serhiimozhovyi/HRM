@@ -9,6 +9,7 @@ export interface VacancyDto {
   openings: (number | string);
   requisitionId: string;
   salary: (number | string | null);
+  salaryVisible: boolean;
   status: string;
   title: string;
 }

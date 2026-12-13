@@ -13,7 +13,7 @@ public static class OrgPermissions
     public const string DepartmentRead = "org.department.read";
     public const string StaffingUnitRead = "org.staffing-unit.read";
     public const string Import = "org.import";
-    public const string SalaryRead = "org.salary.read";
+    public const string SalaryRead = OrgPermissionCodes.SalaryRead;
 }
 
 public sealed class OrgModule : ModuleBase

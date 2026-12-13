@@ -13,17 +13,29 @@ namespace Hrm.Modules.Recruiting.Application;
 public sealed record RequisitionDto(
     Guid Id, string Status, Guid StaffingUnitId, Guid DepartmentId, string DepartmentName, string PositionName,
     decimal? Salary, string? ManagerName, int Headcount, JsonElement Fields, DateTimeOffset CreatedAt,
-    DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionComment)
+    DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionComment, bool SalaryVisible)
 {
-    public static RequisitionDto From(Requisition r) => new(
-        r.Id, r.Status.ToString().ToLowerInvariant(), r.StaffingUnitId, r.DepartmentId, r.DepartmentName, r.PositionName,
-        r.Salary, r.ManagerName, r.Headcount, JsonDocument.Parse(r.FieldsJson).RootElement.Clone(), r.CreatedAt,
-        r.SubmittedAt, r.DecidedAt, r.DecisionComment);
+    /// <summary>Оклад — лише з <c>org.salary.read</c> на підрозділ заявки (як у штатному розкладі Org); інакше <c>null</c> і <c>SalaryVisible = false</c>.</summary>
+    public static RequisitionDto From(Requisition r, DepartmentScope salaryScope)
+    {
+        var visible = salaryScope.Allows(r.DepartmentId);
+        return new(
+            r.Id, r.Status.ToString().ToLowerInvariant(), r.StaffingUnitId, r.DepartmentId, r.DepartmentName, r.PositionName,
+            visible ? r.Salary : null, r.ManagerName, r.Headcount, JsonDocument.Parse(r.FieldsJson).RootElement.Clone(), r.CreatedAt,
+            r.SubmittedAt, r.DecidedAt, r.DecisionComment, visible);
+    }
 }
 
+/// <summary>Оклад вакансії — за тим самим правилом, що й у заявці (<c>org.salary.read</c> на підрозділ).</summary>
 public sealed record VacancyDto(
     Guid Id, Guid RequisitionId, Guid DepartmentId, string DepartmentName, string Title, decimal? Salary,
-    int Openings, string Status, DateTimeOffset OpenedAt);
+    int Openings, string Status, DateTimeOffset OpenedAt, bool SalaryVisible);
+
+internal static class SalaryScope
+{
+    public static Task<DepartmentScope> Load(IDataScope scope, CancellationToken ct) =>
+        scope.DepartmentIds(OrgPermissionCodes.SalaryRead, ct);
+}
 
 public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
 
@@ -74,7 +86,7 @@ internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirec
         var requisition = Requisition.Create(unit, command.Headcount, fields);
         db.Requisitions.Add(requisition);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition);
+        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
     }
 }
 
@@ -88,7 +100,7 @@ internal sealed class SubmitRequisitionHandler(RecruitingDbContext db, IDataScop
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionSubmit, command.Id, ct);
         requisition.Submit(user.UserId, time.GetUtcNow());
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition);
+        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
     }
 }
 
@@ -103,7 +115,7 @@ internal sealed class ApproveRequisitionHandler(RecruitingDbContext db, IDataSco
         var vacancy = requisition.Approve(user.UserId, time.GetUtcNow(), command.Comment);
         db.Vacancies.Add(vacancy);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition);
+        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
     }
 }
 
@@ -130,7 +142,7 @@ internal sealed class RejectRequisitionHandler(RecruitingDbContext db, IDataScop
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionApprove, command.Id, ct);
         requisition.Reject(user.UserId, time.GetUtcNow(), command.Comment);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition);
+        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
     }
 }
 
@@ -140,7 +152,8 @@ internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope s
     : IQueryHandler<GetRequisitionQuery, RequisitionDto>
 {
     public async Task<RequisitionDto> Handle(GetRequisitionQuery query, CancellationToken ct) =>
-        RequisitionDto.From(await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct));
+        RequisitionDto.From(await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct),
+            await SalaryScope.Load(scope, ct));
 }
 
 /// <summary>Keyset-пагінація за Id (UUIDv7 сортується за часом створення), нові першими.</summary>
@@ -164,7 +177,8 @@ internal sealed class ListRequisitionsHandler(RecruitingDbContext db, IDataScope
         if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(r => r.Id.CompareTo(after) < 0);
 
         var rows = await q.OrderByDescending(r => r.Id).Take(limit + 1).ToListAsync(ct);
-        var items = rows.Take(limit).Select(RequisitionDto.From).ToList();
+        var salaryScope = await SalaryScope.Load(scope, ct);
+        var items = rows.Take(limit).Select(r => RequisitionDto.From(r, salaryScope)).ToList();
         return new Page<RequisitionDto>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
     }
 }
@@ -184,7 +198,12 @@ internal sealed class ListVacanciesHandler(RecruitingDbContext db, IDataScope sc
             q = q.Where(v => ids.Contains(v.DepartmentId));
         }
         var rows = await q.OrderByDescending(v => v.Id).Take(200).ToListAsync(ct);
-        return rows.Select(v => new VacancyDto(v.Id, v.RequisitionId, v.DepartmentId, v.DepartmentName, v.Title,
-            v.Salary, v.Openings, v.Status, v.OpenedAt)).ToList();
+        var salaryScope = await SalaryScope.Load(scope, ct);
+        return rows.Select(v =>
+        {
+            var visible = salaryScope.Allows(v.DepartmentId);
+            return new VacancyDto(v.Id, v.RequisitionId, v.DepartmentId, v.DepartmentName, v.Title,
+                visible ? v.Salary : null, v.Openings, v.Status, v.OpenedAt, visible);
+        }).ToList();
     }
 }
