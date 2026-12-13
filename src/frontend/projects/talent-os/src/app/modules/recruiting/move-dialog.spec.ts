@@ -51,6 +51,23 @@ describe('MoveDialog', () => {
     }, expect.anything());
   });
 
+  it('сід психдіагностики: заявка вже на psych_check — етап не пропонується (поточний); з hr_interview — пропонується', async () => {
+    const withPsych = [...STAGES.slice(0, 3), { ...stage('psych_check', 6, false), name: 'Перевірка психолога' }, STAGES[3]];
+    const f = render('rejected');
+    f.componentRef.setInput('currentStage', 'psych_check');
+    f.componentRef.setInput('stages', withPsych);
+    await f.whenStable();
+    const at = Array.from(f.nativeElement.querySelectorAll('select option')).map((o) => (o as HTMLOptionElement).value);
+    expect(at).not.toContain('psych_check');
+    TestBed.resetTestingModule();
+    const g = render('rejected');
+    g.componentRef.setInput('currentStage', 'hr_interview');
+    g.componentRef.setInput('stages', withPsych);
+    await g.whenStable();
+    const before = Array.from(g.nativeElement.querySelectorAll('select option')).map((o) => (o as HTMLOptionElement).value);
+    expect(before).toContain('psych_check');
+  });
+
   it('для відмови причина обов\'язкова: без неї запит не йде', async () => {
     const f = render('rejected');
     await f.whenStable();
