@@ -6,12 +6,13 @@ import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, 
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PSYCH_STYLES, isUnavailable, kyivHm, kyivInstant, kyivToday, kyivYmd, num, trimOrNull } from './psych-common';
+import { GroupFeedbackResults } from './group-feedback-results';
 import { PsychUnavailable } from './psych-unavailable';
 
 export const GROUP_KINDS = ['bst_group', 'training', 'webinar', 'lecture', 'support_group'] as const;
 export const GROUP_FORMATS = ['in_person', 'online'] as const;
 type Tab = 'upcoming' | 'past' | 'cancelled';
-type PanelTab = 'card' | 'participants' | 'summary';
+type PanelTab = 'card' | 'participants' | 'summary' | 'feedback';
 
 const STATUS_TONE: Record<string, 'neutral' | 'accent' | 'ok' | 'warn'> = { draft: 'warn', announced: 'accent', held: 'ok', cancelled: 'neutral' };
 
@@ -30,7 +31,7 @@ interface GroupForm {
  */
 @Component({
   selector: 'app-psych-groups',
-  imports: [TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiDialog, UiDrawer, UiEmptyState, UiFormField, KyivDatePipe, PsychUnavailable],
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiDialog, UiDrawer, UiEmptyState, UiFormField, KyivDatePipe, PsychUnavailable, GroupFeedbackResults],
   template: `
     <ui-page-header [title]="'psych.groups.title' | transloco" [subtitle]="'psych.groups.subtitle' | transloco">
       <button uiButton variant="primary" type="button" (click)="openForm(null)" data-test="group-new">{{ 'psych.groups.new' | transloco }}</button>
@@ -69,6 +70,10 @@ interface GroupForm {
               <button uiButton size="sm" type="button" role="tab" [variant]="panelTab() === 'summary' ? 'primary' : 'secondary'" (click)="showSummary(g)"
                       data-test="tab-summary">{{ 'psych.groups.panel.summary' | transloco }}</button>
             }
+            @if (g.status === 'held') {
+              <button uiButton size="sm" type="button" role="tab" [variant]="panelTab() === 'feedback' ? 'primary' : 'secondary'" (click)="panelTab.set('feedback')"
+                      data-test="tab-feedback">{{ 'psych.groups.panel.feedback' | transloco }}</button>
+            }
           }
         </div>
         @if (panelTab() === 'card') {
@@ -84,6 +89,8 @@ interface GroupForm {
             @if (g.description) { <dt>{{ 'psych.groups.field.description' | transloco }}</dt><dd>{{ g.description }}</dd> }
             @if (g.cancelledReason) { <dt>{{ 'psych.groups.field.cancelledReason' | transloco }}</dt><dd data-test="cancel-reason">{{ g.cancelledReason }}</dd> }
           </dl>
+        } @else if (panelTab() === 'feedback') {
+          <app-group-feedback-results [event]="g" />
         } @else if (panelTab() === 'summary') {
           <section class="stack" data-test="summary">
             @if (!started(g)) {

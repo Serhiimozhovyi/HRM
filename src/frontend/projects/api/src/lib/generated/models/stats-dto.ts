@@ -3,9 +3,13 @@
 
 import { EnterpriseGroupStatsDto } from '../models/enterprise-group-stats-dto';
 import { EnterpriseStatsDto } from '../models/enterprise-stats-dto';
+import { GroupFeedbackStatDto } from '../models/group-feedback-stat-dto';
 export interface StatsDto {
   enterprises: Array<EnterpriseStatsDto>;
   from: string;
+  groupFeedback?: ({
+[key: string]: GroupFeedbackStatDto;
+} | null);
   groups?: (Array<EnterpriseGroupStatsDto> | null);
   minGroup: (number | string);
   period: string;

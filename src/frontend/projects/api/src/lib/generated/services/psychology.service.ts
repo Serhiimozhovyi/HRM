@@ -75,14 +75,19 @@ import { getPsychDashboard } from '../fn/psychology/get-psych-dashboard';
 import { GetPsychDashboard$Params } from '../fn/psychology/get-psych-dashboard';
 import { getPsychGroup } from '../fn/psychology/get-psych-group';
 import { GetPsychGroup$Params } from '../fn/psychology/get-psych-group';
+import { getPsychGroupFeedback } from '../fn/psychology/get-psych-group-feedback';
+import { GetPsychGroupFeedback$Params } from '../fn/psychology/get-psych-group-feedback';
 import { getPsychSchedule } from '../fn/psychology/get-psych-schedule';
 import { GetPsychSchedule$Params } from '../fn/psychology/get-psych-schedule';
 import { getPsychStats } from '../fn/psychology/get-psych-stats';
 import { GetPsychStats$Params } from '../fn/psychology/get-psych-stats';
 import { GroupEventDto } from '../models/group-event-dto';
+import { GroupFeedbackResultDto } from '../models/group-feedback-result-dto';
 import { GroupParticipantDto } from '../models/group-participant-dto';
 import { listMyPsychBookings } from '../fn/psychology/list-my-psych-bookings';
 import { ListMyPsychBookings$Params } from '../fn/psychology/list-my-psych-bookings';
+import { listMyPsychGroupFeedback } from '../fn/psychology/list-my-psych-group-feedback';
+import { ListMyPsychGroupFeedback$Params } from '../fn/psychology/list-my-psych-group-feedback';
 import { listMyPsychGroups } from '../fn/psychology/list-my-psych-groups';
 import { ListMyPsychGroups$Params } from '../fn/psychology/list-my-psych-groups';
 import { listPsychAccessLog } from '../fn/psychology/list-psych-access-log';
@@ -117,6 +122,7 @@ import { markPsychBookingNoShow } from '../fn/psychology/mark-psych-booking-no-s
 import { MarkPsychBookingNoShow$Params } from '../fn/psychology/mark-psych-booking-no-show';
 import { MyBookingDto } from '../models/my-booking-dto';
 import { MyGroupDto } from '../models/my-group-dto';
+import { MyGroupFeedbackDto } from '../models/my-group-feedback-dto';
 import { NotesDto } from '../models/notes-dto';
 import { PatternResult } from '../models/pattern-result';
 import { PendingRetentionDto } from '../models/pending-retention-dto';
@@ -158,6 +164,8 @@ import { SlotDto } from '../models/slot-dto';
 import { StaffCandidateDto } from '../models/staff-candidate-dto';
 import { StaffDto } from '../models/staff-dto';
 import { StatsDto } from '../models/stats-dto';
+import { submitPsychGroupFeedback } from '../fn/psychology/submit-psych-group-feedback';
+import { SubmitPsychGroupFeedback$Params } from '../fn/psychology/submit-psych-group-feedback';
 import { TeamMemberDto } from '../models/team-member-dto';
 import { TopicDto } from '../models/topic-dto';
 import { updateMyPsychProfile } from '../fn/psychology/update-my-psych-profile';
@@ -489,6 +497,68 @@ export class PsychologyService extends BaseService {
     const resp = this.acceptMyPsychGroupOffer$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<MyGroupDto>): MyGroupDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listMyPsychGroupFeedback()` */
+  static readonly ListMyPsychGroupFeedbackPath = '/api/v1/psych/my/group-feedback';
+
+  /**
+   * Опитування, що чекають на відповідь: власні заходи зі статусом «був» і відкритим вікном, на які ще не відповіли.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyPsychGroupFeedback()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyPsychGroupFeedback$Response(params?: ListMyPsychGroupFeedback$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<MyGroupFeedbackDto>>> {
+    const obs = listMyPsychGroupFeedback(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Опитування, що чекають на відповідь: власні заходи зі статусом «був» і відкритим вікном, на які ще не відповіли.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyPsychGroupFeedback$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyPsychGroupFeedback(params?: ListMyPsychGroupFeedback$Params, context?: HttpContext): Observable<Array<MyGroupFeedbackDto>> {
+    const resp = this.listMyPsychGroupFeedback$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<MyGroupFeedbackDto>>): Array<MyGroupFeedbackDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `submitPsychGroupFeedback()` */
+  static readonly SubmitPsychGroupFeedbackPath = '/api/v1/psych/my/group-feedback';
+
+  /**
+   * Анонімна відповідь (eventId, 1–5, коментар за тоглом psych.groups.feedback-comments): один раз, лише «був», у вікні. 404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `submitPsychGroupFeedback()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  submitPsychGroupFeedback$Response(params: SubmitPsychGroupFeedback$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = submitPsychGroupFeedback(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Анонімна відповідь (eventId, 1–5, коментар за тоглом psych.groups.feedback-comments): один раз, лише «був», у вікні. 404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `submitPsychGroupFeedback$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  submitPsychGroupFeedback(params: SubmitPsychGroupFeedback$Params, context?: HttpContext): Observable<void> {
+    const resp = this.submitPsychGroupFeedback$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
     );
   }
 
@@ -2043,6 +2113,37 @@ export class PsychologyService extends BaseService {
     const resp = this.savePsychGroupAttendance$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<GroupEventDto>): GroupEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPsychGroupFeedback()` */
+  static readonly GetPsychGroupFeedbackPath = '/api/v1/psych/groups/{id}/feedback';
+
+  /**
+   * Результати опитування: ведучий (для зовнішнього — автор) і головний; іншим — 404. До закриття вікна — 409 feedback_open без кількості; менше psych.stats.min-group відповідей — state too_few. Рядок view до відповіді.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPsychGroupFeedback()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychGroupFeedback$Response(params: GetPsychGroupFeedback$Params, context?: HttpContext): Observable<StrictHttpResponse<GroupFeedbackResultDto>> {
+    const obs = getPsychGroupFeedback(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Результати опитування: ведучий (для зовнішнього — автор) і головний; іншим — 404. До закриття вікна — 409 feedback_open без кількості; менше psych.stats.min-group відповідей — state too_few. Рядок view до відповіді.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPsychGroupFeedback$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychGroupFeedback(params: GetPsychGroupFeedback$Params, context?: HttpContext): Observable<GroupFeedbackResultDto> {
+    const resp = this.getPsychGroupFeedback$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<GroupFeedbackResultDto>): GroupFeedbackResultDto => r.body)
     );
   }
 

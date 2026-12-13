@@ -80,6 +80,9 @@ public sealed class PsychCrypto
                 $"manual:{string.Join(' ', fullName.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries))}:{born:yyyy-MM-dd}")
             : null;
 
+    /// <summary>Токен анонімного опитування: HMAC <c>psych-feedback</c> від пари (клієнт, захід); перевіряється лише для конкретної пари.</summary>
+    public string FeedbackToken(Guid clientId, Guid eventId) => Protector.BlindIndex(BlindIndexPurposes.PsychFeedback, $"{clientId:D}:{eventId:D}");
+
     /// <summary>HMAC sub із конфігурації (bootstrap головного психолога): у журналі видно, що діяла конфігурація, без самого sub.</summary>
     public string SubjectHash(string subject) => Protector.BlindIndex(BlindIndexPurposes.PsychSubject, subject);
 

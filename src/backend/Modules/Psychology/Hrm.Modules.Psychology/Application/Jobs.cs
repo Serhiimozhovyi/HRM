@@ -45,10 +45,159 @@ public interface IPsychJobs
 
     /// <summary>Кількість карток, строк зберігання яких минув (для попередження, коли ретенцію вимкнено).</summary>
     Task<int> CountExpired(CancellationToken ct);
+
+    /// <summary>Опитування після заходів: відкриття вікон (подія на рівні заходу) і закриття з перемішаним перенесенням буфера.</summary>
+    Task<GroupFeedbackRunResult> RunGroupFeedback(CancellationToken ct);
 }
 
-public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimeProvider time, ILogger<PsychJobs> log, GroupWaitlist waitlist) : IPsychJobs
+public sealed record GroupFeedbackRunResult(int Opened, int Closed);
+
+public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCrypto crypto, TimeProvider time, ILogger<PsychJobs> log, GroupWaitlist waitlist) : IPsychJobs
 {
+    /// <summary>Вікно не відкривається заднім числом для заходів, що закінчились давніше (напр. при першому ввімкненні тогла).</summary>
+    public const int FeedbackOpenLookbackDays = 30;
+
+    public async Task<GroupFeedbackRunResult> RunGroupFeedback(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var days = await settings.GroupsFeedbackDays(ct);
+        var since = now.AddDays(-FeedbackOpenLookbackDays);
+        var toOpen = await db.GroupEvents
+            .Where(e => e.Status == GroupStatuses.Held && e.FeedbackClosesAt == null && e.EndsAt <= now && e.EndsAt >= since)
+            .OrderBy(e => e.EndsAt).Take(Batch).ToListAsync(ct);
+        foreach (var e in toOpen) e.OpenFeedback(now.AddDays(days));
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { toOpen.Clear(); }
+        db.ChangeTracker.Clear();
+
+        await FlushQueues(now, ct);
+
+        var closeBefore = now.AddMinutes(-FeedbackCloseGraceMinutes);
+        var toClose = await db.GroupEvents.AsNoTracking()
+            // Закриття — завжди через FeedbackCloseGraceMinutes після кінця вікна, незалежно від голосів «у дорозі»: затримка показу
+            // не сигналізує про свіжий голос. Голоси, що встигли, перемішуються з усіма; пізніші джоба відкидає (FlushQueues).
+            .Where(e => e.FeedbackClosesAt != null && e.FeedbackClosesAt <= closeBefore && e.FeedbackClosedAt == null)
+            .OrderBy(e => e.FeedbackClosesAt).Select(e => e.Id).Take(Batch).ToListAsync(ct);
+        var closed = 0;
+        foreach (var id in toClose)
+            if (await CloseFeedback(id, now, ct)) closed++;
+        if (toOpen.Count > 0 || closed > 0)
+            log.LogInformation("Опитування заходів: відкрито {Opened}, закрито {Closed}", toOpen.Count, closed);
+        return new GroupFeedbackRunResult(toOpen.Count, closed);
+    }
+
+    /// <summary>Мінімальний пакет перенесення черги в буфер: один голос у транзакції зв'язав би рядок буфера з моментом голосу.</summary>
+    public const int FeedbackFlushMin = 3;
+
+    /// <summary>
+    /// Накопичувачі → буфер (ADR-0027), для заходів з відкритим вікном. Коли в черзі щонайменше <see cref="FeedbackFlushMin"/> голоси —
+    /// токени й голоси переносяться однією транзакцією (спільний xmin пакета), перемішано, з новими v4 id. Таймером
+    /// (<c>psych.groups.feedback-flush-hours</c> від першого спостереження, стан — у неаудитованій <c>group_feedback_flush_state</c>)
+    /// переносяться лише токени: голоси менше пакета лишаються в черзі до закриття вікна й перемішуються з усіма.
+    /// Голоси, що потрапили в чергу вже закритого заходу (після межі очікування), видаляються без змін результатів.
+    /// </summary>
+    private async Task FlushQueues(DateTimeOffset now, CancellationToken ct)
+    {
+        var flushAfter = TimeSpan.FromHours(await settings.GroupsFeedbackFlushHours(ct));
+        var ids = await db.GroupFeedbackQueue.AsNoTracking().Select(q => q.EventId)
+            .Union(db.GroupFeedbackPendingTokens.AsNoTracking().Select(t => t.EventId)).Distinct().Take(Batch).ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").AsNoTracking().FirstOrDefaultAsync(ct);
+            if (e is null) continue;
+            var queue = await db.GroupFeedbackQueue.Where(q => q.EventId == id).ToListAsync(ct);
+            var pending = await db.GroupFeedbackPendingTokens.Where(t => t.EventId == id).ToListAsync(ct);
+            var state = await db.GroupFeedbackFlushStates.FirstOrDefaultAsync(x => x.EventId == id, ct);
+            if (e.FeedbackClosedAt is not null)
+            {
+                // Голос, що не встиг до закриття: результати вже показано, додавати його не можна (k=1 з різниці середніх).
+                db.GroupFeedbackQueue.RemoveRange(queue);
+                db.GroupFeedbackPendingTokens.RemoveRange(pending);
+                if (state is not null) db.GroupFeedbackFlushStates.Remove(state);
+            }
+            else if (queue.Count >= FeedbackFlushMin)
+            {
+                MoveTokens(id, pending);
+                var moved = queue.Select(q =>
+                {
+                    var row = new GroupFeedbackBufferRow { EventId = id, Score = q.Score };
+                    row.CommentProtected = Recrypt(GroupFeedbackService.QueueTable, q.Id, GroupFeedbackService.BufferTable, row.Id, q.CommentProtected);
+                    return row;
+                }).ToList();
+                GroupFeedbackService.Shuffle(moved);
+                db.GroupFeedbackBuffer.AddRange(moved);
+                db.GroupFeedbackQueue.RemoveRange(queue);
+                if (state is not null) db.GroupFeedbackFlushStates.Remove(state);
+            }
+            else if (pending.Count > 0)
+            {
+                if (state is null) db.GroupFeedbackFlushStates.Add(new GroupFeedbackFlushState { EventId = id, SeenAt = now });
+                else if (now - state.SeenAt >= flushAfter)
+                {
+                    // Лише токени: голоси менше пакета чекають закриття вікна.
+                    MoveTokens(id, pending);
+                    db.GroupFeedbackFlushStates.Remove(state);
+                }
+            }
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private void MoveTokens(Guid eventId, List<GroupFeedbackTokenPending> pending)
+    {
+        var tokens = pending.Select(p => new GroupFeedbackToken { EventId = eventId, ClientHash = p.ClientHash }).ToList();
+        GroupFeedbackService.Shuffle(tokens);
+        db.GroupFeedbackTokens.AddRange(tokens);
+        db.GroupFeedbackPendingTokens.RemoveRange(pending);
+    }
+
+    /// <summary>Закриття вікна — завжди через стільки хвилин після його кінця: голоси «в дорозі» (токен є, голосу ще немає) встигають.</summary>
+    public const int FeedbackCloseGraceMinutes = 10;
+
+    private string? Recrypt(string fromTable, Guid fromId, string toTable, Guid toId, string? ciphertext) =>
+        ciphertext is null ? null
+            : crypto.Protect(toTable, toId, GroupFeedbackService.CommentField, crypto.Unprotect(fromTable, fromId, GroupFeedbackService.CommentField, ciphertext));
+
+    /// <summary>
+    /// Закриття вікна однією транзакцією під <c>FOR UPDATE</c> рядка заходу: буфер переноситься в <c>group_feedback</c> у криптографічно
+    /// випадковому порядку з новими v4 id (коментар перешифровується під новий id), буфер і токени видаляються, агрегати оновлюються.
+    /// Після цього в БД немає ні зв'язку з людиною, ні порядку, ні часу голосу.
+    /// </summary>
+    private async Task<bool> CloseFeedback(Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").FirstOrDefaultAsync(ct);
+        if (e is null || e.FeedbackClosedAt is not null) return false;
+        // Буфер і залишок черги (менше пакета) — разом, перемішано.
+        var buffer = await db.GroupFeedbackBuffer.Where(b => b.EventId == id).ToListAsync(ct);
+        var queue = await db.GroupFeedbackQueue.Where(q => q.EventId == id).ToListAsync(ct);
+        var moved = buffer.Select(b => (Table: GroupFeedbackService.BufferTable, b.Id, b.Score, b.CommentProtected))
+            .Concat(queue.Select(q => (Table: GroupFeedbackService.QueueTable, q.Id, q.Score, q.CommentProtected)))
+            .Select(x =>
+            {
+                var row = new GroupFeedbackRow { EventId = id, Score = x.Score };
+                row.CommentProtected = Recrypt(x.Table, x.Id, GroupFeedbackService.FeedbackTable, row.Id, x.CommentProtected);
+                return row;
+            }).ToList();
+        GroupFeedbackService.Shuffle(moved);
+        db.GroupFeedback.AddRange(moved);
+        db.GroupFeedbackBuffer.RemoveRange(buffer);
+        db.GroupFeedbackQueue.RemoveRange(queue);
+        db.GroupFeedbackTokens.RemoveRange(await db.GroupFeedbackTokens.Where(t => t.EventId == id).ToListAsync(ct));
+        db.GroupFeedbackPendingTokens.RemoveRange(await db.GroupFeedbackPendingTokens.Where(t => t.EventId == id).ToListAsync(ct));
+        db.GroupFeedbackFlushStates.RemoveRange(await db.GroupFeedbackFlushStates.Where(x => x.EventId == id).ToListAsync(ct));
+        var scores = (await db.GroupFeedback.AsNoTracking().Where(f => f.EventId == id).Select(f => f.Score).ToListAsync(ct))
+            .Concat(moved.Select(m => m.Score)).ToList();
+        e.CloseFeedback(scores.Count, scores.Count == 0 ? null : Math.Round((decimal)scores.Average(), 2), now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        db.ChangeTracker.Clear();
+        return true;
+    }
+
     private const int Batch = 200;
 
     public Task<int> RunGroupOffers(CancellationToken ct) => waitlist.ExpireOffers(ct);
@@ -211,12 +360,16 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, TimePro
             var batch = await db.GroupEvents
                 .Where(e => e.EndsAt < cutoff && (e.SummaryProtected != null || e.MeetingLinkProtected != null || e.CancelledReasonProtected != null
                     || e.Description != null || e.Goal != null || e.Location != null || e.HostExternal != null
-                    || db.GroupParticipants.Any(p => p.EventId == e.Id)))
+                    || db.GroupParticipants.Any(p => p.EventId == e.Id)
+                    || db.GroupFeedback.Any(f => f.EventId == e.Id && f.CommentProtected != null)))
                 .OrderBy(e => e.Id).Take(100).ToListAsync(ct);
             if (batch.Count == 0) break;
             var batchIds = batch.Select(e => e.Id).ToList();
             var rows = await db.GroupParticipants.Where(p => batchIds.Contains(p.EventId)).ToListAsync(ct);
             db.GroupParticipants.RemoveRange(rows);
+            // Коментарі опитування — зміст; оцінки й агрегати лишаються для звітів.
+            foreach (var f in await db.GroupFeedback.Where(f => batchIds.Contains(f.EventId) && f.CommentProtected != null).ToListAsync(ct))
+                f.CommentProtected = null;
             foreach (var e in batch) e.PurgeContent();
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();

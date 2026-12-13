@@ -37,6 +37,13 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
 
     public const string ExternalAuditUser = "recruiting";
 
+    /// <summary>
+    /// Таблиці анонімного опитування (ADR-0026) не потрапляють у <c>psych.change_log</c>: рядок аудиту з часом і актором зв'язав би
+    /// відповідь з людиною. Вони й так не <see cref="Hrm.Platform.Domain.Entity"/>; перевірка — друга лінія захисту.
+    /// </summary>
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
+        entry.Entity is not (GroupFeedbackFlushState or GroupFeedbackToken or GroupFeedbackTokenPending or GroupFeedbackQueueRow or GroupFeedbackBufferRow or GroupFeedbackRow);
+
     public override Guid? StampUser(Guid? userId) => StaffActor;
 
     public override string AuditUser(Guid? userId) =>
@@ -51,6 +58,12 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Assessment> Assessments => Set<Assessment>();
     public DbSet<GroupEvent> GroupEvents => Set<GroupEvent>();
     public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
+    public DbSet<GroupFeedbackToken> GroupFeedbackTokens => Set<GroupFeedbackToken>();
+    public DbSet<GroupFeedbackTokenPending> GroupFeedbackPendingTokens => Set<GroupFeedbackTokenPending>();
+    public DbSet<GroupFeedbackFlushState> GroupFeedbackFlushStates => Set<GroupFeedbackFlushState>();
+    public DbSet<GroupFeedbackQueueRow> GroupFeedbackQueue => Set<GroupFeedbackQueueRow>();
+    public DbSet<GroupFeedbackBufferRow> GroupFeedbackBuffer => Set<GroupFeedbackBufferRow>();
+    public DbSet<GroupFeedbackRow> GroupFeedback => Set<GroupFeedbackRow>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
 
     public const string ClientCodeSequence = "client_code";
@@ -191,6 +204,61 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasIndex(x => new { x.EventId, x.ClientId }).IsUnique().HasDatabaseName(GroupParticipantIndex);
             b.HasIndex(x => x.ClientId);
         });
+        // Анонімне опитування (PR 5): прості класи без часу й автора; id — v4 (не v7: у v7 є час створення).
+        modelBuilder.Entity<GroupFeedbackToken>(b =>
+        {
+            b.ToTable("group_feedback_token");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.ClientHash).HasMaxLength(64);
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.EventId, x.ClientHash }).IsUnique().HasDatabaseName(GroupFeedbackTokenIndex);
+        });
+        modelBuilder.Entity<GroupFeedbackTokenPending>(b =>
+        {
+            b.ToTable("group_feedback_token_pending");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.ClientHash).HasMaxLength(64);
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.EventId, x.ClientHash }).IsUnique().HasDatabaseName(GroupFeedbackTokenPendingIndex);
+        });
+        modelBuilder.Entity<GroupFeedbackFlushState>(b =>
+        {
+            b.ToTable("group_feedback_flush_state");
+            b.HasKey(x => x.EventId);
+            b.HasOne<GroupEvent>().WithOne().HasForeignKey<GroupFeedbackFlushState>(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<GroupFeedbackQueueRow>(b =>
+        {
+            b.ToTable("group_feedback_queue");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.CommentProtected).HasColumnType("text");
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.EventId);
+            b.ToTable(t => t.HasCheckConstraint("ck_group_feedback_queue_score", "score between 1 and 5"));
+        });
+        modelBuilder.Entity<GroupFeedbackBufferRow>(b =>
+        {
+            b.ToTable("group_feedback_buffer");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.CommentProtected).HasColumnType("text");
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.EventId);
+            b.ToTable(t => t.HasCheckConstraint("ck_group_feedback_buffer_score", "score between 1 and 5"));
+        });
+        modelBuilder.Entity<GroupFeedbackRow>(b =>
+        {
+            b.ToTable("group_feedback");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.CommentProtected).HasColumnType("text");
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.EventId);
+            b.ToTable(t => t.HasCheckConstraint("ck_group_feedback_score", "score between 1 and 5"));
+        });
         modelBuilder.Entity<PsychAccessLogEntry>(b =>
         {
             b.ToTable("access_log");
@@ -208,6 +276,8 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     }
 
     public const string GroupParticipantIndex = "ux_group_participant_event_client";
+    public const string GroupFeedbackTokenPendingIndex = "ux_group_feedback_token_pending_event_hash";
+    public const string GroupFeedbackTokenIndex = "ux_group_feedback_token_event_hash";
     public const string BookingSlotIndex = "ux_booking_slot_booked";
 }
 

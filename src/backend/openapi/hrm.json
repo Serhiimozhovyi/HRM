@@ -3756,6 +3756,52 @@
         }
       }
     },
+    "/api/v1/psych/my/group-feedback": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Опитування, що чекають на відповідь: власні заходи зі статусом «був» і відкритим вікном, на які ще не відповіли.",
+        "operationId": "listMyPsychGroupFeedback",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyGroupFeedbackDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Анонімна відповідь (eventId, 1–5, коментар за тоглом psych.groups.feedback-comments): один раз, лише «був», у вікні. 404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.",
+        "operationId": "submitPsychGroupFeedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/psych/dashboard": {
       "get": {
         "tags": [
@@ -5711,6 +5757,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GroupEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/groups/{id}/feedback": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Результати опитування: ведучий (для зовнішнього — автор) і головний; іншим — 404. До закриття вікна — 409 feedback_open без кількості; менше psych.stats.min-group відповідей — state too_few. Рядок view до відповіді.",
+        "operationId": "getPsychGroupFeedback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupFeedbackResultDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -24589,6 +24677,20 @@
               "null",
               "string"
             ]
+          },
+          "feedbackClosesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "feedbackClosedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -24704,6 +24806,149 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "GroupFeedbackRequest": {
+        "required": [
+          "eventId",
+          "score",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "GroupFeedbackResultDto": {
+        "required": [
+          "state",
+          "closedAt",
+          "minGroup",
+          "count",
+          "avg",
+          "distribution",
+          "commentsState",
+          "comments"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "avg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "distribution": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "commentsState": {
+            "type": "string"
+          },
+          "comments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "GroupFeedbackStatDto": {
+        "required": [
+          "events",
+          "responses",
+          "avg",
+          "suppressed"
+        ],
+        "type": "object",
+        "properties": {
+          "events": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "responses": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "avg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "suppressed": {
+            "type": "boolean"
           }
         }
       },
@@ -33175,6 +33420,44 @@
           }
         }
       },
+      "MyGroupFeedbackDto": {
+        "required": [
+          "eventId",
+          "kind",
+          "title",
+          "startsAt",
+          "format",
+          "closesAt",
+          "commentsEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "closesAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "commentsEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "MyLearningProgramCourseDto": {
         "required": [
           "courseId",
@@ -39128,6 +39411,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/EnterpriseGroupStatsDto"
+            }
+          },
+          "groupFeedback": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GroupFeedbackStatDto"
             }
           }
         }

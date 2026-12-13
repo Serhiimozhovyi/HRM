@@ -121,6 +121,9 @@ public static class AccessEntityTypes
 
     /// <summary>Учасник заходу: <c>entity_ids</c> — id рядків <c>group_participant</c>.</summary>
     public const string GroupParticipant = "group_participant";
+
+    /// <summary>Результати опитування заходу: <c>entity_ids</c> — лише id заходу (без id відповідей).</summary>
+    public const string GroupFeedback = "group_feedback";
 }
 
 /// <summary>Стан картки кандидата: чернетка або передана (висновок видно назовні).</summary>

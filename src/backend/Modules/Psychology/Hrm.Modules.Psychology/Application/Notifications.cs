@@ -108,6 +108,29 @@ internal sealed class ReminderDueHandler(PsychDbContext db, PsychNotifier notifi
     }
 }
 
+/// <summary>
+/// Вікно опитування відкрито: запрошення учасникам «був» (з облікового запису клієнта) — нейтральний текст лише з датою заходу.
+/// Адресати — зі статусу <c>attended</c>, не з токенів; ключ дедуплікації — HMAC від id заходу, без одержувача.
+/// </summary>
+internal sealed class GroupFeedbackOpenedHandler(PsychDbContext db, ClientService clients, PsychCrypto crypto, IUserNotifications notifications)
+    : IIntegrationEventHandler<GroupFeedbackOpened>
+{
+    public async Task Handle(GroupFeedbackOpened evt, CancellationToken ct)
+    {
+        var e = await db.GroupEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == evt.EventId, ct);
+        if (e is null || e.Status != GroupStatuses.Held) return;
+        var clientIds = await db.GroupParticipants.AsNoTracking()
+            .Where(p => p.EventId == e.Id && p.Status == GroupParticipantStatuses.Attended).Select(p => p.ClientId).ToListAsync(ct);
+        var rows = await db.Clients.AsNoTracking().Where(c => clientIds.Contains(c.Id)).ToListAsync(ct);
+        var users = rows.Select(c => clients.Identity(c).UserId).OfType<Guid>().Distinct().ToList();
+        if (users.Count > 0)
+            await notifications.Send(users, CareTemplateCodes.GroupFeedback,
+                new Dictionary<string, string> { ["date"] = BookingRules.KyivDateText(e.StartsAt) },
+                crypto.NotifyKey(e.Id, "group-feedback", PsychNotifier.ClientRecipient), ct);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
 internal sealed class GroupRegisteredHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<GroupRegistered>
 {
     public async Task Handle(GroupRegistered evt, CancellationToken ct)

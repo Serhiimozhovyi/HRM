@@ -9,6 +9,10 @@
     <ProjectReference Include="../../Recruiting/Hrm.Modules.Recruiting.Contracts/Hrm.Modules.Recruiting.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Тестовий гачок GroupFeedbackService.AfterTokenSaved (ADR-0027). -->
+    <InternalsVisibleTo Include="Hrm.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
 </Project>

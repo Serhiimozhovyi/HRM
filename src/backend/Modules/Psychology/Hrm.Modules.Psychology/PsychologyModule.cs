@@ -66,6 +66,14 @@ public sealed class PsychologyModule : ModuleBase
         "psych.groups", "—", "Групові заходи психологічної служби",
         "Розділ «Заходи» кабінету психолога: групові сеанси БСТ, тренінги, вебінари, лекції, групи підтримки — картки, анонс, скасування, учасники зі згодою (ADR-0026). Вимкнено — ендпоінти /api/v1/psych/groups відповідають 404.");
 
+    public static readonly FeatureDefinition GroupFeedback = new(
+        "psych.groups.feedback", "—", "Анонімне опитування після заходу",
+        "Після проведення заходу учасникам «був» відкривається вікно оцінки 1–5 (psych.groups.feedback-days); відповіді без зв'язку з людиною, результати — лише після закриття вікна й від порогу psych.stats.min-group (ADR-0026). Вимкнено — ендпоінти опитування відповідають 404, джоба psych-group-feedback нічого не робить.");
+
+    public static readonly FeatureDefinition GroupFeedbackComments = new(
+        "psych.groups.feedback-comments", "—", "Коментарі в анонімному опитуванні",
+        "Дозволяє необов'язковий коментар в опитуванні після заходу; ведучий і головний бачать коментарі перемішаними від psych.groups.feedback-comments-min відповідей (стиль тексту в малій групі видає автора). Вимкнено — коментар не приймається й не показується.");
+
     public static readonly FeatureDefinition GroupsSelfRegistration = new(
         "psych.groups.self-registration", "—", "Самозапис працівників на групові заходи",
         "Працівник бачить анонсовані заходи своєї аудиторії з вільними місцями, реєструється зі згодою й скасовує участь; заходи — у «Моїх записах» (ADR-0026). Вимкнено — ендпоінти /api/v1/psych/my/groups відповідають 404, учасників додає лише психолог.");
@@ -77,7 +85,7 @@ public sealed class PsychologyModule : ModuleBase
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -112,6 +120,7 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<StatsService>();
         services.AddScoped<AssessmentService>();
         services.AddScoped<GroupService>();
+        services.AddScoped<GroupFeedbackService>();
         services.AddScoped<GroupWaitlist>();
         // Порт висновку для карти найму (ADR-0024): єдиний вихід даних карток кандидатів зі схеми psych.
         services.AddScoped<Hrm.Modules.Recruiting.Contracts.IPsychAssessmentStatusSource, PsychConclusionSource>();

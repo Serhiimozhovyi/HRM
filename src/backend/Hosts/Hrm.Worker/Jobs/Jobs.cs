@@ -185,6 +185,21 @@ public sealed class PsychRemindersJob(IFeatureToggles toggles, PsychAvailability
     }
 }
 
+/// <summary>
+/// Щохвилини: опитування після заходів психслужби — відкриття вікон і закриття з перемішаним перенесенням буфера (ADR-0026).
+/// Тогли psych.groups і psych.groups.feedback; у логах лише кількості.
+/// </summary>
+public sealed class PsychGroupFeedbackJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychGroupFeedbackJob> log)
+    : PsychJobBase(toggles, availability, services, log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await Ready("psych-group-feedback", ct, PsychologyModule.Groups.Key, PsychologyModule.GroupFeedback.Key)) return;
+        await Get<IPsychJobs>().RunGroupFeedback(ct);
+    }
+}
+
 /// <summary>Щохвилини: нагадування учасникам групових заходів за день і за 2 години (тогли psych.groups і psych.reminders).</summary>
 public sealed class PsychGroupRemindersJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychGroupRemindersJob> log)
     : PsychJobBase(toggles, availability, services, log)

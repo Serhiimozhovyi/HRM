@@ -42,7 +42,7 @@ public sealed record GroupEventDto(
     DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Format, string? Location, string? MeetingLink, int? Capacity, int Taken,
     IReadOnlyList<Guid> AudienceEnterpriseIds, bool SelfRegistration, DateTimeOffset? RegistrationClosesAt, string Status,
     string? CancelledReason, DateTimeOffset? CancelledAt, bool CanEdit, bool CanSeeParticipants, uint Version,
-    int? HeldCount = null, string? Summary = null);
+    int? HeldCount = null, string? Summary = null, DateTimeOffset? FeedbackClosesAt = null, DateTimeOffset? FeedbackClosedAt = null);
 
 /// <summary>Учасник. PR 4: <c>WaitlistPosition</c> — місце в листі очікування (1 — перший), <c>OfferExpiresAt</c> — строк запропонованого місця.</summary>
 public sealed record GroupParticipantDto(
@@ -307,6 +307,9 @@ public sealed class GroupService(
         if (!e.ManagesParticipants(me)) throw PsychErrors.NotFound();
         if (e.Status == GroupStatuses.Cancelled)
             throw new AppException("group_closed", "Захід скасовано: підсумок не зберігається.", StatusCodes.Status409Conflict);
+        // Після відкриття вікна опитування відвідування не змінюється: інакше зміна «був» між голосами звужує коло авторів (ADR-0027).
+        if (e.FeedbackClosesAt is not null)
+            throw new AppException("feedback_started", "Опитування вже відкрито: відвідування змінити не можна.", StatusCodes.Status409Conflict);
         if (time.GetUtcNow() < e.StartsAt)
             throw new AppException("group_not_started", "Захід ще не почався: відвідування позначається після початку.");
         if (e.Status == GroupStatuses.Held && request.Version is null)
@@ -417,7 +420,8 @@ public sealed class GroupService(
             secrets ? crypto.UnprotectOrNull("group_event", e.Id, "cancelled_reason", e.CancelledReasonProtected) : null,
             e.CancelledAt, e.CanEdit(me), e.ManagesParticipants(me), db.Entry(e).State == EntityState.Detached ? 0 : db.Entry(e).Property<uint>("xmin").CurrentValue,
             e.HeldCount,
-            withSecrets && e.ManagesParticipants(me) ? crypto.UnprotectOrNull("group_event", e.Id, "summary", e.SummaryProtected) : null);
+            withSecrets && e.ManagesParticipants(me) ? crypto.UnprotectOrNull("group_event", e.Id, "summary", e.SummaryProtected) : null,
+            e.FeedbackClosesAt, e.FeedbackClosedAt);
     }
 
     private static GroupParticipantDto ToDto(GroupParticipant p, ClientView client) =>

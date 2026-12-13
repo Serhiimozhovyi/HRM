@@ -566,6 +566,14 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("numeric(3,2)")
                         .HasColumnName("feedback_avg");
 
+                    b.Property<DateTimeOffset?>("FeedbackClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("feedback_closed_at");
+
+                    b.Property<DateTimeOffset?>("FeedbackClosesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("feedback_closes_at");
+
                     b.Property<int>("FeedbackCount")
                         .HasColumnType("integer")
                         .HasColumnName("feedback_count");
@@ -672,6 +680,164 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasDatabaseName("ix_group_event_status_starts_at");
 
                     b.ToTable("group_event", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackBufferRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CommentProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("comment_protected");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback_buffer");
+
+                    b.HasIndex("EventId")
+                        .HasDatabaseName("ix_group_feedback_buffer_event_id");
+
+                    b.ToTable("group_feedback_buffer", "psych", t =>
+                        {
+                            t.HasCheckConstraint("ck_group_feedback_buffer_score", "score between 1 and 5");
+                        });
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackFlushState", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.HasKey("EventId")
+                        .HasName("pk_group_feedback_flush_state");
+
+                    b.ToTable("group_feedback_flush_state", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackQueueRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CommentProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("comment_protected");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback_queue");
+
+                    b.HasIndex("EventId")
+                        .HasDatabaseName("ix_group_feedback_queue_event_id");
+
+                    b.ToTable("group_feedback_queue", "psych", t =>
+                        {
+                            t.HasCheckConstraint("ck_group_feedback_queue_score", "score between 1 and 5");
+                        });
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CommentProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("comment_protected");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback");
+
+                    b.HasIndex("EventId")
+                        .HasDatabaseName("ix_group_feedback_event_id");
+
+                    b.ToTable("group_feedback", "psych", t =>
+                        {
+                            t.HasCheckConstraint("ck_group_feedback_score", "score between 1 and 5");
+                        });
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_hash");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback_token");
+
+                    b.HasIndex("EventId", "ClientHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_group_feedback_token_event_hash");
+
+                    b.ToTable("group_feedback_token", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackTokenPending", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_hash");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback_token_pending");
+
+                    b.HasIndex("EventId", "ClientHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_group_feedback_token_pending_event_hash");
+
+                    b.ToTable("group_feedback_token_pending", "psych");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupParticipant", b =>
@@ -1237,6 +1403,66 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasForeignKey("HostStaffId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_group_event_staff_host_staff_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackBufferRow", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_buffer_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackFlushState", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithOne()
+                        .HasForeignKey("Hrm.Modules.Psychology.Domain.GroupFeedbackFlushState", "EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_flush_state_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackQueueRow", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_queue_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackRow", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackToken", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_token_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackTokenPending", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_token_pending_group_event_event_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupParticipant", b =>

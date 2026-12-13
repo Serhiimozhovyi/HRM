@@ -6,11 +6,12 @@ import { UiButton, UiDialog, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastS
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { BOOKING_TONE, PSYCH_STYLES, isUnavailable, kyivHm, quiet } from '../psych/psych-common';
 import { PsychUnavailable } from '../psych/psych-unavailable';
+import { MyGroupFeedback } from './my-group-feedback';
 
 /** «Мої записи»: лише власні записи працівника; скасування й перенесення — у межах `psych.booking.cancel-min-hours` (`canChange`). */
 @Component({
   selector: 'app-my-bookings',
-  imports: [TranslocoPipe, UiPageHeader, UiButton, UiStatusBadge, UiEmptyState, UiDialog, KyivDatePipe, RouterLink, PsychUnavailable],
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiStatusBadge, UiEmptyState, UiDialog, KyivDatePipe, RouterLink, PsychUnavailable, MyGroupFeedback],
   template: `
     <ui-page-header [title]="'care.bookings.title' | transloco" [subtitle]="'care.bookings.subtitle' | transloco">
       <a uiButton variant="primary" routerLink="/care" data-test="to-book">{{ 'care.bookings.book' | transloco }}</a>
@@ -20,6 +21,7 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
       <app-psych-unavailable />
     } @else {
       <div class="notice" style="margin-bottom: 12px" data-test="privacy-note">{{ 'care.privacy' | transloco }}</div>
+      <app-my-group-feedback />
       @if (loaded() && bookings().length === 0) {
         <ui-empty-state icon="calendar" [title]="'care.bookings.empty' | transloco" />
       }
