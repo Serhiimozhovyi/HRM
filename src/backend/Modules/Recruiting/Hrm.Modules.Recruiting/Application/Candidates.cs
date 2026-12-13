@@ -1,6 +1,5 @@
 using FluentValidation;
 using Hrm.Modules.Files.Contracts;
-using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
 using Hrm.Platform.Domain;
@@ -396,16 +395,10 @@ public static class RecruitingFileOwner
 
 public sealed record ListStagesQuery : IQuery<IReadOnlyList<StageDto>>;
 
-/// <summary>Етапи для переходу: <c>psych_check</c> — лише коли ввімкнено тогл <c>psych.assessments</c> (інакше черги психолога немає).</summary>
-internal sealed class ListStagesHandler(RecruitingDbContext db, IFeatureToggles toggles) : IQueryHandler<ListStagesQuery, IReadOnlyList<StageDto>>
+internal sealed class ListStagesHandler(RecruitingDbContext db) : IQueryHandler<ListStagesQuery, IReadOnlyList<StageDto>>
 {
-    public async Task<IReadOnlyList<StageDto>> Handle(ListStagesQuery query, CancellationToken ct)
-    {
-        var psychOn = await toggles.IsEnabled(RecruitingFeatureKeys.PsychAssessments, ct);
-        return (await db.Stages.AsNoTracking().Where(s => s.IsActive && (psychOn || s.Code != RecruitingStages.PsychCheck))
-                .OrderBy(s => s.SortOrder).ToListAsync(ct))
-            .Select(s => s.ToDto()).ToList();
-    }
+    public async Task<IReadOnlyList<StageDto>> Handle(ListStagesQuery query, CancellationToken ct) =>
+        (await db.Stages.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.SortOrder).ToListAsync(ct)).Select(s => s.ToDto()).ToList();
 }
 
 public sealed record ListSourcesQuery : IQuery<IReadOnlyList<SourceDto>>;

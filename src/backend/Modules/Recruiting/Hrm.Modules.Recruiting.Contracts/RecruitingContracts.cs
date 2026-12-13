@@ -243,7 +243,7 @@ public static class RecruitingFeatureKeys
     public const string Requisitions = "recruiting.requisitions";
     public const string Candidates = "recruiting.candidates";
 
-    /// <summary>Тогл модуля Psychology (картки кандидатів): вимкнений — етапу <see cref="RecruitingStages.PsychCheck"/> немає в переходах.</summary>
+    /// <summary>Тогл модуля Psychology (картки кандидатів): вимкнений — перехід на <see cref="RecruitingStages.PsychCheck"/> дає 422 (список етапів не змінюється).</summary>
     public const string PsychAssessments = "psych.assessments";
 }
 
