@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingService, RequisitionDto } from 'api';
@@ -29,7 +29,7 @@ export class RequisitionList implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
 
-  protected readonly columns: UiColumn[] = (() => {
+  private readonly allColumns: UiColumn[] = (() => {
     const t = (k: string) => this.i18n.translate(`requisitions.columns.${k}`);
     return [
       { key: 'positionName', header: t('position') },
@@ -40,6 +40,10 @@ export class RequisitionList implements OnInit {
       { key: 'createdAt', header: t('created'), mono: true },
     ];
   })();
+
+  /** Колонка «Оклад» — лише коли сервер дозволив оклад хоча б в одному рядку (org.salary.read на підрозділ); без права колонки немає. */
+  protected readonly columns = computed<UiColumn[]>(() =>
+    this.rows().some((r) => r.salaryVisible) ? this.allColumns : this.allColumns.filter((c) => c.key !== 'salary'));
 
   ngOnInit(): void {
     this.load();

@@ -5,10 +5,10 @@ import { of } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { RequisitionList } from './requisition-list';
 
-function req(n: number, status: string): RequisitionDto {
+function req(n: number, status: string, salary: number | null = 50000, salaryVisible = true): RequisitionDto {
   return {
     id: `id-${n}`, status, departmentId: 'd', departmentName: 'Відділ ІТ', staffingUnitId: 's',
-    positionName: `Посада ${n}`, salary: 50000, managerName: 'Керівник', createdAt: '2026-12-09T10:00:00Z',
+    positionName: `Посада ${n}`, salary, salaryVisible, managerName: 'Керівник', createdAt: '2026-12-09T10:00:00Z',
   } as RequisitionDto;
 }
 
@@ -39,5 +39,29 @@ describe('RequisitionList', () => {
     expect(list).toHaveBeenLastCalledWith({ cursor: 'c1', limit: 20 });
     expect(el.querySelectorAll('tbody tr').length).toBe(3);
     expect(el.querySelector('.more-btn')).toBeNull();
+  });
+
+  async function render(items: RequisitionDto[]): Promise<HTMLElement> {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]), provideTestI18n(), provideFakeAuth([]),
+        { provide: RecruitingService, useValue: { listRequisitions: vi.fn().mockReturnValue(of({ items, nextCursor: null })) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(RequisitionList);
+    await fixture.whenStable();
+    return fixture.nativeElement;
+  }
+
+  it('без права на оклад колонки «Оклад» немає', async () => {
+    const el = await render([req(1, 'draft', null, false)]);
+    // Заголовки перекладаються до завантаження словника: у тесті це ключ або текст.
+    expect(el.querySelector('thead')?.textContent).not.toMatch(/Оклад|columns\.salary/);
+  });
+
+  it('з правом порожній оклад показує «Не задано»', async () => {
+    const el = await render([req(1, 'draft', null, true)]);
+    expect(el.querySelector('thead')?.textContent).toMatch(/Оклад|columns\.salary/);
+    expect(el.querySelector('tbody')?.textContent).toMatch(/Не задано|salaryNotSet/);
   });
 });
