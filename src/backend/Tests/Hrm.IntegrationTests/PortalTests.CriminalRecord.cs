@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hrm.Modules.CandidatePortal.Contracts;
@@ -53,6 +54,12 @@ public sealed partial class PortalTests
         var withoutDetails = JsonSerializer.SerializeToNode(Personal(f.Email))!.AsObject();
         withoutDetails["criminal_record"] = "yes";
         (await f.S.Hr.Put($"{Api}/questionnaires/{f.Questionnaire}/sections/personal", new { data = withoutDetails })).EnsureSuccessStatusCode();
+
+        // «Так/ні» кадровик без дозволу СБ теж не змінює: збережене «так» лишається.
+        var flip = JsonSerializer.SerializeToNode(Personal(f.Email))!.AsObject(); // criminal_record = "no"
+        var flipped = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Put($"{Api}/questionnaires/{f.Questionnaire}/sections/personal", new { data = flip }));
+        flipped["data"]!["personal"]!["criminal_record"]!.GetValue<string>().ShouldBe("yes");
+        flipped["corrections"]!.AsArray().Select(c => c!["path"]!.GetValue<string>()).ShouldNotContain("personal.criminal_record");
 
         // Служба безпеки бачить зміст (незмінений).
         var security = fx.ClientFor(await fx.CreateUser("security", ScopeKind.All, null));
@@ -109,5 +116,19 @@ public sealed partial class PortalTests
         var security = fx.ClientFor(await fx.CreateUser("security", ScopeKind.All, null));
         var section = await security.Read<JsonNode>(await security.Get($"{Api}/questionnaires/{f.Questionnaire}/security"));
         section["securityFields"]!["personal"]!["criminal_details"]!.GetValue<string>().ShouldBe(CriminalDetails);
+    }
+
+    [Fact]
+    public async Task Candidate_resaving_the_draft_keeps_criminal_details_encrypted()
+    {
+        var f = await Start();
+        var http = await Login(f);
+        for (var i = 0; i < 2; i++)
+        {
+            (await Save(http, "personal", WithCriminalRecord(Personal(f.Email), CriminalDetails))).EnsureSuccessStatusCode();
+            (await fx.Sql<string>($"select data::text as \"Value\" from portal.questionnaire where id = '{f.Questionnaire}'")).ShouldNotContain("ст. 999");
+        }
+        var own = await http.GetFromJsonAsync<JsonNode>(Pub);
+        own!["data"]!["personal"]!["criminal_details"]!.GetValue<string>().ShouldBe(CriminalDetails);
     }
 }

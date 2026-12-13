@@ -50,13 +50,16 @@ public static class QuestionnaireData
     }
 
     /// <summary>
-    /// Для збереження розділу тим, хто не бачить полів <c>SecurityOnly</c>: надіслане значення цих полів ігнорується,
-    /// збережене (<paramref name="before"/>) лишається як було.
+    /// Для збереження розділу тим, хто не бачить полів <c>SecurityOnly</c>: надіслане значення цих полів і полів-умов
+    /// (<c>RequiredWhen</c>) ігнорується, збережене (<paramref name="before"/>) лишається як було.
     /// </summary>
     public static JsonNode KeepSecurityFields(TemplateSection section, JsonNode submitted, JsonObject before)
     {
         if (submitted is not JsonObject data) return submitted;
-        foreach (var field in section.Fields.Where(f => f.SecurityOnly))
+        // Разом із полем SecurityOnly незмінним лишається й поле-умова (criminal_record): кадровик бачить «так/ні», але не змінює.
+        var keys = section.Fields.Where(f => f.SecurityOnly)
+            .SelectMany(f => f.RequiredWhen is { Section: null } w ? new[] { f.Key, w.Field } : [f.Key]).Distinct();
+        foreach (var field in section.Fields.Where(f => keys.Contains(f.Key)))
         {
             data.Remove(field.Key);
             if (before[field.Key] is { } old) data[field.Key] = old.DeepClone();
