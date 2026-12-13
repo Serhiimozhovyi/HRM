@@ -7,11 +7,11 @@ import { PsychAssessmentCountsDto, PsychAssessmentListItemDto, PsychAssessmentQu
 import { UiButton, UiDialog, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import {
-  ACTIVITY_TYPES, CONCLUSION_TONE, CONSENT_SOURCES, PSYCH_LIVE_QUEUE, applicationRef, assessmentCode, focusLater,
+  ACTIVITY_TYPES, CONCLUSION_TONE, CONSENT_SOURCES, assessmentCode, focusLater,
 } from './assessment-common';
 import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common';
 
-/** Черга психолога й картки служби (F-607). Без ПІБ: умовний номер заявки й код оцінки `PD-0042`. */
+/** Черга психолога й картки служби (F-607, F-701). Без ПІБ і підрозділу: код черги `queueCode`, вакансія, підприємство й код оцінки `PD-0042`. */
 @Component({
   selector: 'app-assessment-queue',
   imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiButton, UiDialog, UiFormField, UiStatusBadge, KyivDatePipe],
@@ -31,14 +31,14 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
 
       <section class="card" aria-labelledby="queue-h">
         <div class="row"><h2 id="queue-h" class="grow">{{ 'psych.assessments.queue.title' | transloco }}</h2>
-          @if (live) { <button uiButton size="sm" type="button" (click)="reload()" data-test="queue-refresh">{{ 'psych.assessments.queue.refresh' | transloco }}</button> }
+          <button uiButton size="sm" type="button" (click)="reload()" data-test="queue-refresh">{{ 'psych.assessments.queue.refresh' | transloco }}</button>
         </div>
-        @if (!live) {
-          <p class="notice" data-test="queue-stub">{{ 'psych.assessments.queue.stub' | transloco }}</p>
-        } @else if (queue().length) {
+        @if (queue().length) {
           <div class="scroll"><table class="t" data-test="queue-table">
             <thead><tr>
               <th scope="col">{{ 'psych.assessments.queue.app' | transloco }}</th>
+              <th scope="col">{{ 'psych.assessments.queue.vacancy' | transloco }}</th>
+              <th scope="col">{{ 'psych.assessments.queue.enterprise' | transloco }}</th>
               <th scope="col">{{ 'psych.assessments.queue.days' | transloco }}</th>
               <th scope="col">{{ 'psych.assessments.queue.cards' | transloco }}</th>
               <th scope="col"><span class="ui-sr-only">{{ 'psych.assessments.queue.open' | transloco }}</span></th>
@@ -46,7 +46,9 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
             <tbody>
               @for (q of queue(); track q.applicationId) {
                 <tr data-test="queue-row">
-                  <td class="ui-mono">{{ ref(q.applicationId) }}</td>
+                  <td class="ui-mono" data-test="queue-code">{{ q.queueCode }}</td>
+                  <td>{{ q.vacancyTitle ?? '—' }}</td>
+                  <td>{{ q.enterpriseName ?? '—' }}</td>
                   <td>{{ n(q.daysOnStage) }} @if (q.isOverdue) { <span class="chip" data-test="queue-overdue">{{ 'psych.assessments.queue.overdue' | transloco }}</span> }</td>
                   <td>
                     @for (a of q.assessments; track $index) {
@@ -54,7 +56,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
                       <span class="ui-mute small">({{ 'psych.assessments.status.' + a.status | transloco }})</span>
                     } @empty { <span class="ui-mute">{{ 'psych.assessments.queue.noCard' | transloco }}</span> }
                   </td>
-                  <td><button uiButton size="sm" type="button" (click)="startCreate(q.applicationId)" data-test="queue-create">{{ 'psych.assessments.queue.create' | transloco }}</button></td>
+                  <td><button uiButton size="sm" type="button" (click)="startCreate(q)" data-test="queue-create">{{ 'psych.assessments.queue.create' | transloco }}</button></td>
                 </tr>
               }
             </tbody>
@@ -66,9 +68,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
 
       <section class="card" aria-labelledby="list-h" style="margin-top: 16px">
         <h2 id="list-h">{{ 'psych.assessments.list.title' | transloco }}</h2>
-        @if (!live) {
-          <p class="notice" data-test="list-stub">{{ 'psych.assessments.list.stub' | transloco }}</p>
-        } @else if (items().length) {
+        @if (items().length) {
           <div class="scroll"><table class="t" data-test="list-table">
             <thead><tr>
               <th scope="col">{{ 'psych.assessments.code' | transloco }}</th>
@@ -95,8 +95,8 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
     }
 
     @if (creating(); as app) {
-      <ui-dialog [title]="'psych.assessments.create.title' | transloco: { app: ref(app) }" [closeLabel]="'app.close' | transloco" (closed)="creating.set(null)">
-        <form id="create-form" class="stack" [formGroup]="createForm" (ngSubmit)="create(app)" novalidate>
+      <ui-dialog [title]="'psych.assessments.create.title' | transloco: { app: app.queueCode }" [closeLabel]="'app.close' | transloco" (closed)="creating.set(null)">
+        <form id="create-form" class="stack" [formGroup]="createForm" (ngSubmit)="create(app.applicationId)" novalidate>
           <fieldset><legend>{{ 'psych.assessments.create.activity' | transloco }}</legend>
             @for (t of activities; track t) {
               <label class="check"><input type="radio" formControlName="activityType" [value]="t" [attr.data-test]="'activity-' + t" /> {{ 'psych.assessments.activity.' + t | transloco }}</label>
@@ -135,20 +135,18 @@ export class AssessmentQueue implements OnInit {
   private readonly router = inject(Router);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
-  protected readonly live = inject(PSYCH_LIVE_QUEUE);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
 
   protected readonly counts = signal<PsychAssessmentCountsDto | null>(null);
   protected readonly queue = signal<PsychAssessmentQueueItemDto[]>([]);
   protected readonly items = signal<PsychAssessmentListItemDto[]>([]);
   protected readonly off = signal(false);
-  protected readonly creating = signal<string | null>(null);
+  protected readonly creating = signal<PsychAssessmentQueueItemDto | null>(null);
   protected readonly busy = signal(false);
   protected readonly activities = ACTIVITY_TYPES;
   protected readonly consents = CONSENT_SOURCES;
   protected readonly today = kyivToday();
   protected readonly n = num;
-  protected readonly ref = applicationRef;
   protected readonly code = assessmentCode;
   protected tone(c: string) { return CONCLUSION_TONE[c] ?? 'neutral'; }
 
@@ -160,11 +158,9 @@ export class AssessmentQueue implements OnInit {
 
   ngOnInit(): void { this.reload(); }
 
-  /** Перечитує лічильники, чергу (лише жива) і картки — після дії стан «чекають»/«чернетки» актуальний. */
+  /** Перечитує лічильники, чергу й картки — після дії стан «чекають»/«чернетки» актуальний. */
   reload(): void {
     this.api.getPsychDashboard().subscribe({ next: (d) => this.counts.set(d.assessments ?? null), error: () => undefined });
-    // До F-701 перелік і черга віддають ПІБ — під тим самим прапором не запитуємо їх зовсім (Q-240).
-    if (!this.live) return;
     this.api.listPsychAssessments({}, quiet()).subscribe({
       next: (p) => this.items.set(p.items ?? []),
       error: (e: HttpErrorResponse) => { if (e.status === 404) this.off.set(true); },
@@ -172,9 +168,9 @@ export class AssessmentQueue implements OnInit {
     this.api.listPsychAssessmentQueue().subscribe((q) => this.queue.set(q));
   }
 
-  protected startCreate(applicationId: string): void {
+  protected startCreate(item: PsychAssessmentQueueItemDto): void {
     this.createForm.reset({ activityType: 'diagnostics', heldOn: kyivToday(), consent: 'psychologist_written' });
-    this.creating.set(applicationId);
+    this.creating.set(item);
   }
 
   protected create(applicationId: string): void {
