@@ -6,6 +6,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychAssessmentCountsDto, PsychAssessmentListItemDto, PsychAssessmentQueueItemDto, PsychologyService } from 'api';
 import { UiButton, UiDialog, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import {
   ACTIVITY_TYPES, CONCLUSION_TONE, CONSENT_SOURCES, assessmentCode, focusLater,
 } from './assessment-common';
@@ -52,7 +53,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
                   <td>{{ n(q.daysOnStage) }} @if (q.isOverdue) { <span class="chip" data-test="queue-overdue">{{ 'psych.assessments.queue.overdue' | transloco }}</span> }</td>
                   <td>
                     @for (a of q.assessments; track $index) {
-                      @if (a.id) { <a [routerLink]="['/psych/assessments', a.id]" class="ui-mono">{{ code(a.code) }}</a> } @else { <span class="ui-mono">{{ code(a.code) }}</span> }
+                      @if (a.id) { <a [routerLink]="['/psych/assessments', a.id]" [attr.data-row]="a.id" (click)="ls.opened(a.id)" class="ui-mono">{{ code(a.code) }}</a> } @else { <span class="ui-mono">{{ code(a.code) }}</span> }
                       <span class="ui-mute small">({{ 'psych.assessments.status.' + a.status | transloco }})</span>
                     } @empty { <span class="ui-mute">{{ 'psych.assessments.queue.noCard' | transloco }}</span> }
                   </td>
@@ -80,7 +81,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
             <tbody>
               @for (a of items(); track a.id) {
                 <tr data-test="list-row">
-                  <td><a [routerLink]="['/psych/assessments', a.id]" class="ui-mono">{{ code(a.code) }}</a>
+                  <td><a [routerLink]="['/psych/assessments', a.id]" [attr.data-row]="a.id" (click)="ls.opened(a.id)" class="ui-mono">{{ code(a.code) }}</a>
                     @if (a.isMine) { <span class="chip">{{ 'psych.assessments.list.mine' | transloco }}</span> }</td>
                   <td>{{ 'psych.assessments.activity.' + a.activityType | transloco }}</td>
                   <td>{{ a.heldOn | kyivDate }}</td>
@@ -135,6 +136,8 @@ export class AssessmentQueue implements OnInit {
   private readonly router = inject(Router);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
+  /** Після повернення з картки оцінки фокус — на її посилання в черзі чи списку. */
+  protected readonly ls = listState('psych-assessments');
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
 
   protected readonly counts = signal<PsychAssessmentCountsDto | null>(null);
@@ -160,13 +163,18 @@ export class AssessmentQueue implements OnInit {
 
   /** Перечитує лічильники, чергу й картки — після дії стан «чекають»/«чернетки» актуальний. */
   reload(): void {
+    this.pending = 2;
     this.api.getPsychDashboard().subscribe({ next: (d) => this.counts.set(d.assessments ?? null), error: () => undefined });
     this.api.listPsychAssessments({}, quiet()).subscribe({
-      next: (p) => this.items.set(p.items ?? []),
+      next: (p) => { this.items.set(p.items ?? []); this.loadedOne(); },
       error: (e: HttpErrorResponse) => { if (e.status === 404) this.off.set(true); },
     });
-    this.api.listPsychAssessmentQueue().subscribe((q) => this.queue.set(q));
+    this.api.listPsychAssessmentQueue().subscribe((q) => { this.queue.set(q); this.loadedOne(); });
   }
+
+  private pending = 0;
+  /** Фокус на відкриту раніше оцінку — коли прочитано і чергу, і список. */
+  private loadedOne(): void { if (--this.pending === 0) this.ls.restoreFocus(); }
 
   protected startCreate(item: PsychAssessmentQueueItemDto): void {
     this.createForm.reset({ activityType: 'diagnostics', heldOn: kyivToday(), consent: 'psychologist_written' });

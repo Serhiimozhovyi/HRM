@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DepartmentDto, ExitListItemDto, OffboardingService, OrgService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { listState } from '../../../core/list-state';
 import { PERMISSIONS } from '../../../core/permissions';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { ONBOARDING_STYLES } from '../common';
@@ -35,30 +36,30 @@ const PAGE_SIZE = 25;
         <ui-form-field #st [label]="'onboarding.list.status' | transloco">
           <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-status">
             <option value="">{{ 'onboarding.list.any' | transloco }}</option>
-            @for (s of statuses; track s) { <option [value]="s">{{ 'offboarding.status.' + s | transloco }}</option> }
+            @for (s of statuses; track s) { <option [value]="s" [selected]="ls.v('status') === s">{{ 'offboarding.status.' + s | transloco }}</option> }
           </select>
         </ui-form-field>
         @if (departments().length) {
           <ui-form-field #dp [label]="'onboarding.list.department' | transloco">
             <select [id]="dp.controlId" (change)="setFilter('departmentId', $any($event.target).value)" data-test="filter-department">
               <option value="">{{ 'onboarding.list.any' | transloco }}</option>
-              @for (d of departments(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+              @for (d of departments(); track d.id) { <option [value]="d.id" [selected]="ls.v('departmentId') === d.id">{{ d.name }}</option> }
             </select>
           </ui-form-field>
         }
         <ui-form-field #sf [label]="'offboarding.list.lastDayFrom' | transloco">
-          <input [id]="sf.controlId" type="date" [value]="initial.from ?? ''" (change)="setFilter('from', $any($event.target).value)" data-test="filter-from" />
+          <input [id]="sf.controlId" type="date" [value]="ls.v('from')" (change)="setFilter('from', $any($event.target).value)" data-test="filter-from" />
         </ui-form-field>
         <ui-form-field #stt [label]="'offboarding.list.lastDayTo' | transloco">
-          <input [id]="stt.controlId" type="date" [value]="initial.to ?? ''" (change)="setFilter('to', $any($event.target).value)" data-test="filter-to" />
+          <input [id]="stt.controlId" type="date" [value]="ls.v('to')" (change)="setFilter('to', $any($event.target).value)" data-test="filter-to" />
         </ui-form-field>
-        <label class="check"><input type="checkbox" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
+        <label class="check"><input type="checkbox" [checked]="ls.v('overdue') === 'true'" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
           {{ 'onboarding.list.overdueOnly' | transloco }}</label>
       </div>
 
       <ui-data-table
         [caption]="'offboarding.list.title' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
-        [loading]="loading()" [clickable]="true" [emptyTitle]="'offboarding.list.empty' | transloco"
+        [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="'offboarding.list.empty' | transloco"
         [emptyDescription]="'offboarding.list.emptyText' | transloco" [loadMoreLabel]="'onboarding.list.more' | transloco"
         [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
         <ng-template uiCell="leaverName" let-row>
@@ -100,7 +101,8 @@ export class ExitList implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly departments = signal<DepartmentDto[]>([]);
-  private filters: { status?: string; departmentId?: string; from?: string; to?: string; overdue?: string } = {};
+  /** Фільтри (разом із `?from=&to=` з віджета) і довжина списку — в адресі: повернення з картки їх відновлює. */
+  protected readonly ls = listState('offboarding');
 
   protected readonly columns: UiColumn[] = (() => {
     const t = (k: string) => this.i18n.translate(`offboarding.list.columns.${k}`);
@@ -111,16 +113,7 @@ export class ExitList implements OnInit {
     ];
   })();
 
-  private readonly route = inject(ActivatedRoute);
-  /** Період з адреси (`?from=&to=`): перехід із віджета «Звільнення цього тижня» відкриває список з тим самим періодом. */
-  protected readonly initial: { from?: string; to?: string } = (() => {
-    const q = this.route.snapshot.queryParamMap;
-    const ymd = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
-    return { from: ymd(q.get('from')), to: ymd(q.get('to')) };
-  })();
-
   ngOnInit(): void {
-    this.filters = { ...this.filters, ...this.initial };
     void this.features.load();
     if (this.auth.hasPermission(PERMISSIONS.orgRead)) this.org.listDepartments().subscribe((d) => this.departments.set(d));
     this.load(true);
@@ -129,8 +122,8 @@ export class ExitList implements OnInit {
 
   protected tone = (s: string) => EXIT_STATUS_TONE[s] ?? 'neutral';
 
-  protected setFilter(key: keyof typeof this.filters, value: string): void {
-    this.filters = { ...this.filters, [key]: value || undefined };
+  protected setFilter(key: 'status' | 'departmentId' | 'from' | 'to' | 'overdue', value: string): void {
+    this.ls.set({ [key]: value });
     this.load(true);
   }
 
@@ -138,19 +131,22 @@ export class ExitList implements OnInit {
   protected load(reset: boolean): void {
     if (this.loading() && !reset) return;
     this.loading.set(true);
-    const f = this.filters;
+    const ymd = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(this.ls.v(k)) ? this.ls.v(k) : undefined);
+    const f = (k: string) => this.ls.v(k) || undefined;
+    const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listExitCases({
-      status: f.status, departmentId: f.departmentId, from: f.from, to: f.to,
-      overdue: f.overdue === 'true' ? true : undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+      status: f('status'), departmentId: f('departmentId'), from: ymd('from'), to: ymd('to'),
+      overdue: f('overdue') === 'true' ? true : undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
       next: (page) => {
         this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!page.nextCursor)) this.load(false);
       },
       error: (e) => { this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
     });
   }
 
-  protected open(row: ExitListItemDto): void { void this.router.navigate(['/offboarding', row.id]); }
+  protected open(row: ExitListItemDto): void { this.ls.opened(row.id); void this.router.navigate(['/offboarding', row.id]); }
 }

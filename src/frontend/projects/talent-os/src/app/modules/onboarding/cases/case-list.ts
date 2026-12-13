@@ -7,6 +7,7 @@ import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiP
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { listState } from '../../../core/list-state';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { PERMISSIONS } from '../../../core/permissions';
 import { CASE_STATUS_TONE, ONBOARDING_STYLES, num } from '../common';
@@ -35,30 +36,30 @@ export const CASE_STATUSES = ['preboarding', 'probation', 'extended', 'completed
         <ui-form-field #st [label]="'onboarding.list.status' | transloco">
           <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-status">
             <option value="">{{ 'onboarding.list.any' | transloco }}</option>
-            @for (s of statuses; track s) { <option [value]="s">{{ 'onboarding.status.' + s | transloco }}</option> }
+            @for (s of statuses; track s) { <option [value]="s" [selected]="ls.v('status') === s">{{ 'onboarding.status.' + s | transloco }}</option> }
           </select>
         </ui-form-field>
         @if (departments().length) {
           <ui-form-field #dp [label]="'onboarding.list.department' | transloco">
             <select [id]="dp.controlId" (change)="setFilter('departmentId', $any($event.target).value)" data-test="filter-department">
               <option value="">{{ 'onboarding.list.any' | transloco }}</option>
-              @for (d of departments(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+              @for (d of departments(); track d.id) { <option [value]="d.id" [selected]="ls.v('departmentId') === d.id">{{ d.name }}</option> }
             </select>
           </ui-form-field>
         }
         <ui-form-field #sf [label]="'onboarding.list.startFrom' | transloco">
-          <input [id]="sf.controlId" type="date" (change)="setFilter('startFrom', $any($event.target).value)" data-test="filter-from" />
+          <input [id]="sf.controlId" type="date" [value]="ls.v('startFrom')" (change)="setFilter('startFrom', $any($event.target).value)" data-test="filter-from" />
         </ui-form-field>
         <ui-form-field #stt [label]="'onboarding.list.startTo' | transloco">
-          <input [id]="stt.controlId" type="date" (change)="setFilter('startTo', $any($event.target).value)" data-test="filter-to" />
+          <input [id]="stt.controlId" type="date" [value]="ls.v('startTo')" (change)="setFilter('startTo', $any($event.target).value)" data-test="filter-to" />
         </ui-form-field>
-        <label class="check"><input type="checkbox" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
+        <label class="check"><input type="checkbox" [checked]="ls.v('overdue') === 'true'" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
           {{ 'onboarding.list.overdueOnly' | transloco }}</label>
       </div>
 
       <ui-data-table
         [caption]="'onboarding.list.title' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
-        [loading]="loading()" [clickable]="true" [emptyTitle]="'onboarding.list.empty' | transloco"
+        [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="'onboarding.list.empty' | transloco"
         [emptyDescription]="'onboarding.list.emptyText' | transloco" [loadMoreLabel]="'onboarding.list.more' | transloco"
         [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
         <ng-template uiCell="newcomerName" let-row>
@@ -97,7 +98,8 @@ export class CaseList implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly departments = signal<DepartmentDto[]>([]);
-  private filters: { status?: string; departmentId?: string; startFrom?: string; startTo?: string; overdue?: string } = {};
+  /** Фільтри й довжина списку — в адресі (`?status=…&pg=2`): повернення з картки справи їх відновлює. */
+  protected readonly ls = listState('onboarding-cases');
 
   protected readonly columns: UiColumn[] = (() => {
     const t = (k: string) => this.i18n.translate(`onboarding.list.columns.${k}`);
@@ -120,8 +122,8 @@ export class CaseList implements OnInit {
 
   protected tone = (s: string) => CASE_STATUS_TONE[s] ?? 'neutral';
 
-  protected setFilter(key: keyof typeof this.filters, value: string): void {
-    this.filters = { ...this.filters, [key]: value || undefined };
+  protected setFilter(key: 'status' | 'departmentId' | 'startFrom' | 'startTo' | 'overdue', value: string): void {
+    this.ls.set({ [key]: value });
     this.load(true);
   }
 
@@ -129,20 +131,22 @@ export class CaseList implements OnInit {
   protected load(reset: boolean): void {
     if (this.loading() && !reset) return;
     this.loading.set(true);
-    const f = this.filters;
+    const f = (k: string) => this.ls.v(k) || undefined;
+    const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listOnboardingCases({
-      status: f.status, departmentId: f.departmentId, startFrom: f.startFrom, startTo: f.startTo,
-      overdue: f.overdue === 'true' ? true : undefined, cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+      status: f('status'), departmentId: f('departmentId'), startFrom: f('startFrom'), startTo: f('startTo'),
+      overdue: f('overdue') === 'true' ? true : undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
       next: (page) => {
         this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!page.nextCursor)) this.load(false);
       },
       error: (e) => { this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
     });
   }
 
-  protected open(row: CaseListItemDto): void { void this.router.navigate(['/onboarding', row.id]); }
+  protected open(row: CaseListItemDto): void { this.ls.opened(row.id); void this.router.navigate(['/onboarding', row.id]); }
   protected readonly n = num;
 }

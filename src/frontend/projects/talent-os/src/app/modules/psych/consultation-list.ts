@@ -4,6 +4,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ConsultationListItemDto, PsychologyService, TeamMemberDto, TopicDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import { CONSULTATION_TONE, PSYCH_STYLES, isUnavailable } from './psych-common';
 import { NewConsultationDialog } from './new-consultation-dialog';
 import { PsychUnavailable } from './psych-unavailable';
@@ -20,31 +21,31 @@ import { PsychUnavailable } from './psych-unavailable';
       <app-psych-unavailable />
     } @else {
       <div class="filters">
-        <ui-form-field #a [label]="'psych.filter.from' | transloco"><input [id]="a.controlId" type="date" (change)="set('from', $any($event.target).value)" data-test="filter-from" /></ui-form-field>
-        <ui-form-field #b [label]="'psych.filter.to' | transloco"><input [id]="b.controlId" type="date" (change)="set('to', $any($event.target).value)" data-test="filter-to" /></ui-form-field>
+        <ui-form-field #a [label]="'psych.filter.from' | transloco"><input [id]="a.controlId" type="date" [value]="ls.v('from')" (change)="set('from', $any($event.target).value)" data-test="filter-from" /></ui-form-field>
+        <ui-form-field #b [label]="'psych.filter.to' | transloco"><input [id]="b.controlId" type="date" [value]="ls.v('to')" (change)="set('to', $any($event.target).value)" data-test="filter-to" /></ui-form-field>
         <ui-form-field #s [label]="'psych.filter.status' | transloco">
           <select [id]="s.controlId" (change)="set('status', $any($event.target).value)" data-test="filter-status">
             <option value="">{{ 'psych.filter.any' | transloco }}</option>
-            <option value="draft">{{ 'psych.consultationStatus.draft' | transloco }}</option>
-            <option value="final">{{ 'psych.consultationStatus.final' | transloco }}</option>
+            <option value="draft" [selected]="ls.v('status') === 'draft'">{{ 'psych.consultationStatus.draft' | transloco }}</option>
+            <option value="final" [selected]="ls.v('status') === 'final'">{{ 'psych.consultationStatus.final' | transloco }}</option>
           </select>
         </ui-form-field>
         <ui-form-field #t [label]="'psych.filter.topic' | transloco">
           <select [id]="t.controlId" (change)="set('topic', $any($event.target).value)" data-test="filter-topic">
             <option value="">{{ 'psych.filter.any' | transloco }}</option>
-            @for (x of topics(); track x.code) { <option [value]="x.code">{{ x.title }}</option> }
+            @for (x of topics(); track x.code) { <option [value]="x.code" [selected]="ls.v('topic') === x.code">{{ x.title }}</option> }
           </select>
         </ui-form-field>
         @if (team().length > 1) {
           <ui-form-field #p [label]="'psych.filter.staff' | transloco">
             <select [id]="p.controlId" (change)="set('staffId', $any($event.target).value)" data-test="filter-staff">
               <option value="">{{ 'psych.filter.any' | transloco }}</option>
-              @for (m of team(); track m.id) { <option [value]="m.id">{{ m.name }}</option> }
+              @for (m of team(); track m.id) { <option [value]="m.id" [selected]="ls.v('staffId') === m.id">{{ m.name }}</option> }
             </select>
           </ui-form-field>
         }
       </div>
-      <ui-data-table [columns]="columns" [rows]="rows()" [caption]="'psych.consultations.title' | transloco" [clickable]="true"
+      <ui-data-table [columns]="columns" [rows]="rows()" [caption]="'psych.consultations.title' | transloco" [clickable]="true" rowKey="id"
                      [emptyTitle]="'psych.consultations.empty' | transloco" (rowActivate)="open($event)">
         <ng-template uiCell="heldOn" let-r>{{ r.heldOn | kyivDate }}</ng-template>
         <ng-template uiCell="visitType" let-r>{{ 'psych.visitType.' + r.visitType | transloco }}</ng-template>
@@ -67,7 +68,8 @@ export class ConsultationList implements OnInit {
   protected readonly team = signal<TeamMemberDto[]>([]);
   protected readonly creating = signal(false);
   protected readonly unavailable = signal(false);
-  private filter: Record<string, string> = {};
+  /** Фільтри в адресі (`?status=draft&from=…`): повернення з картки консультації їх відновлює й ставить фокус на рядок. */
+  protected readonly ls = listState('psych-consultations');
   protected readonly tone = (s: string) => CONSULTATION_TONE[s] ?? 'neutral';
   private readonly i18n = inject(TranslocoService);
   protected readonly columns: UiColumn[] = ['heldOn', 'clientName', 'visitType', 'topic', 'staffName', 'status']
@@ -80,16 +82,16 @@ export class ConsultationList implements OnInit {
     this.load();
   }
 
-  protected set(key: string, value: string): void { this.filter = { ...this.filter, [key]: value }; this.load(); }
+  protected set(key: string, value: string): void { this.ls.set({ [key]: value }); this.load(); }
 
   private load(): void {
-    const f = this.filter;
+    const f: Record<string, string> = Object.fromEntries(['from', 'to', 'status', 'topic', 'staffId'].map((k) => [k, this.ls.v(k)]));
     this.api.listPsychConsultations({
       ...(f['from'] ? { from: f['from'] } : {}), ...(f['to'] ? { to: f['to'] } : {}), ...(f['status'] ? { status: f['status'] } : {}),
       ...(f['topic'] ? { topic: f['topic'] } : {}), ...(f['staffId'] ? { staffId: f['staffId'] } : {}),
-    }).subscribe({ next: (r) => this.rows.set(r), error: (e) => this.unavailable.set(isUnavailable(e)) });
+    }).subscribe({ next: (r) => { this.rows.set(r); this.ls.pageLoaded(true, false); }, error: (e) => this.unavailable.set(isUnavailable(e)) });
   }
 
   protected topicTitle(code: string | null): string { return this.topics().find((t) => t.code === code)?.title ?? ''; }
-  protected open(row: ConsultationListItemDto): void { void this.router.navigate(['/psych/consultations', row.id]); }
+  protected open(row: ConsultationListItemDto): void { this.ls.opened(row.id); void this.router.navigate(['/psych/consultations', row.id]); }
 }

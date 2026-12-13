@@ -7,6 +7,7 @@ import { HrControlService, HrControlTaskItemDto, HrControlTaskPage, MilitaryServ
 import { Observable } from 'rxjs';
 import { UiCell, UiColumn, UiDataTable, UiFormField, UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { CONTROL_STYLES, TASK_STATUSES, TASK_TONE, quiet } from './control-common';
 
@@ -26,8 +27,8 @@ const PAGE_SIZE = 25;
           <ui-form-field #ar [label]="'hrControl.filters.area' | transloco">
             <select [id]="ar.controlId" (change)="setFilter('area', $any($event.target).value)" data-test="filter-area">
               <option value="">{{ 'hrControl.filters.any' | transloco }}</option>
-              <option value="deadline">{{ 'hrControl.areas.deadline' | transloco }}</option>
-              <option value="data">{{ 'hrControl.areas.data' | transloco }}</option>
+              <option value="deadline" [selected]="ls.v('t_area') === 'deadline'">{{ 'hrControl.areas.deadline' | transloco }}</option>
+              <option value="data" [selected]="ls.v('t_area') === 'data'">{{ 'hrControl.areas.data' | transloco }}</option>
             </select>
           </ui-form-field>
         }
@@ -37,12 +38,12 @@ const PAGE_SIZE = 25;
             @for (s of statuses; track s) { <option [value]="s" [selected]="s === status">{{ 'hrControl.taskStatus.' + s | transloco }}</option> }
           </select>
         </ui-form-field>
-        <label class="check"><input type="checkbox" (change)="setMine($any($event.target).checked)" data-test="filter-mine" /> {{ 'hrControl.filters.mine' | transloco }}</label>
+        <label class="check"><input type="checkbox" [checked]="ls.flag('t_mine')" (change)="setMine($any($event.target).checked)" data-test="filter-mine" /> {{ 'hrControl.filters.mine' | transloco }}</label>
       </div>
     }
     <ui-data-table
       [caption]="'hrControl.tabs.tasks' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
-      [loading]="loading()" [clickable]="true" [emptyTitle]="(military() ? 'military.tasks.empty' : 'hrControl.empty') | transloco"
+      [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="(military() ? 'military.tasks.empty' : 'hrControl.empty') | transloco"
       [emptyDescription]="(military() ? 'military.tasks.emptyText' : 'hrControl.emptyText') | transloco" [loadMoreLabel]="'hrControl.more' | transloco"
       [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
       <ng-template uiCell="kindName" let-row>
@@ -75,6 +76,9 @@ export class ControlTaskList implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly realtime = inject(RealtimeService);
 
+  /** Фільтри й довжина списку — в адресі з префіксом `t_` (не змішуються з фільтрами вкладок сторінки-господаря). */
+  protected readonly ls = listState('control-tasks', {}, 't_pg');
+
   readonly military = input(false);
   readonly area = input<string | undefined>(undefined);
   readonly rule = input<string | undefined>(undefined);
@@ -101,8 +105,11 @@ export class ControlTaskList implements OnInit {
   })();
 
   ngOnInit(): void {
-    this.status = this.initialStatus();
-    this.extra = { status: this.status || undefined };
+    // групи помилок (фільтрів немає, правило й область задані входами) адреси не читають і не пишуть
+    if (!this.filters()) this.ls.disable();
+    const urlStatus = this.ls.v('t_status');
+    this.status = urlStatus === '*' ? '' : urlStatus || this.initialStatus();
+    this.extra = { status: this.status || undefined, area: this.ls.v('t_area') || undefined, mine: this.ls.flag('t_mine') || undefined };
     this.load(true);
     this.realtime.inboxChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
   }
@@ -111,11 +118,13 @@ export class ControlTaskList implements OnInit {
 
   protected setFilter(key: 'area' | 'status', value: string): void {
     this.extra = { ...this.extra, [key]: value || undefined };
+    this.ls.set({ ['t_' + key]: key === 'status' && !value && this.initialStatus() ? '*' : value });
     this.load(true);
   }
 
   protected setMine(on: boolean): void {
     this.extra = { ...this.extra, mine: on || undefined };
+    this.ls.set({ t_mine: on });
     this.load(true);
   }
 
@@ -135,6 +144,7 @@ export class ControlTaskList implements OnInit {
         this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!page.nextCursor)) this.load(false);
       },
       error: (err) => {
         if (seq !== this.seq) return;
@@ -145,6 +155,7 @@ export class ControlTaskList implements OnInit {
   }
 
   protected open(row: HrControlTaskItemDto): void {
+    this.ls.opened(row.id);
     void this.router.navigate([this.military() ? '/military/tasks' : '/hr-control/tasks', row.id]);
   }
 }

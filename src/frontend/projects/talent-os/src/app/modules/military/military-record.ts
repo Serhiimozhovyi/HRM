@@ -7,6 +7,7 @@ import { UiButton, UiEmptyState, UiIcon, UiStatusBadge } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { CONTROL_STYLES, TASK_TONE, daysTone, num, quiet, stepState, thresholdsOf } from '../hr-control/control-common';
 import { RESERVATION_THRESHOLDS, changeValue, stepAudience } from './military-common';
+import { ListMemory } from '../../core/list-state';
 
 /**
  * «Запис військового обліку» (`/military/records/:id`): поля (ТЦК, підстава броні розшифровує сервер), ланцюжок повідомлень, задачі з етапом
@@ -18,12 +19,12 @@ import { RESERVATION_THRESHOLDS, changeValue, stepAudience } from './military-co
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'military.record.notFound' | transloco" [description]="'military.record.notFoundText' | transloco" data-test="record-not-found">
-        <a uiButton routerLink="/military">{{ 'military.record.back' | transloco }}</a>
+        <a uiButton routerLink="/military" [queryParams]="back.params('military')">{{ 'military.record.back' | transloco }}</a>
       </ui-empty-state>
     } @else if (card(); as c) {
       <header class="head">
         <div class="grow">
-          <div class="crumbs"><a routerLink="/military">{{ 'military.record.back' | transloco }}</a></div>
+          <div class="crumbs"><a routerLink="/military" [queryParams]="back.params('military')">{{ 'military.record.back' | transloco }}</a></div>
           <h1 data-test="record-title">{{ c.record.personName ?? '—' }}</h1>
           <p class="sub">{{ c.record.positionName ?? '—' }} · {{ c.record.departmentName ?? '—' }}</p>
         </div>
@@ -95,6 +96,8 @@ import { RESERVATION_THRESHOLDS, changeValue, stepAudience } from './military-co
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MilitaryRecord implements OnInit {
+  /** Хлібні крихти повертають у список із тим самим станом (фільтри, довжина) і фокусом на рядку. */
+  protected readonly back = inject(ListMemory);
   readonly id = input.required<string>();
   private readonly api = inject(MilitaryService);
   private readonly i18n = inject(TranslocoService);

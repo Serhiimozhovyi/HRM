@@ -115,7 +115,7 @@ const KIND_LABELS = new Set([
         @for (v of rows(); track v.vacancyId) {
           <tr data-test="vacancy-row">
             <td>
-              <a [routerLink]="['/recruiting/vacancies', v.vacancyId]" data-test="vacancy-link">{{ v.title }}</a>
+              <a [routerLink]="['/recruiting/vacancies', v.vacancyId]" [attr.data-row]="v.vacancyId" (click)="opened.emit(v.vacancyId)" data-test="vacancy-link">{{ v.title }}</a>
               @if (v.mine) { <span class="chip">{{ 'manager.vacancies.mine' | transloco }}</span> }
             </td>
             <td>{{ v.departmentName }}</td>
@@ -147,6 +147,8 @@ export class VacancyTable {
   readonly thresholds = input<readonly (number | string)[]>([60, 90]);
   /** Компактний вигляд (головна): лише етапи з кандидатами. */
   readonly compact = input(false);
+  /** Вакансію відкрито з таблиці (для відновлення фокуса після повернення). */
+  readonly opened = output<string>();
   protected readonly int = int;
   protected readonly num = num;
 

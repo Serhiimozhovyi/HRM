@@ -19,6 +19,7 @@ import { CaseHistory } from './case-history';
 import { CasePlan } from './case-plan';
 import { CaseProbation } from './case-probation';
 import { CaseWelcome } from './case-welcome';
+import { ListMemory } from '../../../core/list-state';
 
 type Tab = 'plan' | 'welcome' | 'probation' | 'history';
 
@@ -32,13 +33,13 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'onboarding.case.notFound' | transloco" [description]="'onboarding.case.notFoundText' | transloco">
-        <a uiButton routerLink="/onboarding">{{ 'onboarding.list.title' | transloco }}</a>
+        <a uiButton routerLink="/onboarding" [queryParams]="back.params('onboarding-cases')">{{ 'onboarding.list.title' | transloco }}</a>
       </ui-empty-state>
     } @else if (card(); as c) {
       <header class="head">
         <span class="avatar" aria-hidden="true">{{ initials(c.newcomerName) }}</span>
         <div class="grow">
-          <div class="crumbs"><a routerLink="/onboarding">{{ 'onboarding.list.title' | transloco }}</a> / {{ c.newcomerName }}</div>
+          <div class="crumbs"><a routerLink="/onboarding" [queryParams]="back.params('onboarding-cases')">{{ 'onboarding.list.title' | transloco }}</a> / {{ c.newcomerName }}</div>
           <h1 data-test="case-title">{{ 'onboarding.case.title' | transloco: { name: c.newcomerName } }}</h1>
           <p class="sub">{{ c.positionName }} · {{ c.departmentName }}
             @if (c.startDate) { · {{ 'onboarding.case.start' | transloco }} <span class="ui-mono">{{ c.startDate | kyivDate }}</span> }
@@ -164,6 +165,8 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CasePage implements OnInit {
+  /** Хлібні крихти повертають у список із тим самим станом (фільтри, довжина) і фокусом на рядку. */
+  protected readonly back = inject(ListMemory);
   readonly id = input.required<string>();
 
   private readonly api = inject(OnboardingService);
