@@ -251,7 +251,7 @@ export class EventJournal implements OnInit {
   }
 
   protected setFilter(key: 'kind' | 'status' | 'step' | 'departmentId' | 'mine', value: string): void {
-    this.filters.update((f) => ({ ...f, [key]: key === 'mine' ? value === '1' : value, overdue: key === 'step' ? false : f.overdue, missing: key === 'step' ? false : f.missing }));
+    this.filters.update((f) => ({ ...f, [key]: key === 'mine' ? value === '1' : value, overdue: key === 'step' || (key === 'status' && value !== 'live') ? false : f.overdue, missing: key === 'step' || (key === 'status' && value !== 'live') ? false : f.missing }));
     this.load(true);
   }
 

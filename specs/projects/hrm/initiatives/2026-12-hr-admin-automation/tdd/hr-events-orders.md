@@ -572,7 +572,7 @@ Settings (код містить ті самі значення як запасн
 | Метод і шлях | `operationId` | Дозвіл | PR |
 |---|---|---|---|
 | `GET /hr-events/summary` | `getHrEventsSummary` | `read` | 1 |
-| `GET /hr-events?kind&status&step&departmentId&overdue&mismatch&mine&cursor&limit` | `listHrEvents` | `read` | 1 |
+| `GET /hr-events?kind&status&step&departmentId&overdue&mismatch&missingDocuments&mine&cursor&limit` | `listHrEvents` | `read` | 1 |
 | `GET /hr-events/{id}` (кроки, перевірки, історія; без сум) | `getHrEvent` | `read` | 1 |
 | `POST /hr-events` (`Idempotency-Key` обов'язковий, ADR-0019) | `createHrEvent` | `handle` | 1 |
 | `POST /hr-events/{id}/claim` `{version}` | `claimHrEvent` | `handle` | 1 |
@@ -940,10 +940,11 @@ PR 4:
 PR 1 (тег `HrEvents`, усе за тоглом `hr-events`, відповіді `Cache-Control: no-store`):
 
 - `GET /api/v1/hr-events/summary` → `{ unfinished, overdueSteps, missingDocuments, awaitingOneC, mismatches }`.
-- `GET /api/v1/hr-events?kind&status&step&departmentId&overdue&mismatch&mine&cursor&limit` → `{ items: HrEventItemDto[], nextCursor }`. `status`: `live` (за
+- `GET /api/v1/hr-events?kind&status&step&departmentId&overdue&mismatch&missingDocuments&mine&cursor&limit` → `{ items: HrEventItemDto[], nextCursor }`. `status`: `live` (за
   замовчуванням), `all` чи конкретний. Елемент: `id`, `number` (`HE-000123`), `kind`/`kindName`, `origin`, `status`, `currentStep`/`currentStepName`/
   `currentStepDueOn`, `overdue`, особа (`personId`, `personName`, `positionName`), підрозділи й цільова посада з назвами, `effectiveDate`, виконавець
   (`handlerUserId`, `handlerName`, `mine`), `checks[]`, `mismatchCode`, `backfilled`, `createdAt`.
+  `missingDocuments=true` — лише живі події з простроченим активним кроком `prepare` (`due_on` < сьогодні за Києвом; «сьогодні» ще не прострочено): той самий предикат і скоуп `read`, що плитка `summary.missingDocuments`, тож довжина відфільтрованого списку збігається з плиткою.
 - `GET /api/v1/hr-events/{id}` → `HrEventCardDto`: `event` (як елемент списку), `sourceRef`, `requestId`, `employmentId`, `staffingUnitId`, `temporaryUntil`,
   `note`, `cancelReason`, `doneAt`, `cancelledAt`, `steps[]` (`code`, `name`, `seq`, `status`, `activatedAt`, `dueOn`, `overdue`, `doneAt`, `doneByName`,
   `doneOrigin`, `reference`, `referenceDate`, `note`, `skipReason`), `history[]` (`kind`, `step`, `byName`, `at`, `data`), `actions` (`canClaim`,

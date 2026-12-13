@@ -439,6 +439,46 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
         await fx.Exec($"update hradmin.hr_event_step set due_on = '{Iso(Today().AddDays(-1))}' where event_id = '{onTime}' and code = 'prepare'");
         (await Ids(s.Hr, "missingDocuments=true")).ShouldContain(onTime);
         (await Ids(s.ForeignHr, "missingDocuments=true")).ShouldNotContain(onTime);
+
+        // Строк «сьогодні» ще не прострочено.
+        await fx.Exec($"update hradmin.hr_event_step set due_on = '{Iso(Today())}' where event_id = '{onTime}' and code = 'prepare'");
+        (await Ids(s.Hr, "missingDocuments=true")).ShouldNotContain(onTime);
+    }
+
+    [Fact]
+    public async Task Missing_documents_filter_uses_the_list_scope_and_count_equals_summary_per_scope()
+    {
+        await using var s = await Build();
+        var own = Id(await Create(s.Hr, new { kind = "salary_change", personId = s.P2.Id, employmentId = s.E2.Id, effectiveDate = Iso(Today().AddDays(20)) }));
+        var transfer = Id(await Create(s.Hr, Transfer(s, s.P1, s.E1, Today().AddDays(20))));
+        foreach (var id in new[] { own, transfer })
+            await fx.Exec($"update hradmin.hr_event_step set due_on = '{Iso(Today().AddDays(-1))}' where event_id = '{id}' and code = 'prepare'");
+        async Task<List<Guid>> Ids(ApiClient c) =>
+            (await c.GetJson($"{Api}?missingDocuments=true&limit=100"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ToList();
+
+        var hr = await Ids(s.Hr);
+        hr.ShouldContain(own);
+        hr.ShouldContain(transfer);
+        // Пагінація з фільтром: limit=1 + курсор дають обидві події без повторів.
+        var page1 = await s.Hr.GetJson($"{Api}?missingDocuments=true&limit=1");
+        var cursor = page1["nextCursor"]?.GetValue<string>();
+        cursor.ShouldNotBeNull();
+        var first = page1["items"]!.AsArray().Single()!["id"]!.GetValue<Guid>();
+        var page2 = await s.Hr.GetJson($"{Api}?missingDocuments=true&limit=1&cursor={Uri.EscapeDataString(cursor)}");
+        var second = page2["items"]!.AsArray().Single()!["id"]!.GetValue<Guid>();
+        new[] { first, second }.ShouldBe(new[] { first, second }.Distinct());
+        new[] { first, second }.ShouldBeSubsetOf(hr);
+        hr.ShouldBe(hr.Distinct().ToList());
+        new[] { own, transfer }.ShouldBeSubsetOf(new[] { first, second });
+        // Цільова область бачить лише переведення, чужа — нічого; у кожній довжина списку дорівнює плитці.
+        var target = await Ids(s.TargetHr);
+        target.ShouldContain(transfer);
+        target.ShouldNotContain(own);
+        (await s.TargetHr.GetJson($"{Api}/summary"))["missingDocuments"]!.GetValue<int>().ShouldBe(target.Count);
+        var foreign = await Ids(s.ForeignHr);
+        foreign.ShouldNotContain(own);
+        foreign.ShouldNotContain(transfer);
+        (await s.ForeignHr.GetJson($"{Api}/summary"))["missingDocuments"]!.GetValue<int>().ShouldBe(foreign.Count);
     }
 
     // 8

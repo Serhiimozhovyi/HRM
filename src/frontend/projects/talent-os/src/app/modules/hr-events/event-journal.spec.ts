@@ -101,6 +101,21 @@ describe('Журнал кадрових подій', () => {
     expect(q(el, '[data-test="tile-unfinished"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('зміна статусу на не-live скидає плитки-фільтри «прострочені» і «підготовка документів»', async () => {
+    const { harness, el } = await open('/hr-events');
+    const pick = async (v: string) => { const sel = q(el, '[data-test="filter-status"]') as HTMLSelectElement; sel.value = v; sel.dispatchEvent(new Event('change')); await harness.fixture.whenStable(); };
+    q(el, '[data-test="tile-missing"]')?.click();
+    await harness.fixture.whenStable();
+    await pick('all');
+    expect(lastList().missingDocuments).toBeUndefined();
+    q(el, '[data-test="tile-overdue"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList().overdue).toBe(true);
+    await pick('cancelled');
+    expect(lastList().overdue).toBeUndefined();
+    expect(lastList()).toMatchObject({ status: 'cancelled' });
+  });
+
   it('фільтри за видом, статусом, кроком, підрозділом і «лише мої» йдуть у запит; «Скинути» повертає початковий стан', async () => {
     const { harness, el } = await open('/hr-events');
     const pick = async (sel: string, v: string) => { const s = q(el, sel) as HTMLSelectElement; s.value = v; s.dispatchEvent(new Event('change')); await harness.fixture.whenStable(); };
