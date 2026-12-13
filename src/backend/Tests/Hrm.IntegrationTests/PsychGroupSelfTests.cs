@@ -134,16 +134,24 @@ public class PsychGroupSelfTests(HrmFixture fx)
         var employees = new List<ApiClient>();
         for (var i = 0; i < 8; i++) employees.Add((await _psych.NewEmployee()).Client);
         foreach (var e in employees) await e.EnsureAntiforgery();
+        // PR 4: тести вмикають усі тогли, тож понад місткість — лист очікування з різними номерами черги.
         var results = await Task.WhenAll(employees.Select(e => Register(e, id)));
-        results.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(capacity);
-        foreach (var r in results.Where(r => r.StatusCode != HttpStatusCode.Created))
-            await Code(r, HttpStatusCode.Conflict, "group_full");
+        foreach (var r in results) await Ok(r, HttpStatusCode.Created);
         (await fx.Sql<int>($"select taken as \"Value\" from psych.group_event where id = '{id}'")).ShouldBe(capacity);
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_participant where event_id = '{id}' and status = 'registered'")).ShouldBe(capacity);
+        (await fx.Sql<int>($"select count(distinct waitlist_seq)::int as \"Value\" from psych.group_participant where event_id = '{id}' and status = 'waitlisted'")).ShouldBe(8 - capacity);
     }
 
     [Fact]
     public async Task Cancel_is_refused_late_and_reregistration_reuses_the_row()
+    {
+        // Без листа очікування (PR 4 — окремі тести).
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'psych.groups.waitlist'");
+        try { await CancelLateAndReregister(); }
+        finally { await fx.EnableAllToggles(); }
+    }
+
+    private async Task CancelLateAndReregister()
     {
         var (_, id) = await Announced(1);
         var (_, e) = await _psych.NewEmployee();

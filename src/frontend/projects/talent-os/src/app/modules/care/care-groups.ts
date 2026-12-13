@@ -9,7 +9,8 @@ import { PSYCH_STYLES, isUnavailable, kyivHm, quiet } from '../psych/psych-commo
 import { PsychUnavailable } from '../psych/psych-unavailable';
 
 /**
- * «Підтримка» → «Заходи» (TDD «Психологія, зріз 3», PR 3): анонси своєї аудиторії з вільними місцями й власна участь.
+ * «Підтримка» → «Заходи» (TDD «Психологія, зріз 3», PR 3–4): анонси своєї аудиторії й власна участь; повний захід — лист очікування,
+ * позиція в черзі, «Прийняти місце» до строку пропозиції.
  * Опис і посилання бекенд віддає лише зареєстрованому. Реєстрація — зі згодою (та сама, що для консультацій).
  */
 @Component({
@@ -43,6 +44,12 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
               @if (g.meetingLink; as link) {
                 <div class="small"><a [href]="link" target="_blank" rel="noopener noreferrer" data-test="meeting-link">{{ 'care.bookings.link' | transloco }}</a></div>
               }
+              @if (g.myStatus === 'waitlisted' && g.waitlistPosition) {
+                <div class="small" data-test="position">{{ 'care.groups.position' | transloco: { n: g.waitlistPosition } }}</div>
+              }
+              @if (g.canAcceptOffer && g.offerExpiresAt) {
+                <div class="small" data-test="offer-until">{{ 'care.groups.offerUntil' | transloco: { date: (g.offerExpiresAt | kyivDate), time: hm(g.offerExpiresAt) } }}</div>
+              }
               @if (g.myStatus === 'registered' && !g.canCancel) {
                 <div class="ui-mute small" data-test="too-late">{{ 'care.groups.tooLate' | transloco }}</div>
               }
@@ -51,11 +58,15 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
               <ui-status-badge [tone]="g.myStatus === 'registered' || g.myStatus === 'attended' ? 'ok' : 'neutral'" data-test="my-status">
                 {{ 'care.groups.my.' + g.myStatus | transloco }}</ui-status-badge>
             }
+            @if (g.canAcceptOffer) {
+              <button uiButton size="sm" variant="primary" type="button" (click)="accept(g)" data-test="accept-offer">{{ 'care.groups.accept' | transloco }}</button>
+            }
             @if (g.canRegister) {
-              <button uiButton size="sm" variant="primary" type="button" (click)="openRegister(g)" data-test="register">{{ 'care.groups.register' | transloco }}</button>
+              <button uiButton size="sm" variant="primary" type="button" (click)="openRegister(g)" data-test="register">
+                {{ (g.freeSeats === 0 ? 'care.groups.joinWaitlist' : 'care.groups.register') | transloco }}</button>
             }
             @if (g.canCancel) {
-              <button uiButton size="sm" variant="danger" type="button" (click)="confirmCancel.set(g)" data-test="cancel">{{ 'care.groups.cancel' | transloco }}</button>
+              <button uiButton size="sm" variant="danger" type="button" (click)="confirmCancel.set(g)" data-test="cancel">{{ cancelKey(g) | transloco }}</button>
             }
           </li>
         }
@@ -65,6 +76,7 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
     @if (registering(); as g) {
       <ui-dialog [title]="'care.groups.registerTitle' | transloco" [closeLabel]="'app.close' | transloco" (closed)="registering.set(null)">
         <p>{{ 'care.groups.registerText' | transloco: { date: (g.startsAt | kyivDate), time: hm(g.startsAt) } }}</p>
+        @if (g.freeSeats === 0) { <p class="small" data-test="waitlist-note">{{ 'care.groups.waitlistNote' | transloco }}</p> }
         @if (consent(); as c) {
           <p class="consent-text" data-test="consent-text">{{ c.text }}</p>
           <label class="row"><input type="checkbox" [checked]="accepted()" (change)="accepted.set($any($event.target).checked)" data-test="consent-check" />
@@ -83,7 +95,7 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
         <p>{{ 'care.groups.cancelText' | transloco: { date: (g.startsAt | kyivDate), time: hm(g.startsAt) } }}</p>
         <ng-container uiDialogActions>
           <button uiButton type="button" (click)="confirmCancel.set(null)">{{ 'app.cancel' | transloco }}</button>
-          <button uiButton variant="danger" type="button" (click)="cancel(g)" data-test="cancel-confirm">{{ 'care.groups.cancel' | transloco }}</button>
+          <button uiButton variant="danger" type="button" (click)="cancel(g)" data-test="cancel-confirm">{{ cancelKey(g) | transloco }}</button>
         </ng-container>
       </ui-dialog>
     }
@@ -131,6 +143,23 @@ export class CareGroups implements OnInit {
     if (!c) return;
     this.registering.set(null);
     this.api.registerMyPsychGroup({ id: g.id, body: { consentVersion: c.version } }).subscribe({
+      next: (r) => {
+        this.toast.success(this.i18n.translate(r.myStatus === 'waitlisted' ? 'care.groups.queued' : 'care.groups.registered'));
+        this.load();
+      },
+      error: () => this.load(),
+    });
+  }
+
+  /** Скасування участі, вихід з листа очікування чи відмова від запропонованого місця — різні підписи. */
+  protected cancelKey(g: MyGroupDto): string {
+    if (g.myStatus === 'waitlisted') return 'care.groups.leaveWaitlist';
+    if (g.myStatus === 'offered') return 'care.groups.declineOffer';
+    return 'care.groups.cancel';
+  }
+
+  protected accept(g: MyGroupDto): void {
+    this.api.acceptMyPsychGroupOffer({ id: g.id }).subscribe({
       next: () => { this.toast.success(this.i18n.translate('care.groups.registered')); this.load(); },
       error: () => this.load(),
     });
