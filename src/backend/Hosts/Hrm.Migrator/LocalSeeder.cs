@@ -666,6 +666,9 @@ internal static class LocalSeeder
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         var grants = new List<(Guid, string)> { (recruiter, "recruiter"), (manager, "hiring_manager") };
         if (await Id(HrbpSubject) is { } hrbp) grants.Add((hrbp, "hrbp"));
+        // Ролі з областю «піддерево зразка»: на стенді зразка немає, тож без цього в них порожні права.
+        foreach (var (subject, role) in new[] { ("66666666-6666-4666-8666-666666666666", "it_admin"), ("77777777-7777-4777-8777-777777777777", "facilities"), (MilitaryLeadSubject, "military_lead"), (VeteranCoordinatorSubject, "veteran_coordinator") })
+            if (await Id(subject) is { } user) grants.Add((user, role));
         await StandSeed.GrantScopes(access, root, grants, ct);
     }
 

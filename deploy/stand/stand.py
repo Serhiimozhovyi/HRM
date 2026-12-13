@@ -52,7 +52,15 @@ def write(name, lines):
 def init():
     os.makedirs(os.path.join(SEC, "realm"), exist_ok=True)
     if os.path.exists(os.path.join(SEC, "app.env")):
-        print("секрети вже є — не змінюю")
+        # стенд уже є: секрети не змінюємо, лише додаємо паролі користувачам, яких додали в USERS пізніше
+        path = os.path.join(SEC, "passwords.json")
+        p = json.load(open(path))
+        added = [u for u in USERS if u not in p["users"]]
+        for u in added:
+            p["users"][u] = pw(10)
+        if added:
+            json.dump(p, open(path, "w"), indent=1)
+        print("секрети вже є — не змінюю" + (f"; додано користувачів: {', '.join(added)}" if added else ""))
         return
     owner, app, psych, public = pw(24), pw(24), pw(24), pw(24)
     client = pw(32)
