@@ -55,7 +55,7 @@ internal sealed class HrEventService(
     }
 
     public async Task<HrEventPage> List(
-        string? kind, string? status, string? step, Guid? departmentId, bool overdue, bool mismatch, bool mine, string? cursor, int limit, CancellationToken ct)
+        string? kind, string? status, string? step, Guid? departmentId, bool overdue, bool mismatch, bool missingDocuments, bool mine, string? cursor, int limit, CancellationToken ct)
     {
         var s = await access.Scopes(ct);
         var today = Kyiv.Today(time);
@@ -69,6 +69,8 @@ internal sealed class HrEventService(
         var current = HrEventStepStatuses.Current.ToList();
         // Прострочення буває лише в живої події (у закритої кроків, що виконуються, немає; фільтр — і про всяк випадок).
         if (overdue) q = Live(q).Where(e => e.Steps.Any(x => current.Contains(x.Status) && x.DueOn < today));
+        // «Прострочено підготовку документів» — той самий предикат, що плитка missingDocuments у Summary: прострочений активний крок prepare живої події.
+        if (missingDocuments) q = Live(q).Where(e => e.Steps.Any(x => x.Code == HrEventSteps.Prepare && current.Contains(x.Status) && x.DueOn < today));
         if (mismatch) q = q.Where(e => e.MismatchCode != null);
         var me = s.Me;
         if (mine) q = q.Where(e => e.HandlerUserId == me);

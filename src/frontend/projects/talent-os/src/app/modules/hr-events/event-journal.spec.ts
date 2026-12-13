@@ -45,12 +45,13 @@ describe('Журнал кадрових подій', () => {
   const text = (el: HTMLElement, sel: string) => (q(el, sel)?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const lastList = () => api.listHrEvents.mock.calls.at(-1)?.[0];
 
-  it('плитки з серверного зведення: три фільтри-кнопки й два показники (розбіжності й підготовка документів) з поясненням до F-704', async () => {
+  it('плитки з серверного зведення: чотири фільтри-кнопки й показник «Розбіжності» з поясненням до F-704', async () => {
     const { el } = await open('/hr-events');
     expect(text(el, '[data-test="tile-unfinished"] .n')).toBe('7');
     expect(text(el, '[data-test="tile-overdue"] .n')).toBe('2');
     expect(text(el, '[data-test="tile-onec"] .n')).toBe('3');
-    expect(q(el, '[data-test="tile-missing"]')?.tagName).toBe('DIV');
+    expect(text(el, '[data-test="tile-missing"] .n')).toBe('1');
+    expect(q(el, '[data-test="tile-missing"]')?.tagName).toBe('BUTTON');
     expect(q(el, '[data-test="tile-mismatch"]')?.tagName).toBe('DIV');
     expect(text(el, '[data-test="tile-mismatch"] .n')).toBe('4');
     expect(text(el, '[data-test="tile-mismatch"] .k')).toBe('показник, не фільтр');
@@ -77,6 +78,42 @@ describe('Журнал кадрових подій', () => {
     await harness.fixture.whenStable();
     expect(lastList().step).toBeUndefined();
     expect(q(el, '[data-test="tile-unfinished"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('плитка «Прострочено підготовку документів» ставить серверний missingDocuments, виключає інші плитки, повторний клік знімає', async () => {
+    const { harness, el } = await open('/hr-events');
+    expect(lastList().missingDocuments).toBeUndefined();
+    q(el, '[data-test="tile-missing"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList()).toMatchObject({ missingDocuments: true, status: 'live' });
+    expect(lastList().overdue).toBeUndefined();
+    expect(q(el, '[data-test="tile-missing"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(q(el, '[data-test="filters-reset"]')).not.toBeNull();
+    q(el, '[data-test="tile-overdue"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList()).toMatchObject({ overdue: true });
+    expect(lastList().missingDocuments).toBeUndefined();
+    q(el, '[data-test="tile-missing"]')?.click();
+    await harness.fixture.whenStable();
+    q(el, '[data-test="tile-missing"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList().missingDocuments).toBeUndefined();
+    expect(q(el, '[data-test="tile-unfinished"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('зміна статусу на не-live скидає плитки-фільтри «прострочені» і «підготовка документів»', async () => {
+    const { harness, el } = await open('/hr-events');
+    const pick = async (v: string) => { const sel = q(el, '[data-test="filter-status"]') as HTMLSelectElement; sel.value = v; sel.dispatchEvent(new Event('change')); await harness.fixture.whenStable(); };
+    q(el, '[data-test="tile-missing"]')?.click();
+    await harness.fixture.whenStable();
+    await pick('all');
+    expect(lastList().missingDocuments).toBeUndefined();
+    q(el, '[data-test="tile-overdue"]')?.click();
+    await harness.fixture.whenStable();
+    expect(lastList().overdue).toBe(true);
+    await pick('cancelled');
+    expect(lastList().overdue).toBeUndefined();
+    expect(lastList()).toMatchObject({ status: 'cancelled' });
   });
 
   it('фільтри за видом, статусом, кроком, підрозділом і «лише мої» йдуть у запит; «Скинути» повертає початковий стан', async () => {
