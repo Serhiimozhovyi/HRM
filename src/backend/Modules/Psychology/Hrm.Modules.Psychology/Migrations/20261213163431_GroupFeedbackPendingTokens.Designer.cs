@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hrm.Modules.Psychology.Migrations
 {
     [DbContext(typeof(PsychDbContext))]
-    [Migration("20261213163102_GroupFeedbackPendingTokens")]
+    [Migration("20261213163431_GroupFeedbackPendingTokens")]
     partial class GroupFeedbackPendingTokens
     {
         /// <inheritdoc />
@@ -581,10 +581,6 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("feedback_count");
 
-                    b.Property<DateTimeOffset?>("FeedbackQueueSeenAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("feedback_queue_seen_at");
-
                     b.Property<string>("Format")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -717,6 +713,22 @@ namespace Hrm.Modules.Psychology.Migrations
                         {
                             t.HasCheckConstraint("ck_group_feedback_buffer_score", "score between 1 and 5");
                         });
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackFlushState", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.HasKey("EventId")
+                        .HasName("pk_group_feedback_flush_state");
+
+                    b.ToTable("group_feedback_flush_state", "psych");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackQueueRow", b =>
@@ -1404,6 +1416,16 @@ namespace Hrm.Modules.Psychology.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_group_feedback_buffer_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackFlushState", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithOne()
+                        .HasForeignKey("Hrm.Modules.Psychology.Domain.GroupFeedbackFlushState", "EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_flush_state_group_event_event_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackQueueRow", b =>

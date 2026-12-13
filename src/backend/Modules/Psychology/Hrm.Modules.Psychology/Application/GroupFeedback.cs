@@ -27,7 +27,7 @@ public sealed record GroupFeedbackResultDto(
 /// <summary>
 /// Анонімне опитування після заходу (TDD «Психологія, зріз 3», PR 5; ADR-0026, ADR-0027). Голос — дві окремі транзакції: HMAC-токен
 /// <c>psych-feedback</c> (пара клієнт+захід) у накопичувач токенів і рядок черги голосів без часу й людини; джоба переносить токени й
-/// голоси пакетами однією транзакцією, перемішано (від 3 голосів або через <c>psych.groups.feedback-flush-hours</c>). До перенесення
+/// голоси пакетами однією транзакцією, перемішано (від 3 голосів; токени — також через <c>psych.groups.feedback-flush-hours</c>). До перенесення
 /// сусідні xid токена й голосу — залишковий ризик (ADR-0027). <c>group_participant</c> не змінюється, журнал доступу,
 /// <c>change_log</c> і outbox не пишуться. До закриття вікна результатів (навіть кількості) не бачить ніхто. Логи — без оцінки, коментаря й токена.
 /// </summary>
@@ -120,7 +120,7 @@ public sealed class GroupFeedbackService(
     }
 
     /// <summary>Лише для тестів: викликається між транзакціями токена й голосу (перевірка, що скасування запиту не губить голос).</summary>
-    public Func<Task>? AfterTokenSaved { get; set; }
+    internal Func<Task>? AfterTokenSaved { get; set; }
 
     private async Task EnsureOpen(Guid eventId, CancellationToken ct)
     {

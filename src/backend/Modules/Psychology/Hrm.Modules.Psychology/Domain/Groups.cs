@@ -88,15 +88,6 @@ public sealed class GroupEvent : Entity
     /// <summary>Кінець вікна опитування; null — вікно ще не відкривалось (PR 5).</summary>
     public DateTimeOffset? FeedbackClosesAt { get; private set; }
 
-    /// <summary>
-    /// Коли джоба вперше побачила непорожню чергу голосів (ставить лише джоба, не голос): від цього моменту рахується
-    /// <c>psych.groups.feedback-flush-hours</c>; після перенесення — null.
-    /// </summary>
-    public DateTimeOffset? FeedbackQueueSeenAt { get; private set; }
-
-    public void MarkQueueSeen(DateTimeOffset now) => FeedbackQueueSeenAt ??= now;
-    public void ClearQueueSeen() => FeedbackQueueSeenAt = null;
-
     /// <summary>Коли джоба закрила вікно й перенесла буфер; null — вікно не закрито.</summary>
     public DateTimeOffset? FeedbackClosedAt { get; private set; }
 
@@ -215,17 +206,9 @@ public sealed class GroupEvent : Entity
         Raise(new GroupFeedbackOpened(Id));
     }
 
-    /// <summary>Агрегати після пізнього голосу (запит, що встиг записати токен до закриття вікна, а голос — після).</summary>
-    public void RecountFeedback(int count, decimal? avg)
-    {
-        FeedbackCount = count;
-        FeedbackAvg = avg;
-    }
-
     /// <summary>Закриває вікно: агрегати перераховуються з усіх перенесених відповідей.</summary>
     public void CloseFeedback(int count, decimal? avg, DateTimeOffset now)
     {
-        FeedbackQueueSeenAt = null;
         FeedbackCount = count;
         FeedbackAvg = avg;
         FeedbackClosedAt = now;
@@ -329,6 +312,16 @@ public sealed class GroupFeedbackTokenPending
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid EventId { get; set; }
     public string ClientHash { get; set; } = "";
+}
+
+/// <summary>
+/// Службовий стан перенесення накопичувачів заходу (ADR-0027): коли джоба вперше побачила непорожній накопичувач токенів. Окрема
+/// таблиця поза <see cref="Entity"/> і аудитом, щоб у <c>change_log</c> не з'являлась хвилина першого голосу. Видаляється разом з накопичувачем.
+/// </summary>
+public sealed class GroupFeedbackFlushState
+{
+    public Guid EventId { get; set; }
+    public DateTimeOffset SeenAt { get; set; }
 }
 
 /// <summary>

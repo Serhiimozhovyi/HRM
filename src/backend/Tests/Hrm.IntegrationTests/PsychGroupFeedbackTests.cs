@@ -135,7 +135,10 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
 
         // Голоси спершу в черзі-накопичувачі; джоба переносить їх у буфер одним пакетом, перемішано.
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(6);
+        var eventLog = await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.change_log where entity_id = '{id}'");
         await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        // Перенесення не пише change_log (службовий стан — у неаудитованій таблиці).
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.change_log where entity_id = '{id}'")).ShouldBe(eventLog);
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(0);
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_buffer where event_id = '{id}'")).ShouldBe(6);
         // Токени й голоси перенесено однією транзакцією джоби: спільний xmin пакета для обох таблиць, накопичувачі порожні.
@@ -263,34 +266,88 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
         r["comments"].ShouldBeNull();
     }
 
+    private async Task SubmitWithHook(Voter v, Guid id, int score, Func<Task> afterToken, CancellationToken ct)
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var user = (Hrm.Platform.Security.CurrentUser)scope.ServiceProvider.GetRequiredService<Hrm.Platform.Security.ICurrentUser>();
+        user.Set(new Hrm.Platform.Security.UserAccess(v.UserId, "test", "Тест", null, null, []));
+        var service = scope.ServiceProvider.GetRequiredService<Hrm.Modules.Psychology.Application.GroupFeedbackService>();
+        service.AfterTokenSaved = afterToken;
+        await service.Submit(new Hrm.Modules.Psychology.Application.GroupFeedbackRequest(id, score, null), ct);
+    }
+
+    private Task<int> Count(string table, Guid id) =>
+        fx.Sql<int>($"select count(*)::int as \"Value\" from psych.{table} where event_id = '{id}'");
+
     [Fact]
-    public async Task Cancelling_the_request_after_the_token_does_not_lose_the_vote_and_partial_batches_flush_by_time()
+    public async Task Cancelling_the_request_after_the_token_does_not_lose_the_vote_and_the_timer_moves_only_tokens()
     {
         var (_, id, voters, _) = await HeldEvent(1);
         await Open();
         var v = voters[0];
         using var cts = new CancellationTokenSource();
-        await using (var scope = fx.Factory.Services.CreateAsyncScope())
-        {
-            var user = (Hrm.Platform.Security.CurrentUser)scope.ServiceProvider.GetRequiredService<Hrm.Platform.Security.ICurrentUser>();
-            user.Set(new Hrm.Platform.Security.UserAccess(v.UserId, "test", "Тест", null, null, []));
-            var service = scope.ServiceProvider.GetRequiredService<Hrm.Modules.Psychology.Application.GroupFeedbackService>();
-            service.AfterTokenSaved = () => { cts.Cancel(); return Task.CompletedTask; };
-            await service.Submit(new Hrm.Modules.Psychology.Application.GroupFeedbackRequest(id, 4, null), cts.Token);
-        }
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(1);
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_token_pending where event_id = '{id}'")).ShouldBe(1);
+        await SubmitWithHook(v, id, 4, () => { cts.Cancel(); return Task.CompletedTask; }, cts.Token);
+        (await Count("group_feedback_queue", id)).ShouldBe(1);
+        (await Count("group_feedback_token_pending", id)).ShouldBe(1);
 
-        // Один голос не переноситься, доки не мине psych.groups.feedback-flush-hours від першого спостереження джобою.
+        // Таймер (psych.groups.feedback-flush-hours) переносить лише токени; одиночний голос чекає закриття вікна.
+        var eventLog = await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.change_log where entity_id = '{id}'");
         await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(1);
-        await fx.Exec($"update psych.group_event set feedback_queue_seen_at = now() - interval '25 hours' where id = '{id}'");
+        (await Count("group_feedback_flush_state", id)).ShouldBe(1);
+        (await Count("group_feedback_token_pending", id)).ShouldBe(1);
+        await fx.Exec($"update psych.group_feedback_flush_state set seen_at = now() - interval '25 hours' where event_id = '{id}'");
         await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(0);
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_buffer where event_id = '{id}'")).ShouldBe(1);
-        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_token where event_id = '{id}'")).ShouldBe(1);
+        (await Count("group_feedback_token_pending", id)).ShouldBe(0);
+        (await Count("group_feedback_token", id)).ShouldBe(1);
+        (await Count("group_feedback_queue", id)).ShouldBe(1);
+        (await Count("group_feedback_buffer", id)).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.change_log where entity_id = '{id}'")).ShouldBe(eventLog);
         // Повторний голос того самого працівника відхилено й після перенесення токена.
         (await (await Vote(v.Client, id, 2)).Code()).ShouldBe("feedback_done");
+    }
+
+    [Fact]
+    public async Task A_vote_in_flight_delays_closing_and_a_late_vote_never_changes_shown_results()
+    {
+        var (host, id, voters, _) = await HeldEvent(5);
+        await Open();
+        for (var i = 0; i < 4; i++) (await Vote(voters[i].Client, id, 5)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // П'ятий голос: між транзакціями токена й голосу настає кінець вікна і проходить джоба — закриття відкладено.
+        await SubmitWithHook(voters[4], id, 1, async () =>
+        {
+            await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '1 minute' where id = '{id}'");
+            await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+            (await fx.Sql<bool>($"select feedback_closed_at is null as \"Value\" from psych.group_event where id = '{id}'")).ShouldBeTrue();
+        }, CancellationToken.None);
+        await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        (await fx.Sql<int>($"select feedback_count as \"Value\" from psych.group_event where id = '{id}'")).ShouldBe(5);
+        (await Count("group_feedback", id)).ShouldBe(5);
+        var shown = await Ok(await host.Client.Get($"{B}/{id}/feedback"));
+        shown["avg"]!.GetValue<decimal>().ShouldBe(4.2m);
+
+        // Голос, що з'явився в черзі вже після закриття (після межі очікування), відкидається: результати не змінюються.
+        await fx.Exec($"insert into psych.group_feedback_queue (id, event_id, score, comment_protected) values (gen_random_uuid(), '{id}', 1, null)");
+        await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        (await Count("group_feedback_queue", id)).ShouldBe(0);
+        (await Count("group_feedback", id)).ShouldBe(5);
+        (await Ok(await host.Client.Get($"{B}/{id}/feedback")))["avg"]!.GetValue<decimal>().ShouldBe(4.2m);
+    }
+
+    [Fact]
+    public async Task A_missing_vote_delays_closing_only_for_the_grace_period()
+    {
+        var (_, id, voters, _) = await HeldEvent(1);
+        await Open();
+        await fx.Exec($"insert into psych.group_feedback_token_pending (id, event_id, client_hash) values (gen_random_uuid(), '{id}', 'test-hash')");
+        await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '1 minute' where id = '{id}'");
+        await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        (await fx.Sql<bool>($"select feedback_closed_at is null as \"Value\" from psych.group_event where id = '{id}'")).ShouldBeTrue();
+        await fx.Exec($"update psych.group_event set feedback_closes_at = now() - interval '11 minutes' where id = '{id}'");
+        await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        (await fx.Sql<bool>($"select feedback_closed_at is not null as \"Value\" from psych.group_event where id = '{id}'")).ShouldBeTrue();
+        (await Count("group_feedback_token_pending", id)).ShouldBe(0);
+        voters.Count.ShouldBe(1);
     }
 
     [Fact]

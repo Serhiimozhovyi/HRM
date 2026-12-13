@@ -11,12 +11,25 @@ namespace Hrm.Modules.Psychology.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<DateTimeOffset>(
-                name: "feedback_queue_seen_at",
+            migrationBuilder.CreateTable(
+                name: "group_feedback_flush_state",
                 schema: "psych",
-                table: "group_event",
-                type: "timestamp with time zone",
-                nullable: true);
+                columns: table => new
+                {
+                    event_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_group_feedback_flush_state", x => x.event_id);
+                    table.ForeignKey(
+                        name: "fk_group_feedback_flush_state_group_event_event_id",
+                        column: x => x.event_id,
+                        principalSchema: "psych",
+                        principalTable: "group_event",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                });
 
             migrationBuilder.CreateTable(
                 name: "group_feedback_token_pending",
@@ -51,13 +64,12 @@ namespace Hrm.Modules.Psychology.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "group_feedback_token_pending",
+                name: "group_feedback_flush_state",
                 schema: "psych");
 
-            migrationBuilder.DropColumn(
-                name: "feedback_queue_seen_at",
-                schema: "psych",
-                table: "group_event");
+            migrationBuilder.DropTable(
+                name: "group_feedback_token_pending",
+                schema: "psych");
         }
     }
 }

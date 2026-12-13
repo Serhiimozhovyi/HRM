@@ -42,7 +42,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     /// відповідь з людиною. Вони й так не <see cref="Hrm.Platform.Domain.Entity"/>; перевірка — друга лінія захисту.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (GroupFeedbackToken or GroupFeedbackTokenPending or GroupFeedbackQueueRow or GroupFeedbackBufferRow or GroupFeedbackRow);
+        entry.Entity is not (GroupFeedbackFlushState or GroupFeedbackToken or GroupFeedbackTokenPending or GroupFeedbackQueueRow or GroupFeedbackBufferRow or GroupFeedbackRow);
 
     public override Guid? StampUser(Guid? userId) => StaffActor;
 
@@ -60,6 +60,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
     public DbSet<GroupFeedbackToken> GroupFeedbackTokens => Set<GroupFeedbackToken>();
     public DbSet<GroupFeedbackTokenPending> GroupFeedbackPendingTokens => Set<GroupFeedbackTokenPending>();
+    public DbSet<GroupFeedbackFlushState> GroupFeedbackFlushStates => Set<GroupFeedbackFlushState>();
     public DbSet<GroupFeedbackQueueRow> GroupFeedbackQueue => Set<GroupFeedbackQueueRow>();
     public DbSet<GroupFeedbackBufferRow> GroupFeedbackBuffer => Set<GroupFeedbackBufferRow>();
     public DbSet<GroupFeedbackRow> GroupFeedback => Set<GroupFeedbackRow>();
@@ -221,6 +222,12 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.Property(x => x.ClientHash).HasMaxLength(64);
             b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.EventId, x.ClientHash }).IsUnique().HasDatabaseName(GroupFeedbackTokenPendingIndex);
+        });
+        modelBuilder.Entity<GroupFeedbackFlushState>(b =>
+        {
+            b.ToTable("group_feedback_flush_state");
+            b.HasKey(x => x.EventId);
+            b.HasOne<GroupEvent>().WithOne().HasForeignKey<GroupFeedbackFlushState>(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<GroupFeedbackQueueRow>(b =>
         {
