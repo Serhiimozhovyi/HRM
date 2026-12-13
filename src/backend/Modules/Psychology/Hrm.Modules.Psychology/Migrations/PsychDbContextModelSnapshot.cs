@@ -712,6 +712,36 @@ namespace Hrm.Modules.Psychology.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackQueueRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CommentProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("comment_protected");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.HasKey("Id")
+                        .HasName("pk_group_feedback_queue");
+
+                    b.HasIndex("EventId")
+                        .HasDatabaseName("ix_group_feedback_queue_event_id");
+
+                    b.ToTable("group_feedback_queue", "psych", t =>
+                        {
+                            t.HasCheckConstraint("ck_group_feedback_queue_score", "score between 1 and 5");
+                        });
+                });
+
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1341,6 +1371,16 @@ namespace Hrm.Modules.Psychology.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_group_feedback_buffer_group_event_event_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackQueueRow", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.GroupEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_group_feedback_queue_group_event_event_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupFeedbackRow", b =>

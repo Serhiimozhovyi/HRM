@@ -64,6 +64,8 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         catch (DbUpdateConcurrencyException) { toOpen.Clear(); }
         db.ChangeTracker.Clear();
 
+        await FlushQueues(ct);
+
         var toClose = await db.GroupEvents.AsNoTracking()
             .Where(e => e.FeedbackClosesAt != null && e.FeedbackClosesAt <= now && e.FeedbackClosedAt == null)
             .OrderBy(e => e.FeedbackClosesAt).Select(e => e.Id).Take(Batch).ToListAsync(ct);
@@ -75,6 +77,43 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         return new GroupFeedbackRunResult(toOpen.Count, closed);
     }
 
+    /// <summary>Мінімальний пакет перенесення черги в буфер: один голос у транзакції зв'язав би рядок буфера з моментом голосу.</summary>
+    public const int FeedbackFlushMin = 3;
+
+    /// <summary>
+    /// Черга-накопичувач → буфер (ADR-0027): для заходів з відкритим вікном і щонайменше <see cref="FeedbackFlushMin"/> голосами в черзі —
+    /// усі голоси однією транзакцією, перемішано, з новими v4 id (коментар перешифровується). Рядки буфера отримують xmin джоби, а не голосу.
+    /// </summary>
+    private async Task FlushQueues(CancellationToken ct)
+    {
+        var ids = await db.GroupFeedbackQueue.AsNoTracking().GroupBy(q => q.EventId).Where(g => g.Count() >= FeedbackFlushMin)
+            .Select(g => g.Key).Take(Batch).ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").AsNoTracking().FirstOrDefaultAsync(ct);
+            if (e is null || e.FeedbackClosedAt is not null) continue;
+            var queue = await db.GroupFeedbackQueue.Where(q => q.EventId == id).ToListAsync(ct);
+            if (queue.Count < FeedbackFlushMin) continue;
+            var moved = queue.Select(q =>
+            {
+                var row = new GroupFeedbackBufferRow { EventId = id, Score = q.Score };
+                row.CommentProtected = Recrypt(GroupFeedbackService.QueueTable, q.Id, GroupFeedbackService.BufferTable, row.Id, q.CommentProtected);
+                return row;
+            }).ToList();
+            GroupFeedbackService.Shuffle(moved);
+            db.GroupFeedbackBuffer.AddRange(moved);
+            db.GroupFeedbackQueue.RemoveRange(queue);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private string? Recrypt(string fromTable, Guid fromId, string toTable, Guid toId, string? ciphertext) =>
+        ciphertext is null ? null
+            : crypto.Protect(toTable, toId, GroupFeedbackService.CommentField, crypto.Unprotect(fromTable, fromId, GroupFeedbackService.CommentField, ciphertext));
+
     /// <summary>
     /// Закриття вікна однією транзакцією під <c>FOR UPDATE</c> рядка заходу: буфер переноситься в <c>group_feedback</c> у криптографічно
     /// випадковому порядку з новими v4 id (коментар перешифровується під новий id), буфер і токени видаляються, агрегати оновлюються.
@@ -85,18 +124,21 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {id} for update").FirstOrDefaultAsync(ct);
         if (e is null || e.FeedbackClosedAt is not null) return false;
+        // Буфер і залишок черги (менше пакета) — разом, перемішано.
         var buffer = await db.GroupFeedbackBuffer.Where(b => b.EventId == id).ToListAsync(ct);
-        var moved = buffer.Select(b =>
-        {
-            var row = new GroupFeedbackRow { EventId = id, Score = b.Score };
-            if (b.CommentProtected is { } c)
-                row.CommentProtected = crypto.Protect(GroupFeedbackService.FeedbackTable, row.Id, GroupFeedbackService.CommentField,
-                    crypto.Unprotect(GroupFeedbackService.BufferTable, b.Id, GroupFeedbackService.CommentField, c));
-            return row;
-        }).ToList();
+        var queue = await db.GroupFeedbackQueue.Where(q => q.EventId == id).ToListAsync(ct);
+        var moved = buffer.Select(b => (Table: GroupFeedbackService.BufferTable, b.Id, b.Score, b.CommentProtected))
+            .Concat(queue.Select(q => (Table: GroupFeedbackService.QueueTable, q.Id, q.Score, q.CommentProtected)))
+            .Select(x =>
+            {
+                var row = new GroupFeedbackRow { EventId = id, Score = x.Score };
+                row.CommentProtected = Recrypt(x.Table, x.Id, GroupFeedbackService.FeedbackTable, row.Id, x.CommentProtected);
+                return row;
+            }).ToList();
         GroupFeedbackService.Shuffle(moved);
         db.GroupFeedback.AddRange(moved);
         db.GroupFeedbackBuffer.RemoveRange(buffer);
+        db.GroupFeedbackQueue.RemoveRange(queue);
         db.GroupFeedbackTokens.RemoveRange(await db.GroupFeedbackTokens.Where(t => t.EventId == id).ToListAsync(ct));
         var scores = (await db.GroupFeedback.AsNoTracking().Where(f => f.EventId == id).Select(f => f.Score).ToListAsync(ct))
             .Concat(moved.Select(m => m.Score)).ToList();
@@ -119,16 +161,16 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
             var offset = TimeSpan.FromMinutes(minutes);
             var horizon = now + offset;
             var query = db.Bookings.Where(b => b.Status == BookingStatuses.Booked && b.StartsAt > now && b.StartsAt <= horizon);
-            query = kind == "day" ? query.Where(b => b.RemindedDayAt == null) : query.Where(b => b.Reminded2hAt == null);
+            // Умови пропуску — у SQL: пропущені записи не позначаються, тож у вибірку з Take(Batch) вони не мають потрапляти,
+            // інакше щохвилини повертаються ті самі й витісняють пізніші консультації.
+            // Запис, створений уже після початку вікна нагадування, його не отримує: підтвердження вже було.
+            query = query.Where(b => b.CreatedAt < b.StartsAt - offset);
+            // «За день» не надсилаємо, коли до візиту не більше за друге зміщення: нагадування запізніле.
+            if (kind == "day") query = query.Where(b => b.RemindedDayAt == null && b.StartsAt > now + TimeSpan.FromMinutes(two));
+            else query = query.Where(b => b.Reminded2hAt == null);
             var due = await query.OrderBy(b => b.StartsAt).Take(Batch).ToListAsync(ct);
             foreach (var booking in due)
-            {
-                // Запис, створений уже після початку вікна нагадування, його не отримує: підтвердження вже було.
-                if (booking.CreatedAt >= booking.StartsAt - offset) continue;
-                // «За день» не надсилаємо, коли до візиту менше за друге зміщення: нагадування запізніле.
-                if (kind == "day" && booking.StartsAt - now <= TimeSpan.FromMinutes(two)) continue;
                 if (booking.MarkReminded(kind, now)) marked++;
-            }
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException)
             {

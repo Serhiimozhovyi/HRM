@@ -154,6 +154,22 @@ public sealed class GroupEvent : Entity
 
     public bool HasFreeSeat => Capacity is null || Taken < Capacity;
 
+    /// <summary>Вільні місця (null — без обмеження).</summary>
+    public int? FreeSeats => Capacity is { } c ? Math.Max(0, c - Taken) : null;
+
+    /// <summary>
+    /// Аудиторія за підприємством (TDD, «Аудиторія»): порожній перелік — усі; інакше підприємство основного місця роботи працівника.
+    /// Працівник без підприємства в Org бачить лише заходи для всіх.
+    /// </summary>
+    public bool InAudience(Guid? enterpriseId) =>
+        AudienceEnterpriseIds.Count == 0 || (enterpriseId is { } id && AudienceEnterpriseIds.Contains(id));
+
+    /// <summary>Анонс видно працівникам: анонсований захід із самозаписом для його аудиторії.</summary>
+    public bool VisibleToEmployee(Guid? enterpriseId) => Status == GroupStatuses.Announced && SelfRegistration && InAudience(enterpriseId);
+
+    /// <summary>Самозапис відкритий до <c>registration_closes_at</c> (без нього — до початку).</summary>
+    public bool RegistrationOpen(DateTimeOffset now) => now < StartsAt && (RegistrationClosesAt is not { } closes || now < closes);
+
     /// <summary>Займає місце; викликати лише під блокуванням рядка.</summary>
     public void TakeSeat()
     {
@@ -266,6 +282,9 @@ public sealed class GroupParticipant : Entity
 
     public void Cancel() => Status = GroupParticipantStatuses.Cancelled;
 
+    /// <summary>Самозапис працівника: подія підтвердження (лише id; <paramref name="nonce"/> відрізняє повторну реєстрацію після скасування).</summary>
+    public void RaiseSelfRegistered() => Raise(new GroupRegistered(Id, Guid.NewGuid()));
+
     /// <summary>Відвідування можна позначити учасникові з місцем (зареєстрований чи вже позначений), не з листа очікування.</summary>
     public bool CanMarkAttendance => Status is GroupParticipantStatuses.Registered or GroupParticipantStatuses.Attended or GroupParticipantStatuses.NoShow;
 
@@ -284,7 +303,19 @@ public sealed class GroupFeedbackToken
     public string ClientHash { get; set; } = "";
 }
 
-/// <summary>Відповідь до закриття вікна: без людини, часу й аудиту; id — v4. Коментар — шифротекст із AAD рядка.</summary>
+/// <summary>
+/// Черга-накопичувач (ADR-0027): голос записується сюди окремою транзакцією від токена. Джоба переносить чергу в буфер пакетами
+/// (кілька голосів в одній транзакції, перемішано), щоб рядок буфера не мав ні xmin, ні порядку вставки голосу. Без людини й часу; id — v4.
+/// </summary>
+public sealed class GroupFeedbackQueueRow
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EventId { get; set; }
+    public int Score { get; set; }
+    [Sensitive] public string? CommentProtected { get; set; }
+}
+
+/// <summary>Відповідь до закриття вікна (після пакетного перенесення з черги): без людини, часу й аудиту; id — v4. Коментар — шифротекст із AAD рядка.</summary>
 public sealed class GroupFeedbackBufferRow
 {
     public Guid Id { get; set; } = Guid.NewGuid();

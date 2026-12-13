@@ -22,3 +22,8 @@ public sealed record ReminderDue(Guid BookingId, string Kind) : ILocalIntegratio
 /// <summary>Вікно опитування заходу відкрито: адресатів (статус <c>attended</c>) обробник бере сам, без зв'язку з токенами.</summary>
 [IntegrationEvent("psych.group-feedback-open")]
 public sealed record GroupFeedbackOpened(Guid EventId) : ILocalIntegrationEvent;
+
+/// <summary>Самозапис на груповий захід (TDD «Психологія, зріз 3», PR 3): підтвердження працівникові без змісту заходу.</summary>
+/// <param name="Nonce">Новий для кожної реєстрації: повторна реєстрація того самого учасника отримує своє підтвердження.</param>
+[IntegrationEvent("psych.group-registered")]
+public sealed record GroupRegistered(Guid ParticipantId, Guid Nonce) : ILocalIntegrationEvent;

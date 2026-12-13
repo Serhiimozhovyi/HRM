@@ -198,17 +198,37 @@ describe('Запити до HR: панель рішення, «Мої запит
     getHrRequest.mockReturnValue(of(hrCard({ status: 'approved', hrEvent: ev })));
     const a = await mount(decisions, '/?peek=hrDecisions:k1');
     await a.stable();
-    const line = $(document.body, '[data-test="hra-event"]')!;
+    const line = $(document.body, '[data-test="request-event"]')!;
     expect(line.textContent).toContain('Передано в кадрову подію HE-000001');
     expect(line.textContent).toContain('крок: Наказ у 1С');
-    expect($(line, '[data-test="hra-event-link"]')).toBeNull(); // маршруту /hr-events ще немає
+    expect($(line, '[data-test="request-event-link"]')).toBeNull(); // розділу /hr-events ще не відкрито
 
     TestBed.resetTestingModule();
-    setup(undefined, [{ path: 'hr-events', loadChildren: lazy }]);
+    setup(['hradmin.request.read', 'hradmin.request.decide', 'hradmin.hr-event.read'], [{ path: 'hr-events', loadChildren: lazy }]);
     getHrRequest.mockReturnValue(of(hrCard({ status: 'approved', hrEvent: ev })));
     const b = await mount(decisions, '/?peek=hrDecisions:k1');
     await b.stable();
-    expect($(document.body, '[data-test="hra-event-link"]')?.getAttribute('href')).toBe('/hr-events/e1');
+    expect($(document.body, '[data-test="request-event-link"]')?.getAttribute('href')).toBe('/hr-events/e1');
+  });
+
+  it('J-6: повільне читання запиту, що почалось до дії, не затирає свіжу картку панелі', async () => {
+    setup(['hradmin.request.read', 'hradmin.request.handle']);
+    const first = hrCard({ actions: { ...noActions, canClaim: true } });
+    getHrRequest.mockReturnValue(of(first));
+    claimHrRequest.mockReturnValue(of(hrCard({ handlerName: 'Кадровик Свіжий', actions: noActions })));
+    const { stable } = await mount(decisions, '/?peek=hrDecisions:k1');
+    await stable();
+    const slow = new Subject<ReturnType<typeof hrCard>>();
+    getHrRequest.mockReturnValue(slow);
+    const cmp = (globalThis as unknown as { ng: { getComponent: (e: Element) => { load: () => void } } }).ng.getComponent(document.querySelector('app-hr-request-action')!);
+    cmp.load(); // читання №2 повисло
+    $(document.body, '[data-test="hra-claim"]')!.click(); // дія: свіжа картка
+    await stable();
+    expect($(document.body, '[data-test="hra-assignment"]')!.textContent).toContain('Кадровик Свіжий');
+    slow.next(first);
+    await stable();
+    expect($(document.body, '[data-test="hra-assignment"]')!.textContent).toContain('Кадровик Свіжий');
+    expect($(document.body, '[data-test="hra-claim"]')).toBeNull();
   });
 
   it('F-601/8: панель керівника на головній також відкриває рішення по запиту (рядок hr-requests у «Чекає мого рішення»)', async () => {

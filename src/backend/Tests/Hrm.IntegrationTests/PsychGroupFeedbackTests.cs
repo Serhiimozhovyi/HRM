@@ -65,7 +65,7 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
     }
 
     private static Task<HttpResponseMessage> Vote(ApiClient client, Guid id, int score, string? comment = null) =>
-        client.Post($"{My}/groups/{id}/feedback", new { score, comment });
+        client.Post($"{My}/group-feedback", new { eventId = id, score, comment });
 
     [Fact]
     public async Task Only_attended_participants_vote_once_inside_the_window()
@@ -92,7 +92,11 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
 
         (await Vote(stranger, id, 4)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await Vote(absent.Client, id, 4)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await host.Client.Post($"{My}/groups/{id}/feedback", new { score = 4 })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await host.Client.Post($"{My}/group-feedback", new { eventId = id, score = 4 })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        // Після відкриття вікна відвідування не змінюється.
+        var change = await host.Client.Post($"{B}/{id}/attendance", new { items = new[] { new { participantId = absent.ParticipantId, attended = true } }, version = 0u });
+        change.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await change.Code()).ShouldBe("feedback_started");
         (await (await Vote(voters[0].Client, id, 7)).Code()).ShouldBe("validation");
 
         (await Vote(voters[0].Client, id, 5)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -128,6 +132,18 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
         (await fx.Sql<string>(
                 $"select coalesce(string_agg(coalesce(updated_at::text, '-'), ',' order by id), '') as \"Value\" from psych.group_participant where event_id = '{id}'"))
             .ShouldBe(participantsUpdated);
+
+        // Голоси спершу в черзі-накопичувачі; джоба переносить їх у буфер одним пакетом, перемішано.
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(6);
+        await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_queue where event_id = '{id}'")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.group_feedback_buffer where event_id = '{id}'")).ShouldBe(6);
+        // У буфера немає xmin, спільного з жодним токеном (токен і голос — різні транзакції, буфер пише джоба).
+        (await fx.Sql<int>($"""
+            select count(*)::int as "Value" from psych.group_feedback_buffer b join psych.group_feedback_token t on t.xmin = b.xmin
+            where b.event_id = '{id}'
+            """)).ShouldBe(0);
+        (await fx.Sql<int>($"select count(distinct xmin::text)::int as \"Value\" from psych.group_feedback_buffer where event_id = '{id}'")).ShouldBe(1);
 
         // Буфер і токени: лише id, захід, оцінка й шифротекст; жодного часу, користувача чи клієнта.
         (await fx.Sql<string>("""
@@ -183,8 +199,8 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
         result["state"]!.GetValue<string>().ShouldBe("shown");
         result["count"]!.GetValue<int>().ShouldBe(6);
         result["avg"]!.GetValue<decimal>().ShouldBe(2.67m);
-        result["distribution"]!.AsArray().Select(x => x!.GetValue<int>()).ShouldBe([2, 1, 1, 1, 1]);
-        // 6 відповідей < порогу коментарів (8): коментарів немає.
+        // 6 відповідей < порогу деталізації (8): ні розподілу, ні коментарів — лише середня.
+        result["distribution"].ShouldBeNull();
         result["commentsState"]!.GetValue<string>().ShouldBe("too_few");
         result["comments"].ShouldBeNull();
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.access_log where entity_type = 'group_feedback' and '{id}' = any(entity_ids)")).ShouldBe(1);
@@ -196,9 +212,16 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
     {
         var (host, id, voters, _) = await HeldEvent(8);
         await Open();
+        var scores = new[] { 1, 2, 3, 4, 5, 1, 2, 3 };
         for (var i = 0; i < voters.Count; i++)
-            (await Vote(voters[i].Client, id, i < 4 ? 1 : 5, $"{CommentMark}-{i}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            (await Vote(voters[i].Client, id, scores[i], $"{CommentMark}-{i}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        // Порядок у буфері (фізичний, ctid) не збігається з порядком подання; шанс випадкового збігу — 1/5040.
+        await _psych.Jobs(j => j.RunGroupFeedback(CancellationToken.None));
+        (await fx.Sql<string>($"select string_agg(score::text, '' order by ctid) as \"Value\" from psych.group_feedback_buffer where event_id = '{id}'"))
+            .ShouldNotBe(string.Concat(scores));
         await Close(id);
+        var full = await Ok(await host.Client.Get($"{B}/{id}/feedback"));
+        full["distribution"]!.AsArray().Select(x => x!.GetValue<int>()).ShouldBe([2, 2, 2, 1, 1]);
 
         // Фізичний порядок рядків після закриття не повторює порядок подання (1,1,1,1,5,5,5,5) — ймовірність збігу 1/70 на захід,
         // тож перевіряємо порядок коментарів у відповіді API кількома читаннями: хоча б одне відрізняється від порядку подання.
@@ -222,6 +245,20 @@ public class PsychGroupFeedbackTests(HrmFixture fx)
             (await Ok(await host.Client.Get($"{B}/{id}/feedback")))["commentsState"]!.GetValue<string>().ShouldBe("disabled");
         }
         finally { await fx.EnableAllToggles(); }
+    }
+
+    [Fact]
+    public async Task Comments_need_enough_comments_not_just_enough_answers()
+    {
+        var (host, id, voters, _) = await HeldEvent(8);
+        await Open();
+        for (var i = 0; i < voters.Count; i++)
+            (await Vote(voters[i].Client, id, 4, i < 7 ? $"{CommentMark}-{i}" : null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await Close(id);
+        var r = await Ok(await host.Client.Get($"{B}/{id}/feedback"));
+        r["distribution"]!.AsArray().Count.ShouldBe(5);
+        r["commentsState"]!.GetValue<string>().ShouldBe("too_few");
+        r["comments"].ShouldBeNull();
     }
 
     [Fact]

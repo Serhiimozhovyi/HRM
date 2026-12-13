@@ -52,8 +52,16 @@ public sealed record GroupParticipantDto(
 /// (для зовнішнього ведучого — автор картки) і головний, іншим — 404. Місткість — під <c>SELECT … FOR UPDATE</c> рядка заходу.
 /// </summary>
 public sealed class GroupService(
-    PsychDbContext db, PsychGate gate, ClientService clients, PsychCrypto crypto, PsychAccessLogger log, PsychSettings settings, TimeProvider time)
+    PsychDbContext db, PsychGate gate, ClientService clients, PsychCrypto crypto, PsychAccessLogger log, PsychSettings settings, TimeProvider time,
+    Hrm.Modules.Org.Contracts.IEmployeeDirectory org)
 {
+    /// <summary>Підприємства Org для вибору аудиторії заходу (PR 3).</summary>
+    public async Task<IReadOnlyList<PsychEnterpriseDto>> Enterprises(CancellationToken ct)
+    {
+        await gate.RequireStaff(ct);
+        return (await org.ListEnterprises(ct)).OrderBy(e => e.Name).Select(e => new PsychEnterpriseDto(e.Id, e.Name)).ToList();
+    }
+
     public const int MaxReasonLength = 1000;
     public const int MaxLinkLength = 2000;
     public const int ListDefaultDays = 90;
@@ -271,6 +279,9 @@ public sealed class GroupService(
         if (!e.ManagesParticipants(me)) throw PsychErrors.NotFound();
         if (e.Status == GroupStatuses.Cancelled)
             throw new AppException("group_closed", "Захід скасовано: підсумок не зберігається.", StatusCodes.Status409Conflict);
+        // Після відкриття вікна опитування відвідування не змінюється: інакше зміна «був» між голосами звужує коло авторів (ADR-0027).
+        if (e.FeedbackClosesAt is not null)
+            throw new AppException("feedback_started", "Опитування вже відкрито: відвідування змінити не можна.", StatusCodes.Status409Conflict);
         if (time.GetUtcNow() < e.StartsAt)
             throw new AppException("group_not_started", "Захід ще не почався: відвідування позначається після початку.");
         if (e.Status == GroupStatuses.Held && request.Version is null)

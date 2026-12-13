@@ -3623,13 +3623,13 @@
         }
       }
     },
-    "/api/v1/psych/my/group-feedback": {
+    "/api/v1/psych/my/groups": {
       "get": {
         "tags": [
           "Psychology"
         ],
-        "description": "Опитування, що чекають на відповідь: власні заходи зі статусом «був» і відкритим вікном, на які ще не відповіли.",
-        "operationId": "listMyPsychGroupFeedback",
+        "description": "Анонсовані заходи своєї аудиторії з вільними місцями й власна участь. Опис і посилання — лише зареєстрованому; рядок журналу (дія клієнта) зберігається до розшифрування: збій — 503 access_log_unavailable.",
+        "operationId": "listMyPsychGroups",
         "responses": {
           "200": {
             "description": "OK",
@@ -3638,8 +3638,18 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/MyGroupFeedbackDto"
+                    "$ref": "#/components/schemas/MyGroupDto"
                   }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3647,13 +3657,13 @@
         }
       }
     },
-    "/api/v1/psych/my/groups/{id}/feedback": {
+    "/api/v1/psych/my/groups/{id}/register": {
       "post": {
         "tags": [
           "Psychology"
         ],
-        "description": "Анонімна відповідь (1–5, коментар за тоглом psych.groups.feedback-comments): один раз, лише «був», у вікні. 404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.",
-        "operationId": "submitPsychGroupFeedback",
+        "description": "Реєстрація зі згодою. 404 — захід не анонсовано, без самозапису чи не для вашої аудиторії; 409 group_full, already_registered; 422 registration_closed, consent_required.",
+        "operationId": "registerMyPsychGroup",
         "parameters": [
           {
             "name": "id",
@@ -3669,12 +3679,44 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GroupFeedbackRequest"
+                "$ref": "#/components/schemas/RegisterGroupRequest"
               }
             }
           },
           "required": true
         },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyGroupDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Скасувати власний самозапис. 404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).",
+        "operationId": "cancelMyPsychGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -5272,6 +5314,30 @@
         }
       }
     },
+    "/api/v1/psych/groups/enterprises": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Підприємства Org для поля «Аудиторія» (id і назва).",
+        "operationId": "listPsychGroupEnterprises",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PsychEnterpriseDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/groups/{id}": {
       "get": {
         "tags": [
@@ -5613,48 +5679,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GroupEventDto"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/psych/groups/{id}/feedback": {
-      "get": {
-        "tags": [
-          "Psychology"
-        ],
-        "description": "Результати опитування: ведучий (для зовнішнього — автор) і головний; іншим — 404. До закриття вікна — 409 feedback_open без кількості; менше psych.stats.min-group відповідей — state too_few. Рядок view до відповіді.",
-        "operationId": "getPsychGroupFeedback",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupFeedbackResultDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -24524,20 +24548,6 @@
               "null",
               "string"
             ]
-          },
-          "feedbackClosesAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "feedbackClosedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
           }
         }
       },
@@ -24653,144 +24663,6 @@
               "string"
             ],
             "format": "uint32"
-          }
-        }
-      },
-      "GroupFeedbackRequest": {
-        "required": [
-          "score",
-          "comment"
-        ],
-        "type": "object",
-        "properties": {
-          "score": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "comment": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "GroupFeedbackResultDto": {
-        "required": [
-          "state",
-          "closedAt",
-          "minGroup",
-          "count",
-          "avg",
-          "distribution",
-          "commentsState",
-          "comments"
-        ],
-        "type": "object",
-        "properties": {
-          "state": {
-            "type": "string"
-          },
-          "closedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "minGroup": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "count": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "avg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "distribution": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          "commentsState": {
-            "type": "string"
-          },
-          "comments": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "GroupFeedbackStatDto": {
-        "required": [
-          "events",
-          "responses",
-          "avg",
-          "suppressed"
-        ],
-        "type": "object",
-        "properties": {
-          "events": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "responses": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "avg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "suppressed": {
-            "type": "boolean"
           }
         }
       },
@@ -33073,19 +32945,28 @@
           }
         }
       },
-      "MyGroupFeedbackDto": {
+      "MyGroupDto": {
         "required": [
-          "eventId",
+          "id",
           "kind",
           "title",
           "startsAt",
+          "endsAt",
           "format",
-          "closesAt",
-          "commentsEnabled"
+          "location",
+          "capacity",
+          "freeSeats",
+          "registrationClosesAt",
+          "status",
+          "myStatus",
+          "description",
+          "meetingLink",
+          "canRegister",
+          "canCancel"
         ],
         "type": "object",
         "properties": {
-          "eventId": {
+          "id": {
             "type": "string",
             "format": "uuid"
           },
@@ -33099,14 +32980,69 @@
             "type": "string",
             "format": "date-time"
           },
-          "format": {
-            "type": "string"
-          },
-          "closesAt": {
+          "endsAt": {
             "type": "string",
             "format": "date-time"
           },
-          "commentsEnabled": {
+          "format": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSeats": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "registrationClosesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "myStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "meetingLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRegister": {
+            "type": "boolean"
+          },
+          "canCancel": {
             "type": "boolean"
           }
         }
@@ -35202,6 +35138,22 @@
           }
         }
       },
+      "PsychEnterpriseDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "PublicationDto": {
         "required": [
           "id",
@@ -35991,6 +35943,22 @@
           },
           "welcomeAutoSend": {
             "type": "boolean"
+          }
+        }
+      },
+      "RegisterGroupRequest": {
+        "required": [
+          "consentVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "consentVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -39040,15 +39008,6 @@
             ],
             "items": {
               "$ref": "#/components/schemas/EnterpriseGroupStatsDto"
-            }
-          },
-          "groupFeedback": {
-            "type": [
-              "null",
-              "object"
-            ],
-            "additionalProperties": {
-              "$ref": "#/components/schemas/GroupFeedbackStatDto"
             }
           }
         }

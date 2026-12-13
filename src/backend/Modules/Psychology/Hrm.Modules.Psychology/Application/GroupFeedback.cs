@@ -8,16 +8,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Psychology.Application;
 
-/// <summary>Відповідь опитування: оцінка 1–5 і необов'язковий коментар (за тоглом <c>psych.groups.feedback-comments</c>).</summary>
-public sealed record GroupFeedbackRequest(int Score, [property: Sensitive] string? Comment);
+/// <summary>Відповідь опитування: захід (у тілі, не в шляху — ADR-0027), оцінка 1–5 і необов'язковий коментар.</summary>
+public sealed record GroupFeedbackRequest(Guid EventId, int Score, [property: Sensitive] string? Comment);
 
 /// <summary>Опитування, що чекає на відповідь працівника: лише його власні заходи «був» з відкритим вікном.</summary>
 public sealed record MyGroupFeedbackDto(Guid EventId, string Kind, string Title, DateTimeOffset StartsAt, string Format, DateTimeOffset ClosesAt, bool CommentsEnabled);
 
 /// <summary>
-/// Результати опитування після закриття вікна. <c>State</c>: <c>shown</c> — кількість, середня й розподіл 1–5; <c>too_few</c> — відповідей
-/// менше за <c>MinGroup</c> (кількість не показується). <c>CommentsState</c>: <c>shown</c>, <c>disabled</c> (тогл), <c>too_few</c>
-/// (менше за <c>psych.groups.feedback-comments-min</c>) або <c>none</c>. Коментарі перемішані.
+/// Результати опитування після закриття вікна. <c>State</c>: <c>shown</c> — кількість і середня; <c>too_few</c> — відповідей менше за
+/// <c>MinGroup</c> (кількість не показується). <c>Distribution</c> (1–5) — лише від <c>psych.groups.feedback-comments-min</c> відповідей,
+/// інакше null. <c>CommentsState</c>: <c>shown</c>, <c>disabled</c> (тогл), <c>too_few</c> (самих коментарів менше за той самий поріг)
+/// або <c>none</c>. Коментарі перемішані.
 /// </summary>
 public sealed record GroupFeedbackResultDto(
     string State, DateTimeOffset ClosedAt, int MinGroup, int? Count, decimal? Avg, IReadOnlyList<int>? Distribution,
@@ -33,6 +34,7 @@ public sealed class GroupFeedbackService(
     IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
 {
     public const int MaxCommentLength = 2000;
+    public const string QueueTable = "group_feedback_queue";
     public const string BufferTable = "group_feedback_buffer";
     public const string FeedbackTable = "group_feedback";
     public const string CommentField = "comment";
@@ -57,8 +59,15 @@ public sealed class GroupFeedbackService(
             .Select(e => new MyGroupFeedbackDto(e.Id, e.Kind, e.Title, e.StartsAt, e.Format, e.FeedbackClosesAt!.Value, comments)).ToList();
     }
 
-    public async Task Submit(Guid eventId, GroupFeedbackRequest request, CancellationToken ct)
+    /// <summary>
+    /// Голос (ADR-0027): дві окремі транзакції. Перша — токен «вже відповів» (захист від повтору), друга — рядок черги-накопичувача.
+    /// Спільного xmin у токена й голосу немає; черга переноситься в буфер джобою пакетами. Якщо друга транзакція не вдалась після
+    /// першої, голос втрачено, а повторити не можна (токен уже є) — свідомий компроміс на користь анонімності: відповідь 503
+    /// <c>feedback_not_saved</c> без повтору. Логи — без оцінки, коментаря й токена.
+    /// </summary>
+    public async Task Submit(GroupFeedbackRequest request, CancellationToken ct)
     {
+        var eventId = request.EventId;
         if (request.Score is < 1 or > 5) throw PsychErrors.Invalid("Оцінка — від 1 до 5.");
         var comment = string.IsNullOrWhiteSpace(request.Comment) ? null : request.Comment.Trim();
         if (comment is { Length: > MaxCommentLength }) throw PsychErrors.Invalid($"Коментар — до {MaxCommentLength} символів.");
@@ -70,26 +79,48 @@ public sealed class GroupFeedbackService(
         var attended = await db.GroupParticipants.AsNoTracking()
             .AnyAsync(p => p.EventId == eventId && p.ClientId == client.Id && p.Status == GroupParticipantStatuses.Attended, ct);
         if (!attended) throw PsychErrors.NotFound();
-
-        // Окрема транзакція лише з токеном і рядком буфера. FOR SHARE рядка заходу: закриття вікна (FOR UPDATE) не розминається з голосом.
+        var hash = crypto.FeedbackToken(client.Id, eventId);
         db.ChangeTracker.Clear();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        // Транзакція 1: лише токен. FOR SHARE рядка заходу: закриття вікна (FOR UPDATE) не розминається з голосом.
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await EnsureOpen(eventId, ct);
+            if (await db.GroupFeedbackTokens.AnyAsync(t => t.EventId == eventId && t.ClientHash == hash, ct)) throw Done();
+            db.GroupFeedbackTokens.Add(new GroupFeedbackToken { EventId = eventId, ClientHash = hash });
+            try { await db.SaveChangesAsync(ct); }
+            catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.GroupFeedbackTokenIndex)) { throw Done(); }
+            finally { db.ChangeTracker.Clear(); }
+            await tx.CommitAsync(ct);
+        }
+
+        // Транзакція 2: лише голос у черзі. Зміст не залежить від токена; рядок не має ні клієнта, ні часу.
+        try
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await EnsureOpen(eventId, ct);
+            var row = new GroupFeedbackQueueRow { EventId = eventId, Score = request.Score };
+            row.CommentProtected = crypto.ProtectOrNull(QueueTable, row.Id, CommentField, comment);
+            db.GroupFeedbackQueue.Add(row);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new AppException("feedback_not_saved",
+                "Відповідь не збережено через збій. Повторити неможливо: так гарантується, що відповідь не пов'язана з вами.",
+                StatusCodes.Status503ServiceUnavailable);
+        }
+        finally { db.ChangeTracker.Clear(); }
+    }
+
+    private async Task EnsureOpen(Guid eventId, CancellationToken ct)
+    {
         var e = await db.GroupEvents.FromSql($"select g.*, g.xmin from psych.group_event g where id = {eventId} for share")
             .AsNoTracking().FirstOrDefaultAsync(ct) ?? throw PsychErrors.NotFound();
         if (e.Status != GroupStatuses.Held) throw PsychErrors.NotFound();
         if (!e.FeedbackOpen(time.GetUtcNow()))
             throw new AppException("feedback_closed", "Опитування закрито або ще не відкрито.");
-        var hash = crypto.FeedbackToken(client.Id, eventId);
-        if (await db.GroupFeedbackTokens.AnyAsync(t => t.EventId == eventId && t.ClientHash == hash, ct)) throw Done();
-
-        var row = new GroupFeedbackBufferRow { EventId = eventId, Score = request.Score };
-        row.CommentProtected = crypto.ProtectOrNull(BufferTable, row.Id, CommentField, comment);
-        db.GroupFeedbackTokens.Add(new GroupFeedbackToken { EventId = eventId, ClientHash = hash });
-        db.GroupFeedbackBuffer.Add(row);
-        try { await db.SaveChangesAsync(ct); }
-        catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.GroupFeedbackTokenIndex)) { throw Done(); }
-        finally { db.ChangeTracker.Clear(); }
-        await tx.CommitAsync(ct);
     }
 
     private static AppException Done() => new("feedback_done", "Ви вже відповіли на це опитування.", StatusCodes.Status409Conflict);
@@ -111,14 +142,17 @@ public sealed class GroupFeedbackService(
         var rows = await db.GroupFeedback.AsNoTracking().Where(f => f.EventId == e.Id).ToListAsync(ct);
         if (rows.Count < min) return new GroupFeedbackResultDto("too_few", closedAt, min, null, null, null, "none", null);
 
-        var distribution = Enumerable.Range(1, 5).Select(s => rows.Count(r => r.Score == s)).ToList();
+        // Розподіл 1–5 — лише від порогу коментарів: у малій групі розподіл разом із розмовами відновлює окремі оцінки; нижче — лише середня.
+        var detailMin = await settings.GroupsFeedbackCommentsMin(ct);
+        var distribution = rows.Count >= detailMin ? Enumerable.Range(1, 5).Select(s => rows.Count(r => r.Score == s)).ToList() : null;
         var avg = Math.Round((decimal)rows.Average(r => r.Score), 2);
         var withComments = rows.Where(r => r.CommentProtected is not null).ToList();
         string commentsState;
         List<string>? comments = null;
         if (!await toggles.IsEnabled(PsychologyModule.GroupFeedbackComments.Key, ct)) commentsState = "disabled";
-        else if (rows.Count < await settings.GroupsFeedbackCommentsMin(ct)) commentsState = "too_few";
         else if (withComments.Count == 0) commentsState = "none";
+        // Поріг — на кількість самих коментарів, не відповідей: два коментарі з дев'яти відповідей видають авторів.
+        else if (withComments.Count < detailMin) commentsState = "too_few";
         else
         {
             commentsState = "shown";

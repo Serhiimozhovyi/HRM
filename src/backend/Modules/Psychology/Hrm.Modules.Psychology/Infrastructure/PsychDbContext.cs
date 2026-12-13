@@ -42,7 +42,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     /// відповідь з людиною. Вони й так не <see cref="Hrm.Platform.Domain.Entity"/>; перевірка — друга лінія захисту.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (GroupFeedbackToken or GroupFeedbackBufferRow or GroupFeedbackRow);
+        entry.Entity is not (GroupFeedbackToken or GroupFeedbackQueueRow or GroupFeedbackBufferRow or GroupFeedbackRow);
 
     public override Guid? StampUser(Guid? userId) => StaffActor;
 
@@ -59,6 +59,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<GroupEvent> GroupEvents => Set<GroupEvent>();
     public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
     public DbSet<GroupFeedbackToken> GroupFeedbackTokens => Set<GroupFeedbackToken>();
+    public DbSet<GroupFeedbackQueueRow> GroupFeedbackQueue => Set<GroupFeedbackQueueRow>();
     public DbSet<GroupFeedbackBufferRow> GroupFeedbackBuffer => Set<GroupFeedbackBufferRow>();
     public DbSet<GroupFeedbackRow> GroupFeedback => Set<GroupFeedbackRow>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
@@ -210,6 +211,16 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.Property(x => x.ClientHash).HasMaxLength(64);
             b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.EventId, x.ClientHash }).IsUnique().HasDatabaseName(GroupFeedbackTokenIndex);
+        });
+        modelBuilder.Entity<GroupFeedbackQueueRow>(b =>
+        {
+            b.ToTable("group_feedback_queue");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.CommentProtected).HasColumnType("text");
+            b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.EventId);
+            b.ToTable(t => t.HasCheckConstraint("ck_group_feedback_queue_score", "score between 1 and 5"));
         });
         modelBuilder.Entity<GroupFeedbackBufferRow>(b =>
         {

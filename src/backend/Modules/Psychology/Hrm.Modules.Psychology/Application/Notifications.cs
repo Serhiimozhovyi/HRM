@@ -37,6 +37,27 @@ public sealed class PsychNotifier(PsychDbContext db, ClientService clients, Psyc
         await notifications.Send([staff.UserId], template, Model(booking), crypto.NotifyKey(bookingId, kind, StaffRecipient), ct);
     }
 
+    /// <summary>
+    /// Підтвердження реєстрації на захід — той самий шаблон, що й для консультації (<see cref="CareTemplateCodes.BookingConfirmed"/>):
+    /// лише дата, час і формат, без виду, назви й теми заходу. Лише для учасника, що досі зареєстрований.
+    /// </summary>
+    public async Task ToGroupClient(Guid participantId, string template, string kind, CancellationToken ct)
+    {
+        var participant = await db.GroupParticipants.AsNoTracking().FirstOrDefaultAsync(p => p.Id == participantId, ct);
+        if (participant is null || participant.Status != GroupParticipantStatuses.Registered) return;
+        var e = await db.GroupEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == participant.EventId, ct);
+        if (e is null || !e.IsOpen) return;
+        var client = await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == participant.ClientId, ct);
+        if (client is null || clients.Identity(client).UserId is not { } userId) return;
+        var model = new Dictionary<string, string>
+        {
+            ["date"] = BookingRules.KyivDateText(e.StartsAt),
+            ["time"] = BookingRules.KyivTimeText(e.StartsAt),
+            ["format"] = Formats.Label(e.Format)
+        };
+        await notifications.Send([userId], template, model, crypto.NotifyKey(participantId, kind, ClientRecipient), ct);
+    }
+
     private static Dictionary<string, string> Model(Booking booking) => new()
     {
         ["date"] = BookingRules.KyivDateText(booking.StartsAt),
@@ -103,6 +124,15 @@ internal sealed class GroupFeedbackOpenedHandler(PsychDbContext db, ClientServic
             await notifications.Send(users, CareTemplateCodes.GroupFeedback,
                 new Dictionary<string, string> { ["date"] = BookingRules.KyivDateText(e.StartsAt) },
                 crypto.NotifyKey(e.Id, "group-feedback", PsychNotifier.ClientRecipient), ct);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class GroupRegisteredHandler(PsychDbContext db, PsychNotifier notifier) : IIntegrationEventHandler<GroupRegistered>
+{
+    public async Task Handle(GroupRegistered evt, CancellationToken ct)
+    {
+        await notifier.ToGroupClient(evt.ParticipantId, CareTemplateCodes.BookingConfirmed, $"group-registered-{evt.Nonce:N}", ct);
         await db.SaveChangesAsync(ct);
     }
 }

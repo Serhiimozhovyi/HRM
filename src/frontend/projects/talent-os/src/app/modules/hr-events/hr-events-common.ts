@@ -87,6 +87,7 @@ export function kyivToday(now: Date = new Date()): string {
 
 /** Спільні стилі екранів кадрових подій. */
 export const EVENT_STYLES = `
+  .src-link { margin-left: 8px; color: var(--ui-acc); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .grow { flex: 1; }
   .stack { display: flex; flex-direction: column; gap: 10px; }

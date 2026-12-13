@@ -271,10 +271,12 @@ export type { ReschedulePsychBooking$Params as ReschedulePsychBooking$Params } f
 export { reschedulePsychBooking as reschedulePsychBooking } from './fn/psychology/reschedule-psych-booking';
 export type { CancelMyPsychBooking$Params as CancelMyPsychBooking$Params } from './fn/psychology/cancel-my-psych-booking';
 export { cancelMyPsychBooking as cancelMyPsychBooking } from './fn/psychology/cancel-my-psych-booking';
-export type { ListMyPsychGroupFeedback$Params as ListMyPsychGroupFeedback$Params } from './fn/psychology/list-my-psych-group-feedback';
-export { listMyPsychGroupFeedback as listMyPsychGroupFeedback } from './fn/psychology/list-my-psych-group-feedback';
-export type { SubmitPsychGroupFeedback$Params as SubmitPsychGroupFeedback$Params } from './fn/psychology/submit-psych-group-feedback';
-export { submitPsychGroupFeedback as submitPsychGroupFeedback } from './fn/psychology/submit-psych-group-feedback';
+export type { ListMyPsychGroups$Params as ListMyPsychGroups$Params } from './fn/psychology/list-my-psych-groups';
+export { listMyPsychGroups as listMyPsychGroups } from './fn/psychology/list-my-psych-groups';
+export type { RegisterMyPsychGroup$Params as RegisterMyPsychGroup$Params } from './fn/psychology/register-my-psych-group';
+export { registerMyPsychGroup as registerMyPsychGroup } from './fn/psychology/register-my-psych-group';
+export type { CancelMyPsychGroup$Params as CancelMyPsychGroup$Params } from './fn/psychology/cancel-my-psych-group';
+export { cancelMyPsychGroup as cancelMyPsychGroup } from './fn/psychology/cancel-my-psych-group';
 export type { GetPsychDashboard$Params as GetPsychDashboard$Params } from './fn/psychology/get-psych-dashboard';
 export { getPsychDashboard as getPsychDashboard } from './fn/psychology/get-psych-dashboard';
 export type { GetPsychSchedule$Params as GetPsychSchedule$Params } from './fn/psychology/get-psych-schedule';
@@ -363,6 +365,8 @@ export type { ListPsychGroups$Params as ListPsychGroups$Params } from './fn/psyc
 export { listPsychGroups as listPsychGroups } from './fn/psychology/list-psych-groups';
 export type { CreatePsychGroup$Params as CreatePsychGroup$Params } from './fn/psychology/create-psych-group';
 export { createPsychGroup as createPsychGroup } from './fn/psychology/create-psych-group';
+export type { ListPsychGroupEnterprises$Params as ListPsychGroupEnterprises$Params } from './fn/psychology/list-psych-group-enterprises';
+export { listPsychGroupEnterprises as listPsychGroupEnterprises } from './fn/psychology/list-psych-group-enterprises';
 export type { GetPsychGroup$Params as GetPsychGroup$Params } from './fn/psychology/get-psych-group';
 export { getPsychGroup as getPsychGroup } from './fn/psychology/get-psych-group';
 export type { UpdatePsychGroup$Params as UpdatePsychGroup$Params } from './fn/psychology/update-psych-group';
@@ -381,8 +385,6 @@ export type { RemovePsychGroupParticipant$Params as RemovePsychGroupParticipant$
 export { removePsychGroupParticipant as removePsychGroupParticipant } from './fn/psychology/remove-psych-group-participant';
 export type { SavePsychGroupAttendance$Params as SavePsychGroupAttendance$Params } from './fn/psychology/save-psych-group-attendance';
 export { savePsychGroupAttendance as savePsychGroupAttendance } from './fn/psychology/save-psych-group-attendance';
-export type { GetPsychGroupFeedback$Params as GetPsychGroupFeedback$Params } from './fn/psychology/get-psych-group-feedback';
-export { getPsychGroupFeedback as getPsychGroupFeedback } from './fn/psychology/get-psych-group-feedback';
 export type { ListHrRequestTypes$Params as ListHrRequestTypes$Params } from './fn/hr-requests/list-hr-request-types';
 export { listHrRequestTypes as listHrRequestTypes } from './fn/hr-requests/list-hr-request-types';
 export type { ListHrRequestPeople$Params as ListHrRequestPeople$Params } from './fn/hr-requests/list-hr-request-people';
