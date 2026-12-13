@@ -108,10 +108,10 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
 
     // ---- Висновок кандидата й рішення: два керівники одного підрозділу ----
 
-    private async Task<(Slice1Scenario S, Guid Application, Guid Card, ApiClient OtherManager)> ConditionalConclusion()
+    private async Task<(Slice1Scenario S, Guid Application, Guid Card, ApiClient OtherManager)> ConditionalConclusion(Guid? vacancyByHr = null, Slice1Scenario? scenario = null)
     {
-        var s = await Slice1Scenario.Create(fx);
-        var vacancy = await s.OpenVacancy(headcount: 2);
+        var s = scenario ?? await Slice1Scenario.Create(fx);
+        var vacancy = vacancyByHr ?? await s.OpenVacancy(headcount: 2);
         var candidate = await s.NewCandidate(s.RecruiterEast, $"Межа{s.Tag} Вигаданий");
         var application = await s.Apply(s.RecruiterEast, vacancy, candidate, sendLetter: false);
         _applications.Add(application);
@@ -154,6 +154,12 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
         var foreignText = await foreign.Content.ReadAsStringAsync();
         foreign.StatusCode.ShouldBe(HttpStatusCode.OK, foreignText);
         JsonNode.Parse(foreignText)!["psychConclusion"].ShouldBeNull();
+        // Перегляд не звужено (Q-283, рішення Сергія): дошка вакансії підрозділу в іншого керівника містить цю заявку.
+        var vacancyId = JsonNode.Parse(foreignText)!["vacancy"]!["id"]!.GetValue<Guid>();
+        var board = await other.Get($"{Api}/vacancies/{vacancyId}/board");
+        var boardText = await board.Content.ReadAsStringAsync();
+        board.StatusCode.ShouldBe(HttpStatusCode.OK, boardText);
+        boardText.ShouldContain(application.ToString());
         foreignText.ShouldNotContain(CommentText);
         var decide = await other.Post($"{Api}/applications/{application}/decision", new { decision = "approve" });
         decide.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await decide.Content.ReadAsStringAsync());
@@ -168,7 +174,7 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
         hrbp["psychConclusion"].ShouldBeNull();
         var security = await fx.ClientFor(await fx.CreateUser("security", ScopeKind.All, null)).Get($"{Api}/applications/{application}");
         var securityText = await security.Content.ReadAsStringAsync();
-        if (security.IsSuccessStatusCode) JsonNode.Parse(securityText)!["psychConclusion"].ShouldBeNull();
+        security.StatusCode.ShouldBe(HttpStatusCode.Forbidden, securityText);
         securityText.ShouldNotContain(CommentText);
 
         // Керівник вакансії приймає відповідальність і вирішує.
@@ -183,5 +189,39 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
             """)).Split(',');
         foreach (var table in tables)
             (await fx.Sql<int>($"select count(*)::int from {table} t where t::text like '%{CommentText}%'")).ShouldBe(0, table);
+    }
+
+    [Fact]
+    public async Task Unit_manager_by_person_sees_the_conclusion_and_decides_on_a_vacancy_requested_by_hr()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        // Заявку на підбір створює й подає hr_admin; керівник штатної одиниці — особа Org, прив'язана до облікового запису керівника.
+        // Погоджує інший HR (автор не погоджує власну заявку).
+        var author = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var created = await author.Read<JsonNode>(await author.Post($"{Api}/requisitions",
+            new { staffingUnitId = s.Org.EastUnit, headcount = 2, fields = new { reason = "Розширення команди" } }));
+        var requisition = created["id"]!.GetValue<Guid>();
+        var unitManager = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, s.Org.Sales);
+        var person = Guid.NewGuid();
+        await fx.Exec($"""
+            insert into org.person (id, source, ext_ref, last_name, first_name, created_at) values ('{person}', 'test:boundary', '{person:N}', 'Вигаданий', 'Керівник{person.ToString("N")[..6]}', now());
+            update access."user" set employee_id = '{person}' where id = '{unitManager.Id}';
+            update recruit.requisition set manager_person_id = '{person}' where id = '{requisition}';
+            """);
+        (await author.Post($"{Api}/requisitions/{requisition}/submit")).EnsureSuccessStatusCode();
+        (await s.Hr.Post($"{Api}/requisitions/{requisition}/approve")).EnsureSuccessStatusCode();
+        var vacancy = (await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Api}/vacancies"))).AsArray()
+            .First(v => v!["requisitionId"]!.GetValue<Guid>() == requisition)!["id"]!.GetValue<Guid>();
+
+        var (_, application, card, other) = await ConditionalConclusion(vacancy, s);
+        var manager = fx.ClientFor(unitManager);
+
+        (await Ok(await manager.Get($"{Api}/applications/{application}")))["psychConclusion"]!["state"]!.GetValue<string>().ShouldBe("final");
+        (await Ok(await other.Get($"{Api}/applications/{application}")))["psychConclusion"].ShouldBeNull();
+        (await other.Post($"{Api}/applications/{application}/decision", new { decision = "approve" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // Автор заявки — не керівник цієї ролі; s.Manager (інший керівник підрозділу) теж не керівник вакансії.
+        (await s.Manager.Post($"{Api}/applications/{application}/decision", new { decision = "approve" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        await Ok(await manager.Post($"{Api}/applications/{application}/psych-conclusion/accept-responsibility", new { assessmentId = card, revision = 1 }));
+        (await manager.Post($"{Api}/applications/{application}/decision", new { decision = "approve" })).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 }

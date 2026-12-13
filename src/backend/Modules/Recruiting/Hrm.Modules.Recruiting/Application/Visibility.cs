@@ -78,15 +78,18 @@ internal sealed class Visibility(RecruitingDbContext db, IDataScope scope, ICurr
     /// <summary>
     /// Рішення за кандидатом і висновок психолога (TDD зрізу 1: «керівник бачить кандидатів своїх вакансій і пише рішення»; керівник —
     /// автор заявки на підбір, як і в «Вхідних»). Тому, хто веде процес (<c>recruiting.application.move</c> в області заявки: рекрутер,
-    /// HR-адміністратор), — без обмеження; керівнику — лише вакансії за його заявкою на підбір, а не всі вакансії підрозділу області.
+    /// HR-адміністратор), — без обмеження; керівнику — лише вакансії за його заявкою на підбір або де він керівник штатної одиниці
+    /// (<c>ManagerPersonId</c> = особа Org його облікового запису, <see cref="ICurrentUser.EmployeeId"/>), а не всі вакансії підрозділу області.
     /// </summary>
     public async Task<bool> RunsOrManagesVacancy(JobApplication application, CancellationToken ct)
     {
         if (await Allows(application, RecruitingPermissions.ApplicationMove, ct)) return true;
         if (user.UserId is not { } me) return false;
+        var person = user.EmployeeId;
         return await (from v in db.Vacancies.AsNoTracking()
                       join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
-                      where v.Id == application.VacancyId && r.CreatedBy == me
+                      where v.Id == application.VacancyId
+                            && (r.CreatedBy == me || (person != null && r.ManagerPersonId == person))
                       select v.Id).AnyAsync(ct);
     }
 
