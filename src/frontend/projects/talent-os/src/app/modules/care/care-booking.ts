@@ -8,6 +8,7 @@ import { PsychFeatures } from '../psych/psych-features';
 import { PsychUnavailable } from '../psych/psych-unavailable';
 
 const HORIZON_DAYS = 30;
+const OTHERS_LIMIT = 8;
 
 /**
  * Запис на консультацію (екран 04 прототипу без БСТ, вебінарів і бібліотеки): згода, спеціаліст, формат, вільний слот, опис запиту.
@@ -42,6 +43,7 @@ const HORIZON_DAYS = 30;
                   <label class="row grow">
                     <input type="radio" name="staff" [value]="s.id" [checked]="staffId() === s.id" (change)="pickStaff(s)" data-test="staff-option" />
                     <span><strong>{{ s.name }}</strong>
+                      @if (nearestOf(s.id); as n) { <span class="ui-mute small" data-test="nearest-hint"> · {{ 'care.booking.nearest' | transloco }}: {{ dayLong(n) }}, {{ hm(n) }}</span> }
                       @if (s.officeLocation) { <span class="ui-mute small"> · {{ s.officeLocation }}</span> }
                       @if (s.about) { <br /><span class="ui-mute small">{{ s.about }}</span> }
                     </span>
@@ -67,6 +69,24 @@ const HORIZON_DAYS = 30;
                 <h2>3. {{ 'care.booking.stepSlot' | transloco }}</h2>
                 @if (days().length === 0) {
                   <p class="ui-mute" data-test="no-slots">{{ 'care.booking.noSlots' | transloco }}</p>
+                  @if (otherSlots() === null) {
+                    <button uiButton type="button" [disabled]="otherLoading()" (click)="showNearestOthers()" data-test="show-others">
+                      {{ 'care.booking.showOthers' | transloco }}</button>
+                  } @else if (otherSlots()!.length === 0) {
+                    <p class="ui-mute" data-test="no-others">{{ 'care.booking.noOthers' | transloco }}</p>
+                  } @else {
+                    <div data-test="others" class="stack">
+                      <p class="ui-mute small">{{ 'care.booking.othersHint' | transloco }}</p>
+                      <ul class="list">
+                        @for (o of otherSlots(); track o.id) {
+                          <li class="row">
+                            <span class="grow"><strong>{{ o.staffName }}</strong> · {{ dayLong(o.startsAt) }}, {{ hm(o.startsAt) }}</span>
+                            <button uiButton type="button" (click)="chooseOther(o)" data-test="other-slot">{{ 'care.booking.chooseOther' | transloco }}</button>
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                  }
                 }
                 @for (d of days(); track d.ymd) {
                   <div class="day">
@@ -139,6 +159,10 @@ export class CareBooking implements OnInit {
   protected readonly request = signal('');
   protected readonly accepted = signal(false);
   protected readonly submitting = signal(false);
+  /** Найближчі вільні слоти інших спеціалістів у вибраному форматі; `null` — працівник ще не просив їх показати. */
+  protected readonly otherSlots = signal<FreeSlotDto[] | null>(null);
+  protected readonly otherLoading = signal(false);
+  private readonly nearestByStaff = signal<Map<string, string>>(new Map());
 
   protected readonly selected = computed(() => this.staff().find((s) => s.id === this.staffId()) ?? null);
   protected readonly days = computed(() => {
@@ -153,6 +177,8 @@ export class CareBooking implements OnInit {
     !this.submitting() && !!this.slotId() && !!this.format() && (this.rescheduleId() !== null || this.accepted()));
 
   protected readonly hm = kyivHm;
+  protected readonly dayLong = kyivDayLong;
+  protected readonly nearestOf = (id: string): string | null => this.nearestByStaff().get(id) ?? null;
 
   ngOnInit(): void {
     void this.features.load();
@@ -162,6 +188,14 @@ export class CareBooking implements OnInit {
       next: (s) => { this.staff.set(s); this.loaded.set(true); if (s.length === 1) this.pickStaff(s[0]); },
       error: (e) => { this.loaded.set(true); this.unavailable.set(isUnavailable(e)); },
     });
+    this.api.listPsychFreeSlots({ from: new Date().toISOString(), to: this.horizonEnd() }).subscribe({
+      next: (all) => {
+        const m = new Map<string, string>();
+        for (const sl of [...all].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) if (!m.has(sl.staffId)) m.set(sl.staffId, sl.startsAt);
+        this.nearestByStaff.set(m);
+      },
+      error: () => undefined,
+    });
     if (!reschedule) this.api.getPsychConsent().subscribe({ next: (c) => this.consent.set(c), error: () => undefined });
   }
 
@@ -169,6 +203,7 @@ export class CareBooking implements OnInit {
     this.staffId.set(s.id);
     this.slotId.set(null);
     this.slots.set([]);
+    this.otherSlots.set(null);
     this.format.set(s.formats.length === 1 ? s.formats[0] : null);
     if (this.format()) this.loadSlots();
   }
@@ -176,6 +211,36 @@ export class CareBooking implements OnInit {
   protected pickFormat(f: string): void {
     this.format.set(f);
     this.slotId.set(null);
+    this.otherSlots.set(null);
+    this.loadSlots();
+  }
+
+  private horizonEnd(): string {
+    return kyivInstant(addDays(kyivToday(), HORIZON_DAYS), '23:59').toISOString();
+  }
+
+  /** Найближчий вільний час інших спеціалістів у тому ж форматі; спеціаліста не змінюємо, доки працівник не обере слот сам. */
+  protected showNearestOthers(): void {
+    const format = this.format();
+    const current = this.staffId();
+    if (!format) return;
+    this.otherLoading.set(true);
+    this.api.listPsychFreeSlots({ format, from: new Date().toISOString(), to: this.horizonEnd() }).subscribe({
+      next: (all) => {
+        this.otherLoading.set(false);
+        this.otherSlots.set(all.filter((x) => x.staffId !== current && x.formats.includes(format))
+          .sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, OTHERS_LIMIT));
+      },
+      error: (e) => { this.otherLoading.set(false); this.unavailable.set(isUnavailable(e)); },
+    });
+  }
+
+  /** Явний вибір працівника: перемикаємо спеціаліста на власника слота, формат зберігаємо. */
+  protected chooseOther(o: FreeSlotDto): void {
+    this.staffId.set(o.staffId);
+    this.otherSlots.set(null);
+    this.slots.set([o]);
+    this.slotId.set(o.id);
     this.loadSlots();
   }
 
@@ -183,10 +248,7 @@ export class CareBooking implements OnInit {
     const staffId = this.staffId();
     const format = this.format();
     if (!staffId || !format) return;
-    const today = kyivToday();
-    this.api.listPsychFreeSlots({
-      staffId, format, from: new Date().toISOString(), to: kyivInstant(addDays(today, HORIZON_DAYS), '23:59').toISOString(),
-    }).subscribe({ next: (s) => this.slots.set(s), error: (e) => this.unavailable.set(isUnavailable(e)) });
+    this.api.listPsychFreeSlots({ staffId, format, from: new Date().toISOString(), to: this.horizonEnd() }).subscribe({ next: (s) => this.slots.set(s), error: (e) => this.unavailable.set(isUnavailable(e)) });
   }
 
   protected submit(): void {

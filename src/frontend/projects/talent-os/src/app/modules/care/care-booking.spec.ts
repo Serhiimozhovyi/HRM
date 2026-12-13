@@ -8,12 +8,16 @@ import { provideFakeAuth, provideTestI18n } from '../../../testing/test-provider
 import { CareBooking } from './care-booking';
 
 const staff = { id: 's1', name: 'Тестова Спеціалістка', formats: ['online', 'phone'], about: null, officeLocation: null };
+const staff2 = { id: 's2', name: 'Друга Спеціалістка', formats: ['online'], about: null, officeLocation: null };
+const slot2 = { id: 'sl2', staffId: 's2', staffName: staff2.name, startsAt: '2026-12-16T09:00:00Z', endsAt: '2026-12-16T09:50:00Z', formats: ['online'] };
 const slot = { id: 'sl1', staffId: 's1', staffName: staff.name, startsAt: '2026-12-15T08:00:00Z', endsAt: '2026-12-15T08:50:00Z', formats: ['online'] };
 
 describe('CareBooking', () => {
   const created = vi.fn(() => of({ id: 'b1' }));
   const rescheduled = vi.fn(() => of({ id: 'b2' }));
   const slots = vi.fn(() => of([slot]));
+
+  let staffList: unknown[] = [staff];
 
   async function setup(query: Record<string, string> = {}, groups: () => unknown = () => of([])) {
     created.mockClear(); rescheduled.mockClear(); slots.mockClear();
@@ -22,7 +26,7 @@ describe('CareBooking', () => {
         { provide: UiToastService, useValue: { success: vi.fn(), error: vi.fn() } },
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: { get: (k: string) => query[k] ?? null } } } },
         { provide: PsychologyService, useValue: {
-          listPsychStaffPublic: () => of([staff]), getPsychConsent: () => of({ text: 'Тестовий текст згоди', version: 3 }),
+          listPsychStaffPublic: () => of(staffList), getPsychConsent: () => of({ text: 'Тестовий текст згоди', version: 3 }),
           listPsychFreeSlots: slots, createPsychBooking: created, reschedulePsychBooking: rescheduled, listMyPsychGroups: groups } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -75,5 +79,39 @@ describe('CareBooking', () => {
     TestBed.resetTestingModule();
     const off = await setup({}, () => throwError(() => new HttpErrorResponse({ status: 404 })));
     expect(off.el.querySelector('[data-test="to-groups"]')).toBeNull();
+  });
+
+  it('порожній стан: «найближчий час в інших» показує слоти лише інших фахівців у тому ж форматі, без автоперемикання', async () => {
+    staffList = [staff, staff2];
+    slots.mockImplementation(((p: { staffId?: string }) => of(p.staffId === 's1' ? [] : [slot, slot2])) as never);
+    const { el, click, fixture } = await setup();
+    await click('[data-test="staff-option"]');
+    await click('[data-test="format-option"]'); // online
+    expect(el.querySelector('[data-test="no-slots"]')).not.toBeNull();
+    await click('[data-test="show-others"]');
+    expect(slots).toHaveBeenLastCalledWith(expect.objectContaining({ format: 'online' }));
+    const rows = el.querySelectorAll('[data-test="other-slot"]');
+    expect(rows.length).toBe(1);
+    expect(el.querySelector('[data-test="others"]')?.textContent).toContain('Друга Спеціалістка');
+    expect(el.querySelector('[data-test="others"]')?.textContent).not.toContain('Тестова Спеціалістка');
+    expect(created).not.toHaveBeenCalled();
+    expect((el.querySelector('[data-test="staff-option"]') as HTMLInputElement).checked).toBe(true);
+    slots.mockImplementation(((p: { staffId?: string }) => of(p.staffId === 's2' ? [slot2] : [])) as never);
+    await click('[data-test="other-slot"]');
+    expect(el.querySelector('[data-test="step-request"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="step-consent"]')).not.toBeNull();
+    await click('[data-test="consent-check"]');
+    await click('[data-test="confirm"]');
+    await fixture.whenStable();
+    expect(created).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ slotId: 'sl2', format: 'online', consentVersion: 3 }) }));
+  });
+
+  it('біля спеціаліста показано найближчий вільний час', async () => {
+    staffList = [staff, staff2];
+    slots.mockImplementation((() => of([slot, slot2])) as never);
+    const { el } = await setup();
+    expect(el.querySelectorAll('[data-test="nearest-hint"]').length).toBe(2);
+    slots.mockImplementation((() => of([slot])) as never);
+    staffList = [staff];
   });
 });
