@@ -95,6 +95,10 @@ import { getReserveNomination } from '../fn/development/get-reserve-nomination';
 import { GetReserveNomination$Params } from '../fn/development/get-reserve-nomination';
 import { getReserveSummary } from '../fn/development/get-reserve-summary';
 import { GetReserveSummary$Params } from '../fn/development/get-reserve-summary';
+import { getTrainingType } from '../fn/development/get-training-type';
+import { GetTrainingType$Params } from '../fn/development/get-training-type';
+import { getTrainingTypeOptions } from '../fn/development/get-training-type-options';
+import { GetTrainingTypeOptions$Params } from '../fn/development/get-training-type-options';
 import { importLms } from '../fn/development/import-lms';
 import { ImportLms$Params } from '../fn/development/import-lms';
 import { LearningAdminPageDto } from '../models/learning-admin-page-dto';
@@ -124,6 +128,9 @@ import { LearningRuleDto } from '../models/learning-rule-dto';
 import { LearningRulePageDto } from '../models/learning-rule-page-dto';
 import { LearningTeamPageDto } from '../models/learning-team-page-dto';
 import { LearningTeamSummaryDto } from '../models/learning-team-summary-dto';
+import { LearningTrainingTypeDto } from '../models/learning-training-type-dto';
+import { LearningTrainingTypeOptionsDto } from '../models/learning-training-type-options-dto';
+import { LearningTrainingTypePageDto } from '../models/learning-training-type-page-dto';
 import { LearningTriggerEventPageDto } from '../models/learning-trigger-event-page-dto';
 import { LearningTriggerRunDto } from '../models/learning-trigger-run-dto';
 import { LearningTriggerRunPageDto } from '../models/learning-trigger-run-page-dto';
@@ -159,6 +166,8 @@ import { listReserveKeyPositions } from '../fn/development/list-reserve-key-posi
 import { ListReserveKeyPositions$Params } from '../fn/development/list-reserve-key-positions';
 import { listReserveNominations } from '../fn/development/list-reserve-nominations';
 import { ListReserveNominations$Params } from '../fn/development/list-reserve-nominations';
+import { listTrainingTypes } from '../fn/development/list-training-types';
+import { ListTrainingTypes$Params } from '../fn/development/list-training-types';
 import { markLmsEnrolmentsDone } from '../fn/development/mark-lms-enrolments-done';
 import { MarkLmsEnrolmentsDone$Params } from '../fn/development/mark-lms-enrolments-done';
 import { MyDevelopmentPlansDto } from '../models/my-development-plans-dto';
@@ -203,6 +212,8 @@ import { updateLearningProgram } from '../fn/development/update-learning-program
 import { UpdateLearningProgram$Params } from '../fn/development/update-learning-program';
 import { updateLearningRule } from '../fn/development/update-learning-rule';
 import { UpdateLearningRule$Params } from '../fn/development/update-learning-rule';
+import { updateTrainingType } from '../fn/development/update-training-type';
+import { UpdateTrainingType$Params } from '../fn/development/update-training-type';
 
 @Injectable({ providedIn: 'root' })
 export class DevelopmentService extends BaseService {
@@ -801,6 +812,126 @@ export class DevelopmentService extends BaseService {
     const resp = this.recordLearningCompletion$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningCompletionDto>): LearningCompletionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTrainingTypes()` */
+  static readonly ListTrainingTypesPath = '/api/v1/development/training-types';
+
+  /**
+   * Активні курси каталогу з ознакою обов'язковості. mandatory: mandatory|optional; periodicity: periodic|once.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTrainingTypes()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingTypes$Response(params?: ListTrainingTypes$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningTrainingTypePageDto>> {
+    const obs = listTrainingTypes(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Активні курси каталогу з ознакою обов'язковості. mandatory: mandatory|optional; periodicity: periodic|once.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTrainingTypes$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingTypes(params?: ListTrainingTypes$Params, context?: HttpContext): Observable<LearningTrainingTypePageDto> {
+    const resp = this.listTrainingTypes$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningTrainingTypePageDto>): LearningTrainingTypePageDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTrainingTypeOptions()` */
+  static readonly GetTrainingTypeOptionsPath = '/api/v1/development/training-types/options';
+
+  /**
+   * Значення правила охоплення з Org: посади, категорії персоналу, функції, підприємства.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTrainingTypeOptions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingTypeOptions$Response(params?: GetTrainingTypeOptions$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningTrainingTypeOptionsDto>> {
+    const obs = getTrainingTypeOptions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Значення правила охоплення з Org: посади, категорії персоналу, функції, підприємства.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTrainingTypeOptions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingTypeOptions(params?: GetTrainingTypeOptions$Params, context?: HttpContext): Observable<LearningTrainingTypeOptionsDto> {
+    const resp = this.getTrainingTypeOptions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningTrainingTypeOptionsDto>): LearningTrainingTypeOptionsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTrainingType()` */
+  static readonly GetTrainingTypePath = '/api/v1/development/courses/{id}/mandatory';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTrainingType()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingType$Response(params: GetTrainingType$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningTrainingTypeDto>> {
+    const obs = getTrainingType(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTrainingType$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingType(params: GetTrainingType$Params, context?: HttpContext): Observable<LearningTrainingTypeDto> {
+    const resp = this.getTrainingType$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningTrainingTypeDto>): LearningTrainingTypeDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateTrainingType()` */
+  static readonly UpdateTrainingTypePath = '/api/v1/development/courses/{id}/mandatory';
+
+  /**
+   * Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateTrainingType()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateTrainingType$Response(params: UpdateTrainingType$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningTrainingTypeDto>> {
+    const obs = updateTrainingType(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateTrainingType$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateTrainingType(params: UpdateTrainingType$Params, context?: HttpContext): Observable<LearningTrainingTypeDto> {
+    const resp = this.updateTrainingType$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningTrainingTypeDto>): LearningTrainingTypeDto => r.body)
     );
   }
 

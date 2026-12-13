@@ -29,7 +29,9 @@ Development, як і LMS-порт (ADR-0018).
 
 - `Development`: каталог (`course`), призначення, `completion`, нагадування по призначеннях; масове призначення за Org.
 - Немає: періодичності, потреби, заходу/групи, циклу статусів заходу, інструктажів, автозвіту, дашборда за ТЗ 8.
-- Org не має кластера підприємства (Q-291) і може не мати категорії персоналу (перевірити в PR 1).
+- Org не має кластера підприємства. Категорія персоналу й функція є на посаді (`org.position.category`, `org.position.function`, рядки з 1С,
+  можуть бути порожні) — перевірено в PR 1. Рішення Q-291 (рішення Сергія, 2026-12-14): кластер і категорію згодом імпортуємо з 1С разом з
+  оргструктурою, до того їх веде HR у довіднику HRM (див. «Довідник кластерів і категорій»).
 - Notifications доставляє in-app і email через outbox (`Hrm.Platform/Messaging/OutboxMessage.cs`), дедуплікація ключем.
 
 ## Не цілі
@@ -42,7 +44,7 @@ LMS-обмін для заходів, живий 1С, месенджери, мо
 
 | Таблиця | Ключове |
 |---|---|
-| `course` (+колонки) | `is_mandatory bool`, `periodicity_months int?` (null — одноразово), `default_duration_hours numeric(6,2)?`, `coverage jsonb` (id посад, категорій, функцій, підприємств — лише id) |
+| `course` (+колонки) | `is_mandatory bool`, `periodicity_months int?` (null — одноразово, 1…120), `default_duration_hours numeric(6,2)?`, охоплення — `coverage_position_ids uuid[]`, `coverage_categories text[]`, `coverage_functions text[]`, `coverage_enterprise_ids uuid[]` (лише id і коди Org; порожньо — усі). PR 1: масиви замість `jsonb`, як `assignment_rule` зрізу 2 — типізовано й без розбору JSON |
 | `need_calc` | `id`, `year`, `course_id?` (null — усі), `calculated_at`, `by_user_id`, `status` (`running`, `done`, `failed`) |
 | `need_row` | `calc_id`, `course_id`, `enterprise_id`, `people_count`, `covered_count`, `valid_count`. Унікальний `(calc_id, course_id, enterprise_id)` |
 | `need_person` | `calc_id`, `course_id`, `person_id`, `enterprise_id`, `department_id`, `valid_until?` — розгортка поіменно |
@@ -50,13 +52,29 @@ LMS-обмін для заходів, живий 1С, месенджери, мо
 | `training_event_reschedule` | `event_id`, `old_starts_at`, `old_ends_at`, `new_starts_at`, `new_ends_at`, `reason?`, `by_user_id`, `at` |
 | `training_participant` | `event_id`, `person_id`, `department_id` (знімок), `enterprise_id` (знімок), `user_id?`, `planned bool`, `attended bool?` (null — факт не внесено), `added_by_user_id`, `added_at`. Унікальний `(event_id, person_id)` |
 | `briefing` | `id`, `department_id`, `course_id?`, `topic` (≤ 300), `held_on date`, `duration_hours`, `participants_count int`, `by_user_id`, `created_at`, `xmin` |
-| `briefing_participant` | `briefing_id`, `person_id` — необов'язково; якщо є, `participants_count` = кількість рядків |
+| `briefing_participant` | `briefing_id`, `person_id`. Інструктаж фіксуємо поіменно; `participants_count` більший за кількість рядків лише на людей, яких немає в системі (Q-294, рішення Сергія, 2026-12-14) |
 | `event_reminder` | `event_id`, `person_id`, `step` (`d7`, `d1`, `h1`, `rescheduled`, `cancelled`), `version` (= `reschedule_count`), `status`, `at`. Унікальний `(event_id, person_id, step, version)` |
 | `monthly_report` | `id`, `month` (`YYYY-MM`), `version`, `generated_at`, `by_job bool`, `file_key` (сховище файлів), `totals jsonb` (лише кількості). Унікальний `(month, version)` |
 
 - Статус «перенесено» не окремий стан у БД: це подія `training_event_reschedule` + `reschedule_count > 0`; захід
   лишається `planned`. В UI і звіті показуємо «перенесено» як ознаку (БВ-15). Так не треба повертати стан руками.
 - ПІБ у `develop` не зберігаємо — з Org за `person_id`.
+- Усі нові таблиці успадковують `Entity` (`id`, `created_at`, `created_by`, `updated_at`, `updated_by`, `xmin`): поля `created_by_user_id`/`created_at`
+  з таблиці вище — це `created_by`/`created_at` базового класу (PR 1).
+
+### Довідник кластерів і категорій (Q-291)
+
+Рішення (рішення Сергія, 2026-12-14): поки 1С не передає кластер і категорію, їх веде HR у довіднику HRM; імпорт 1С згодом заповнить ті самі
+поля. Дані належать Org, не `develop`:
+
+| Де | Поле |
+|---|---|
+| `org.enterprise` | `cluster varchar(100)?`, `cluster_source` (`hrm` / `1c`) |
+| `org.position` | наявна `category`; + `category_source` (`hrm` / `1c`) — HR задає категорію, якщо 1С її не дала |
+
+Правило імпорту: значення з 1С перезаписує ручне (`*_source = '1c'`), порожнє з 1С ручне не стирає. Ведення — екран довідника Org
+(дозвіл Org на запис довідника, HR). Читання для звіту й дашборда — через `IMetricFacts` (`MetricEnterprise` + кластер). Робиться окремим PR
+в Org перед PR 6 (звіт і дашборд); до нього кластер у звіті — «не визначено». PR 1 лише бере категорії й функції з посад для охоплення.
 - Факт для присутніх створює рядки `completion` (`source = 'event'`, `ext_ref = event_id`) — унікальний ключ зрізу 1
   дає ідемпотентність повторної фіксації.
 
@@ -76,7 +94,7 @@ planned | in_progress --(cancel, причина)--> cancelled
 | внести факт | відповідальний заходу; `development.events.fact` в області учасників; `development.events.manage` |
 
 `done` і `cancelled` кінцеві; виправлення факту — тим самим ендпоінтом до кінця наступного місяця (після звіту — нова
-версія звіту, Q-295). Конкурентність — `xmin`, 409 на розбіжність.
+версія звіту з позначкою «виправлено», Q-295, рішення Сергія, 2026-12-14). Конкурентність — `xmin`, 409 на розбіжність.
 
 ### Лічильники (БВ-17)
 
@@ -102,7 +120,7 @@ planned | in_progress --(cancel, причина)--> cancelled
 | GET/POST | `/events`, `/events/{id}` | читання — `development.events.read` в області; запис — `manage` |
 | PUT | `/events/{id}` | `manage` |
 | POST | `/events/{id}/reschedule`, `/events/{id}/cancel` | `manage` |
-| POST/DELETE | `/events/{id}/participants` (масово: підрозділ, піддерево, посада, id; `fromNeed`) | `manage`; `hiring_manager` — своє піддерево (Q-293) |
+| POST/DELETE | `/events/{id}/participants` (масово: підрозділ, піддерево, посада, id; `fromNeed`) | `manage`; `hiring_manager` — сам додає людей свого піддерева в межах вільних місць (Q-293, рішення Сергія, 2026-12-14) |
 | GET | `/events/{id}/fill` — по підрозділах | `events.read` |
 | PUT | `/events/{id}/fact` (`actualDate`, `actualDurationHours`, `attended[]`, `extra[]`) | відповідальний / `events.fact` / `manage` |
 | GET | `/calendar?from&to&courseId&enterpriseId` | `events.read` |
@@ -112,7 +130,7 @@ planned | in_progress --(cancel, причина)--> cancelled
 | GET | `/me/learning` (розширення: `mandatory[]` з `validUntil`, `nextEvent`) | `development.learning.self` |
 | GET | `/team/mandatory` | `development.team.read` |
 
-### Права (міграція Access, припущення — підтвердити)
+### Права (міграція Access `DevelopmentEventsGrants`, PR 1)
 
 | Дозвіл | Ролі | Область |
 |---|---|---|
@@ -120,7 +138,7 @@ planned | in_progress --(cancel, причина)--> cancelled
 | `development.events.manage` | `learning_admin` | підрозділ |
 | `development.events.fact` | `learning_admin`, `hiring_manager` | підрозділ |
 | `development.events.report` | `learning_admin`, `hrbp`, `hr_admin` | підрозділ |
-| `development.briefing.record` | `hiring_manager` (Q-292) | підрозділ |
+| `development.briefing.record` | `hiring_manager` — право в ролі керівника, окремої ролі немає (Q-292, рішення Сергія, 2026-12-14) | підрозділ |
 
 Відповідальний заходу без дозволу `fact` перевіряється за `responsible_user_id == currentUser` — лише для свого заходу.
 
@@ -148,6 +166,8 @@ planned | in_progress --(cancel, причина)--> cancelled
 
 Модель шаблону — білий список (`course`, `date`, `time`, `place`, `link_text`, `count`, `link`); без ПІБ інших людей.
 Дедуплікація `development:event:{eventId}:{personId}:{step}:{version}`. Тогл `development.reminders` вимикає надсилання.
+Учасники без пошти й облікового запису нагадування не отримують; замість них його отримує відповідальний — одним повідомленням на крок
+зі списком цих людей (Q-296, рішення Сергія, 2026-12-14); ПІБ — лише у вхідній дії відповідального в HRM, не в листі.
 
 ### Звіт (БВ-19)
 
@@ -212,4 +232,14 @@ planned | in_progress --(cancel, причина)--> cancelled
 
 ## Ризики й відкриті питання
 
-Q-290 … Q-296 ([open-questions.md](../../../open-questions.md)).
+Q-290 … Q-296 закрито (рішення Сергія, 2026-12-14), рішення внесено в цей документ і BRD. Нові питання — з Q-297.
+
+## Що зроблено в PR 1 (2026-12-14)
+
+- Міграції: Development `MandatoryTraining` (колонки курсу й усі таблиці зрізу), Settings `DevelopmentEventsSettings` (тогл
+  `development.events` вимкнено, налаштування), Access `DevelopmentEventsGrants` (права з таблиці «Права»).
+- Ендпоінти (`development.catalog.manage`, тогл `development.events`): GET/PUT `/courses/{id}/mandatory`, а також GET `/training-types`
+  (список активних курсів з ознакою; фільтри `q`, `mandatory`, `periodicity`, `direction`; `mandatoryCount`) і GET `/training-types/options`
+  (посади, категорії, функції, підприємства з Org через `IMetricFacts`) — потрібні екрану, у плані їх не було.
+- Екран «Види навчання» `/development/training-types` (посилання з «Розвиток і навчання»): список, фільтри, бічна панель редагування,
+  порожні стани з поясненням, що робити.

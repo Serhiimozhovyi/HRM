@@ -20,6 +20,9 @@ public static class DevelopmentFeatureKeys
 
     /// <summary>Зріз 2, PR 3: індивідуальні плани розвитку — плани, цілі й дії, ознайомлення працівника, перегляди, <c>/me/idp</c>, повідомлення й вхідні ІПР.</summary>
     public const string Idp = "development.idp";
+
+    /// <summary>Зріз 3 (ТЗ 8): обов'язкове навчання — види й періодичність, потреба, заходи, нагадування, факт, інструктажі, звіт, дашборд. Потребує <c>development</c>.</summary>
+    public const string Events = "development.events";
 }
 
 public static class DevelopmentPermissionCodes
@@ -48,6 +51,21 @@ public static class DevelopmentPermissionCodes
 
     /// <summary>ІПР працівників області (керівник, HRBP, адміністратор навчання): створення, зміст, активація, перегляди, закриття. Власного ІПР не веде ніхто.</summary>
     public const string IdpManage = "development.idp.manage";
+
+    /// <summary>Заходи обов'язкового навчання на читання в області (зріз 3).</summary>
+    public const string EventsRead = "development.events.read";
+
+    /// <summary>Ведення заходів: створення, зміна, перенесення, скасування, учасники; розрахунок потреби (зріз 3).</summary>
+    public const string EventsManage = "development.events.manage";
+
+    /// <summary>Фіксація факту заходу в області учасників (зріз 3).</summary>
+    public const string EventsFact = "development.events.fact";
+
+    /// <summary>Звіт і дашборд обов'язкового навчання в області (зріз 3).</summary>
+    public const string EventsReport = "development.events.report";
+
+    /// <summary>Місцевий інструктаж у своєму підрозділі й піддереві — право в ролі керівника (зріз 3, Q-292).</summary>
+    public const string BriefingRecord = "development.briefing.record";
 }
 
 public static class AssignmentKinds
