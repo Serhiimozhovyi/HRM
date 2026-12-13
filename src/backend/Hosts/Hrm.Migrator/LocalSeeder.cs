@@ -844,7 +844,7 @@ internal static class LocalSeeder
         await db.Database.ExecuteSqlRawAsync(
             @"insert into access.role_permission (role_id, permission_code)
 select r.id, g.code from access.role r
-join (values ('pay_approver', 'hradmin.request.read'), ('pay_approver', 'hradmin.request.decide-pay')) as g(role, code) on g.role = r.code
+join (values ('pay_approver', 'hradmin.request.read'), ('pay_approver', 'hradmin.request.decide-pay'), ('pay_approver', 'notifications.read')) as g(role, code) on g.role = r.code
 on conflict do nothing", ct);
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
         foreach (var seed in Users)
@@ -865,6 +865,9 @@ on conflict do nothing", ct);
             // HRBP: лише піддерево Полтавського кластера (а не зразок), щоб перемикач і погодження перевірялися на сід-даних кластера.
             if (seed.Subject == HrbpSubject)
                 wanted = poltavaRoot is { } hrbpRoot ? [(roles["hrbp"], ScopeKind.Subtree, (Guid?)hrbpRoot)] : [];
+            // Погоджувач окладів — як HRBP: лише Полтавський кластер, де «Керівник Тестовий» подає запити на зміну окладу.
+            if (seed.Subject == PayApproverSubject)
+                wanted = poltavaRoot is { } payRoot ? [(roles[PayApproverRole], ScopeKind.Subtree, (Guid?)payRoot)] : [];
             // «Керівник Тестовий» бачить у кабінеті два корені: зразок (продажі) і Полтавський кластер.
             if (seed.Subject == ManagerSubject && poltavaRoot is { } poltava)
                 wanted.Add((roles["hiring_manager"], ScopeKind.Subtree, (Guid?)poltava));
