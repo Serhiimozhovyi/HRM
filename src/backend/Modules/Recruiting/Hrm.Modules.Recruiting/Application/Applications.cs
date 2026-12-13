@@ -353,6 +353,8 @@ internal sealed class GetHiringCardHandler(
     {
         var source = psych.FirstOrDefault();
         if (source is null || !await visibility.Allows(application, RecruitingPermissions.PsychConclusionRead, ct)) return null;
+        // Керівник бачить висновок лише на вакансіях за своєю заявкою на підбір, не на всіх вакансіях підрозділу області.
+        if (!await visibility.RunsOrManagesVacancy(application, ct)) return null;
         if (application.StageCode != RecruitingStages.PsychCheck && transitions.All(t => t.ToStage != RecruitingStages.PsychCheck)) return PsychConclusionDto.None;
         return await source.Get(application.Id, ct) is { } conclusion ? await PsychConclusionDto.From(conclusion, access, ct) : null;
     }
@@ -506,6 +508,7 @@ internal sealed class DecideHandler(RecruitingDbContext db, Visibility visibilit
     public async Task<DecisionDto> Handle(DecideCommand command, CancellationToken ct)
     {
         var application = await visibility.Application(command.ApplicationId, RecruitingPermissions.DecisionWrite, ct);
+        if (!await visibility.RunsOrManagesVacancy(application, ct)) throw Visibility.NotVacancyManager();
         if (application.Status != ApplicationStatus.Active)
             throw new AppException("application_not_active", "Заявка вже закрита: рішення не приймається.", 409);
         var decision = new ManagerDecision(application.Id, command.Decision, command.Comment);
@@ -587,6 +590,7 @@ internal sealed class AcceptPsychConclusionResponsibilityHandler(
     {
         var application = await visibility.Application(command.ApplicationId, RecruitingPermissions.DecisionWrite, ct);
         if (!await visibility.Allows(application, RecruitingPermissions.PsychConclusionRead, ct)) throw Visibility.ApplicationNotFound();
+        if (!await visibility.RunsOrManagesVacancy(application, ct)) throw Visibility.NotVacancyManager();
         var source = psych.FirstOrDefault() ?? throw new NotFoundException("not_found", "Не знайдено.");
         return await PsychConclusionDto.From(await source.AcceptResponsibility(application.Id, command.AssessmentId, command.Revision, ct), access, ct);
     }
