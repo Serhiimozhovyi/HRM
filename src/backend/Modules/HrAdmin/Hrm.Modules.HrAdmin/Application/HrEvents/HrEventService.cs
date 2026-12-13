@@ -71,7 +71,8 @@ internal sealed class HrEventService(
         if (overdue) q = Live(q).Where(e => e.Steps.Any(x => current.Contains(x.Status) && x.DueOn < today));
         // «Прострочено підготовку документів» — той самий предикат, що плитка missingDocuments у Summary: прострочений активний крок prepare живої події.
         if (missingDocuments) q = Live(q).Where(e => e.Steps.Any(x => x.Code == HrEventSteps.Prepare && current.Contains(x.Status) && x.DueOn < today));
-        if (mismatch) q = q.Where(e => e.MismatchCode != null);
+        // «Розбіжності» — той самий предикат, що плитка mismatches у Summary: розбіжність із копією 1С у живої події.
+        if (mismatch) q = Live(q).Where(e => e.MismatchCode != null);
         var me = s.Me;
         if (mine) q = q.Where(e => e.HandlerUserId == me);
         if (Cursor.Parse(cursor) is { } c) q = q.Where(e => e.EffectiveDate > c.Date || (e.EffectiveDate == c.Date && e.Id.CompareTo(c.Id) > 0));

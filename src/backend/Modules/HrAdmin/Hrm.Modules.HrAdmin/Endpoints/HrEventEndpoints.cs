@@ -36,7 +36,7 @@ internal static class HrEventEndpoints
                 s.List(kind, status, step, departmentId, overdue == true, mismatch == true, missingDocuments == true, mine == true, cursor, limit ?? 25, ct))
             .WithName("listHrEvents")
             .WithDescription("Журнал кадрових подій в області (поточний чи цільовий підрозділ). status: live (за замовчуванням: open, in_progress, " +
-                             "awaiting_confirmation), all або конкретний статус. step — активний крок. overdue — є прострочений активний крок; missingDocuments — прострочений активний крок prepare (плитка «бракує документів»). Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.")
+                             "awaiting_confirmation), all або конкретний статус. step — активний крок. overdue — є прострочений активний крок; missingDocuments — прострочений активний крок prepare (плитка «бракує документів»); mismatch — жива подія з розбіжністю з копією 1С (плитка «Розбіжності»). Сортування: дата події, id; курсор «дата|id». ПІБ і посада — з Org, сум немає.")
             .RequirePermission(HrEventPermissionCodes.Read);
 
         g.MapGet("/{id:guid}", (Guid id, HrEventService s, CancellationToken ct) => s.Card(id, ct))

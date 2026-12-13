@@ -481,6 +481,46 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
         (await s.ForeignHr.GetJson($"{Api}/summary"))["missingDocuments"]!.GetValue<int>().ShouldBe(foreign.Count);
     }
 
+    // 7в
+    [Fact]
+    public async Task Mismatch_filter_returns_only_live_mismatches_in_scope_and_matches_summary()
+    {
+        await using var s = await Build();
+        // Переведення (наявний вид події, лише як дані): має цільовий підрозділ, тож її бачить і кадровик цільової області.
+        var bad = Id(await Create(s.Hr, Transfer(s, s.P1, s.E1, Today().AddDays(30))));
+        var clean = Id(await Create(s.Hr, new { kind = "dismissal", personId = s.P2.Id, employmentId = s.E2.Id, effectiveDate = Iso(Today().AddDays(30)) }));
+        await fx.Exec($"update hradmin.hr_event set mismatch_code = 'date_differs' where id = '{bad}'");
+        Task<List<Guid>> Ids(ApiClient c, string q) => c.GetJson($"{Api}?{q}&limit=100").ContinueWith(t => t.Result["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ToList());
+
+        var hit = await Ids(s.Hr, "mismatch=true");
+        hit.ShouldContain(bad);
+        hit.ShouldNotContain(clean);
+        (await Ids(s.Hr, "mismatch=false")).ShouldContain(clean);
+        // Кількість у плитці збігається з довжиною списку для кількох ролей і областей.
+        (await s.Hr.GetJson($"{Api}/summary"))["mismatches"]!.GetValue<int>().ShouldBe(hit.Count);
+        // HRBP області підрозділу читає журнал (hr-event.read) — бачить подію з розбіжністю, але не чисту.
+        var hrbp = await Ids(s.Hrbp, "mismatch=true");
+        hrbp.ShouldContain(bad);
+        hrbp.ShouldNotContain(clean);
+        (await s.Hrbp.GetJson($"{Api}/summary"))["mismatches"]!.GetValue<int>().ShouldBe(hrbp.Count);
+        // Кадровик цільового підрозділу бачить її як цільову: count == summary >= 1.
+        var target = await Ids(s.TargetHr, "mismatch=true");
+        target.ShouldContain(bad);
+        target.ShouldNotContain(clean);
+        target.Count.ShouldBeGreaterThanOrEqualTo(1);
+        (await s.TargetHr.GetJson($"{Api}/summary"))["mismatches"]!.GetValue<int>().ShouldBe(target.Count);
+        // Чужа область не бачить жодної: у списку порожньо, у плитці 0.
+        (await Ids(s.ForeignHr, "mismatch=true")).ShouldBeEmpty();
+        (await s.ForeignHr.GetJson($"{Api}/summary"))["mismatches"]!.GetValue<int>().ShouldBe(0);
+
+        // Закрита подія з розбіжністю не рахується в плитці й випадає з фільтра, хоча лишається в status=all.
+        var card = await s.Hr.GetJson($"{Api}/{bad}");
+        await Act(s.Hr, $"{Api}/{bad}/cancel", new { version = Version(card), reason = "Вигадана причина" });
+        (await Ids(s.Hr, "mismatch=true")).ShouldNotContain(bad);
+        (await Ids(s.Hr, "mismatch=true&status=all")).ShouldNotContain(bad);
+        (await s.Hr.GetJson($"{Api}/summary"))["mismatches"]!.GetValue<int>().ShouldBe((await Ids(s.Hr, "mismatch=true")).Count);
+    }
+
     // 8
     [Fact]
     public async Task Feature_off_returns_404_and_jobs_do_nothing()
