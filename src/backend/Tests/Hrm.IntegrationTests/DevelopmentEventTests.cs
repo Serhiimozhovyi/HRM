@@ -199,25 +199,32 @@ public class DevelopmentEventTests(HrmFixture fixture) : DevelopmentHarness(fixt
         });
     }
 
-    [Fact]
-    public async Task Hr_admin_reads_events_and_needs_but_cannot_write()
+    [Theory]
+    [InlineData("hr_admin", true, false)]
+    [InlineData("hrbp", true, false)]
+    [InlineData("hiring_manager", false, true)]
+    public async Task Readers_see_events_and_needs_by_role_but_cannot_write(string role, bool readsNeeds, bool enrolls)
     {
-        // Рішення 2026-12-14 (Q-318): лише читання заходів і потреби наявними дозволами ролі.
+        // Рішення 2026-12-14 (Q-318): «Заходи» — hr_admin, hrbp, hiring_manager; «Потреба» — hr_admin, hrbp; лише наявні дозволи.
+        // hiring_manager має development.events.fact — запис людей свого піддерева (Q-293) йому лишається, тут не перевіряється.
         await using var w = await NewWorld();
         await WithEvents(true, async () =>
         {
             var (course, ev, trainer) = await NewEvent(w);
             var p = await NewEmployee(w);
-            var hrAdmin = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
-            (await hrAdmin.Get(Events)).StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await hrAdmin.Get($"{Events}/{ev}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await hrAdmin.Get($"{Api}/needs")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            var reader = fx.ClientFor(await fx.CreateUser(role, ScopeKind.All, null));
+            (await reader.Get(Events)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await reader.Get($"{Events}/{ev}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await reader.Get($"{Api}/needs")).StatusCode.ShouldBe(readsNeeds ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
 
-            (await hrAdmin.Post(Events, Body(course, trainer.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            (await hrAdmin.Put($"{Events}/{ev}", Body(course, trainer.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            (await hrAdmin.Post($"{Events}/{ev}/participants", new { personIds = new[] { p.Person.Id } })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            (await hrAdmin.Delete($"{Events}/{ev}/participants/{p.Person.Id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            (await hrAdmin.Post($"{Api}/needs", new { year = Today().Year, courseId = course })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await reader.Post(Events, Body(course, trainer.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await reader.Put($"{Events}/{ev}", Body(course, trainer.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await reader.Post($"{Api}/needs", new { year = Today().Year, courseId = course })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            if (!enrolls)
+            {
+                (await reader.Post($"{Events}/{ev}/participants", new { personIds = new[] { p.Person.Id } })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+                (await reader.Delete($"{Events}/{ev}/participants/{p.Person.Id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            }
         });
     }
 
