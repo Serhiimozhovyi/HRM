@@ -445,8 +445,8 @@ internal static class DevelopmentEndpoints
     }
 
     /// <summary>
-    /// Зріз 2, PR 3 (тогл <c>development.idp</c>): ІПР. Власного плану не бачить і не веде ніхто; без зв'язку з особою списки порожні, картки 404, створення —
-    /// 422 person_link_required; картка й відповіді змін — з журналом доступу idp_view (збій — 503, у змінах нічого не збережено).
+    /// Зріз 2, PR 3 (тогл <c>development.idp</c>): ІПР. Власного плану не бачить і не веде ніхто; без зв'язку з особою список, картки й зміни — за областю права
+    /// (себе — за підтвердженим робочим email, Q-310), створення — 422 person_link_required; картка й відповіді змін — з журналом доступу idp_view (збій — 503, у змінах нічого не збережено).
     /// </summary>
     private static void MapPlans(RouteGroupBuilder g)
     {
@@ -459,7 +459,7 @@ internal static class DevelopmentEndpoints
         p.MapGet("/", (Guid? departmentId, string? status, bool? reviewDue, string? cursor, LearningPlans s, CancellationToken ct) => s.List(departmentId, status, reviewDue, cursor, ct))
             .WithName("listDevelopmentPlans")
             .WithDescription("ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом " +
-                             "протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — уся область права. Коди: department_not_found (404), validation (422).")
+                             "протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — уся область права, крім плану особи з тим самим підтвердженим email. Коди: department_not_found (404), validation (422).")
             .RequirePermission(Manage);
         p.MapGet("/{id:guid}", (Guid id, LearningPlans s, CancellationToken ct) => s.Get(id, ct))
             .WithName("getDevelopmentPlan")

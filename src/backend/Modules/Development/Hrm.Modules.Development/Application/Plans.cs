@@ -108,18 +108,17 @@ internal sealed class LearningPlans(
 
     private sealed record Cursor(Guid Id);
 
-    /// <summary>Me — особа глядача або null без зв'язку з працівником: область права idp.manage від зв'язку не залежить.</summary>
-    private sealed record Viewer(Guid? Me, DepartmentScope Scope)
+    /// <summary>Selves — особи глядача (зв'язок або підтверджений робочий email, Q-310): їхніх планів він не бачить і не змінює.</summary>
+    private sealed record Viewer(IReadOnlySet<Guid> Selves, DepartmentScope Scope)
     {
-        public bool Sees(Guid personId, Guid departmentId) => personId != Me && Scope.Allows(departmentId);
+        public bool Sees(Guid personId, Guid departmentId) => !Selves.Contains(personId) && Scope.Allows(departmentId);
     }
 
-    /// <summary>Глядач ІПР: область права idp.manage; без зв'язку з особою (Me = null) — та сама область (рішення 2026-12-14, адміністратор навчання).</summary>
-    private async Task<Viewer> CurrentViewer(CancellationToken ct) => new(access.Employee, await access.Idp(ct));
+    /// <summary>Глядач ІПР: область права idp.manage незалежно від зв'язку з особою (рішення 2026-12-14).</summary>
+    private async Task<Viewer> CurrentViewer(CancellationToken ct) => new(await access.Selves(ct), await access.Idp(ct));
 
-    /// <summary>Створення вимагає зв'язку з особою: власний план не веде ніхто.</summary>
-    private async Task<(Guid Me, DepartmentScope Scope)> LinkedViewer(CancellationToken ct) =>
-        access.Employee is { } me ? (me, await access.Idp(ct)) : throw PersonLinkRequired();
+    /// <summary>Створення вимагає зв'язку з особою.</summary>
+    private Task<Viewer> LinkedViewer(CancellationToken ct) => access.Employee is null ? throw PersonLinkRequired() : CurrentViewer(ct);
 
     private static AppException PersonLinkRequired() =>
         new("person_link_required", "Ваш обліковий запис не пов'язано з працівником: план розвитку створити не можна (власний план не веде ніхто).");
@@ -144,7 +143,8 @@ internal sealed class LearningPlans(
             throw new AppException("validation", "status — draft, active, closed, cancelled, open або all.");
         var v = await CurrentViewer(ct);
         var q = db.Idps.AsNoTracking();
-        if (v.Me is { } me) q = q.Where(p => p.PersonId != me);
+        var selves = v.Selves.ToList();
+        q = q.Where(p => !selves.Contains(p.PersonId));
         if (!v.Scope.Unrestricted)
         {
             var allowed = v.Scope.DepartmentIds.ToList();
@@ -319,7 +319,7 @@ internal sealed class LearningPlans(
     {
         var v = await LinkedViewer(ct);
         if (b.PersonId is not { } personId) throw LearningAccess.PersonNotFound();
-        if (personId == v.Me) throw new AppException("idp_self_forbidden", "Власний план розвитку веде інший керівник, HRBP чи адміністратор навчання.");
+        if (v.Selves.Contains(personId)) throw new AppException("idp_self_forbidden", "Власний план розвитку веде інший керівник, HRBP чи адміністратор навчання.");
         var title = CheckTitle(b.Title);
         var (from, to) = CheckPeriod(b.PeriodFrom, b.PeriodTo);
         var placement = (await people.Placements([personId], ct)).GetValueOrDefault(personId);
