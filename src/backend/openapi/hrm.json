@@ -2539,6 +2539,7 @@
         "tags": [
           "Recruiting"
         ],
+        "description": "Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.",
         "operationId": "saveOffer",
         "parameters": [
           {
@@ -34681,6 +34682,12 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "clearSalary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

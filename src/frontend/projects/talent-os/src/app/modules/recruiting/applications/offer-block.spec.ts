@@ -35,7 +35,7 @@ describe('OfferBlock (офер, PR 1)', () => {
     expect((el.querySelector('[data-test="offer-salary-hidden"]') as HTMLInputElement).value).toContain('прихований');
     (el.querySelector('[data-test="offer-save"]') as HTMLElement).click();
     expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'app1', body: expect.objectContaining({ salaryAmount: null, probationMonths: 3, rowVersion: 7 }),
+      id: 'app1', body: expect.objectContaining({ salaryAmount: null, clearSalary: false, probationMonths: 3, rowVersion: 7 }),
     }));
   });
 

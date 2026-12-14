@@ -141,13 +141,16 @@ export class OfferBlock implements OnInit {
   protected save(v: OfferViewDto): void {
     const f = this.form.getRawValue();
     const cur = v.current?.status === 'draft' ? v.current : null;
+    const salaryEmpty = f.salaryAmount == null || `${f.salaryAmount}` === '';
     this.busy.set(true);
     this.api.saveOffer({
       id: this.applicationId(),
       body: {
         positionName: f.positionName || null,
         startDate: f.startDate || null,
-        salaryAmount: v.salaryVisible && f.salaryAmount != null && `${f.salaryAmount}` !== '' ? Number(f.salaryAmount) : null,
+        salaryAmount: v.salaryVisible && !salaryEmpty ? Number(f.salaryAmount) : null,
+        // Порожнє поле в того, хто бачить оклад, — явне очищення (без прапорця сервер оклад не стирає).
+        clearSalary: v.salaryVisible && salaryEmpty && !!v.current?.salaryFilled,
         salaryCurrency: v.salaryVisible ? 'UAH' : null,
         probationMonths: f.probationMonths === '' ? null : Number(f.probationMonths),
         respondBy: f.respondBy || null,

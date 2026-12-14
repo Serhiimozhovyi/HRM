@@ -118,6 +118,13 @@ public class OfferSalaryVisibilityTests(HrmFixture fx)
         var v1b = await s.Hr.Read<JsonNode>(await s.Hr.Put(Offer(application), new { salaryAmount = Salary, probationMonths = 4, rowVersion = stale }));
         v1b["version"]!.GetValue<int>().ShouldBe(1);
         v1b["id"]!.GetValue<Guid>().ShouldBe(v1["id"]!.GetValue<Guid>());
+        // Без salaryAmount оклад не стирається навіть у власника права; очищення — лише clearSalary.
+        (await s.Hr.Read<JsonNode>(await s.Hr.Put(Offer(application), new { probationMonths = 4 })))["salaryAmount"]!.GetValue<decimal>().ShouldBe(Salary);
+        (await s.RecruiterEast.Put(Offer(application), new { clearSalary = true })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var cleared = await s.Hr.Read<JsonNode>(await s.Hr.Put(Offer(application), new { probationMonths = 4, clearSalary = true }));
+        cleared["salaryAmount"].ShouldBeNull();
+        cleared["salaryFilled"]!.GetValue<bool>().ShouldBeFalse();
+        await s.Hr.Put(Offer(application), new { salaryAmount = Salary, probationMonths = 4 });
         // Застаріла версія рядка — 409.
         (await s.Hr.Put(Offer(application), new { probationMonths = 5, rowVersion = stale })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         // Випробувальний строк поза 0–6 (Q-301) — помилка валідації.
@@ -136,6 +143,19 @@ public class OfferSalaryVisibilityTests(HrmFixture fx)
         view["current"]!["probationMonths"]!.GetValue<int>().ShouldBe(2);
         versions[1]!["status"]!.GetValue<string>().ShouldBe("cancelled");
         versions[1]!["probationMonths"]!.GetValue<int>().ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task Closed_application_blocks_save_and_cancel()
+    {
+        var (s, application) = await Arrange();
+        (await s.RecruiterEast.Put(Offer(application), new { probationMonths = 2 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await s.MoveOk(s.RecruiterEast, application, "rejected", sendLetter: false, rejectReason: "Інша пропозиція");
+        var save = await s.RecruiterEast.Put(Offer(application), new { probationMonths = 3 });
+        save.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var cancel = await s.RecruiterEast.Post($"{Offer(application)}/cancel");
+        cancel.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await cancel.Content.ReadAsStringAsync()).ShouldContain("application_not_active");
     }
 
     [Fact]

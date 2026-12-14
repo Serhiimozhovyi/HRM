@@ -27,7 +27,7 @@ public sealed record ApplicationDecisionRequest(string Decision, string? Comment
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
 public sealed record OfferRequest(
     string? PositionName, DateOnly? StartDate, decimal? SalaryAmount, string? SalaryCurrency, int? ProbationMonths,
-    string? Conditions, DateOnly? RespondBy, uint? RowVersion);
+    string? Conditions, DateOnly? RespondBy, uint? RowVersion, bool? ClearSalary = null);
 public sealed record AcceptPsychConclusionResponsibilityRequest(Guid AssessmentId, int Revision);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 public sealed record ResumeParseRequest(Guid FileId);
@@ -377,8 +377,9 @@ internal static class RecruitingEndpoints
             .WithName("getOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead);
         g.MapPut("/applications/{id:guid}/offer", (Guid id, OfferRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new SaveOfferCommand(id, body.PositionName, body.StartDate, body.SalaryAmount, body.SalaryCurrency,
-                    body.ProbationMonths, body.Conditions, body.RespondBy, body.RowVersion), ct))
-            .WithName("saveOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
+                    body.ProbationMonths, body.Conditions, body.RespondBy, body.RowVersion, body.ClearSalary ?? false), ct))
+            .WithName("saveOffer")
+            .WithDescription("Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
         g.MapPost("/applications/{id:guid}/offer/cancel", (Guid id, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CancelOfferCommand(id), ct))
             .WithName("cancelOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);

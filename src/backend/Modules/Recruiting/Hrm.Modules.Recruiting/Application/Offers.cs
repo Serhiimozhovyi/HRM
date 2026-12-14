@@ -86,12 +86,12 @@ internal sealed class GetOfferHandler(RecruitingDbContext db, OfferAccess access
 
 /// <summary>
 /// Зберегти чернетку оферу. Немає оферу або чинна версія закрита — створюється нова версія (умови копіюються з попередньої);
-/// чинна чернетка редагується на місці. <see cref="SalaryAmount"/> без права на оклад: якщо передано — 403 <c>salary_forbidden</c>,
-/// якщо <c>null</c> — наявний оклад лишається без змін.
+/// чинна чернетка редагується на місці. <see cref="SalaryAmount"/> = <c>null</c> (поле не передано) ніколи не стирає наявний оклад;
+/// очистити його можна лише явно, <see cref="ClearSalary"/> = <c>true</c>. Без права на оклад передана сума чи очищення — 403 <c>salary_forbidden</c>.
 /// </summary>
 public sealed record SaveOfferCommand(
     Guid ApplicationId, string? PositionName, DateOnly? StartDate, decimal? SalaryAmount, string? SalaryCurrency,
-    int? ProbationMonths, string? Conditions, DateOnly? RespondBy, uint? RowVersion) : ICommand<OfferDto>;
+    int? ProbationMonths, string? Conditions, DateOnly? RespondBy, uint? RowVersion, bool ClearSalary = false) : ICommand<OfferDto>;
 
 internal sealed class SaveOfferValidator : AbstractValidator<SaveOfferCommand>
 {
@@ -100,6 +100,8 @@ internal sealed class SaveOfferValidator : AbstractValidator<SaveOfferCommand>
         RuleFor(x => x.PositionName).MaximumLength(300).WithMessage("Посада не може бути довшою за 300 символів.");
         RuleFor(x => x.SalaryAmount).GreaterThan(0).LessThan(100_000_000).When(x => x.SalaryAmount is not null)
             .WithMessage("Оклад має бути додатним числом.");
+        RuleFor(x => x).Must(x => !(x.ClearSalary && x.SalaryAmount is not null))
+            .WithName("clearSalary").WithMessage("Або оклад, або clearSalary, не обидва.");
         RuleFor(x => x.SalaryCurrency).Must(c => c is null || c == "UAH").WithMessage("Валюта окладу: UAH.");
         RuleFor(x => x.ProbationMonths).InclusiveBetween(0, Offer.MaxProbationMonths).When(x => x.ProbationMonths is not null)
             .WithMessage("Випробувальний строк — від 0 до 6 місяців.");
@@ -117,7 +119,7 @@ internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess acces
         if (application.Status != ApplicationStatus.Active)
             throw new AppException("application_not_active", "Заявка вже закрита: офер не змінюється.", 409);
         var salaryVisible = await access.SalaryVisible(application, ct);
-        if (command.SalaryAmount is not null && !salaryVisible) throw OfferErrors.SalaryForbidden();
+        if ((command.SalaryAmount is not null || command.ClearSalary) && !salaryVisible) throw OfferErrors.SalaryForbidden();
 
         var current = await access.Current(application.Id, ct);
         Offer offer;
@@ -139,7 +141,8 @@ internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess acces
                 : await db.Vacancies.Where(v => v.Id == application.VacancyId).Select(v => v.Title).FirstAsync(ct))
             : command.PositionName;
         offer.SetTerms(position, command.StartDate, command.ProbationMonths, command.Conditions, command.RespondBy);
-        if (salaryVisible) offer.SetSalary(command.SalaryAmount, command.SalaryCurrency ?? "UAH");
+        if (command.ClearSalary) offer.SetSalary(null, offer.SalaryCurrency);
+        else if (command.SalaryAmount is { } amount) offer.SetSalary(amount, command.SalaryCurrency ?? "UAH");
         Concurrency.Touch(db, offer);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
@@ -161,6 +164,8 @@ internal sealed class CancelOfferHandler(RecruitingDbContext db, OfferAccess acc
     public async Task<OfferDto> Handle(CancelOfferCommand command, CancellationToken ct)
     {
         var application = await access.Writable(command.ApplicationId, ct);
+        if (application.Status != ApplicationStatus.Active)
+            throw new AppException("application_not_active", "Заявка вже закрита: офер не змінюється.", 409);
         var offer = await access.Current(application.Id, ct)
                     ?? throw new NotFoundException("offer_not_found", "Оферу ще немає.");
         offer.Cancel(time.GetUtcNow());

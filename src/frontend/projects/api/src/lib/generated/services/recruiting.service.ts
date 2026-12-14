@@ -1278,6 +1278,8 @@ export class RecruitingService extends BaseService {
   static readonly SaveOfferPath = '/api/v1/recruiting/applications/{id}/offer';
 
   /**
+   * Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.
+   *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `saveOffer()` instead.
    *
@@ -1289,6 +1291,8 @@ export class RecruitingService extends BaseService {
   }
 
   /**
+   * Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.
+   *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `saveOffer$Response()` instead.
    *
