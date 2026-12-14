@@ -45,6 +45,12 @@ internal static partial class StandDemoSeed
     private const string SpreadPrefix = "Розподіленко";
 
     /// <summary>
+    /// Найбільше кандидатів «Розподіленко»: телефони <c>+380000000NN</c> мають дві цифри, блок бере 60–98 (до 60 — інші демо-блоки),
+    /// тож 39 номерів без перетину й без тризначного NN.
+    /// </summary>
+    private const int MaxSpread = 39;
+
+    /// <summary>
     /// По новому вигаданому кандидату на кожному активному етапі воронки на кожній демо-вакансії (щоб на кожній було кілька кандидатів на різних етапах).
     /// Лише додає нових кандидатів; наявних не переміщує. Охорона — кандидати з прізвищем <see cref="SpreadPrefix"/>.
     /// </summary>
@@ -58,14 +64,17 @@ internal static partial class StandDemoSeed
         for (var vi = 0; vi < vacancies.Count; vi++)
         {
             var v = vacancies[vi];
-            for (var i = 0; i < stages.Count && n < 39; i++, n++)
+            for (var i = 0; i < stages.Count && n < MaxSpread; i++, n++)
             {
                 var stage = stages[i];
                 var name = $"{SpreadPrefix} {FirstNames[(i + vi * 5) % FirstNames.Length]} Вигаданий-{n + 1:00}";
-                var application = await AddCandidate(db, v, name, $"rozpodil{n + 1:00}@example.test", 60 + n, who.Recruiter, now.AddDays(-(stages.Count - i) - 3), ct);
+                var application = await AddCandidate(db, v, name, $"rozpodil{n + 1:00}@example.test", 60 + n, who.Recruiter, now.AddDays(-(stages.Count - i) - 3), ct, quiet: true);
                 if (stage.Code == "received") continue;
                 var reason = stage.Code == RecruitingStages.Rejected ? "Вигадана причина відмови (демо стенду)" : null;
                 db.Transitions.Add(application.MoveTo(stage, "received", now.AddDays(-(stages.Count - i) - 1), who.Recruiter, "Демо стенду", false, reason, Context(v, true)));
+                // Без ApplicationStageChanged: інакше outbox розішле сповіщення керівникам, створить справу адаптації на «Найм» (із задачами
+                // справжнім тестувальникам) і надішле анкету на «Перевірка СБ».
+                application.ClearEvents();
                 await db.SaveChangesAsync(ct);
             }
         }

@@ -156,6 +156,10 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         (await Scalar($"select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and a.ai_score >= 70 and c.full_name like 'Розподіленко %' and a.vacancy_id in ({demo})")).ShouldBeGreaterThan(0);
         (await Scalar("select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and c.full_name not like 'Розподіленко %'")).ShouldBe(0);
         (await Scalar("select count(*) from recruit.ai_suggestion_decision where decision = 'accepted'")).ShouldBe(await Scalar("select count(*) from recruit.application where shortlist_source = 'ai'"));
+        // Нові «Розподіленко» — без побічних дій: жодного повідомлення outbox про їхні заявки чи кандидатів, без справ адаптації й анкет.
+        (await Scalar("select count(*) from platform.outbox_message o join recruit.application a on o.payload::text like '%' || a.id::text || '%' join recruit.candidate c on c.id = a.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
+        (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name like 'Розподіленко %'")).ShouldBe(0);
+        (await Scalar("select count(*) from portal.questionnaire q join recruit.candidate c on c.id = q.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
         // Ні вебхука агенту, ні сповіщення автору за демо-задачами.
         (await Scalar($"select count(*) from platform.outbox_message o join ai.task t on o.payload::text like '%' || t.id::text || '%' where t.model = '{DemoSeed.DemoAiModel}'")).ShouldBe(0);
     }
