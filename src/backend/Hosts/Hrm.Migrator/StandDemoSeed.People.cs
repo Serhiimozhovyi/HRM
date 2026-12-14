@@ -28,10 +28,41 @@ internal static partial class StandDemoSeed
     private const string ExitPrefix = "Звільнюк";
 
     /// <summary>
+    /// Вигадане підприємство демо-набору й окремий відділ «Демо-аналітика (вигадане)» під коренем стенду. Новий демо-відділ створюється вже на цьому
+    /// підприємстві; але стенд, де демо-відділ з'явився раніше (з реальним підприємством кореня), відділ не переносимо (лише додаємо), тож рядки для
+    /// аналітики з порогом малих груп (звільнення, статистика психслужби) завжди йдуть у відділ аналітики на вигаданому підприємстві: віднімання від
+    /// розрізу реальних даних тестувальників не відкриває малих груп. Охорона — за ExtRef.
+    /// </summary>
+    private static async Task<(Guid Enterprise, Department Stats)> SeedEnterprise(OrgDbContext db, Guid root, CancellationToken ct)
+    {
+        var enterprise = await db.Enterprises.FirstOrDefaultAsync(e => e.Source == Source && e.ExtRef == "E-DEMO", ct);
+        var stats = await db.Departments.FirstOrDefaultAsync(d => d.Source == Source && d.ExtRef == "DEMO-STAT", ct);
+        if (enterprise is not null && stats is not null) return (enterprise.Id, stats);
+        var parent = await db.Departments.FirstAsync(d => d.Id == root, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (enterprise is null)
+        {
+            enterprise = new Enterprise(Source, "E-DEMO", "Вигадане підприємство (демо)");
+            db.Enterprises.Add(enterprise);
+            await db.SaveChangesAsync(ct);
+        }
+        if (stats is null)
+        {
+            stats = new Department(Source, "DEMO-STAT", enterprise.Id, "Демо-аналітика (вигадане)");
+            stats.Update(enterprise.Id, stats.Name, parent.Id);
+            stats.SetPath(Department.BuildPath(parent.Path, stats.Id));
+            db.Departments.Add(stats);
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return (enterprise.Id, stats);
+    }
+
+    /// <summary>
     /// Вигадана особа «Працівенко Тест» у демо-відділі (з окладом) і прив'язка до неї тестового входу <c>employee</c> (лише якщо вхід ще ні з ким не
     /// зв'язаний; права не змінюються). Для неї — запит на навчання й ІПР, щоб особисті сторінки не були порожні. Повертає особу.
     /// </summary>
-    private static async Task<(Guid Person, Guid Employment)?> SeedEmployee(IServiceProvider sp, OrgDbContext org, Department department, Actors who,
+    private static async Task<(Guid Person, Guid Employment, bool Linked)?> SeedEmployee(IServiceProvider sp, OrgDbContext org, Department department, Actors who,
         TimeProvider time, CancellationToken ct)
     {
         var today = Today(time);
@@ -52,6 +83,7 @@ internal static partial class StandDemoSeed
             existing = new { PersonId = person.Id, employment.Id };
         }
 
+        var linked = false;
         if (who.Employee is { } userId)
         {
             var access = sp.GetRequiredService<AccessDbContext>();
@@ -61,6 +93,8 @@ internal static partial class StandDemoSeed
                 user.LinkEmployee(existing.PersonId);
                 await access.SaveChangesAsync(ct);
             }
+            // Вхід, уже прив'язаний до іншої (живої) особи, не чіпаємо — і далі не будуємо для нього план чи запис.
+            linked = user?.EmployeeId == existing.PersonId;
         }
 
         var dev = sp.GetRequiredService<DevelopmentDbContext>();
@@ -78,7 +112,7 @@ internal static partial class StandDemoSeed
             idp.Activate(time.GetUtcNow().AddDays(-50), today.AddDays(30));
             await dev.SaveChangesAsync(ct);
         }
-        return (existing.PersonId, existing.Id);
+        return (existing.PersonId, existing.Id, linked);
     }
 
     /// <summary>
@@ -101,7 +135,8 @@ internal static partial class StandDemoSeed
             "Вигаданий обов'язковий курс для демонстрації річної потреби.", 365);
         db.Courses.Add(course);
         await db.SaveChangesAsync(ct);
-        var calc = NeedCalc.Request(today.Year, null, admin);
+        // Розрахунок лише по демо-курсу (а не «усі обов'язкові види»): не підміняє останній загальний розрахунок тестувальника.
+        var calc = NeedCalc.Request(today.Year, course.Id, admin);
         calc.Begin(now.AddMinutes(-5));
         calc.Finish(now.AddMinutes(-4));
         db.NeedCalcs.Add(calc);
@@ -207,11 +242,13 @@ internal static partial class StandDemoSeed
         var hash = crypto.UserHash(userId);
         if (await db.Clients.AnyAsync(c => c.UserHash == hash, ct)) return;
         var now = time.GetUtcNow();
-        var taken = db.Bookings.Where(b => b.Status == BookingStatuses.Booked).Select(b => b.SlotId);
-        var slot = await db.Slots.Where(s => s.StaffId == staff.Id && s.StartsAt > now.AddDays(1) && s.Status == SlotStatuses.Open && !taken.Contains(s.Id))
-            .OrderBy(s => s.StartsAt).FirstOrDefaultAsync(ct);
-        if (slot is null) return;
+        // Власний слот сіду (через 2 дні о 17:00), а не вільний слот, який міг створити психолог.
+        var day = Today(time).AddDays(2);
+        var startsAt = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(17, 0)), Kyiv), TimeSpan.Zero);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var slot = new Slot(staff.Id, startsAt, startsAt.AddMinutes(50), Formats.All);
+        db.Slots.Add(slot);
+        await db.SaveChangesAsync(ct);
         var client = new Client(hash, crypto.PersonHash(personId), null, ClientCategories.Employee, 1, now, ConsentSources.SelfService);
         client.SetProtected(
             crypto.ProtectJson("client", client.Id, "identity", new ClientIdentity(userId, personId)),

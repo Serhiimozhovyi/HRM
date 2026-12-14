@@ -1436,7 +1436,7 @@
       "asset_return": "Повернення ТМЦ",
       "handover": "Передача справ",
       "settlement": "Розрахунок",
-      "exit_interview": "Exit interview"
+      "exit_interview": "Вихідне інтерв'ю"
     },
     "assigneeKind": {
       "role": "За роллю",
@@ -2906,7 +2906,7 @@
       "asset_return": "Повернення ТМЦ",
       "handover": "Передача справ",
       "settlement": "Розрахунок",
-      "exit_interview": "Exit interview"
+      "exit_interview": "Вихідне інтерв'ю"
     },
     "categories": {
       "voluntary": "За власним бажанням",

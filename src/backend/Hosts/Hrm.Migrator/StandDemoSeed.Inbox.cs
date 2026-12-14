@@ -161,7 +161,7 @@ internal static partial class StandDemoSeed
     private static async Task SeedExitAnalytics(IServiceProvider sp, Department department, Guid manager, TimeProvider time, CancellationToken ct)
     {
         var db = sp.GetRequiredService<OnboardingDbContext>();
-        if (await db.ExitCases.AnyAsync(c => c.LeaverName.StartsWith(ExitAnalyticsPrefix + " "), ct)) return;
+        if (await db.ExitCases.AnyAsync(c => c.LeaverName.StartsWith(ExitAnalyticsPrefix + " ") && c.DepartmentId == department.Id, ct)) return;
         var templateId = await db.Templates.AsNoTracking().Where(t => t.IsDefault && t.Active && t.Process == TemplateProcesses.Offboarding)
             .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
         if (templateId is null) return;

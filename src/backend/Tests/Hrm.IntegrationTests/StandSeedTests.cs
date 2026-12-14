@@ -177,6 +177,11 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         (await Scalar($"select count(*) from onboard.onboarding_case where newcomer_user_id = '{Employee}'")).ShouldBe(1);
         (await Scalar("select count(*) from onboard.exit_case where status in ('separated', 'closed') and reason_category is not null")).ShouldBeGreaterThanOrEqualTo(5);
         (await Scalar("select count(distinct client_id) from psych.consultation where status = 'final' and enterprise_id is not null")).ShouldBeGreaterThanOrEqualTo(5);
+        // Демо-відділ і рядки аналітики — на власному вигаданому підприємстві.
+        (await Scalar("select count(*) from org.department d join org.enterprise e on e.id = d.enterprise_id where d.ext_ref in ('DEMO', 'DEMO-STAT') and e.ext_ref = 'E-DEMO'")).ShouldBe(2);
+        (await Scalar("select count(*) from onboard.exit_case c join org.department d on d.id = c.department_id where c.leaver_name like 'Відійшлюк %' and d.ext_ref <> 'DEMO-STAT'")).ShouldBe(0);
+        (await Scalar("select count(*) from psych.consultation c where c.enterprise_id is not null and c.enterprise_id <> (select id from org.enterprise where ext_ref = 'E-DEMO')")).ShouldBe(0);
+        (await Scalar("select count(*) from develop.need_calc where course_id is null")).ShouldBe(0);
         (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
 
         // Повторний запуск на тій самій базі нічого не змінює.
@@ -205,6 +210,30 @@ public sealed class StandSeedDemoOnTests() : StandSeedTestsBase(true)
 {
     [Fact]
     public Task Demo_adds_data_and_rerun_changes_nothing() => Rerun_and_live_stand_do_not_change_existing_rows();
+}
+
+/// <summary>Вхід employee уже прив'язано до іншої особи: сід прив'язки не змінює, плану адаптації й запису до психолога для нього не створює.</summary>
+public sealed class StandSeedDemoLinkedEmployeeTests() : StandSeedTestsBase(true)
+{
+    [Fact]
+    public async Task Employee_linked_elsewhere_gets_no_plan_or_booking()
+    {
+        var recruiter = await User("Рекрутер Вигаданий");
+        var managerA = await User("Керівник А Вигаданий");
+        var managerB = await User("Керівник Б Вигаданий");
+        var hr = await User("Кадровик Вигаданий");
+        var admin = await User("Навчання Вигадане");
+        var coordinator = await User("Координатор Вигаданий");
+        await Staff();
+        var other = Guid.NewGuid();
+        await Scalar($@"with u as (update access.""user"" set employee_id = '{other}' where id = '{Employee}' returning 1) select count(*) from u");
+
+        (await Seed(recruiter, managerA, managerB, hr, admin, coordinator)).ShouldNotBeNull();
+
+        (await Scalar($@"select count(*) from access.""user"" where id = '{Employee}' and employee_id = '{other}'")).ShouldBe(1);
+        (await Scalar($"select count(*) from onboard.onboarding_case where newcomer_user_id = '{Employee}'")).ShouldBe(0);
+        (await Scalar("select count(*) from psych.booking")).ShouldBe(0);
+    }
 }
 
 /// <summary>Прапорець вимкнено (типово, у тому числі живий стенд): жодних демо-даних, повторний запуск наявного не змінює.</summary>

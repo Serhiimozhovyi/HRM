@@ -43,7 +43,8 @@ internal static partial class StandDemoSeed
         if (!Enabled(sp.GetRequiredService<IConfiguration>())) return null;
         var org = sp.GetRequiredService<OrgDbContext>();
         var time = sp.GetRequiredService<TimeProvider>();
-        var department = await SeedOrg(org, root, time, ct);
+        var (enterprise, statsDepartment) = await SeedEnterprise(org, root, ct);
+        var department = await SeedOrg(org, root, enterprise, time, ct);
         await SeedRecruiting(sp, org, department, who, time, ct);
         // Повний набір (кожен блок — власна охорона й транзакція; стенд, де вже був старий демо-сід, добудовується).
         await SeedPipeline(sp, department.Id, who, time, ct);
@@ -51,10 +52,12 @@ internal static partial class StandDemoSeed
         await SeedQuestionnaires(sp, department.Id, who, time, ct);
         await SeedApprovals(sp, org, department, who, time, ct);
         await SeedCompensation(sp, org, department, time, ct);
-        var employee = await SeedEmployee(sp, org, department, who, time, ct);
+        var employeeRow = await SeedEmployee(sp, org, department, who, time, ct);
+        // План адаптації й запис до психолога для входу employee — лише якщо вхід справді прив'язано саме до вигаданої особи сіду.
+        (Guid Person, Guid Employment)? employee = employeeRow is { Linked: true } e ? (e.Person, e.Employment) : null;
         if (who.LearningAdmin is { } needAdmin) await SeedNeeds(sp, department.Id, needAdmin, time, ct);
         await SeedExits(sp, org, department, who, time, ct);
-        await SeedExitAnalytics(sp, department, who.ManagerA, time, ct);
+        await SeedExitAnalytics(sp, statsDepartment, who.ManagerA, time, ct);
         await SeedOnboardingPlans(sp, department, who, employee, time, ct);
         await SeedOwnRequests(sp, department, [who.ManagerB, who.Cnb, who.PayApprover], time, ct);
         await SeedPayRequest(sp, Source, who.ManagerA, time, ct);
@@ -63,7 +66,7 @@ internal static partial class StandDemoSeed
         if (who.Psychologist is { } psychologistUser)
         {
             await SeedPipelineConclusion(sp, department.Id, psychologistUser, ct);
-            await SeedPsychology(sp, psychologistUser, who, employee, department.EnterpriseId, time, ct);
+            await SeedPsychology(sp, psychologistUser, who, employee, enterprise, time, ct);
         }
         var people = await org.Employments.AsNoTracking().Where(e => e.Source == Source && e.ExtRef.StartsWith("M")).OrderBy(e => e.ExtRef)
             .Select(e => new Person_(e.PersonId, e.Id)).ToListAsync(ct);
@@ -87,15 +90,16 @@ internal static partial class StandDemoSeed
 
     private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Kyiv).DateTime);
 
-    private static async Task<Department> SeedOrg(OrgDbContext db, Guid root, TimeProvider time, CancellationToken ct)
+    private static async Task<Department> SeedOrg(OrgDbContext db, Guid root, Guid enterprise, TimeProvider time, CancellationToken ct)
     {
         var existing = await db.Departments.FirstOrDefaultAsync(d => d.Source == Source && d.ExtRef == "DEMO", ct);
         if (existing is not null) return existing;
         var parent = await db.Departments.FirstAsync(d => d.Id == root, ct);
         // Усе або нічого: напівстворений відділ (відділ є, штату чи людей немає) зробив би сід неповним назавжди.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var department = new Department(Source, "DEMO", parent.EnterpriseId, "Демо-відділ (вигадане)");
-        department.Update(parent.EnterpriseId, department.Name, parent.Id);
+        // Власне вигадане підприємство (а не реальне підприємство кореня стенду): демо-рядки не змішуються з даними тестувальників у розрізах.
+        var department = new Department(Source, "DEMO", enterprise, "Демо-відділ (вигадане)");
+        department.Update(enterprise, department.Name, parent.Id);
         department.SetPath(Department.BuildPath(parent.Path, department.Id));
         db.Departments.Add(department);
         await db.SaveChangesAsync(ct);
