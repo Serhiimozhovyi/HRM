@@ -96,6 +96,15 @@ internal static class RecruitingEndpoints
             .RequireFeature(feature)
             .RequirePermission(RecruitingPermissions.RequisitionApprove);
 
+        g.MapGet("/requisitions/advert-salary-queue", (IDispatcher d, CancellationToken ct) => d.Query(new AdvertSalaryQueueQuery(), ct))
+            .WithName("getAdvertSalaryQueue")
+            .WithDescription(
+                "Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки " +
+                "в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). " +
+                "Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.")
+            .RequireFeature(feature)
+            .RequirePermission(OrgPermissionCodes.SalaryRead);
+
         g.MapPut("/requisitions/{id:guid}/advert-salary", (Guid id, AdvertSalaryRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new SetAdvertSalaryCommand(id, body.Min, body.Max, body.Note), ct))
             .WithName("setRequisitionAdvertSalary")

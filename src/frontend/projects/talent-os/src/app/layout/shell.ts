@@ -123,9 +123,9 @@ export class Shell {
         ...(this.manager.off() ? [] : slice('network', 'manager', '/manager', PERMISSIONS.managerCabinetRead)),
         ...(this.hrRequests.moduleOn() ? slice('clipboard-list', 'hrRequests', '/hr-requests', PERMISSIONS.hrRequestRead) : []),
         // Розвиток і навчання (F-108): робочі черги для ролей навчання; іншим — неактивний пункт.
-        // Ті самі дозволи, що й у guard маршруту /development: інакше пункт веде на «Доступ заборонено».
-        ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p))
-          ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: '/development' }] : [off('graduation', 'development')]),
+        // Ті самі дозволи, що й у guard маршруту /development; hradmin із самим читанням заходів веде одразу на «Заходи».
+        ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead].some((p) => this.auth.hasPermission(p))
+          ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: this.developmentLink() }] : [off('graduation', 'development')]),
         // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
         ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),
@@ -147,4 +147,10 @@ export class Shell {
       ]),
     ].filter((grp) => grp.items.length > 0);
   });
+
+  /** «Розвиток»: ролям навчання — черги; з самим читанням заходів (hradmin, рішення 2026-12-14) — одразу «Заходи». */
+  protected developmentLink(): string {
+    return [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p))
+      ? '/development' : '/development/events';
+  }
 }

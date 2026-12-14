@@ -1165,6 +1165,30 @@
         }
       }
     },
+    "/api/v1/recruiting/requisitions/advert-salary-queue": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.",
+        "operationId": "getAdvertSalaryQueue",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdvertSalaryQueueItemDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/requisitions/{id}/advert-salary": {
       "put": {
         "tags": [
@@ -19056,6 +19080,31 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AdvertSalaryQueueItemDto": {
+        "required": [
+          "id",
+          "positionName",
+          "departmentName",
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
