@@ -12,6 +12,7 @@ import { RecruitingCompact } from './recruiting-compact';
 import { HomeQueue } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
 import { HrbpHome } from '../home/hrbp-home';
+import { CnbAdvertQueue } from '../home/cnb-advert-queue';
 import { HANDLER_PERMISSIONS } from '../hr-requests/hr-requests-common';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 
@@ -31,7 +32,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
 
 @Component({
   selector: 'app-dashboard',
-  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome, ManagerTop, RecruitingCompact],
+  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome, ManagerTop, RecruitingCompact, CnbAdvertQueue],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="'dashboard.subtitle' | transloco" />
@@ -70,6 +71,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
       @if (has(perms.veteransPostReview)) { <app-home-queue [config]="veteranPosts" /> }
       @if (showPsych()) { <app-home-queue [config]="psychQueue" /> }
       @if (showMilitary()) { <app-home-queue [config]="militaryQueue" /> }
+      @if (showCnbAdvert()) { <app-cnb-advert-queue /> }
       @if (showCnb()) { <app-home-queue [config]="cnbQueue" /> }
       @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
         }
@@ -90,7 +92,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
       }
     }
     @if (showMyRequests()) { <app-home-queue [config]="myRequestsQueue" /> }
-    @if (!showMyPlan() && !showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showHrDecisions() && !showMyRequests() && !showLearning() && !showVeterans()) {
+    @if (!showMyPlan() && !showCabinet() && !showRecruiter() && !showPsych() && !showMilitary() && !showCnb() && !showCnbAdvert() && !showSecurity() && !showTasks() && !showExits() && !showHrbp() && !showHrDecisions() && !showMyRequests() && !showLearning() && !showVeterans()) {
       <ui-empty-state icon="home" [title]="'dashboard.emptyTitle' | transloco" [description]="'dashboard.emptyText' | transloco" />
     }
   `,
@@ -150,7 +152,7 @@ export class Dashboard {
   protected readonly showHrDecisions = computed(() => this.hrRequests.moduleOn() && !this.showCabinet() && HANDLER_PERMISSIONS.some((p) => this.auth.hasPermission(p)));
   /** «Мої запити» ініціатора (F-602): за правом створювати запити. */
   /** Є хоч одна спеціалізована черга (вона ж основна робота для такого користувача). */
-  protected readonly showSpecialized = computed(() => this.showHrDecisions() || this.showLearning() || this.showVeterans() || this.showPsych() || this.showMilitary() || this.showCnb() || this.showSecurity());
+  protected readonly showSpecialized = computed(() => this.showHrDecisions() || this.showLearning() || this.showVeterans() || this.showPsych() || this.showMilitary() || this.showCnb() || this.showCnbAdvert() || this.showSecurity());
   protected readonly showMyRequests = computed(() => this.hrRequests.moduleOn() && this.auth.hasPermission(PERMISSIONS.hrRequestCreate));
   protected readonly learningRequests = this.sources.learningRequests();
   protected readonly learningRuns = this.sources.learningRuns();
@@ -174,5 +176,11 @@ export class Dashboard {
   protected readonly showPsych = computed(() => this.auth.hasPermission(PERMISSIONS.psychWorkspace));
   protected readonly showMilitary = computed(() => this.auth.hasPermission(PERMISSIONS.militaryRead));
   protected readonly showCnb = computed(() => this.auth.hasPermission(PERMISSIONS.hrMetricAlertRead) || this.auth.hasPermission(PERMISSIONS.hrMetricAlertPay));
+  /**
+   * «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): лише C&B — ознака ролі `reports.alert.pay`
+   * (є тільки в C&B; `reports.alert.read` мають також HR-адміністратор і HRBP) разом з org.salary.read.
+   * Ендпоінт відкритий усім з org.salary.read (керівник найму — свої заявки, HR-адміністратор), але віджет на головній — лише C&B.
+   */
+  protected readonly showCnbAdvert = computed(() => this.auth.hasPermission(PERMISSIONS.hrMetricAlertPay) && this.auth.hasPermission(PERMISSIONS.orgSalaryRead));
   protected readonly showMyPlan = computed(() => this.auth.hasPermission(PERMISSIONS.onboardingMyPlan) && this.features.cabinetOn());
 }

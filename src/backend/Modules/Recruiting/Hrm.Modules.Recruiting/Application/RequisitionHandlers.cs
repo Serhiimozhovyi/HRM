@@ -283,3 +283,48 @@ internal sealed class SetAdvertSalaryHandler(RecruitingDbContext db, IDataScope 
         return RequisitionDto.From(requisition, access);
     }
 }
+
+/// <summary>
+/// Рядок черги C&amp;B «Заявки без вилки в моїй області» (Q-282, доповнення — рішення Сергія 2026-12-14).
+/// Навмисно мінімальний: посада, підрозділ, дата — без кандидатів, опису, автора й окладу.
+/// </summary>
+public sealed record AdvertSalaryQueueItemDto(Guid Id, string PositionName, string DepartmentName, DateTimeOffset Date);
+
+/// <summary>
+/// Черга заявок без вилки для оголошення: подані (<c>Submitted</c>) і погоджені (<c>Approved</c>), у яких не задано ні мінімуму, ні максимуму.
+/// Чернетки ще не передані в роботу, відхилені вилку не приймають. Область — підрозділи <c>org.salary.read</c>, і лише заявки, де
+/// користувач може змінити вилку (<see cref="RequisitionAccess.CanEditAdvert"/>): C&amp;B і HR-адміністратор — увесь підрозділ,
+/// керівник найму — свої заявки. Дата — подання (для старих записів без неї — створення); найстаріші першими, до 200 рядків.
+/// </summary>
+public sealed record AdvertSalaryQueueQuery : IQuery<IReadOnlyList<AdvertSalaryQueueItemDto>>;
+
+internal sealed class AdvertSalaryQueueHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+    : IQueryHandler<AdvertSalaryQueueQuery, IReadOnlyList<AdvertSalaryQueueItemDto>>
+{
+    public async Task<IReadOnlyList<AdvertSalaryQueueItemDto>> Handle(AdvertSalaryQueueQuery query, CancellationToken ct)
+    {
+        var access = await RequisitionAccess.Load(scope, user, ct);
+        if (!access.Salary.Unrestricted && access.Salary.DepartmentIds.Count == 0) return [];
+        var q = db.Requisitions.AsNoTracking()
+            .Where(r => (r.Status == RequisitionStatus.Submitted || r.Status == RequisitionStatus.Approved)
+                && r.AdvertSalaryMin == null && r.AdvertSalaryMax == null);
+        if (!access.Salary.Unrestricted)
+        {
+            var ids = access.Salary.DepartmentIds.ToList();
+            q = q.Where(r => ids.Contains(r.DepartmentId));
+        }
+        // «Лише свої» для керівника найму — у SQL (як RequisitionAccess.ManagesOwn), щоб ліміт діяв уже після фільтра.
+        if (!access.CnbScope.Unrestricted && !access.ApproveScope.Unrestricted)
+        {
+            var whole = access.CnbScope.DepartmentIds.Concat(access.ApproveScope.DepartmentIds).Distinct().ToList();
+            var me = access.Me;
+            var person = access.Person;
+            q = q.Where(r => whole.Contains(r.DepartmentId)
+                || (me != null && r.CreatedBy == me) || (person != null && r.ManagerPersonId == person));
+        }
+        // Увесь предикат — у SQL; ліміт після фільтра. Найстаріші (за датою подання, інакше створення) першими.
+        return await q.OrderBy(r => r.SubmittedAt ?? r.CreatedAt).ThenBy(r => r.Id).Take(200)
+            .Select(r => new AdvertSalaryQueueItemDto(r.Id, r.PositionName, r.DepartmentName, r.SubmittedAt ?? r.CreatedAt))
+            .ToListAsync(ct);
+    }
+}

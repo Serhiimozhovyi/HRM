@@ -18,6 +18,7 @@ import { addPublication } from '../fn/recruiting/add-publication';
 import { AddPublication$Params } from '../fn/recruiting/add-publication';
 import { addScorecard } from '../fn/recruiting/add-scorecard';
 import { AddScorecard$Params } from '../fn/recruiting/add-scorecard';
+import { AdvertSalaryQueueItemDto } from '../models/advert-salary-queue-item-dto';
 import { AiTaskStartedDto } from '../models/ai-task-started-dto';
 import { ApplicationDto } from '../models/application-dto';
 import { applyCandidate } from '../fn/recruiting/apply-candidate';
@@ -54,6 +55,8 @@ import { DecideShortlist$Params } from '../fn/recruiting/decide-shortlist';
 import { DecisionDto } from '../models/decision-dto';
 import { deleteCandidateView } from '../fn/recruiting/delete-candidate-view';
 import { DeleteCandidateView$Params } from '../fn/recruiting/delete-candidate-view';
+import { getAdvertSalaryQueue } from '../fn/recruiting/get-advert-salary-queue';
+import { GetAdvertSalaryQueue$Params } from '../fn/recruiting/get-advert-salary-queue';
 import { getApplication } from '../fn/recruiting/get-application';
 import { GetApplication$Params } from '../fn/recruiting/get-application';
 import { getCandidate } from '../fn/recruiting/get-candidate';
@@ -318,6 +321,37 @@ export class RecruitingService extends BaseService {
     const resp = this.rejectRequisition$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getAdvertSalaryQueue()` */
+  static readonly GetAdvertSalaryQueuePath = '/api/v1/recruiting/requisitions/advert-salary-queue';
+
+  /**
+   * Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getAdvertSalaryQueue()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAdvertSalaryQueue$Response(params?: GetAdvertSalaryQueue$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<AdvertSalaryQueueItemDto>>> {
+    const obs = getAdvertSalaryQueue(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getAdvertSalaryQueue$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAdvertSalaryQueue(params?: GetAdvertSalaryQueue$Params, context?: HttpContext): Observable<Array<AdvertSalaryQueueItemDto>> {
+    const resp = this.getAdvertSalaryQueue$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<AdvertSalaryQueueItemDto>>): Array<AdvertSalaryQueueItemDto> => r.body)
     );
   }
 
