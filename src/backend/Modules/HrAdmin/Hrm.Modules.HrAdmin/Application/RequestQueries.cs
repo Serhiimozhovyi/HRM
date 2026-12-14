@@ -89,12 +89,13 @@ internal sealed class RequestViews(
     }
 
     /// <summary>
-    /// Новий оклад у формі (<c>newSalary</c>) бачить ініціатор або власник <c>hradmin.hr-event.pay</c>, область якого містить підрозділ запиту (як у пакетах
-    /// для 1С); кожен такий показ не ініціатору пишеться в журнал доступу. Іншим поле прибирається з JSON повністю (Q-210, проміжне рішення).
+    /// Грошові поля форми — новий оклад (<c>newSalary</c>) і сума/відсоток доплати (<c>amount</c>, <c>percent</c>) — бачить ініціатор або власник
+    /// <c>hradmin.hr-event.pay</c>, область якого містить підрозділ запиту (як у пакетах для 1С); кожен такий показ не ініціатору пишеться в журнал доступу.
+    /// Іншим поля прибираються з JSON повністю (Q-210, проміжне рішення; доплату закрито так само — аудит вимог 09 §3).
     /// </summary>
     private async Task<JsonElement> SalaryGate(HrRequest r, JsonElement form, bool isInitiator, CancellationToken ct)
     {
-        if (isInitiator || form.ValueKind != JsonValueKind.Object || !form.TryGetProperty(SalaryField, out _)) return form;
+        if (isInitiator || form.ValueKind != JsonValueKind.Object || !SalaryFields.Any(f => form.TryGetProperty(f, out _))) return form;
         if ((await hrEventAccess.PayScope(ct)).Allows(r.DepartmentId))
         {
             await accessLog.RecordMany("hr_request", [r.Id], AccessActions.View, "salary", ct);
@@ -102,11 +103,12 @@ internal sealed class RequestViews(
         }
         var copy = new Dictionary<string, JsonElement>();
         foreach (var p in form.EnumerateObject())
-            if (p.Name != SalaryField) copy[p.Name] = p.Value;
+            if (!SalaryFields.Contains(p.Name)) copy[p.Name] = p.Value;
         return JsonSerializer.SerializeToElement(copy);
     }
 
-    private const string SalaryField = "newSalary";
+    /// <summary>Поля форми з грошима працівника: оклад переведення/зміни окладу й сума або відсоток доплати.</summary>
+    private static readonly string[] SalaryFields = ["newSalary", "amount", "percent"];
 
     /// <summary>Імена працівників, обраних у полях форми (наставник): лише для показу в картці, не зберігаються й не логуються.</summary>
     private async Task<IReadOnlyDictionary<string, string>> PersonNames(JsonElement form, CancellationToken ct)

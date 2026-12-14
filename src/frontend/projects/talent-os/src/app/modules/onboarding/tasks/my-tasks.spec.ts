@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { OnboardingService } from 'api';
 import { of } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
@@ -13,7 +14,7 @@ describe('MyTasks', () => {
     list.mockReset(); complete.mockClear();
     list.mockReturnValue(of({ items: [queueTask(), queueTask({ taskId: 'q2', title: 'Ноутбук', category: 'equipment', overdue: true, workEmail: 'nc@agro.example.test' })], nextCursor: null }));
     TestBed.configureTestingModule({
-      providers: [provideTestI18n(), provideFakeAuth(['onboarding.task.execute', 'onboarding.task.complete']),
+      providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(['onboarding.task.execute', 'onboarding.task.complete']),
         { provide: OnboardingService, useValue: { listOnboardingTasks: list, completeOnboardingTask: complete, uploadOnboardingTaskFile: vi.fn() } }],
     });
     const fixture = TestBed.createComponent(MyTasks);
@@ -61,7 +62,7 @@ describe('MyTasks', () => {
       queueTask({ taskId: 'q3', title: 'Вимкнути обліковий запис і пошту', category: 'access_revoke', process: 'offboarding', startDate: null, lastDay: '2026-12-30', workEmail: null, newcomerName: 'Тестова Звільнена' }),
     ], nextCursor: null }));
     TestBed.configureTestingModule({
-      providers: [provideTestI18n(), provideFakeAuth(['onboarding.task.execute', 'onboarding.task.complete']),
+      providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(['onboarding.task.execute', 'onboarding.task.complete']),
         { provide: OnboardingService, useValue: { listOnboardingTasks: list, completeOnboardingTask: complete, uploadOnboardingTaskFile: vi.fn() } }],
     });
     const fixture = TestBed.createComponent(MyTasks);

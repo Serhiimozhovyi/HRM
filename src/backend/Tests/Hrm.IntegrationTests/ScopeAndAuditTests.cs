@@ -46,9 +46,9 @@ public class ScopeAndAuditTests(HrmFixture fx)
         (await manager.Read<JsonNode>(await manager.Get(url))).AsArray().ShouldAllBe(u => u!["salary"] != null);
         (await hr.Read<JsonNode>(await hr.Get(url))).AsArray().ShouldAllBe(u => u!["salary"] != null);
 
-        // Знімок окладу в заявці — частина Recruiting: бачить кожен, хто читає заявки.
+        // Знімок окладу в заявці — за тим самим правом org.salary.read на підрозділ (RecruitingSalaryVisibilityTests): рекрутер окладу не бачить.
         var id = (await manager.Read<JsonNode>(await manager.Post("/api/v1/recruiting/requisitions", new { staffingUnitId = org.EastUnit, headcount = 1 })))["id"]!.GetValue<Guid>();
-        (await recruiter.Read<JsonNode>(await recruiter.Get($"/api/v1/recruiting/requisitions/{id}")))["salary"]!.GetValue<decimal>().ShouldBe(32000m);
+        (await recruiter.Read<JsonNode>(await recruiter.Get($"/api/v1/recruiting/requisitions/{id}")))["salary"].ShouldBeNull();
     }
 
     [Fact]

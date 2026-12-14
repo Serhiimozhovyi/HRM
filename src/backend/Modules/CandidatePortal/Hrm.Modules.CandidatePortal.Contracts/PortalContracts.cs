@@ -36,6 +36,9 @@ public interface IPortalJobs
     /// і видаляє їхні документи (файли фізично). Анкети активних і найнятих заявок не видаляються. Повертає кількість.
     /// </summary>
     Task<int> PurgeExpired(CancellationToken ct = default);
+
+    /// <summary>Шифрує значення полів Protected, збережені відкритим текстом (ідемпотентно). Повертає кількість анкет.</summary>
+    Task<int> ProtectPlaintextFields(CancellationToken ct = default);
 }
 
 /// <summary>

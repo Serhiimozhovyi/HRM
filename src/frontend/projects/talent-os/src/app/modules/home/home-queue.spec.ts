@@ -51,7 +51,7 @@ describe('Головна: каркас черги, рішення керівни
       { provide: PsychologyService, useValue: { getPsychSchedule } },
       { provide: MilitaryService, useValue: { listMilitaryRecords } },
       { provide: ReportsService, useValue: { listHrMetricAlerts } },
-      { provide: ManagerInbox, useValue: { refresh, total: signal(0), overdue: signal(0), off: signal(false) } },
+      { provide: ManagerInbox, useValue: { refresh, read: () => getManagerInbox(), total: signal(0), overdue: signal(0), off: signal(false) } },
       { provide: ManagerScope, useValue: { off: managerOff } },
       { provide: OnboardingFeatures, useValue: { moduleOn: onboardingOn, cabinetOn: signal(true) } },
       { provide: ControlFeatures, useValue: { moduleOn: signal(true) } },
@@ -106,13 +106,19 @@ describe('Головна: каркас черги, рішення керівни
     expect(q(el, '[data-test="hq-no-match"]')!.textContent).toContain('У показаних пунктах збігів немає');
   });
 
-  it('F-007/2: успішний порожній результат — «перший день» за плиткою за замовчуванням, «нуль» за іншою', async () => {
+  it('F-007/2: успішний порожній результат — згортається в рядок «Рішень немає» (S2)', async () => {
     getManagerInbox.mockReturnValue(of(inboxFx([])));
     const m = await mount(manager);
-    expect(q(m.el, '[data-test="hq-first-day"]')!.textContent).toContain('Створіть заявку на підбір');
-    q(m.el, '[data-test="hq-tile-overdue"]')!.click();
-    await m.stable();
-    expect(q(m.el, '[data-test="hq-empty"]')!.textContent).toContain('Рішень до розгляду немає');
+    expect(q(m.el, '[data-test="hq-compact"]')!.textContent).toContain('Рішень до розгляду немає');
+    expect(q(m.el, '[data-test="hq-tile-overdue"]')).toBeNull();
+  });
+
+  it('F-007/2: плитка «Прострочені» у непорожній черзі без прострочених — рядок про відсутність збігів', async () => {
+    getManagerInbox.mockReturnValue(of(inboxFx([inboxItem({ key: 'k1', overdue: false })])));
+    const n = await mount(manager);
+    q(n.el, '[data-test="hq-tile-overdue"]')!.click();
+    await n.stable();
+    expect(q(n.el, '[data-test="hq-no-match"]')!.textContent).toContain('У показаних пунктах збігів немає');
   });
 
   it('F-007/2: 403 — «Черга рішень недоступна» без повтору', async () => {

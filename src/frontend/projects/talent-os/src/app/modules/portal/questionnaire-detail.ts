@@ -135,8 +135,13 @@ export class QuestionnaireDetail implements OnInit {
   protected readonly errors = signal<Record<string, string[]>>({});
   protected readonly busy = signal(false);
 
-  protected readonly sections = computed<QSection[]>(() => sectionsOf(this.template())
-    .filter((s) => s.fields.length > 0 && (!s.securityOnly || this.content()?.securitySectionIncluded === true)));
+  /** Без дозволу СБ — ні розділу IV, ні полів securityOnly (відомості про судимість: кадровик бачить лише «так/ні»). */
+  protected readonly sections = computed<QSection[]>(() => {
+    const security = this.content()?.securitySectionIncluded === true;
+    return sectionsOf(this.template())
+      .filter((s) => s.fields.length > 0 && (!s.securityOnly || security))
+      .map((s) => (security ? s : { ...s, fields: s.fields.filter((f) => !f.securityOnly) }));
+  });
   protected readonly tone = computed(() => statusTone(this.content()?.status.status ?? ''));
   protected readonly isVerified = computed(() => ['verified', 'transferred_1c'].includes(this.content()?.status.status ?? ''));
   protected readonly canEdit = computed(() => this.content()?.status.status !== 'transferred_1c');

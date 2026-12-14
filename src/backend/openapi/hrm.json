@@ -38256,7 +38256,8 @@
           "createdAt",
           "submittedAt",
           "decidedAt",
-          "decisionComment"
+          "decisionComment",
+          "salaryVisible"
         ],
         "type": "object",
         "properties": {
@@ -38330,6 +38331,9 @@
               "null",
               "string"
             ]
+          },
+          "salaryVisible": {
+            "type": "boolean"
           }
         }
       },
@@ -40304,7 +40308,8 @@
           "sectionId",
           "data",
           "corrections",
-          "documents"
+          "documents",
+          "securityFields"
         ],
         "type": "object",
         "properties": {
@@ -40342,6 +40347,9 @@
             "items": {
               "$ref": "#/components/schemas/QuestionnaireDocumentDto"
             }
+          },
+          "securityFields": {
+            "$ref": "#/components/schemas/JsonElement"
           }
         }
       },
@@ -41904,6 +41912,10 @@
               "null",
               "string"
             ]
+          },
+          "securityOnly": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -42801,7 +42813,8 @@
           "salary",
           "openings",
           "status",
-          "openedAt"
+          "openedAt",
+          "salaryVisible"
         ],
         "type": "object",
         "properties": {
@@ -42846,6 +42859,9 @@
           "openedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "salaryVisible": {
+            "type": "boolean"
           }
         }
       },

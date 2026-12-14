@@ -12,6 +12,7 @@ export interface SecuritySectionDto {
   documents: Array<QuestionnaireDocumentDto>;
   id: string;
   sectionId: string;
+  securityFields: JsonElement;
   status: string;
   vacancyTitle: string;
 }

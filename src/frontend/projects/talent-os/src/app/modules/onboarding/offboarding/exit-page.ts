@@ -19,6 +19,7 @@ import { ExitInterviewPanel } from './exit-interview-panel';
 import { ExitPlan } from './exit-plan';
 import { EXIT_ACTIVE, EXIT_STATUS_TONE } from './offboarding-common';
 import { OffboardingFeatures } from './offboarding-features';
+import { ListMemory } from '../../../core/list-state';
 
 type Tab = 'plan' | 'history';
 type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'settlement';
@@ -36,13 +37,13 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'offboarding.case.notFound' | transloco" [description]="'offboarding.case.notFoundText' | transloco">
-        <a uiButton routerLink="/offboarding">{{ 'offboarding.list.title' | transloco }}</a>
+        <a uiButton routerLink="/offboarding" [queryParams]="back.params('offboarding')">{{ 'offboarding.list.title' | transloco }}</a>
       </ui-empty-state>
     } @else if (card(); as c) {
       <header class="head">
         <span class="avatar" aria-hidden="true">{{ initials(c.leaverName) }}</span>
         <div class="grow">
-          <div class="crumbs"><a routerLink="/offboarding">{{ 'offboarding.list.title' | transloco }}</a> / {{ c.leaverName }}</div>
+          <div class="crumbs"><a routerLink="/offboarding" [queryParams]="back.params('offboarding')">{{ 'offboarding.list.title' | transloco }}</a> / {{ c.leaverName }}</div>
           <h1 data-test="case-title">{{ 'offboarding.case.title' | transloco: { name: c.leaverName } }}</h1>
           <p class="sub">{{ c.positionName }} · {{ c.departmentName }} · {{ 'offboarding.case.lastDayShort' | transloco }} <span class="ui-mono">{{ c.lastDay | kyivDate }}</span></p>
         </div>
@@ -230,6 +231,8 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExitPage implements OnInit {
+  /** Хлібні крихти повертають у список із тим самим станом (фільтри, довжина) і фокусом на рядку. */
+  protected readonly back = inject(ListMemory);
   readonly id = input.required<string>();
 
   private readonly api = inject(OffboardingService);

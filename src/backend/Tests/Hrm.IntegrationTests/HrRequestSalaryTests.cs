@@ -196,4 +196,41 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         (await (await subject.Get($"{Api}?view=all")).Content.ReadAsStringAsync()).ShouldNotContain("31000");
         (await SalaryViews(id)).ShouldBe(0);
     }
+
+    /// <summary>Сума й відсоток доплати (аудит вимог 09 §3): те саме правило, що й для нового окладу; затримки Q-210 для погоджувача без pay не змінює.</summary>
+    [Fact]
+    public async Task Allowance_amount_and_percent_follow_the_same_rule()
+    {
+        await using var w = await NewWorld();
+        var e = await NewEmployee(w);
+        var plain = await DeciderWithoutPay(w);
+        var pay = await DeciderWithPay(w, w.Dept.Id);
+        var foreignPay = await DeciderWithPay(w, w.Other.Id);
+        var byAmount = IdOf(await Sent(w.Manager, "allowance",
+            new { kind = "combination", amount = 7351.25m, periodFrom = Today().AddDays(3), periodTo = Today().AddDays(30), justification = "Вигадане обґрунтування" }, e.Employment.Id));
+        var byPercent = IdOf(await Sent(w.Manager, "allowance",
+            new { kind = "acting", percent = 37.5m, periodFrom = Today().AddDays(3), periodTo = Today().AddDays(30), justification = "Вигадане обґрунтування" }, e.Employment.Id));
+
+        (await Card(w.Manager, byAmount))["form"]!["amount"]!.GetValue<decimal>().ShouldBe(7351.25m);
+        (await Card(w.Manager, byPercent))["form"]!["percent"]!.GetValue<decimal>().ShouldBe(37.5m);
+
+        foreach (var reader in new[] { plain, foreignPay })
+        {
+            var a = await Card(reader, byAmount);
+            a["form"]!.AsObject().ContainsKey("amount").ShouldBeFalse();
+            a["form"]!["kind"]!.GetValue<string>().ShouldBe("combination");
+            a.ToJsonString().ShouldNotContain("7351");
+            var p = await Card(reader, byPercent);
+            p["form"]!.AsObject().ContainsKey("percent").ShouldBeFalse();
+            p.ToJsonString().ShouldNotContain("37.5");
+        }
+        (await SalaryViews(byAmount)).ShouldBe(0);
+
+        (await Card(pay, byAmount))["form"]!["amount"]!.GetValue<decimal>().ShouldBe(7351.25m);
+        (await Card(pay, byPercent))["form"]!["percent"]!.GetValue<decimal>().ShouldBe(37.5m);
+        (await SalaryViews(byAmount)).ShouldBe(1);
+
+        foreach (var client in new[] { w.Hr, plain, pay })
+            (await (await client.Get($"{Api}?view=all")).Content.ReadAsStringAsync()).ShouldNotContain("7351");
+    }
 }

@@ -6,7 +6,10 @@ import { provideFakeAuth, provideTestI18n } from '../../../testing/test-provider
 import { QuestionnaireTemplates } from './questionnaire-common';
 import { SecurityDetail } from './security-detail';
 
-const TEMPLATE = { version: 1, sections: [{ id: 'family', title: 'IV. Родина й перевірка', securityOnly: true, fields: [{ key: 'verification_consent', label: 'Згода', type: 'checkbox' }] }] };
+const TEMPLATE = { version: 1, sections: [
+  { id: 'personal', title: 'I. Персональні дані', fields: [{ key: 'last_name', label: 'Прізвище', type: 'text' }, { key: 'criminal_record', label: 'Чи були судимості', type: 'text' },
+    { key: 'criminal_details', label: 'Відомості про судимість', type: 'textArea', securityOnly: true }] },
+  { id: 'family', title: 'IV. Родина й перевірка', securityOnly: true, fields: [{ key: 'verification_consent', label: 'Згода', type: 'checkbox' }] }] };
 
 describe('SecurityDetail', () => {
   const portal = { getQuestionnaireSecuritySection: vi.fn() };
@@ -16,6 +19,7 @@ describe('SecurityDetail', () => {
     portal.getQuestionnaireSecuritySection.mockReset().mockReturnValue(of({
       id: 'q1', applicationId: 'a1', vacancyTitle: 'Менеджер', departmentName: 'Схід', status: 'submitted', sectionId: 'family',
       data: { verification_consent: true }, corrections: [], documents: [],
+      securityFields: { personal: { criminal_record: 'yes', criminal_details: 'Тестовий зміст судимості' } },
     }));
     recruiting.listSecurityChecks.mockReset().mockReturnValue(of([]));
     recruiting.recordSecurityCheck.mockReset().mockReturnValue(of({}));
@@ -69,5 +73,11 @@ describe('SecurityDetail', () => {
     await f.whenStable();
     expect(recruiting.recordSecurityCheck).not.toHaveBeenCalled();
     expect(el.textContent).toContain('Вкажіть коментар');
+  });
+  it('Q-285: показує відомості про судимість з розділу I, але не інші поля розділу I', async () => {
+    const { el } = await setup();
+    const box = el.querySelector('[data-test="security-fields-personal"]')!;
+    expect(box.textContent).toContain('Тестовий зміст судимості');
+    expect(box.textContent).not.toContain('Прізвище');
   });
 });

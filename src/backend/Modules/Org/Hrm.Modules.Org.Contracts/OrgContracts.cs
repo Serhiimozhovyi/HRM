@@ -3,6 +3,13 @@ using Hrm.Platform.Messaging;
 
 namespace Hrm.Modules.Org.Contracts;
 
+/// <summary>Коди прав Org, які перевіряють інші модулі (оклад у заявках і вакансіях рекрутингу).</summary>
+public static class OrgPermissionCodes
+{
+    /// <summary>Оклад штатної одиниці (і похідних заявок/вакансій) — лише в підрозділах області цього права; інакше <c>null</c>.</summary>
+    public const string SalaryRead = "org.salary.read";
+}
+
 public sealed record StaffingUnitInfo(
     Guid Id, Guid DepartmentId, string DepartmentName, string PositionName,
     [property: Sensitive] decimal? Salary, decimal Rate, Guid? ManagerPersonId, string? ManagerName)

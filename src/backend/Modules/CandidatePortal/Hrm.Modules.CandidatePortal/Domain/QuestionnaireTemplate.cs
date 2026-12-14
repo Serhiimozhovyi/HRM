@@ -9,6 +9,8 @@ public sealed record RequiredWhen(string Field, string Value, string? Section = 
 
 /// <summary>
 /// Поле шаблону. <see cref="Protected"/> — значення шифрується в БД (AES-GCM) і ніколи не потрапляє в журнали й аудит.
+/// <see cref="SecurityOnly"/> — поле розділу загального доступу, значення якого бачить лише служба безпеки
+/// (portal.questionnaire.security): кадровик його не отримує й не перезаписує, у пакет для 1С воно не йде (рішення Сергія, 2026-12-14, Q-285).
 /// Для <see cref="FieldType.List"/> вкладені поля — в <see cref="Items"/>, кількість записів — <see cref="MinItems"/>…<see cref="MaxItems"/>.
 /// </summary>
 public sealed record TemplateField(
@@ -24,7 +26,8 @@ public sealed record TemplateField(
     IReadOnlyList<TemplateField>? Items = null,
     int MinItems = 0,
     int MaxItems = 0,
-    string? Hint = null);
+    string? Hint = null,
+    bool SecurityOnly = false);
 
 /// <summary>Вид документа розділу «Документи» (БВ-11): <see cref="Required"/> або умовна обов'язковість.</summary>
 public sealed record DocumentKind(string Code, string Label, bool Required = false, RequiredWhen? RequiredWhen = null);
@@ -71,7 +74,8 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
             new("registration_address", "Адреса реєстрації", FieldType.TextArea, Required: true, MaxLength: 500, Protected: true),
             new("residence_address", "Адреса проживання", FieldType.TextArea, Required: true, MaxLength: 500, Protected: true),
             new("criminal_record", "Чи були судимості", FieldType.Select, Required: true, Options: YesNo),
-            new("criminal_details", "Відомості про судимість", FieldType.TextArea, MaxLength: 1000, RequiredWhen: new("criminal_record", "yes")),
+            new("criminal_details", "Відомості про судимість", FieldType.TextArea, MaxLength: 1000, RequiredWhen: new("criminal_record", "yes"),
+                Protected: true, SecurityOnly: true),
             new("phone_mobile", "Мобільний телефон", FieldType.Phone, Required: true),
             new("phone_other", "Додатковий телефон", FieldType.Phone),
             new("email", "Електронна пошта", FieldType.Email, Required: true),

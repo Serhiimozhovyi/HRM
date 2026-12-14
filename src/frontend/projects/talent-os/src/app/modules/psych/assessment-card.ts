@@ -11,6 +11,7 @@ import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 import { CONCLUSIONS, CONCLUSION_TONE, REASON_MIN, assessmentCode, focusLater, needsComment } from './assessment-common';
 import { PSYCH_STYLES, num, problemCode, quiet, trimOrNull } from './psych-common';
+import { ListMemory } from '../../core/list-state';
 
 type Panel = 'finalize' | 'reason' | 'amend' | null;
 
@@ -22,7 +23,7 @@ type Panel = 'finalize' | 'reason' | 'amend' | null;
   selector: 'app-assessment-card',
   imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiButton, UiDialog, UiFormField, UiStatusBadge, KyivDatePipe],
   template: `
-    <a routerLink="/psych/assessments" class="small">← {{ 'psych.assessments.card.back' | transloco }}</a>
+    <a routerLink="/psych/assessments" [queryParams]="back.params('psych-assessments')" class="small">← {{ 'psych.assessments.card.back' | transloco }}</a>
     @if (a(); as a) {
       <h1 #heading tabindex="-1" class="h1" data-test="card-title">{{ 'psych.assessments.card.title' | transloco: { code: code(a.code) } }}</h1>
       <div class="row">
@@ -142,6 +143,8 @@ type Panel = 'finalize' | 'reason' | 'amend' | null;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AssessmentCard implements OnInit {
+  /** Хлібні крихти повертають у список із тим самим станом (фільтри, довжина) і фокусом на рядку. */
+  protected readonly back = inject(ListMemory);
   readonly id = input.required<string>();
   private readonly api = inject(PsychologyService);
   private readonly toast = inject(UiToastService);

@@ -94,6 +94,9 @@ public sealed class Questionnaire : Entity
         Raise(new QuestionnaireSubmitted(Id, CandidateId, ApplicationId, VacancyId, DepartmentId));
     }
 
+    /// <summary>Технічне перезбереження тих самих даних (шифрування полів, що стали Protected); статус не змінюється.</summary>
+    public void ReplaceStoredData(string dataJson) => DataJson = dataJson;
+
     /// <summary>Виправлення кадровиком очевидних помилок до перевірки; позначки лишаються в <see cref="CorrectionsJson"/>.</summary>
     public void CorrectByStaff(string dataJson, string correctionsJson)
     {

@@ -13,6 +13,7 @@ import { RealtimeService } from '../../core/realtime/realtime.service';
 import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet, showProblem } from './hr-requests-common';
 import { RequestDialog } from './request-dialog';
 import { RequestEventLine } from './request-event-line';
+import { ListMemory } from '../../core/list-state';
 
 type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
 
@@ -26,12 +27,12 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'hrRequests.card.notFound' | transloco" [description]="'hrRequests.card.notFoundText' | transloco" data-test="request-not-found">
-        <a uiButton routerLink="/hr-requests">{{ 'hrRequests.list.title' | transloco }}</a>
+        <a uiButton routerLink="/hr-requests" [queryParams]="back.params('hr-requests')">{{ 'hrRequests.list.title' | transloco }}</a>
       </ui-empty-state>
     } @else if (card(); as c) {
       <header class="head">
         <div class="grow">
-          <div class="crumbs"><a routerLink="/hr-requests">{{ 'hrRequests.list.title' | transloco }}</a> / <span class="ui-mono">{{ c.number }}</span></div>
+          <div class="crumbs"><a routerLink="/hr-requests" [queryParams]="back.params('hr-requests')">{{ 'hrRequests.list.title' | transloco }}</a> / <span class="ui-mono">{{ c.number }}</span></div>
           <h1 tabindex="-1" data-test="request-title">{{ 'hrRequests.card.title' | transloco: { number: c.number, type: typeName() } }}</h1>
           <p class="sub">
             @if (c.subjectName) { {{ c.subjectName }} · {{ c.positionName }} · }{{ c.departmentName }}
@@ -212,6 +213,8 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RequestCard implements OnInit {
+  /** Хлібні крихти повертають у список із тим самим станом (фільтри, довжина) і фокусом на рядку. */
+  protected readonly back = inject(ListMemory);
   readonly id = input.required<string>();
 
   private readonly api = inject(HrRequestsService);
@@ -243,7 +246,10 @@ export class RequestCard implements OnInit {
   protected readonly shownFields = computed<readonly FieldDef[]>(() => {
     const a = this.card()?.actions;
     const initiator = !!a && (a.canEdit || a.canCopy);
-    return initiator ? this.fields() : this.fields().filter((f) => f.key !== 'newSalary');
+    if (initiator) return this.fields();
+    // Суму й відсоток доплати сервер віддає лише власнику hradmin.hr-event.pay в області запиту; без них рядків не показуємо.
+    const form = (this.card()?.form ?? {}) as Record<string, unknown>;
+    return this.fields().filter((f) => f.key !== 'newSalary' && !((f.key === 'amount' || f.key === 'percent') && form[f.key] == null));
   });
   protected readonly tone = computed(() => REQUEST_STATUS_TONE[this.card()?.status ?? ''] ?? 'neutral');
   protected readonly typeName = computed(() => {
@@ -387,7 +393,7 @@ export class RequestCard implements OnInit {
     try {
       await firstValueFrom(this.api.deleteHrRequest({ id: this.id() }));
       this.toast.success(this.i18n.translate('hrRequests.toast.deleted'));
-      void this.router.navigate(['/hr-requests']);
+      void this.router.navigate(['/hr-requests'], { queryParams: this.back.params('hr-requests') });
     } catch { /* interceptor */ } finally { this.busy.set(false); this.dialog.set(null); }
   }
 

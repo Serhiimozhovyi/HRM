@@ -8,6 +8,7 @@ import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiP
 import { AuthService } from '../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { HANDLER_PERMISSIONS, HR_STYLES, REQUEST_FIELDS, REQUEST_STATUSES, REQUEST_STATUS_TONE, quiet } from './hr-requests-common';
@@ -42,27 +43,27 @@ const PAGE_SIZE = 25;
         <ui-form-field #ty [label]="'hrRequests.list.type' | transloco">
           <select [id]="ty.controlId" (change)="setFilter('type', $any($event.target).value)" data-test="filter-type">
             <option value="">{{ 'hrRequests.list.any' | transloco }}</option>
-            @for (t of typeCodes; track t) { <option [value]="t">{{ 'hrRequests.types.' + t | transloco }}</option> }
+            @for (t of typeCodes; track t) { <option [value]="t" [selected]="ls.v('type') === t">{{ 'hrRequests.types.' + t | transloco }}</option> }
           </select>
         </ui-form-field>
         <ui-form-field #st [label]="'hrRequests.list.status' | transloco">
           <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-status">
             <option value="">{{ 'hrRequests.list.any' | transloco }}</option>
-            @for (s of statuses; track s) { <option [value]="s">{{ 'hrRequests.status.' + s | transloco }}</option> }
+            @for (s of statuses; track s) { <option [value]="s" [selected]="ls.v('status') === s">{{ 'hrRequests.status.' + s | transloco }}</option> }
           </select>
         </ui-form-field>
         <ui-form-field #aw [label]="'hrRequests.list.awaiting' | transloco">
           <select [id]="aw.controlId" (change)="setFilter('awaiting', $any($event.target).value)" data-test="filter-awaiting">
             <option value="">{{ 'hrRequests.list.any' | transloco }}</option>
-            <option value="initiator">{{ 'hrRequests.awaiting.initiator' | transloco }}</option>
-            <option value="handler">{{ 'hrRequests.awaiting.handler' | transloco }}</option>
+            <option value="initiator" [selected]="ls.v('awaiting') === 'initiator'">{{ 'hrRequests.awaiting.initiator' | transloco }}</option>
+            <option value="handler" [selected]="ls.v('awaiting') === 'handler'">{{ 'hrRequests.awaiting.handler' | transloco }}</option>
           </select>
         </ui-form-field>
       </div>
 
       <ui-data-table
         [caption]="'hrRequests.list.title' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
-        [loading]="loading()" [clickable]="true" [emptyTitle]="'hrRequests.list.empty' | transloco"
+        [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="'hrRequests.list.empty' | transloco"
         [emptyDescription]="'hrRequests.list.emptyText' | transloco" [loadMoreLabel]="'hrRequests.list.more' | transloco"
         [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
         <ng-template uiCell="number" let-row><span class="ui-mono" data-test="row-number">{{ $any(row).number }}</span></ng-template>
@@ -106,7 +107,8 @@ export class RequestList implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly off = signal(false);
-  private filters: { type?: string; status?: string; awaiting?: string } = {};
+  /** Вкладка, фільтри й довжина списку — в адресі (`?view=queue&status=…&pg=2`): повернення з картки їх відновлює. */
+  protected readonly ls = listState('hr-requests');
   private seq = 0;
 
   protected readonly columns: UiColumn[] = (() => {
@@ -123,6 +125,8 @@ export class RequestList implements OnInit {
     this.views.set(isHandler ? ['mine', 'queue', 'all'] : ['mine']);
     // Обробник за замовчуванням потрапляє в чергу: вона його основна робота.
     if (isHandler) this.view.set('queue');
+    const v = this.ls.v('view');
+    if (v && (this.views() as string[]).includes(v)) this.view.set(v as View);
     this.load(true);
     this.realtime.inboxChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
   }
@@ -137,11 +141,12 @@ export class RequestList implements OnInit {
 
   protected setView(v: View): void {
     this.view.set(v);
+    this.ls.set({ view: v });
     this.load(true);
   }
 
-  protected setFilter(key: keyof typeof this.filters, value: string): void {
-    this.filters = { ...this.filters, [key]: value || undefined };
+  protected setFilter(key: 'type' | 'status' | 'awaiting', value: string): void {
+    this.ls.set({ [key]: value });
     this.load(true);
   }
 
@@ -150,16 +155,17 @@ export class RequestList implements OnInit {
     if (this.loading() && !reset) return;
     const seq = ++this.seq;
     this.loading.set(true);
-    const f = this.filters;
+    const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listHrRequests({
-      view: this.view(), type: f.type, status: f.status, awaiting: f.awaiting,
-      cursor: reset ? undefined : (this.nextCursor() ?? undefined), limit: PAGE_SIZE,
+      view: this.view(), type: this.ls.v('type') || undefined, status: this.ls.v('status') || undefined, awaiting: this.ls.v('awaiting') || undefined,
+      cursor, limit: PAGE_SIZE,
     }, quiet()).subscribe({
       next: (page) => {
         if (seq !== this.seq) return;
         this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!page.nextCursor)) this.load(false);
       },
       error: (e) => {
         if (seq !== this.seq) return;
@@ -169,5 +175,5 @@ export class RequestList implements OnInit {
     });
   }
 
-  protected open(row: HrRequestListItemDto): void { void this.router.navigate(['/hr-requests', row.id]); }
+  protected open(row: HrRequestListItemDto): void { this.ls.opened(row.id); void this.router.navigate(['/hr-requests', row.id]); }
 }

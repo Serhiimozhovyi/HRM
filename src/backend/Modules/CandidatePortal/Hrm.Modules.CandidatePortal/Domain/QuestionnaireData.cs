@@ -33,6 +33,58 @@ public static class QuestionnaireData
         return result;
     }
 
+    /// <summary>Поля з <c>SecurityOnly</c> у розділах загального доступу: (розділ, поле).</summary>
+    public static IEnumerable<(TemplateSection Section, TemplateField Field)> SecurityFields(QuestionnaireTemplate template) =>
+        template.Sections.Where(s => !s.SecurityOnly).SelectMany(s => s.Fields.Where(f => f.SecurityOnly).Select(f => (s, f)));
+
+    /// <summary>Шляхи полів <c>SecurityOnly</c> (<c>personal.criminal_details</c>) — для фільтра позначок виправлень.</summary>
+    public static IReadOnlyList<string> SecurityFieldPaths(QuestionnaireTemplate template) =>
+        SecurityFields(template).Select(x => $"{x.Section.Id}.{x.Field.Key}").ToList();
+
+    /// <summary>Прибирає з розшифрованих даних поля <c>SecurityOnly</c> (для кадровика, пакета 1С тощо). Змінює <paramref name="data"/>.</summary>
+    public static JsonObject StripSecurityFields(QuestionnaireTemplate template, JsonObject data)
+    {
+        foreach (var (section, field) in SecurityFields(template))
+            (data[section.Id] as JsonObject)?.Remove(field.Key);
+        return data;
+    }
+
+    /// <summary>
+    /// Для збереження розділу тим, хто не бачить полів <c>SecurityOnly</c>: надіслане значення цих полів і полів-умов
+    /// (<c>RequiredWhen</c>) ігнорується, збережене (<paramref name="before"/>) лишається як було.
+    /// </summary>
+    public static JsonNode KeepSecurityFields(TemplateSection section, JsonNode submitted, JsonObject before)
+    {
+        if (submitted is not JsonObject data) return submitted;
+        // Разом із полем SecurityOnly незмінним лишається й поле-умова (criminal_record): кадровик бачить «так/ні», але не змінює.
+        var keys = section.Fields.Where(f => f.SecurityOnly)
+            .SelectMany(f => f.RequiredWhen is { Section: null } w ? new[] { f.Key, w.Field } : [f.Key]).Distinct();
+        foreach (var field in section.Fields.Where(f => keys.Contains(f.Key)))
+        {
+            data.Remove(field.Key);
+            if (before[field.Key] is { } old) data[field.Key] = old.DeepClone();
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// Шифрує значення полів Protected, збережені відкритим текстом (поле стало Protected після запису). Повертає null, якщо
+    /// змінювати нічого.
+    /// </summary>
+    public static JsonObject? ProtectPlaintext(QuestionnaireTemplate template, JsonObject stored, IFieldProtector protector, Guid questionnaireId)
+    {
+        var changed = false;
+        foreach (var section in template.Sections)
+            if (stored[section.Id] is JsonObject data)
+                stored[section.Id] = Transform(section.Fields, data, section.Id, (v, path) =>
+                {
+                    if (protector.IsProtected(v)) return v;
+                    changed = true;
+                    return protector.Protect(v, FieldContext(questionnaireId, path));
+                });
+        return changed ? stored : null;
+    }
+
     /// <summary>Контекст шифрування поля: анкета й шлях без індексу запису списку (<c>family.family.tax_id</c>).</summary>
     public static string FieldContext(Guid questionnaireId, string path) => $"portal.questionnaire:{questionnaireId:N}:{path}";
 

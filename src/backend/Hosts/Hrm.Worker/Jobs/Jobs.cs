@@ -100,6 +100,9 @@ public sealed class PortalRetentionJob(IFeatureToggles toggles, IPortalJobs jobs
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
+        // Шифрування відкритих значень полів Protected — незалежно від перемикача ретенції; збій не блокує ретенцію.
+        try { await jobs.ProtectPlaintextFields(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Не вдалося зашифрувати відкриті поля анкет"); }
         if (!await toggles.IsEnabled(CandidatePortalModule.RetentionFeature.Key, ct)) return;
         var count = await jobs.PurgeExpired(ct);
         if (count > 0) log.LogInformation("Знеособлено анкет кандидатів: {Count}", count);
