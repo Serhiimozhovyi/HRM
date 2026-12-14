@@ -206,4 +206,14 @@ describe('InterviewQuestions', () => {
     expect(get.mock.calls.at(-1)![0]).toEqual({ id: 'v1', applicationId: 'a2' });
     expect(texts(el)).toEqual(['Питання для a2']);
   });
+
+  it('критерії показуються назвою без латинського ключа (з відкатом на ключ без назви)', async () => {
+    const data: InterviewQuestionsDto = { ...withSuggestion, suggestion: { ...sugg, criteria: [
+      { key: 'safety', name: 'Безпека праці', description: '' }, { key: 'teamwork', name: '', description: '' }] } };
+    const { f, el } = setup(data, { perms: [] });
+    await f.whenStable();
+    const labels = [...el.querySelectorAll('[data-test="s-criterion"] [data-test="c-label"]')].map((e) => e.textContent?.trim());
+    expect(labels).toEqual(['Безпека праці', 'teamwork']);
+    expect(el.textContent).not.toContain('safety');
+  });
 });
