@@ -446,7 +446,7 @@ internal static class DevelopmentEndpoints
 
     /// <summary>
     /// Зріз 2, PR 3 (тогл <c>development.idp</c>): ІПР. Власного плану не бачить і не веде ніхто; без зв'язку з особою список, картки й зміни — за областю права
-    /// (себе — за підтвердженим робочим email, Q-310), створення — 422 person_link_required; картка й відповіді змін — з журналом доступу idp_view (збій — 503, у змінах нічого не збережено).
+    /// (себе — за підтвердженим робочим email, Q-311), створення — 422 person_link_required; картка й відповіді змін — з журналом доступу idp_view (збій — 503, у змінах нічого не збережено).
     /// </summary>
     private static void MapPlans(RouteGroupBuilder g)
     {

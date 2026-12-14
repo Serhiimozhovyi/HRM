@@ -108,7 +108,7 @@ internal sealed class LearningPlans(
 
     private sealed record Cursor(Guid Id);
 
-    /// <summary>Selves — особи глядача (зв'язок або підтверджений робочий email, Q-310): їхніх планів він не бачить і не змінює.</summary>
+    /// <summary>Selves — особи глядача (зв'язок або підтверджений робочий email, Q-311): їхніх планів він не бачить і не змінює.</summary>
     private sealed record Viewer(IReadOnlySet<Guid> Selves, DepartmentScope Scope)
     {
         public bool Sees(Guid personId, Guid departmentId) => !Selves.Contains(personId) && Scope.Allows(departmentId);

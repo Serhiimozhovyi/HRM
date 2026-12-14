@@ -564,7 +564,7 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
             (await InboxKeys(admin)).ShouldNotContain($"development.idp-review:{id}");
             (await fx.Sql<string>($"select status from develop.idp where id = '{id}'")).ShouldBe("active");
 
-            // Той самий email без підтвердження Keycloak ознакою не є: план видно (ризик Q-310).
+            // Той самий email без підтвердження Keycloak ознакою не є: план видно (ризик Q-311).
             Ids(await fx.ClientFor(adminUser).GetJson($"{Idps}?status=all")).ShouldContain(id);
         }
         finally { await Cleanup(); }

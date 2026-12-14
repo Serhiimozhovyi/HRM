@@ -152,7 +152,7 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user, IEmplo
 
     /// <summary>
     /// Особи, якими є користувач (для правила «власний план не веде ніхто»): зв'язок з особою; без нього — особи Org з робочим email, що збігається
-    /// з email токена, лише підтвердженим Keycloak (<c>email_verified</c>). Без обох ознак — порожньо (ризик Q-310).
+    /// з email токена, лише підтвердженим Keycloak (<c>email_verified</c>). Без обох ознак — порожньо (ризик Q-311).
     /// </summary>
     public async Task<IReadOnlySet<Guid>> Selves(CancellationToken ct)
     {
