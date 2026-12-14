@@ -35,6 +35,43 @@ internal static class PsychCandidatesSeed
         await SeedCards(sp, db, psychologistUserId, ct);
     }
 
+    /// <summary>
+    /// Стенд: переданий висновок «умовно рекомендовано» для однієї заявки демо-вакансії (картка Psychology, без змісту консультацій). Лише додає: пропускається без
+    /// ключів Psychology, без складу служби чи якщо картка для заявки вже є.
+    /// </summary>
+    public static async Task SeedConclusion(IServiceProvider sp, RecruitingDbContext db, Guid applicationId, Guid psychologistUserId, CancellationToken ct)
+    {
+        if (FieldProtectionRegistration.TryCreateDomain(sp.GetRequiredService<IConfiguration>(), "Psychology:Encryption", "psych") is not null) return;
+        var psych = sp.GetRequiredService<PsychDbContext>();
+        var crypto = sp.GetRequiredService<PsychCrypto>();
+        var staff = await psych.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == psychologistUserId, ct);
+        if (staff is null) return;
+        var row = await (from a in db.Applications.AsNoTracking()
+                         join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
+                         join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+                         where a.Id == applicationId
+                         select new { Application = a, c.FullName, Vacancy = v }).FirstOrDefaultAsync(ct);
+        if (row is null) return;
+        var hash = crypto.ApplicationHash(row.Application.Id);
+        if (await psych.Assessments.AnyAsync(x => x.ApplicationHash == hash, ct)) return;
+        var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
+        var enterprises = await sp.GetRequiredService<IEmployeeDirectory>().ListEnterprises(ct);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+        var enterprise = enterprises.FirstOrDefault(e => e.DepartmentIds.Contains(row.Application.DepartmentId));
+        var card = new Assessment(hash, crypto.CandidateHash(row.Application.CandidateId), enterprise?.Id, ActivityTypes.Diagnostics, staff.Id, today.AddDays(-1), 1, now,
+            CandidateConsentSources.Written);
+        card.SetProtected(
+            crypto.ProtectJson("assessment", card.Id, "identity", new AssessmentIdentity(row.Application.Id, row.Application.CandidateId, row.Vacancy.Id)),
+            crypto.Protect("assessment", card.Id, "candidate_name", row.FullName),
+            crypto.ProtectJson("assessment", card.Id, "snapshot", new AssessmentSnapshot(enterprise?.Name, row.Vacancy.DepartmentName, row.Vacancy.Title, "Рекрутер Тестовий", "recruiting")));
+        psych.Assessments.Add(card);
+        card.UpdateMeta(ActivityTypes.Diagnostics, card.HeldOn, AssessmentConclusions.Conditional);
+        card.SetComment(crypto.Protect("assessment", card.Id, "comment", "Вигаданий коментар психолога для демо стенду."),
+            crypto.Protect("assessment", card.Id, "adaptation_notes", "Вигадані рекомендації: наставник на перший місяць."));
+        card.Finalize(now);
+        await psych.SaveChangesAsync(ct);
+    }
+
     private static async Task SeedRecruiting(IServiceProvider sp, RecruitingDbContext db, Guid manager, Guid hr, Guid? recruiter, CancellationToken ct)
     {
         var org = sp.GetRequiredService<OrgDbContext>();

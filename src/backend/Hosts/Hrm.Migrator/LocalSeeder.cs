@@ -72,8 +72,12 @@ internal static class LocalSeeder
         // Компенсації (ADR-0021): вигадана C&B з областю «все» — діапазони, статистика окладів, список нижче діапазону, алерт окладів.
         new(CnbSubject, "C&B Тестова", [("cnb", ScopeKind.All)]),
         // Погоджувач окладів без права hradmin.hr-event.pay: бачить і погоджує запит на зміну окладу, але суми не бачить (Q-210, підпитання «а»).
-        new(PayApproverSubject, "Погоджувач Тестовий", [(PayApproverRole, ScopeKind.Subtree)])
+        new(PayApproverSubject, "Погоджувач Тестовий", [(PayApproverRole, ScopeKind.Subtree)]),
+        // Другий керівник того самого відділу (стенд: перевірка «рішення лише на власній вакансії»); вигаданий, без даних.
+        new(ManagerBSubject, "Керівник Другий Тестовий", [("hiring_manager", ScopeKind.Subtree)])
     ];
+
+    private const string ManagerBSubject = "50505050-5050-4050-8050-505050505050";
 
     private const string PayApproverRole = "pay_approver";
     private const string PayApproverSubject = "40404040-4040-4040-8040-404040404040";
@@ -662,14 +666,20 @@ internal static class LocalSeeder
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(RecruiterSubject) is not { } recruiter || await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
-        if (await StandSeed.Run(sp, sp.GetRequiredService<IConfiguration>(), recruiter, manager, hr, ct) is not { } root) return;
+        var managerB = await Id(ManagerBSubject);
+        if (await StandSeed.Run(sp, sp.GetRequiredService<IConfiguration>(), recruiter, manager, managerB, hr, ct) is not { } root) return;
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         var grants = new List<(Guid, string)> { (recruiter, "recruiter"), (manager, "hiring_manager") };
+        if (managerB is { } secondManager) grants.Add((secondManager, "hiring_manager"));
         if (await Id(HrbpSubject) is { } hrbp) grants.Add((hrbp, "hrbp"));
         // Ролі з областю «піддерево зразка»: на стенді зразка немає, тож без цього в них порожні права.
         foreach (var (subject, role) in new[] { ("66666666-6666-4666-8666-666666666666", "it_admin"), ("77777777-7777-4777-8777-777777777777", "facilities"), (MilitaryLeadSubject, "military_lead"), (VeteranCoordinatorSubject, "veteran_coordinator") })
             if (await Id(subject) is { } user) grants.Add((user, role));
         await StandSeed.GrantScopes(access, root, grants, ct);
+        // Демо-дані ролей (відділ, заявки двох керівників, черги навчання й ветеранів): лише додає, див. StandDemoSeed. Після видачі областей.
+        if (managerB is { } second)
+            await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
+                await Id(VeteranLeadSubject), await Id(LearningAdminSubject)), ct);
     }
 
     /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>

@@ -1,0 +1,133 @@
+extern alias migrator;
+using Hrm.Modules.Access.Domain;
+using Hrm.Modules.Access.Infrastructure;
+using Hrm.Platform.Web;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Testcontainers.PostgreSql;
+using DemoSeed = migrator::Hrm.Migrator.StandDemoSeed;
+using StandSeed = migrator::Hrm.Migrator.StandSeed;
+
+namespace Hrm.IntegrationTests;
+
+/// <summary>
+/// Сід тестового стенду (deploy/stand): лише додає. Окрема БД (не колекція «hrm»): сід засіває відділ, заявки й черги, які не мають бачити інші тести.
+/// Вигадані дані; файл вакансій — з репозиторію.
+/// </summary>
+public sealed class StandSeedTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
+    private IServiceProvider _sp = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _db.StartAsync();
+        var key = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 5)).ToArray());
+        var blind = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 55)).ToArray());
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Testing" });
+        builder.Configuration["ConnectionStrings:HrmMigrator"] = _db.GetConnectionString();
+        builder.Configuration["Encryption:FieldKey"] = key;
+        builder.Configuration["Encryption:BlindIndexKey"] = blind;
+        builder.Configuration["Files:Storage"] = "Disk";
+        builder.Configuration["Files:Disk:Root"] = Path.Combine(Path.GetTempPath(), $"hrm-stand-seed-{Guid.NewGuid():N}");
+        builder.Configuration["Portal:PublicBaseUrl"] = "http://portal.test";
+        builder.UseMigratorConnection();
+        builder.Services.AddHrmModules(builder.Configuration);
+        _sp = builder.Build().Services;
+        await MigrationRunner.Run(_sp);
+    }
+
+    public async ValueTask DisposeAsync() => await _db.DisposeAsync();
+
+    private static string VacanciesFile()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "deploy", "stand", "seed", "astarta-vacancies.json");
+            if (File.Exists(path)) return path;
+        }
+        throw new FileNotFoundException("deploy/stand/seed/astarta-vacancies.json");
+    }
+
+    private async Task<Guid> User(string name)
+    {
+        await using var scope = _sp.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
+        var user = new AccessUser(Guid.NewGuid().ToString(), name, null);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    private async Task<Guid?> Seed(Guid recruiter, Guid managerA, Guid managerB, Guid hr, Guid admin, Guid coordinator)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StandSeed:Vacancies"] = VacanciesFile() }).Build();
+        await using var scope = _sp.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        if (await StandSeed.Run(sp, config, recruiter, managerA, managerB, hr, CancellationToken.None) is not { } root) return null;
+        await DemoSeed.Run(sp, root, new DemoSeed.Actors(recruiter, managerA, managerB, hr, null, coordinator, null, admin), CancellationToken.None);
+        return root;
+    }
+
+    private async Task<long> Scalar(string sql)
+    {
+        await using var connection = new NpgsqlConnection(_db.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
+
+    /// <summary>Рядки всіх таблиць модулів підбору, розвитку, ветеранів і оргструктури: кількість і хеш повного вмісту кожної (змінити чи прибрати рядок не можна непомітно).</summary>
+    private async Task<Dictionary<string, string>> Snapshot()
+    {
+        var result = new Dictionary<string, string>();
+        await using var connection = new NpgsqlConnection(_db.GetConnectionString());
+        await connection.OpenAsync();
+        var tables = new List<string>();
+        await using (var list = new NpgsqlCommand(
+            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org') order by 1", connection))
+        await using (var reader = await list.ExecuteReaderAsync())
+            while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
+        foreach (var table in tables)
+        {
+            await using var command = new NpgsqlCommand($"select count(*) || ':' || coalesce(md5(string_agg(t::text, '|' order by t::text)), '') from {table} t", connection);
+            result[table] = (string)(await command.ExecuteScalarAsync())!;
+        }
+        return result;
+    }
+
+    [Fact]
+    public async Task Rerun_and_live_stand_do_not_change_existing_rows()
+    {
+        var recruiter = await User("Рекрутер Вигаданий");
+        var managerA = await User("Керівник А Вигаданий");
+        var managerB = await User("Керівник Б Вигаданий");
+        var hr = await User("Кадровик Вигаданий");
+        var admin = await User("Навчання Вигадане");
+        var coordinator = await User("Координатор Вигаданий");
+
+        (await Seed(recruiter, managerA, managerB, hr, admin, coordinator)).ShouldNotBeNull();
+
+        // Нове авторство, тип вакансії й демо-дані.
+        (await Scalar("select count(distinct created_by) from recruit.requisition where fields ? 'code'")).ShouldBe(3);
+        (await Scalar("select count(*) from recruit.requisition where fields ->> 'vacancyType' <> 'permanent'")).ShouldBe(0);
+        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerA}' and salary = 42000 and department_name like 'Демо%'")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerB}' and salary is null and department_name like 'Демо%'")).ShouldBe(1);
+        (await Scalar("select count(*) from develop.learning_request where status = 'new'")).ShouldBeGreaterThan(12);
+        (await Scalar("select count(*) from develop.idp where status = 'active' and next_review_on <= current_date")).ShouldBeGreaterThan(12);
+        (await Scalar($"select count(*) from veterans.veteran_case where coordinator_user_id = '{coordinator}'")).ShouldBeGreaterThan(12);
+
+        // Повторний запуск на тій самій базі нічого не змінює.
+        var before = await Snapshot();
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        (await Snapshot()).ShouldBe(before);
+
+        // «Жива база» зі старим розкладом (усі заявки від одного керівника, тип «new»): сід такі рядки не чіпає.
+        await Scalar($"with u as (update recruit.requisition set created_by = '{managerA}', fields = fields || '{{\"vacancyType\":\"new\"}}'::jsonb where fields ? 'code' returning 1) select count(*) from u");
+        var live = await Snapshot();
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        (await Snapshot()).ShouldBe(live);
+    }
+}

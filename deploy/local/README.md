@@ -44,6 +44,7 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 |---|---|---|
 | `recruiter` | `recruiter-dev` | recruiter, піддерево «Комерційний департамент» |
 | `manager` | `manager-dev` | hiring_manager, піддерево «Комерційний департамент» |
+| `manager2` | `manager2-dev` | hiring_manager, піддерево «Комерційний департамент» (другий керівник; на стенді — той самий відділ, що й `manager`, з власними заявками) |
 | `hradmin` | `hradmin-dev` | hr_admin, it_admin, область `all` |
 | `security` | `security-dev` | security, область `all` (розділ IV анкети, висновок СБ) |
 | `employee` | `employee-dev` | employee, область `own` (самозапис до психолога) |
