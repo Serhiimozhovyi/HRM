@@ -41,7 +41,7 @@
       }
       <dt>{{ 'requisitions.detail.created' | transloco }}</dt><dd class="ui-mono">{{ r.createdAt | kyivDate: true }}</dd>
       @if (r.decisionComment) {
-        <dt>{{ 'requisitions.detail.rejectReason' | transloco }}</dt><dd>{{ r.decisionComment }}</dd>
+        <dt data-test="decision-comment-label">{{ (r.status === 'rejected' ? 'requisitions.detail.rejectReason' : 'requisitions.detail.approveComment') | transloco }}</dt><dd>{{ r.decisionComment }}</dd>
       }
     </dl>
   </section>
