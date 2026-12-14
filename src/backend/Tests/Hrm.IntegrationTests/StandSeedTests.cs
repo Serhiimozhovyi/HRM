@@ -16,7 +16,7 @@ namespace Hrm.IntegrationTests;
 /// Сід тестового стенду (deploy/stand): лише додає. Окрема БД (не колекція «hrm»): сід засіває відділ, заявки й черги, які не мають бачити інші тести.
 /// Вигадані дані; файл вакансій — з репозиторію.
 /// </summary>
-public sealed class StandSeedTests : IAsyncLifetime
+public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
     private IServiceProvider _sp = null!;
@@ -33,6 +33,7 @@ public sealed class StandSeedTests : IAsyncLifetime
         builder.Configuration["Files:Storage"] = "Disk";
         builder.Configuration["Files:Disk:Root"] = Path.Combine(Path.GetTempPath(), $"hrm-stand-seed-{Guid.NewGuid():N}");
         builder.Configuration["Portal:PublicBaseUrl"] = "http://portal.test";
+        if (demo) builder.Configuration["StandSeed:Demo"] = "true";
         builder.UseMigratorConnection();
         builder.Services.AddHrmModules(builder.Configuration);
         _sp = builder.Build().Services;
@@ -51,7 +52,7 @@ public sealed class StandSeedTests : IAsyncLifetime
         throw new FileNotFoundException("deploy/stand/seed/astarta-vacancies.json");
     }
 
-    private async Task<Guid> User(string name)
+    protected async Task<Guid> User(string name)
     {
         await using var scope = _sp.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
@@ -61,7 +62,7 @@ public sealed class StandSeedTests : IAsyncLifetime
         return user.Id;
     }
 
-    private async Task<Guid?> Seed(Guid recruiter, Guid managerA, Guid managerB, Guid hr, Guid admin, Guid coordinator)
+    protected async Task<Guid?> Seed(Guid recruiter, Guid managerA, Guid managerB, Guid hr, Guid admin, Guid coordinator)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StandSeed:Vacancies"] = VacanciesFile() }).Build();
         await using var scope = _sp.CreateAsyncScope();
@@ -71,7 +72,7 @@ public sealed class StandSeedTests : IAsyncLifetime
         return root;
     }
 
-    private async Task<long> Scalar(string sql)
+    protected async Task<long> Scalar(string sql)
     {
         await using var connection = new NpgsqlConnection(_db.GetConnectionString());
         await connection.OpenAsync();
@@ -80,7 +81,7 @@ public sealed class StandSeedTests : IAsyncLifetime
     }
 
     /// <summary>Рядки всіх таблиць модулів підбору, розвитку, ветеранів і оргструктури: кількість і хеш повного вмісту кожної (змінити чи прибрати рядок не можна непомітно).</summary>
-    private async Task<Dictionary<string, string>> Snapshot()
+    protected async Task<Dictionary<string, string>> Snapshot()
     {
         var result = new Dictionary<string, string>();
         await using var connection = new NpgsqlConnection(_db.GetConnectionString());
@@ -98,8 +99,7 @@ public sealed class StandSeedTests : IAsyncLifetime
         return result;
     }
 
-    [Fact]
-    public async Task Rerun_and_live_stand_do_not_change_existing_rows()
+    protected async Task Rerun_and_live_stand_do_not_change_existing_rows()
     {
         var recruiter = await User("Рекрутер Вигаданий");
         var managerA = await User("Керівник А Вигаданий");
@@ -129,5 +129,41 @@ public sealed class StandSeedTests : IAsyncLifetime
         var live = await Snapshot();
         await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
         (await Snapshot()).ShouldBe(live);
+    }
+}
+
+/// <summary>Демо-набір увімкнено (<c>StandSeed:Demo</c>): нові дані з'являються, повторний запуск і «жива база» наявного не змінюють.</summary>
+public sealed class StandSeedDemoOnTests() : StandSeedTestsBase(true)
+{
+    [Fact]
+    public Task Demo_adds_data_and_rerun_changes_nothing() => Rerun_and_live_stand_do_not_change_existing_rows();
+}
+
+/// <summary>Прапорець вимкнено (типово, у тому числі живий стенд): жодних демо-даних, повторний запуск наявного не змінює.</summary>
+public sealed class StandSeedDemoOffTests() : StandSeedTestsBase(false)
+{
+    [Fact]
+    public async Task Without_flag_no_demo_data_and_rerun_changes_nothing()
+    {
+        var recruiter = await User("Рекрутер Вигаданий");
+        var managerA = await User("Керівник А Вигаданий");
+        var managerB = await User("Керівник Б Вигаданий");
+        var hr = await User("Кадровик Вигаданий");
+        var admin = await User("Навчання Вигадане");
+        var coordinator = await User("Координатор Вигаданий");
+
+        (await Seed(recruiter, managerA, managerB, hr, admin, coordinator)).ShouldNotBeNull();
+
+        (await Scalar("select count(*) from org.department where ext_ref = 'DEMO'")).ShouldBe(0);
+        (await Scalar("select count(*) from develop.learning_request")).ShouldBe(0);
+        (await Scalar("select count(*) from develop.idp")).ShouldBe(0);
+        (await Scalar("select count(*) from veterans.veteran_case")).ShouldBe(0);
+        (await Scalar("select count(*) from org.person where source = 'seed:stand-demo'")).ShouldBe(0);
+        // Виправлення сиду стенду (нова заявка): тип permanent, автор не лише один.
+        (await Scalar("select count(*) from recruit.requisition where fields ->> 'vacancyType' <> 'permanent'")).ShouldBe(0);
+
+        var before = await Snapshot();
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        (await Snapshot()).ShouldBe(before);
     }
 }

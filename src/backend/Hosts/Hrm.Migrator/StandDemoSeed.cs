@@ -21,7 +21,7 @@ namespace Hrm.Migrator;
 /// Лише Local, тестовий стенд (deploy/stand): вигадані демо-дані для перевірки ролей. Відділ «Демо-відділ (вигадане)» під коренем стенду з 16 вигаданими
 /// працівниками; дві заявки/вакансії двох керівників одного відділу (одна з окладом, одна без) з кандидатами й висновком психолога; черги навчання
 /// й ветеранів більші за ліміт головної (12). Військові картки з'являються із заглушки (<c>HrAdmin:Military:Source</c> = <see cref="Source"/>).
-/// Лише додає: кожен блок пропускається цілком, якщо його дані вже є, і нічого наявного не змінює чи не видаляє — безпечно на живій базі стенду.
+/// Типово вимкнено (<see cref="Enabled"/>): без прапорця нічого не створюється. Лише додає: кожен блок пропускається цілком, якщо його дані вже є, і нічого наявного не змінює чи не видаляє — безпечно на живій базі стенду.
 /// </summary>
 internal static class StandDemoSeed
 {
@@ -31,10 +31,14 @@ internal static class StandDemoSeed
     private const decimal DemoSalary = 42000m;
     private static readonly TimeZoneInfo Kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
 
+    /// <summary>Демо-набір вимкнено за замовчуванням: вмикається <c>StandSeed:Demo</c> = 1/true (змінна <c>STAND_DEMO</c> у deploy/stand).</summary>
+    public static bool Enabled(IConfiguration config) => config["StandSeed:Demo"]?.Trim().ToLowerInvariant() is "1" or "true";
+
     public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin);
 
     public static async Task Run(IServiceProvider sp, Guid root, Actors who, CancellationToken ct)
     {
+        if (!Enabled(sp.GetRequiredService<IConfiguration>())) return;
         var org = sp.GetRequiredService<OrgDbContext>();
         var time = sp.GetRequiredService<TimeProvider>();
         var department = await SeedOrg(org, root, time, ct);
@@ -64,6 +68,8 @@ internal static class StandDemoSeed
         var existing = await db.Departments.FirstOrDefaultAsync(d => d.Source == Source && d.ExtRef == "DEMO", ct);
         if (existing is not null) return existing;
         var parent = await db.Departments.FirstAsync(d => d.Id == root, ct);
+        // Усе або нічого: напівстворений відділ (відділ є, штату чи людей немає) зробив би сід неповним назавжди.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var department = new Department(Source, "DEMO", parent.EnterpriseId, "Демо-відділ (вигадане)");
         department.Update(parent.EnterpriseId, department.Name, parent.Id);
         department.SetPath(Department.BuildPath(parent.Path, department.Id));
@@ -89,6 +95,7 @@ internal static class StandDemoSeed
             db.Employments.Add(new Employment(Source, $"M{i:00}", person.Id, unit.Id, 1m, today.AddDays(-200 - i * 30), null, null));
             await db.SaveChangesAsync(ct);
         }
+        await transaction.CommitAsync(ct);
         return department;
     }
 
@@ -105,6 +112,8 @@ internal static class StandDemoSeed
                            join p in org.Positions.AsNoTracking() on u.PositionId equals p.Id
                            where u.Source == Source && u.ExtRef != "U-STAFF"
                            select new { u.ExtRef, u.Id, u.Rate, u.Salary, PositionId = p.Id, Position = p.Name }).ToListAsync(ct);
+        // Частковий штат (відділ без обох штатних одиниць) — не валимо мігратор, просто нічого не засіваємо.
+        if (units.Count != 2) return;
         var source = await db.Sources.AsNoTracking().OrderBy(s => s.SortOrder).FirstAsync(ct);
         var stages = await db.Stages.AsNoTracking().ToDictionaryAsync(s => s.Code, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

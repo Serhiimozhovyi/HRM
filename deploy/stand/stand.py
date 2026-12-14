@@ -16,7 +16,6 @@ USERS = {
     "hradmin": ("Кадровик (HR-адміністратор, уся компанія)", "заявки на погодження, вакансії, кандидати, прийом і адаптація, звільнення, кадрові події, звіти, налаштування"),
     "recruiter": ("Рекрутер", "вакансії Астарти і нові відгуки (реальні публічні резюме), воронка, картка найму, анкети"),
     "manager": ("Керівник", "кабінет керівника: команда, відсутності, строки, новачки; заявки на підбір, рішення по кандидатах"),
-    "manager2": ("Керівник 2", "другий керівник того самого відділу: власні заявки й вакансії, чужі — лише перегляд кандидатів відділу"),
     "hrbp": ("HR бізнес-партнер", "кабінет керівника по підрозділах, погодження заявок"),
     "security": ("Служба безпеки", "перевірка СБ кандидатів (розділ IV анкети), висновок"),
     "employee": ("Працівник", "самозапис до психолога, свої запити"),
@@ -34,6 +33,16 @@ USERS = {
     "cnb": ("C&B (компенсації)", "зарплатні діапазони, статистика окладів"),
     "payapprover": ("Погоджувач окладів", "погодження запитів на зміну окладу без права бачити суму"),
 }
+
+
+# Лише з STAND_DEMO=1 (демо-набір, див. README): без прапорця користувача немає ні в паролях, ні в realm.
+DEMO_USERS = {
+    "manager2": ("Керівник 2", "другий керівник того самого відділу: власні заявки й вакансії, чужі — лише перегляд кандидатів відділу"),
+}
+
+
+def users_in_use():
+    return {**USERS, **(DEMO_USERS if os.environ.get("STAND_DEMO", "").lower() in ("1", "true") else {})}
 
 
 def pw(n=14):
@@ -56,7 +65,7 @@ def init():
         # стенд уже є: секрети не змінюємо, лише додаємо паролі користувачам, яких додали в USERS пізніше
         path = os.path.join(SEC, "passwords.json")
         p = json.load(open(path))
-        added = [u for u in USERS if u not in p["users"]]
+        added = [u for u in users_in_use() if u not in p["users"]]
         for u in added:
             p["users"][u] = pw(10)
         if added:
@@ -82,7 +91,7 @@ def init():
     write("keycloak.env", ["KC_BOOTSTRAP_ADMIN_USERNAME=admin", f"KC_BOOTSTRAP_ADMIN_PASSWORD={kc_admin}"])
     mail = pw(12)
     write("mailpit.env", [f"MP_UI_AUTH=hrm:{mail}"])
-    users = {u: pw(10) for u in USERS}
+    users = {u: pw(10) for u in users_in_use()}
     json.dump({"client": client, "users": users, "keycloakAdmin": kc_admin, "mail": mail}, open(os.path.join(SEC, "passwords.json"), "w"), indent=1)
     print("секрети згенеровано")
 
@@ -99,7 +108,7 @@ def realm(app, auth, portal, mail):
             c.setdefault("attributes", {})["post.logout.redirect.uris"] = f"{app}/signout-callback-oidc##{app}/"
     users = []
     for u in r["users"]:
-        if u["username"] in p["users"]:
+        if u["username"] in p["users"] and u["username"] in users_in_use():
             u["credentials"] = [{"type": "password", "value": p["users"][u["username"]], "temporary": False}]
             users.append(u)
     r["users"] = users  # користувач, якого немає в списку, на стенд не потрапляє
@@ -107,7 +116,7 @@ def realm(app, auth, portal, mail):
     lines = ["# Тестовий стенд HRM AgriChain", "", f"Застосунок: {app}", "",
              "| Логін | Пароль | Роль | Що подивитися |", "|---|---|---|---|"]
     for u in users:
-        who, what = USERS[u["username"]]
+        who, what = users_in_use()[u["username"]]
         lines.append(f"| `{u['username']}` | `{p['users'][u['username']]}` | {who} | {what} |")
     lines += ["", f"Анкета кандидата (посилання приходить листом): {portal}",
               f"Листи, які надсилає система (Mailpit): {mail} — логін `hrm`, пароль `{p['mail']}`",

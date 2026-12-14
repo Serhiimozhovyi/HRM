@@ -22,8 +22,10 @@ x-app: &app
     AiTasks__CandidatePersonalData__Enforce: "true"
     StandSeed__Vacancies: /stand-seed/astarta-vacancies.json
     StandSeed__Candidates: /stand-seed/astarta-candidates.json
-    # Військові картки стенду: заглушка джерела бере вигаданих працівників демо-відділу (StandDemoSeed), а не зразок оргструктури, якого на стенді немає.
-    HrAdmin__Military__Source: seed:stand-demo
+    # Демо-набір ролей (StandDemoSeed) вмикається лише STAND_DEMO=1 у середовищі start.sh; без нього обидві змінні порожні й нічого не змінюють
+    # (порожнє джерело військового обліку = типове file:org). З прапорцем заглушка військового обліку бере вигаданих працівників демо-відділу.
+    StandSeed__Demo: ${STAND_DEMO:-}
+    HrAdmin__Military__Source: ${STAND_DEMO:+seed:stand-demo}
   volumes:
     - files-data:/data/files
     - ./seed:/stand-seed:ro

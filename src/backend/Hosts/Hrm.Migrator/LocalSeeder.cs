@@ -113,7 +113,7 @@ internal static class LocalSeeder
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), SampleSource, sp.GetRequiredService<TimeProvider>(), ct);
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), PoltavaSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         await SeedAbsences(sp, ct);
-        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
+        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()), ct);
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
         await SeedStand(sp, ct);
@@ -666,7 +666,8 @@ internal static class LocalSeeder
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(RecruiterSubject) is not { } recruiter || await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
-        var managerB = await Id(ManagerBSubject);
+        // Другий керівник — лише в демо-наборі (StandSeed:Demo), інакше його ні створюємо, ні наділяємо областю.
+        var managerB = StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()) ? await Id(ManagerBSubject) : null;
         if (await StandSeed.Run(sp, sp.GetRequiredService<IConfiguration>(), recruiter, manager, managerB, hr, ct) is not { } root) return;
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         var grants = new List<(Guid, string)> { (recruiter, "recruiter"), (manager, "hiring_manager") };
@@ -680,6 +681,8 @@ internal static class LocalSeeder
         if (managerB is { } second)
             await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
                 await Id(VeteranLeadSubject), await Id(LearningAdminSubject)), ct);
+        // Шапка кабінету показує дату імпорту за джерелами підрозділів: демо-джерело теж має запис про імпорт (лише коли демо-відділ є).
+        if (managerB is not null) await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandDemoSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
     }
 
     /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>
@@ -849,7 +852,7 @@ internal static class LocalSeeder
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, Guid? poltavaRoot, CancellationToken ct)
+    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, Guid? poltavaRoot, bool demo, CancellationToken ct)
     {
         // Local-роль «Погоджувач окладів»: рішення по запитах про оклад (decide-pay) і читання запитів, без hradmin.hr-event.pay. Лише демо-дані, у прод не потрапляє.
         await db.Database.ExecuteSqlRawAsync(
@@ -862,6 +865,7 @@ on conflict do nothing", ct);
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
         foreach (var seed in Users)
         {
+            if (seed.Subject == ManagerBSubject && !demo) continue;
             var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == seed.Subject, ct);
             if (user is null)
             {
