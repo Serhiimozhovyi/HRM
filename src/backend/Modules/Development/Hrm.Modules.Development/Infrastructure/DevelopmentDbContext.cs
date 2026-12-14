@@ -48,12 +48,13 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     /// розкрив би, хто чий наступник (як <c>care.*</c> у Notifications). Слід змін резерву — власні поля модуля: <c>nominated_by_user_id</c>/<c>nominated_at</c>,
     /// <c>nomination_review</c> (хто, коли, готовність), <c>mentor_set_by_user_id</c>/<c>mentor_set_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>,
     /// <c>archived_by_user_id</c>/<c>archived_at</c>, <c>updated_by</c>/<c>updated_at</c>; лише id і дати, видаляються ретенцією резерву. Знімок і застосування — не <c>Entity</c>.
+    /// Потреба на рік (<c>need_row</c>, <c>need_person</c>; ТЗ 8, PR 2) — поіменна розгортка до десятків тисяч службових рядків за розрахунок; переглядає лише <c>development.events.manage</c> з записом у журнал доступу.
     /// ІПР (план, цілі, дії, перегляди; PR 3) — так само: <c>idp.nomination_id</c> зв'язує особу з резервом, а сам факт плану й власника — кадрова оцінка, яку
     /// мають бачити лише ролі <c>development.idp.manage</c> в області (без власного плану). Слід змін ІПР — <c>created_by</c>/<c>updated_by</c>, поля плану
     /// (<c>owner_user_id</c>, <c>activated_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>), <c>done_by_user_id</c> дій і рядки <c>idp_review</c>; видаляється ретенцією ІПР.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview);
+        entry.Entity is not (NeedRow or NeedPerson or TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -323,7 +324,11 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.ToTable("need_calc");
             b.Property(x => x.Status).HasMaxLength(16);
             b.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+            b.Property(x => x.FailReason).HasMaxLength(32);
             b.HasIndex(x => new { x.Year, x.CalculatedAt });
+            // Один розрахунок у черзі на пару «рік × вид»; окремо для «усіх видів» (NULL у унікальному індексі не збігаються).
+            b.HasIndex(x => new { x.Year, x.CourseId }).IsUnique().HasDatabaseName("ux_need_calc_running_course").HasFilter("status = 'running' and course_id is not null");
+            b.HasIndex(x => x.Year).IsUnique().HasDatabaseName("ux_need_calc_running_all").HasFilter("status = 'running' and course_id is null");
         });
         modelBuilder.Entity<NeedRow>(b =>
         {

@@ -85,6 +85,24 @@ describe('ТЗ 8: види навчання', () => {
     });
   });
 
+  it('без версії зі списку збереження не надсилається (перевірка паралельної зміни обов\'язкова)', async () => {
+    api.listTrainingTypes.mockReturnValue(of({ items: [type('c1', { isMandatory: true, periodicityMonths: 12, version: undefined as unknown as number })], nextCursor: null, mandatoryCount: 1 }));
+    const { el, stable } = await mount();
+    $(el, '[data-row="c1"]')!.click();
+    await stable();
+    $(el, '[data-test="tt-save"]')!.click();
+    await stable();
+    expect(api.updateTrainingType).not.toHaveBeenCalled();
+  });
+
+  it('попереджає, що збереження замінює правила виду цілком', async () => {
+    api.listTrainingTypes.mockReturnValue(of({ items: [type('c1', { isMandatory: true, periodicityMonths: 12 })], nextCursor: null, mandatoryCount: 1 }));
+    const { el, stable } = await mount();
+    $(el, '[data-row="c1"]')!.click();
+    await stable();
+    expect($(el, '[data-test="tt-form"]')?.textContent).toContain('замінює правила цього виду цілком');
+  });
+
   it('некоректна періодичність блокує збереження', async () => {
     api.listTrainingTypes.mockReturnValue(of({ items: [type('c1', { isMandatory: true, periodicityMonths: 12 })], nextCursor: null, mandatoryCount: 1 }));
     const { el, stable } = await mount();

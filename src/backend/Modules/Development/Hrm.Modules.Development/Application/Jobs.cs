@@ -236,6 +236,28 @@ internal sealed class DevelopmentJobs(
         return users.Count;
     }
 
+    public async Task<int> RunNeed(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Events, ct)) return 0;
+        var done = 0;
+        var ids = await db.NeedCalcs.AsNoTracking().Where(c => c.Status == NeedCalcStatuses.Running).OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).Select(c => c.Id).Take(Batch).ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            // Кожен розрахунок — власний scope: збій одного не зупиняє решту (NeedCalculator сам переводить його в failed).
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<NeedCalculator>().Run(id, ct);
+                done++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Розрахунок потреби {Key} не завершено ({ErrorType}); наступний запуск спробує знову", id, ex.GetType().Name);
+            }
+        }
+        return done;
+    }
+
     public async Task<int> RunRetention(CancellationToken ct = default)
     {
         if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return 0;

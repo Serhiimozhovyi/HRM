@@ -601,6 +601,14 @@ export type { GetTrainingType$Params as GetTrainingType$Params } from './fn/deve
 export { getTrainingType as getTrainingType } from './fn/development/get-training-type';
 export type { UpdateTrainingType$Params as UpdateTrainingType$Params } from './fn/development/update-training-type';
 export { updateTrainingType as updateTrainingType } from './fn/development/update-training-type';
+export type { ListNeedCalcs$Params as ListNeedCalcs$Params } from './fn/development/list-need-calcs';
+export { listNeedCalcs as listNeedCalcs } from './fn/development/list-need-calcs';
+export type { RequestNeedCalc$Params as RequestNeedCalc$Params } from './fn/development/request-need-calc';
+export { requestNeedCalc as requestNeedCalc } from './fn/development/request-need-calc';
+export type { GetNeedCalc$Params as GetNeedCalc$Params } from './fn/development/get-need-calc';
+export { getNeedCalc as getNeedCalc } from './fn/development/get-need-calc';
+export type { ListNeedPeople$Params as ListNeedPeople$Params } from './fn/development/list-need-people';
+export { listNeedPeople as listNeedPeople } from './fn/development/list-need-people';
 export type { ListLearningRequests$Params as ListLearningRequests$Params } from './fn/development/list-learning-requests';
 export { listLearningRequests as listLearningRequests } from './fn/development/list-learning-requests';
 export type { GetLearningRequest$Params as GetLearningRequest$Params } from './fn/development/get-learning-request';
