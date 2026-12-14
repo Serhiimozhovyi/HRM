@@ -11509,7 +11509,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).",
+        "description": "Повна заміна: ознака, періодичність, тривалість і всі чотири списки охоплення беруться з тіла цілком; пропущений або порожній список означає «усі», пропущена періодичність — «одноразово», пропущена тривалість очищає значення. version — версія з GET (xmin): без неї перевірки на паралельну зміну немає, з застарілою — 409. Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).",
         "operationId": "updateTrainingType",
         "parameters": [
           {
@@ -11539,6 +11539,170 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningTrainingTypeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/needs": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Ставить розрахунок річної потреби в чергу (джоба development-need підхоплює його за хвилину); статус опитується через GET /needs/{calcId}. Запит на ту саму пару «рік × вид», що вже чекає чи рахується, повертає наявний. Коди: year_invalid, course_not_mandatory (422); course_not_found (404).",
+        "operationId": "requestNeedCalc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningNeedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningNeedCalcDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Розрахунки потреби (останні 30), за роком. Статуси: running, done, failed.",
+        "operationId": "listNeedCalcs",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningNeedCalcListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/needs/{calcId}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Кількості за видом і підприємством. Область вужча за «все» — рядки лише за підрозділами області (partial = true, охоплені й чинні не повертаються). Без ПІБ. Код: need_calc_not_found (404).",
+        "operationId": "getNeedCalc",
+        "parameters": [
+          {
+            "name": "calcId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningNeedDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/needs/{calcId}/people": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Поіменна розгортка потреби за видом (і підприємством): ПІБ, підрозділ, посада, строк і причина (never, expired, expiring). Лише в області користувача; кожен перегляд пишеться в журнал доступу.",
+        "operationId": "listNeedPeople",
+        "parameters": [
+          {
+            "name": "calcId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "enterpriseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningNeedPeoplePageDto"
                 }
               }
             }
@@ -30356,6 +30520,253 @@
             "items": {
               "$ref": "#/components/schemas/MyLearningProgramDto"
             }
+          }
+        }
+      },
+      "LearningNeedBody": {
+        "required": [
+          "year",
+          "courseId"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "LearningNeedCalcDto": {
+        "required": [
+          "id",
+          "year",
+          "courseId",
+          "status",
+          "requestedAt",
+          "calculatedAt",
+          "failReason"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "calculatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningNeedCalcListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningNeedCalcDto"
+            }
+          }
+        }
+      },
+      "LearningNeedDto": {
+        "required": [
+          "calc",
+          "rows",
+          "partial"
+        ],
+        "type": "object",
+        "properties": {
+          "calc": {
+            "$ref": "#/components/schemas/LearningNeedCalcDto"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningNeedRowDto"
+            }
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningNeedPeoplePageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningNeedPersonDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningNeedPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "validUntil",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "LearningNeedRowDto": {
+        "required": [
+          "courseId",
+          "courseTitle",
+          "periodicityMonths",
+          "enterpriseId",
+          "enterpriseName",
+          "cluster",
+          "peopleCount",
+          "coveredCount",
+          "validCount"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "periodicityMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enterpriseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterpriseName": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "peopleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "coveredCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "validCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

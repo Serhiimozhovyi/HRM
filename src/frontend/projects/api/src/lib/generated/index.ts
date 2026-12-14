@@ -279,6 +279,13 @@ export type { LearningImportReportDto } from './models/learning-import-report-dt
 export type { LearningLmsStatusDto } from './models/learning-lms-status-dto';
 export type { LearningMarkDoneBody } from './models/learning-mark-done-body';
 export type { LearningMineDto } from './models/learning-mine-dto';
+export type { LearningNeedBody } from './models/learning-need-body';
+export type { LearningNeedCalcDto } from './models/learning-need-calc-dto';
+export type { LearningNeedCalcListDto } from './models/learning-need-calc-list-dto';
+export type { LearningNeedDto } from './models/learning-need-dto';
+export type { LearningNeedPeoplePageDto } from './models/learning-need-people-page-dto';
+export type { LearningNeedPersonDto } from './models/learning-need-person-dto';
+export type { LearningNeedRowDto } from './models/learning-need-row-dto';
 export type { LearningPendingEnrolmentDto } from './models/learning-pending-enrolment-dto';
 export type { LearningPendingEnrolmentPageDto } from './models/learning-pending-enrolment-page-dto';
 export type { LearningPersonDto } from './models/learning-person-dto';
@@ -1211,6 +1218,14 @@ export type { GetTrainingType$Params as GetTrainingType$Params } from './fn/deve
 export { getTrainingType as getTrainingType } from './fn/development/get-training-type';
 export type { UpdateTrainingType$Params as UpdateTrainingType$Params } from './fn/development/update-training-type';
 export { updateTrainingType as updateTrainingType } from './fn/development/update-training-type';
+export type { ListNeedCalcs$Params as ListNeedCalcs$Params } from './fn/development/list-need-calcs';
+export { listNeedCalcs as listNeedCalcs } from './fn/development/list-need-calcs';
+export type { RequestNeedCalc$Params as RequestNeedCalc$Params } from './fn/development/request-need-calc';
+export { requestNeedCalc as requestNeedCalc } from './fn/development/request-need-calc';
+export type { GetNeedCalc$Params as GetNeedCalc$Params } from './fn/development/get-need-calc';
+export { getNeedCalc as getNeedCalc } from './fn/development/get-need-calc';
+export type { ListNeedPeople$Params as ListNeedPeople$Params } from './fn/development/list-need-people';
+export { listNeedPeople as listNeedPeople } from './fn/development/list-need-people';
 export type { ListLearningRequests$Params as ListLearningRequests$Params } from './fn/development/list-learning-requests';
 export { listLearningRequests as listLearningRequests } from './fn/development/list-learning-requests';
 export type { GetLearningRequest$Params as GetLearningRequest$Params } from './fn/development/get-learning-request';

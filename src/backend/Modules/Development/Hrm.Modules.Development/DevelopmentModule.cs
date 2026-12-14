@@ -110,6 +110,8 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<PlanProgress>();
         services.AddScoped<LearningPlans>();
         services.AddScoped<TrainingTypes>();
+        services.AddScoped<NeedCalculator>();
+        services.AddScoped<AnnualNeed>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();

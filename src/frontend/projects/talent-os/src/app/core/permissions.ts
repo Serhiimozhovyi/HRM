@@ -74,6 +74,8 @@ export const PERMISSIONS = {
   learningIdpManage: 'development.idp.manage',
   learningCatalogRead: 'development.catalog.read',
   learningCatalogManage: 'development.catalog.manage',
+  learningEventsManage: 'development.events.manage',
+  learningEventsReport: 'development.events.report',
   veteransCaseRead: 'veterans.case.read',
   veteransCaseWrite: 'veterans.case.write',
   veteransCaseAssign: 'veterans.case.assign',
