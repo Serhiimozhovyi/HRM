@@ -23,6 +23,7 @@ export type { AddRolePermissionRequest } from './models/add-role-permission-requ
 export type { AddStaffRequest } from './models/add-staff-request';
 export type { AddTaskRequest } from './models/add-task-request';
 export type { AdminTaskDto } from './models/admin-task-dto';
+export type { AdvertSalaryQueueItemDto } from './models/advert-salary-queue-item-dto';
 export type { AdvertSalaryRequest } from './models/advert-salary-request';
 export type { AgeBucketDto } from './models/age-bucket-dto';
 export type { AgentClientDto } from './models/agent-client-dto';
@@ -765,6 +766,8 @@ export type { ApproveRequisition$Params as ApproveRequisition$Params } from './f
 export { approveRequisition as approveRequisition } from './fn/recruiting/approve-requisition';
 export type { RejectRequisition$Params as RejectRequisition$Params } from './fn/recruiting/reject-requisition';
 export { rejectRequisition as rejectRequisition } from './fn/recruiting/reject-requisition';
+export type { GetAdvertSalaryQueue$Params as GetAdvertSalaryQueue$Params } from './fn/recruiting/get-advert-salary-queue';
+export { getAdvertSalaryQueue as getAdvertSalaryQueue } from './fn/recruiting/get-advert-salary-queue';
 export type { SetRequisitionAdvertSalary$Params as SetRequisitionAdvertSalary$Params } from './fn/recruiting/set-requisition-advert-salary';
 export { setRequisitionAdvertSalary as setRequisitionAdvertSalary } from './fn/recruiting/set-requisition-advert-salary';
 export type { ListVacancies$Params as ListVacancies$Params } from './fn/recruiting/list-vacancies';
