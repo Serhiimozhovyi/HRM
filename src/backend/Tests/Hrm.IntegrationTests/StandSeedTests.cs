@@ -160,8 +160,8 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         (await Scalar("select count(*) from platform.outbox_message o join recruit.application a on o.payload::text like '%' || a.id::text || '%' join recruit.candidate c on c.id = a.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name like 'Розподіленко %'")).ShouldBe(0);
         (await Scalar("select count(*) from portal.questionnaire q join recruit.candidate c on c.id = q.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
-        // Питання: по 9 на вакансію, без критеріїв (ключі латиницею інтерфейс показує як є).
-        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions' and (jsonb_array_length(result::jsonb -> 'questions') <> 9 or jsonb_array_length(result::jsonb -> 'criteria') <> 0)")).ShouldBe(0);
+        // Питання: по 9 на вакансію й три критерії з назвами українською (ключ службовий).
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions' and (jsonb_array_length(result::jsonb -> 'questions') <> 9 or jsonb_array_length(result::jsonb -> 'criteria') <> 3 or result::jsonb -> 'criteria' -> 1 ->> 'name' <> 'Безпека праці')")).ShouldBe(0);
         // Агроном: набір прийнято (джерело ai, рішення accepted по 9 питаннях); механік: лише пропозиція.
         (await Scalar($"select count(*) from recruit.interview_question_set s join recruit.vacancy v on v.id = s.vacancy_id where s.source = 'ai' and s.application_id is null and s.model = '{DemoSeed.DemoAiModel}' and v.title ilike '%агроном%' and v.id in ({demo})")).ShouldBe(1);
         (await Scalar($"select count(*) from recruit.interview_question_set s join recruit.vacancy v on v.id = s.vacancy_id where v.title ilike '%механ%' and v.id in ({demo})")).ShouldBe(0);
@@ -259,6 +259,22 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         var rebuilt = await Snapshot();
         (await Scalar("select count(*) from recruit.offer")).ShouldBe(2);
         foreach (var (table, value) in withoutOffers.Where(t => t.Key != "recruit.offer")) rebuilt[table].ShouldBe(value, table);
+
+        // Стенд після #126: демо-питання вже є, але без критеріїв. Сід не править ці рядки, а додає по одній новій завершеній демо-задачі з критеріями
+        // (не в черзі, без подій); набір питань вакансії не змінюється.
+        await Scalar($"with u as (update ai.task set result = result::jsonb || '{{\"criteria\":[]}}'::jsonb where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions' returning 1) select count(*) from u");
+        var oldTasks = await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions'");
+        var setsBefore = await Scalar("select count(*) from recruit.interview_question_set");
+        var outboxBefore = await Scalar("select count(*) from platform.outbox_message");
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions'")).ShouldBe(oldTasks * 2);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions' and jsonb_array_length(result::jsonb -> 'criteria') = 0")).ShouldBe(oldTasks);
+        (await Scalar("select count(*) from ai.task where status in ('queued', 'claimed')")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.interview_question_set")).ShouldBe(setsBefore);
+        (await Scalar("select count(*) from platform.outbox_message")).ShouldBe(outboxBefore);
+        // Повторний запуск більше нічого не додає.
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions'")).ShouldBe(oldTasks * 2);
     }
 }
 

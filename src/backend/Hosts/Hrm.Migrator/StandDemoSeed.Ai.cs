@@ -174,7 +174,12 @@ internal static partial class StandDemoSeed
 
     private static async Task SeedQuestions(AiDbContext ai, Vacancy vacancy, Guid recruiter, TimeProvider time, CancellationToken ct)
     {
-        if (await ai.Tasks.AnyAsync(t => t.Type == RecruitingAiTypes.InterviewQuestions && t.SubjectType == RecruitingAiTypes.SubjectVacancy && t.SubjectId == vacancy.Id, ct)) return;
+        var existing = await ai.Tasks.AsNoTracking()
+            .Where(t => t.Type == RecruitingAiTypes.InterviewQuestions && t.SubjectType == RecruitingAiTypes.SubjectVacancy && t.SubjectId == vacancy.Id)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id).ToListAsync(ct);
+        // Є задача: нічого не змінюємо, окрім одного випадку — найновіша результат демо (#126) без критеріїв, і критеріїв у демо-задачах ще немає:
+        // тоді додаємо НОВУ завершену демо-задачу з критеріями (наявні рядки не правимо; нова не в черзі й без подій, див. AddCompleted).
+        if (existing.Count > 0 && !NeedsCriteriaBackfill(existing)) return;
         var mechanic = vacancy.Title.Contains("механ", StringComparison.OrdinalIgnoreCase);
         List<QuestionItem> questions = mechanic
             ?
@@ -203,10 +208,23 @@ internal static partial class StandDemoSeed
             ];
         var result = new InterviewQuestionsResult
         {
-            // Без критеріїв: інтерфейс показує їхні ключі латиницею як є; демо-набір — лише питання.
-            Questions = questions
+            // Ключ — службовий (латиниця), інтерфейс показує назву.
+            Questions = questions,
+            Criteria =
+            [
+                new CriterionItem { Key = "professional", Name = "Професійні знання", Description = "Глибина знань за профілем вакансії (демо)." },
+                new CriterionItem { Key = "safety", Name = "Безпека праці", Description = "Дотримання правил безпеки й відповідальність за результат (демо)." },
+                new CriterionItem { Key = "teamwork", Name = "Командна робота", Description = "Комунікація з колегами й керівником (демо)." }
+            ]
         };
         await AddCompleted(ai, RecruitingAiTypes.InterviewQuestions, vacancy, recruiter, new JsonObject { ["vacancyId"] = vacancy.Id }, result, time, ct);
+    }
+
+    private static bool NeedsCriteriaBackfill(List<AiTask> newestFirst)
+    {
+        static int Criteria(AiTask t) => t.Result is { } json ? JsonSerializer.Deserialize<InterviewQuestionsResult>(json, WebJson)?.Criteria.Count ?? 0 : 0;
+        return newestFirst[0] is { Status: AiTaskStatuses.Completed, Model: DemoAiModel }
+            && newestFirst.Where(t => t.Model == DemoAiModel && t.Status == AiTaskStatuses.Completed).All(t => Criteria(t) == 0);
     }
 
     /// <summary>
