@@ -15,6 +15,7 @@ import { QuestionnaireCard } from '../../portal/questionnaire-card';
 import { InterviewQuestions } from '../ai/interview-questions';
 import { OnboardingCaseLink } from '../../onboarding/onboarding-case-link';
 import { PsychConclusionBlock } from './psych-conclusion-block';
+import { OfferBlock } from './offer-block';
 import { HttpErrorResponse } from '@angular/common/http';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
@@ -38,7 +39,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, OnboardingCaseLink, PsychConclusionBlock,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, OnboardingCaseLink, PsychConclusionBlock, OfferBlock,
   ],
   template: `
     @if (card(); as c) {
@@ -129,6 +130,8 @@ export function requirementSections(fields: unknown): RequirementSection[] {
           <app-psych-conclusion-block class="wide" [applicationId]="c.application.id" [conclusion]="pc"
                                       (updated)="patchPsych($event)" (stale)="load()" />
         }
+
+        <app-offer-block *hasPermission="perms.offerRead" class="wide" [applicationId]="c.application.id" />
 
         <app-questionnaire-card *hasPermission="perms.questionnaireStatus" [applicationId]="c.application.id"
                                 [info]="c.questionnaire" [security]="c.securityConclusion"

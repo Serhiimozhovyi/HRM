@@ -243,6 +243,9 @@ public static class RecruitingFeatureKeys
     public const string Requisitions = "recruiting.requisitions";
     public const string Candidates = "recruiting.candidates";
 
+    /// <summary>Офер кандидату (TDD offer-approval); вимкнено за замовчуванням, Local вмикає LocalSeeder.</summary>
+    public const string Offer = "recruiting.offer";
+
     /// <summary>Тогл модуля Psychology (картки кандидатів): вимкнений — перехід на <see cref="RecruitingStages.PsychCheck"/> дає 422 (список етапів не змінюється).</summary>
     public const string PsychAssessments = "psych.assessments";
 }

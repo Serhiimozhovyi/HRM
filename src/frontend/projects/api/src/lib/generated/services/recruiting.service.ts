@@ -30,6 +30,8 @@ import { approveRequisition } from '../fn/recruiting/approve-requisition';
 import { ApproveRequisition$Params } from '../fn/recruiting/approve-requisition';
 import { BoardDto } from '../models/board-dto';
 import { BulkResultDto } from '../models/bulk-result-dto';
+import { cancelOffer } from '../fn/recruiting/cancel-offer';
+import { CancelOffer$Params } from '../fn/recruiting/cancel-offer';
 import { CandidateBulkOperationDto } from '../models/candidate-bulk-operation-dto';
 import { CandidateDto } from '../models/candidate-dto';
 import { CandidateFileDto } from '../models/candidate-file-dto';
@@ -62,6 +64,8 @@ import { getCandidateProfile } from '../fn/recruiting/get-candidate-profile';
 import { GetCandidateProfile$Params } from '../fn/recruiting/get-candidate-profile';
 import { getInterviewQuestions } from '../fn/recruiting/get-interview-questions';
 import { GetInterviewQuestions$Params } from '../fn/recruiting/get-interview-questions';
+import { getOffer } from '../fn/recruiting/get-offer';
+import { GetOffer$Params } from '../fn/recruiting/get-offer';
 import { getPublicationText } from '../fn/recruiting/get-publication-text';
 import { GetPublicationText$Params } from '../fn/recruiting/get-publication-text';
 import { getRequisition } from '../fn/recruiting/get-requisition';
@@ -97,6 +101,8 @@ import { mergeCandidates } from '../fn/recruiting/merge-candidates';
 import { MergeCandidates$Params } from '../fn/recruiting/merge-candidates';
 import { moveApplication } from '../fn/recruiting/move-application';
 import { MoveApplication$Params } from '../fn/recruiting/move-application';
+import { OfferDto } from '../models/offer-dto';
+import { OfferViewDto } from '../models/offer-view-dto';
 import { PageOfCandidateListItemDto } from '../models/page-of-candidate-list-item-dto';
 import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
 import { previewLetter } from '../fn/recruiting/preview-letter';
@@ -118,6 +124,8 @@ import { RequisitionDto } from '../models/requisition-dto';
 import { ResumeParseDto } from '../models/resume-parse-dto';
 import { runCandidateBulkAction } from '../fn/recruiting/run-candidate-bulk-action';
 import { RunCandidateBulkAction$Params } from '../fn/recruiting/run-candidate-bulk-action';
+import { saveOffer } from '../fn/recruiting/save-offer';
+import { SaveOffer$Params } from '../fn/recruiting/save-offer';
 import { ScorecardDto } from '../models/scorecard-dto';
 import { searchCandidates } from '../fn/recruiting/search-candidates';
 import { SearchCandidates$Params } from '../fn/recruiting/search-candidates';
@@ -1236,6 +1244,87 @@ export class RecruitingService extends BaseService {
     const resp = this.recordSecurityCheck$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<SecurityCheckDto>): SecurityCheckDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getOffer()` */
+  static readonly GetOfferPath = '/api/v1/recruiting/applications/{id}/offer';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getOffer()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOffer$Response(params: GetOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferViewDto>> {
+    const obs = getOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getOffer$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOffer(params: GetOffer$Params, context?: HttpContext): Observable<OfferViewDto> {
+    const resp = this.getOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferViewDto>): OfferViewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `saveOffer()` */
+  static readonly SaveOfferPath = '/api/v1/recruiting/applications/{id}/offer';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `saveOffer()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  saveOffer$Response(params: SaveOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = saveOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `saveOffer$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  saveOffer(params: SaveOffer$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.saveOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelOffer()` */
+  static readonly CancelOfferPath = '/api/v1/recruiting/applications/{id}/offer/cancel';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelOffer()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  cancelOffer$Response(params: CancelOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = cancelOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelOffer$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  cancelOffer(params: CancelOffer$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.cancelOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
     );
   }
 

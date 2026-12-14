@@ -21,6 +21,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<ManagerDecision> Decisions => Set<ManagerDecision>();
     public DbSet<VacancyPublication> Publications => Set<VacancyPublication>();
     public DbSet<SecurityCheck> SecurityChecks => Set<SecurityCheck>();
+    public DbSet<Offer> Offers => Set<Offer>();
     public DbSet<CandidateProfile> CandidateProfiles => Set<CandidateProfile>();
     public DbSet<InterviewQuestionSet> QuestionSets => Set<InterviewQuestionSet>();
     public DbSet<AiSuggestionDecision> AiDecisions => Set<AiSuggestionDecision>();
@@ -184,6 +185,21 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Comment).HasMaxLength(2000);
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.ApplicationId);
+        });
+        modelBuilder.Entity<Offer>(b =>
+        {
+            b.ToTable("offer");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.PositionName).HasMaxLength(300);
+            b.Property(x => x.SalaryAmount).HasPrecision(12, 2);
+            b.Property(x => x.SalaryCurrency).HasMaxLength(3);
+            b.Property(x => x.Conditions).HasMaxLength(Offer.ConditionsMax);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.ApplicationId, x.Version }).IsUnique();
+            // Одна відкрита (не закрита) версія на заявку.
+            b.HasIndex(x => x.ApplicationId).IsUnique().HasDatabaseName("ux_offer_application_open")
+                .HasFilter("status not in ('returned', 'cancelled', 'declined', 'expired')");
+            b.ToTable(t => t.HasCheckConstraint("ck_offer_probation", "probation_months is null or probation_months between 0 and 6"));
         });
         modelBuilder.Entity<CandidateProfile>(b =>
         {

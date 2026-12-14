@@ -25,6 +25,9 @@ public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Sc
 public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
+public sealed record OfferRequest(
+    string? PositionName, DateOnly? StartDate, decimal? SalaryAmount, string? SalaryCurrency, int? ProbationMonths,
+    string? Conditions, DateOnly? RespondBy, uint? RowVersion);
 public sealed record AcceptPsychConclusionResponsibilityRequest(Guid AssessmentId, int Revision);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 public sealed record ResumeParseRequest(Guid FileId);
@@ -361,6 +364,24 @@ internal static class RecruitingEndpoints
         g.MapGet("/applications/{id:guid}/security-check", (Guid id, IDispatcher d, CancellationToken ct) =>
                 d.Query(new ListSecurityChecksQuery(id), ct))
             .WithName("listSecurityChecks").RequireFeature(feature).RequirePermission(RecruitingPermissions.SecurityCheckWrite);
+
+        MapOffer(g);
+    }
+
+    /// <summary>Офер за заявкою кандидата (TDD offer-approval, PR 1): перегляд, чернетка, скасування. Погодження — PR 2.</summary>
+    private static void MapOffer(RouteGroupBuilder g)
+    {
+        var offer = RecruitingModule.OfferFeature.Key;
+        var candidates = RecruitingModule.CandidatesFeature.Key;
+        g.MapGet("/applications/{id:guid}/offer", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetOfferQuery(id), ct))
+            .WithName("getOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead);
+        g.MapPut("/applications/{id:guid}/offer", (Guid id, OfferRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SaveOfferCommand(id, body.PositionName, body.StartDate, body.SalaryAmount, body.SalaryCurrency,
+                    body.ProbationMonths, body.Conditions, body.RespondBy, body.RowVersion), ct))
+            .WithName("saveOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
+        g.MapPost("/applications/{id:guid}/offer/cancel", (Guid id, IDispatcher d, CancellationToken ct) =>
+                d.Send(new CancelOfferCommand(id), ct))
+            .WithName("cancelOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
     }
 
     /// <summary>
