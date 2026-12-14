@@ -43,6 +43,14 @@ describe('FormPage', () => {
     i.dispatchEvent(new Event(i.tagName === 'SELECT' ? 'change' : 'input'));
   };
 
+  it('бере шаблон тієї версії, за якою видано анкету (v1 лишається v1)', async () => {
+    await setup({ templateVersion: 1 });
+    expect(api.getQuestionnaireTemplate).toHaveBeenCalledWith({ version: 1 });
+    TestBed.resetTestingModule();
+    await setup({ templateVersion: 2 });
+    expect(api.getQuestionnaireTemplate).toHaveBeenCalledWith({ version: 2 });
+  });
+
   it('будує форму зі шаблону й підставляє збережені дані', async () => {
     const { el } = await setup();
     expect((el.querySelector('[data-test="personal.last_name"]') as HTMLInputElement).value).toBe('Шевченко');

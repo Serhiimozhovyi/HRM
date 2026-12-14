@@ -39,8 +39,8 @@ internal static class PublicRules
     public static string OtpHash(IFieldProtector protector, Guid otpId, string code) =>
         protector.BlindIndex(BlindIndexPurposes.Otp, $"{otpId:N}:{code}");
 
-    public static QuestionnaireChecker Checker(TimeProvider time) =>
-        new(QuestionnaireTemplate.V1, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime));
+    public static QuestionnaireChecker Checker(TimeProvider time, int version) =>
+        new(QuestionnaireTemplate.For(version), DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime));
 }
 
 // ---- Код підтвердження ----
@@ -153,7 +153,7 @@ internal sealed class GetPublicQuestionnaireHandler(
     public async Task<PublicQuestionnaireDto> Handle(GetPublicQuestionnaireQuery query, CancellationToken ct)
     {
         var (session, questionnaire) = await sessions.Require(query.SessionToken, ct);
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id);
+        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id);
         return new PublicQuestionnaireDto(questionnaire.Status, questionnaire.IsEditableByCandidate, questionnaire.TemplateVersion,
             data.ToElement(), await Documents(db, files, questionnaire.Id, ct), session.ExpiresAt);
     }
@@ -177,14 +177,14 @@ internal sealed class SaveSectionHandler(PortalDbContext db, PublicSessions sess
     public async Task<SectionSaved> Handle(SaveSectionCommand command, CancellationToken ct)
     {
         var (_, questionnaire) = await sessions.Require(command.SessionToken, ct);
-        var section = QuestionnaireTemplate.V1.Section(command.SectionId);
+        var section = QuestionnaireTemplate.For(questionnaire.TemplateVersion).Section(command.SectionId);
         if (section is null || section.Fields.Count == 0)
             throw new NotFoundException("section_not_found", "Розділ анкети не знайдено.");
         if (command.Data.ValueKind != JsonValueKind.Object)
             throw PublicRules.Invalid([new ValidationIssue(section.Id, "Очікується об'єкт з полями розділу.")]);
 
         var stored = QuestionnaireData.Parse(questionnaire.DataJson);
-        var result = PublicRules.Checker(time).CheckSection(section, command.Data.ToNode(), stored, strict: false);
+        var result = PublicRules.Checker(time, questionnaire.TemplateVersion).CheckSection(section, command.Data.ToNode(), stored, strict: false);
         if (!result.IsValid) throw PublicRules.Invalid(result.Issues);
 
         if (result.Data.Count == 0) stored.Remove(section.Id);
@@ -206,9 +206,9 @@ internal sealed class SubmitQuestionnaireHandler(PortalDbContext db, PublicSessi
         if (!questionnaire.IsEditableByCandidate)
             throw new AppException("questionnaire_locked", "Анкету вже надіслано.", StatusCodes.Status409Conflict);
 
-        var revealed = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id);
+        var revealed = QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id);
         var kinds = (await db.Documents.AsNoTracking().Where(d => d.QuestionnaireId == questionnaire.Id).Select(d => d.Kind).ToListAsync(ct)).ToHashSet();
-        var issues = PublicRules.Checker(time).CheckAll(revealed, kinds);
+        var issues = PublicRules.Checker(time, questionnaire.TemplateVersion).CheckAll(revealed, kinds);
         if (issues.Count > 0) throw PublicRules.Invalid(issues);
 
         var now = time.GetUtcNow();
@@ -275,9 +275,16 @@ internal sealed class DeletePublicDocumentHandler(PortalDbContext db, PublicSess
     }
 }
 
-public sealed record GetTemplateQuery : IQuery<QuestionnaireTemplate>;
+/// <summary>Шаблон анкети; <see cref="Version"/> — версія конкретної анкети (порожньо — поточна).</summary>
+public sealed record GetTemplateQuery(int? Version = null) : IQuery<QuestionnaireTemplate>;
 
 internal sealed class GetTemplateHandler : IQueryHandler<GetTemplateQuery, QuestionnaireTemplate>
 {
-    public Task<QuestionnaireTemplate> Handle(GetTemplateQuery query, CancellationToken ct) => Task.FromResult(QuestionnaireTemplate.V1);
+    public Task<QuestionnaireTemplate> Handle(GetTemplateQuery query, CancellationToken ct)
+    {
+        var version = query.Version ?? QuestionnaireTemplate.CurrentVersion;
+        if (version < 1 || version > QuestionnaireTemplate.CurrentVersion)
+            return Task.FromException<QuestionnaireTemplate>(new NotFoundException("template_not_found", "Версію шаблону анкети не знайдено."));
+        return Task.FromResult(QuestionnaireTemplate.For(version));
+    }
 }

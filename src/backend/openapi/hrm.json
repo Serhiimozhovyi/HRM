@@ -3118,6 +3118,20 @@
           "Portal"
         ],
         "operationId": "getStaffQuestionnaireTemplate",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -3363,6 +3377,20 @@
           "Portal"
         ],
         "operationId": "getSecurityQuestionnaireTemplate",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -38910,7 +38938,8 @@
           "data",
           "corrections",
           "documents",
-          "securityFields"
+          "securityFields",
+          "templateVersion"
         ],
         "type": "object",
         "properties": {
@@ -38951,6 +38980,14 @@
           },
           "securityFields": {
             "$ref": "#/components/schemas/JsonElement"
+          },
+          "templateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -40517,6 +40554,12 @@
           "securityOnly": {
             "type": "boolean",
             "default": false
+          },
+          "conflictsWith": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
