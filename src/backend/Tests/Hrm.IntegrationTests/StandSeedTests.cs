@@ -120,7 +120,7 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         await connection.OpenAsync();
         var tables = new List<string>();
         await using (var list = new NpgsqlCommand(
-            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org','portal','comp','onboard','psych','access','hradmin') order by 1", connection))
+            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('ai','recruit','develop','veterans','org','portal','comp','onboard','psych','access','hradmin') order by 1", connection))
         await using (var reader = await list.ExecuteReaderAsync())
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         foreach (var table in tables)
@@ -129,6 +129,31 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
             result[table] = (string)(await command.ExecuteScalarAsync())!;
         }
         return result;
+    }
+
+    /// <summary>
+    /// Демо-AI: на кожну відкриту вакансію демо-відділу — один завершений short list і одні питання (позначені моделлю демо-сіду), без задач у черзі;
+    /// у рейтингу сильна, часткова й слабка відповідність, частина активних заявок без оцінки; вакансій поза демо-відділом не стосується.
+    /// </summary>
+    protected async Task DemoAiResultsSeeded()
+    {
+        const string demo = "select v.id from recruit.vacancy v join org.department d on d.id = v.department_id where d.ext_ref = 'DEMO' and v.status = 'open'";
+        var vacancies = await Scalar($"select count(*) from ({demo}) x");
+        vacancies.ShouldBeGreaterThanOrEqualTo(2);
+        // Кожна демо-вакансія — кандидати на багатьох етапах (додані «Розподіленко»).
+        (await Scalar($"select min(n) from (select count(distinct stage_code) n from recruit.application where vacancy_id in ({demo}) group by vacancy_id) x")).ShouldBeGreaterThanOrEqualTo(5);
+        (await Scalar("select count(*) from recruit.candidate where full_name like 'Розподіленко %' and email not like '%@example.test'")).ShouldBe(0);
+        (await Scalar($"select count(*) from ai.task where type = 'recruiting.shortlist' and status = 'completed' and model = '{DemoSeed.DemoAiModel}' and subject_id in ({demo})")).ShouldBe(vacancies);
+        (await Scalar($"select count(*) from ai.task where type = 'recruiting.interview-questions' and status = 'completed' and model = '{DemoSeed.DemoAiModel}' and subject_id in ({demo})")).ShouldBe(vacancies);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and subject_id not in ({demo})")).ShouldBe(0);
+        (await Scalar($"select count(*) from ai.task where status in ('queued', 'claimed') and subject_id in ({demo})")).ShouldBe(0);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and agent_run_id = '{DemoSeed.Source}'")).ShouldBe(2 * vacancies);
+        foreach (var fit in new[] { "strong", "partial", "weak" })
+            (await Scalar($"select count(*) from ai.task t, jsonb_array_elements(t.result::jsonb -> 'ranking') r where t.type = 'recruiting.shortlist' and r ->> 'fit' = '{fit}'")).ShouldBeGreaterThan(0, fit);
+        var ranked = await Scalar("select count(*) from ai.task t, jsonb_object_keys(t.input_ref::jsonb -> 'aliases') k where t.type = 'recruiting.shortlist'");
+        (await Scalar($"select count(*) from recruit.application where status = 'Active' and vacancy_id in ({demo})")).ShouldBeGreaterThan(ranked);
+        // Ні вебхука агенту, ні сповіщення автору за демо-задачами.
+        (await Scalar($"select count(*) from platform.outbox_message o join ai.task t on o.payload::text like '%' || t.id::text || '%' where t.model = '{DemoSeed.DemoAiModel}'")).ShouldBe(0);
     }
 
     protected async Task Rerun_and_live_stand_do_not_change_existing_rows()
@@ -197,7 +222,8 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         (await Scalar("select count(*) from onboard.case_task t join onboard.onboarding_case c on c.id = t.case_id where c.newcomer_name = 'Новачок Вигаданий' and t.title like '%(демо)'")).ShouldBe(0);
         (await Scalar("select count(*) from psych.consultation c where c.enterprise_id is not null and c.enterprise_id <> (select id from org.enterprise where ext_ref = 'E-DEMO')")).ShouldBe(0);
         (await Scalar("select count(*) from develop.need_calc where course_id is null")).ShouldBe(0);
-        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
+        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
+        await DemoAiResultsSeeded();
 
         // Повторний запуск на тій самій базі нічого не змінює.
         var before = await Snapshot();
@@ -241,7 +267,10 @@ public sealed class StandSeedLocalSeederTests() : StandSeedTestsBase(true)
         (await Scalar("select count(*) from onboard.checklist_template t join org.department d on d.id = t.department_id where d.ext_ref = 'DEMO' and t.active and t.process = 'onboarding' and t.position_id is null")).ShouldBe(1);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
         (await Scalar("select count(*) from recruit.candidate where full_name like 'Етапенко %'")).ShouldBeGreaterThan(5);
+        await DemoAiResultsSeeded();
+        var aiTasks = await Scalar("select count(*) from ai.task");
         await RunLocalSeeder();
+        (await Scalar("select count(*) from ai.task")).ShouldBe(aiTasks);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
     }
 }
