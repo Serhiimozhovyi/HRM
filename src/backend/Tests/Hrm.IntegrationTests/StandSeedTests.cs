@@ -120,7 +120,7 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         await connection.OpenAsync();
         var tables = new List<string>();
         await using (var list = new NpgsqlCommand(
-            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org','portal','comp','onboard','psych','access','hradmin') order by 1", connection))
+            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('ai','recruit','develop','veterans','org','portal','comp','onboard','psych','access','hradmin') order by 1", connection))
         await using (var reader = await list.ExecuteReaderAsync())
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         foreach (var table in tables)
@@ -129,6 +129,47 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
             result[table] = (string)(await command.ExecuteScalarAsync())!;
         }
         return result;
+    }
+
+    /// <summary>
+    /// Демо-AI: на кожну відкриту вакансію демо-відділу — один завершений short list і одні питання (позначені моделлю демо-сіду), без задач у черзі;
+    /// у рейтингу сильна, часткова й слабка відповідність, частина активних заявок без оцінки; вакансій поза демо-відділом не стосується.
+    /// </summary>
+    protected async Task DemoAiResultsSeeded()
+    {
+        const string demo = "select v.id from recruit.vacancy v join org.department d on d.id = v.department_id where d.ext_ref = 'DEMO' and v.status = 'open'";
+        var vacancies = await Scalar($"select count(*) from ({demo}) x");
+        vacancies.ShouldBeGreaterThanOrEqualTo(2);
+        // Кожна демо-вакансія — кандидати на багатьох етапах (додані «Розподіленко»).
+        (await Scalar($"select min(n) from (select count(distinct stage_code) n from recruit.application where vacancy_id in ({demo}) group by vacancy_id) x")).ShouldBeGreaterThanOrEqualTo(5);
+        (await Scalar("select count(*) from recruit.candidate where full_name like 'Розподіленко %' and email not like '%@example.test'")).ShouldBe(0);
+        (await Scalar($"select count(*) from ai.task where type = 'recruiting.shortlist' and status = 'completed' and model = '{DemoSeed.DemoAiModel}' and subject_id in ({demo})")).ShouldBe(vacancies);
+        (await Scalar($"select count(*) from ai.task where type = 'recruiting.interview-questions' and status = 'completed' and model = '{DemoSeed.DemoAiModel}' and subject_id in ({demo})")).ShouldBe(vacancies);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and subject_id not in ({demo})")).ShouldBe(0);
+        (await Scalar($"select count(*) from ai.task where status in ('queued', 'claimed') and subject_id in ({demo})")).ShouldBe(0);
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and agent_run_id = '{DemoSeed.Source}'")).ShouldBe(2 * vacancies);
+        foreach (var fit in new[] { "strong", "partial", "weak" })
+            (await Scalar($"select count(*) from ai.task t, jsonb_array_elements(t.result::jsonb -> 'ranking') r where t.type = 'recruiting.shortlist' and r ->> 'fit' = '{fit}'")).ShouldBeGreaterThan(0, fit);
+        var ranked = await Scalar("select count(*) from ai.task t, jsonb_object_keys(t.input_ref::jsonb -> 'aliases') k where t.type = 'recruiting.shortlist'");
+        (await Scalar($"select count(*) from recruit.application where status = 'Active' and vacancy_id in ({demo})")).ShouldBeGreaterThan(ranked);
+        // Сильні серед «Розподіленко» прийняті в short list (бал AI у заявці); інші заявки AI-позначки не мають.
+        (await Scalar($"select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and a.ai_score >= 70 and c.full_name like 'Розподіленко %' and a.vacancy_id in ({demo})")).ShouldBeGreaterThan(0);
+        (await Scalar("select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and c.full_name not like 'Розподіленко %'")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.ai_suggestion_decision where decision = 'accepted' and item_kind = 'candidate_rank'")).ShouldBe(await Scalar("select count(*) from recruit.application where shortlist_source = 'ai'"));
+        // Нові «Розподіленко» — без побічних дій: жодного повідомлення outbox про їхні заявки чи кандидатів, без справ адаптації й анкет.
+        (await Scalar("select count(*) from platform.outbox_message o join recruit.application a on o.payload::text like '%' || a.id::text || '%' join recruit.candidate c on c.id = a.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
+        (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name like 'Розподіленко %'")).ShouldBe(0);
+        (await Scalar("select count(*) from portal.questionnaire q join recruit.candidate c on c.id = q.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
+        // Питання: по 9 на вакансію, без критеріїв (ключі латиницею інтерфейс показує як є).
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions' and (jsonb_array_length(result::jsonb -> 'questions') <> 9 or jsonb_array_length(result::jsonb -> 'criteria') <> 0)")).ShouldBe(0);
+        // Агроном: набір прийнято (джерело ai, рішення accepted по 9 питаннях); механік: лише пропозиція.
+        (await Scalar($"select count(*) from recruit.interview_question_set s join recruit.vacancy v on v.id = s.vacancy_id where s.source = 'ai' and s.application_id is null and s.model = '{DemoSeed.DemoAiModel}' and v.title ilike '%агроном%' and v.id in ({demo})")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.interview_question_set s join recruit.vacancy v on v.id = s.vacancy_id where v.title ilike '%механ%' and v.id in ({demo})")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.ai_suggestion_decision d join recruit.interview_question_set s on s.ai_task_id = d.ai_task_id where d.item_kind = 'question' and d.decision = 'accepted'")).ShouldBe(9);
+        // «Найм» не понад кількість місць.
+        (await Scalar($"select count(*) from recruit.vacancy v where v.id in ({demo}) and (select count(*) from recruit.application a where a.vacancy_id = v.id and a.status = 'Hired') > v.openings")).ShouldBe(0);
+        // Ні вебхука агенту, ні сповіщення автору за демо-задачами.
+        (await Scalar($"select count(*) from platform.outbox_message o join ai.task t on o.payload::text like '%' || t.id::text || '%' where t.model = '{DemoSeed.DemoAiModel}'")).ShouldBe(0);
     }
 
     protected async Task Rerun_and_live_stand_do_not_change_existing_rows()
@@ -197,7 +238,8 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         (await Scalar("select count(*) from onboard.case_task t join onboard.onboarding_case c on c.id = t.case_id where c.newcomer_name = 'Новачок Вигаданий' and t.title like '%(демо)'")).ShouldBe(0);
         (await Scalar("select count(*) from psych.consultation c where c.enterprise_id is not null and c.enterprise_id <> (select id from org.enterprise where ext_ref = 'E-DEMO')")).ShouldBe(0);
         (await Scalar("select count(*) from develop.need_calc where course_id is null")).ShouldBe(0);
-        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
+        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
+        await DemoAiResultsSeeded();
 
         // Повторний запуск на тій самій базі нічого не змінює.
         var before = await Snapshot();
@@ -241,7 +283,10 @@ public sealed class StandSeedLocalSeederTests() : StandSeedTestsBase(true)
         (await Scalar("select count(*) from onboard.checklist_template t join org.department d on d.id = t.department_id where d.ext_ref = 'DEMO' and t.active and t.process = 'onboarding' and t.position_id is null")).ShouldBe(1);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
         (await Scalar("select count(*) from recruit.candidate where full_name like 'Етапенко %'")).ShouldBeGreaterThan(5);
+        await DemoAiResultsSeeded();
+        var aiTasks = await Scalar("select count(*) from ai.task");
         await RunLocalSeeder();
+        (await Scalar("select count(*) from ai.task")).ShouldBe(aiTasks);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
     }
 }

@@ -50,6 +50,7 @@ internal static partial class StandDemoSeed
         await SeedPipeline(sp, department.Id, who, time, ct);
         await SeedOffers(sp, department.Id, time, ct);
         await SeedQuestionnaires(sp, department.Id, who, time, ct);
+        await SeedAi(sp, department.Id, who, time, ct);
         await SeedApprovals(sp, org, department, who, time, ct);
         await SeedCompensation(sp, org, department, time, ct);
         var employeeRow = await SeedEmployee(sp, org, department, who, time, ct);
