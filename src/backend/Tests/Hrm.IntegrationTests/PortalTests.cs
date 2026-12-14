@@ -145,7 +145,7 @@ public sealed partial class PortalTests(HrmFixture fx)
     {
         var http = fx.PublicFactory.CreateClient();
         var template = JsonNode.Parse(await (await http.GetAsync($"{Pub}/template")).Content.ReadAsStringAsync())!;
-        template["version"]!.GetValue<int>().ShouldBe(1);
+        template["version"]!.GetValue<int>().ShouldBe(2);
         template["sections"]!.AsArray().Select(x => x!["id"]!.GetValue<string>()).ShouldContain("family");
     }
 

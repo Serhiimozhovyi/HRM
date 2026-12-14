@@ -887,6 +887,109 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.ToTable("manager_decision", "recruit");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.Offer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("application_id");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<string>("Conditions")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("conditions");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("PositionName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("position_name");
+
+                    b.Property<int?>("ProbationMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("probation_months");
+
+                    b.Property<DateOnly?>("RespondBy")
+                        .HasColumnType("date")
+                        .HasColumnName("respond_by");
+
+                    b.Property<decimal?>("SalaryAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("salary_amount");
+
+                    b.Property<string>("SalaryCurrency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("salary_currency");
+
+                    b.Property<DateOnly?>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_offer");
+
+                    b.HasIndex("ApplicationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_offer_application_open")
+                        .HasFilter("status not in ('returned', 'cancelled', 'declined', 'expired')");
+
+                    b.HasIndex("ApplicationId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offer_application_id_version");
+
+                    b.ToTable("offer", "recruit", t =>
+                        {
+                            t.HasCheckConstraint("ck_offer_probation", "probation_months is null or probation_months between 0 and 6");
+                        });
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.PipelineStage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1818,6 +1921,16 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_manager_decision_application_application_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.Offer", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.JobApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_offer_application_application_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ReserveEntry", b =>

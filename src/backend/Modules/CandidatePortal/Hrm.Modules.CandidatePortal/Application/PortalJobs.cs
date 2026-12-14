@@ -39,7 +39,7 @@ internal sealed class PortalJobs(
             if (batch.Count == 0) break;
             after = batch[^1].Id;
             foreach (var questionnaire in batch)
-                if (QuestionnaireData.ProtectPlaintext(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id) is { } data)
+                if (QuestionnaireData.ProtectPlaintext(QuestionnaireTemplate.For(questionnaire.TemplateVersion), QuestionnaireData.Parse(questionnaire.DataJson), protector, questionnaire.Id) is { } data)
                 {
                     questionnaire.ReplaceStoredData(data.ToJsonString());
                     total++;

@@ -41,7 +41,7 @@ public sealed record QuestionnaireContentDto(
 /// </summary>
 public sealed record SecuritySectionDto(
     Guid Id, Guid ApplicationId, string VacancyTitle, string DepartmentName, string Status, string SectionId, JsonElement Data, IReadOnlyList<CorrectionDto> Corrections,
-    IReadOnlyList<QuestionnaireDocumentDto> Documents, JsonElement SecurityFields);
+    IReadOnlyList<QuestionnaireDocumentDto> Documents, JsonElement SecurityFields, int TemplateVersion);
 
 public sealed record ExportFile(byte[] Content, string ContentType, string FileName);
 
@@ -63,10 +63,11 @@ internal static class StaffMapping
         this Questionnaire q, PortalDbContext db, IFileStore files, IFieldProtector protector, bool seesSecurity, CancellationToken ct)
     {
         var include = StaffSections(seesSecurity);
-        var hidden = QuestionnaireTemplate.V1.Sections.Where(s => !include(s)).Select(s => s.Id + ".").ToList();
-        var hiddenFields = seesSecurity ? [] : QuestionnaireData.SecurityFieldPaths(QuestionnaireTemplate.V1);
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(q.DataJson), protector, q.Id, include);
-        if (!seesSecurity) QuestionnaireData.StripSecurityFields(QuestionnaireTemplate.V1, data);
+        var template = QuestionnaireTemplate.For(q.TemplateVersion);
+        var hidden = template.Sections.Where(s => !include(s)).Select(s => s.Id + ".").ToList();
+        var hiddenFields = seesSecurity ? [] : QuestionnaireData.SecurityFieldPaths(template);
+        var data = QuestionnaireData.Reveal(template, QuestionnaireData.Parse(q.DataJson), protector, q.Id, include);
+        if (!seesSecurity) QuestionnaireData.StripSecurityFields(template, data);
         var corrections = q.Corrections().Where(c => !hidden.Any(h => c.Path.StartsWith(h, StringComparison.Ordinal))
             && !hiddenFields.Contains(c.Path)).ToList();
         return new QuestionnaireContentDto(q.ToStatus(), q.TemplateVersion, data.ToElement(), corrections,
@@ -185,13 +186,13 @@ internal sealed class GetSecuritySectionHandler(
     public async Task<SecuritySectionDto> Handle(GetSecuritySectionQuery query, CancellationToken ct)
     {
         var questionnaire = await access.Load(query.Id, PortalPermissions.QuestionnaireSecurity, ct);
-        var section = QuestionnaireTemplate.V1.Sections.First(s => s.SecurityOnly);
+        var section = QuestionnaireTemplate.For(questionnaire.TemplateVersion).Sections.First(s => s.SecurityOnly);
         var stored = QuestionnaireData.Parse(questionnaire.DataJson)[section.Id] as JsonObject ?? new JsonObject();
         var data = QuestionnaireData.RevealSection(section, stored, protector, questionnaire.Id);
         var documents = await StaffMapping.Documents(db, files, questionnaire.Id, ct);
         var all = QuestionnaireData.Parse(questionnaire.DataJson);
         var securityFields = new JsonObject();
-        foreach (var (s, field) in QuestionnaireData.SecurityFields(QuestionnaireTemplate.V1))
+        foreach (var (s, field) in QuestionnaireData.SecurityFields(QuestionnaireTemplate.For(questionnaire.TemplateVersion)))
         {
             if (all[s.Id] is not JsonObject stored2) continue;
             var revealed = QuestionnaireData.RevealSection(s, stored2, protector, questionnaire.Id);
@@ -202,7 +203,7 @@ internal sealed class GetSecuritySectionHandler(
         }
         await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.View, ct);
         return new SecuritySectionDto(questionnaire.Id, questionnaire.ApplicationId, questionnaire.VacancyTitle, questionnaire.DepartmentName, questionnaire.Status, section.Id, data.ToElement(),
-            questionnaire.Corrections(section.Id), documents, securityFields.ToElement());
+            questionnaire.Corrections(section.Id), documents, securityFields.ToElement(), questionnaire.TemplateVersion);
     }
 }
 
@@ -218,7 +219,7 @@ internal sealed class CorrectSectionHandler(
     {
         var questionnaire = await access.Load(command.Id, PortalPermissions.QuestionnaireVerify, ct);
         var seesSecurity = await access.SeesSecuritySection(questionnaire, ct);
-        var section = QuestionnaireTemplate.V1.Section(command.SectionId);
+        var section = QuestionnaireTemplate.For(questionnaire.TemplateVersion).Section(command.SectionId);
         // Розділ IV без дозволу служби безпеки — як неіснуючий.
         if (section is null || section.Fields.Count == 0 || (section.SecurityOnly && !seesSecurity))
             throw new NotFoundException("section_not_found", "Розділ анкети не знайдено.");
@@ -229,8 +230,8 @@ internal sealed class CorrectSectionHandler(
         var before = stored[section.Id] is JsonObject old ? QuestionnaireData.RevealSection(section, old, protector, questionnaire.Id) : new JsonObject();
         // Поля SecurityOnly (відомості про судимість) без дозволу служби безпеки: надіслане ігнорується, збережене лишається.
         var submitted = seesSecurity ? command.Data.ToNode() : QuestionnaireData.KeepSecurityFields(section, command.Data.ToNode(), before);
-        var result = PublicRules.Checker(time).CheckSection(section, submitted,
-            QuestionnaireData.Reveal(QuestionnaireTemplate.V1, stored, protector, questionnaire.Id), strict: true);
+        var result = PublicRules.Checker(time, questionnaire.TemplateVersion).CheckSection(section, submitted,
+            QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), stored, protector, questionnaire.Id), strict: true);
         if (!result.IsValid) throw PublicRules.Invalid(result.Issues);
 
         var changed = QuestionnaireData.ChangedPaths(section.Id, before, result.Data);
@@ -296,9 +297,9 @@ internal sealed class ExportQuestionnaireHandler(QuestionnaireAccess access, IFi
         if (questionnaire.Status is not (QuestionnaireStatuses.Verified or QuestionnaireStatuses.Transferred1C))
             throw new AppException("questionnaire_not_verified", "Пакет для 1С формується лише з перевіреної анкети.", 409);
         // Розділ IV (родина, судимості, періоди без роботи, згода СБ) у пакет для 1С не йде ніколи: його навіть не розшифровуємо.
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector,
+        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), QuestionnaireData.Parse(questionnaire.DataJson), protector,
             questionnaire.Id, s => !s.SecurityOnly);
-        QuestionnaireData.StripSecurityFields(QuestionnaireTemplate.V1, data);
+        QuestionnaireData.StripSecurityFields(QuestionnaireTemplate.For(questionnaire.TemplateVersion), data);
         var package = ZupPackage.From(questionnaire, data, time.GetUtcNow());
         await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.Export, ct);
         var name = $"questionnaire-{questionnaire.Id:N}";

@@ -108,14 +108,17 @@ internal sealed class LearningPlans(
 
     private sealed record Cursor(Guid Id);
 
-    private sealed record Viewer(Guid Me, DepartmentScope Scope)
+    /// <summary>Selves — особи глядача (зв'язок або підтверджений робочий email, Q-311): їхніх планів він не бачить і не змінює.</summary>
+    private sealed record Viewer(IReadOnlySet<Guid> Selves, DepartmentScope Scope)
     {
-        public bool Sees(Guid personId, Guid departmentId) => personId != Me && Scope.Allows(departmentId);
+        public bool Sees(Guid personId, Guid departmentId) => !Selves.Contains(personId) && Scope.Allows(departmentId);
     }
 
-    /// <summary>Глядач ІПР: без зв'язку з особою (Q-33) — null (fail-closed: списки порожні, картки 404).</summary>
-    private async Task<Viewer?> CurrentViewer(CancellationToken ct) =>
-        access.Employee is { } me ? new Viewer(me, await access.Idp(ct)) : null;
+    /// <summary>Глядач ІПР: область права idp.manage незалежно від зв'язку з особою (рішення 2026-12-14).</summary>
+    private async Task<Viewer> CurrentViewer(CancellationToken ct) => new(await access.Selves(ct), await access.Idp(ct));
+
+    /// <summary>Створення вимагає зв'язку з особою.</summary>
+    private Task<Viewer> LinkedViewer(CancellationToken ct) => access.Employee is null ? throw PersonLinkRequired() : CurrentViewer(ct);
 
     private static AppException PersonLinkRequired() =>
         new("person_link_required", "Ваш обліковий запис не пов'язано з працівником: план розвитку створити не можна (власний план не веде ніхто).");
@@ -139,8 +142,9 @@ internal sealed class LearningPlans(
         if (status is not (null or "" or "open" or "all") && !IdpStatuses.All.Contains(status))
             throw new AppException("validation", "status — draft, active, closed, cancelled, open або all.");
         var v = await CurrentViewer(ct);
-        if (v is null) return new DevelopmentPlanPageDto([], null);
-        var q = db.Idps.AsNoTracking().Where(p => p.PersonId != v.Me);
+        var q = db.Idps.AsNoTracking();
+        var selves = v.Selves.ToList();
+        q = q.Where(p => !selves.Contains(p.PersonId));
         if (!v.Scope.Unrestricted)
         {
             var allowed = v.Scope.DepartmentIds.ToList();
@@ -192,7 +196,7 @@ internal sealed class LearningPlans(
     /// <summary>Картка. <paramref name="log"/> = false — лише для відповіді зміни, яка вже записала <c>idp_view</c> до <c>SaveChanges</c>.</summary>
     private async Task<DevelopmentPlanDto> Card(Guid id, bool log, CancellationToken ct)
     {
-        var v = await CurrentViewer(ct) ?? throw LearningAccess.IdpNotFound();
+        var v = await CurrentViewer(ct);
         var p = await db.Idps.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null || !v.Sees(p.PersonId, p.DepartmentId)) throw LearningAccess.IdpNotFound();
         // Журнал доступу до читання й розшифрування (fail-closed): збій — 503 без даних.
@@ -313,9 +317,9 @@ internal sealed class LearningPlans(
 
     public async Task<DevelopmentPlanDto> Create(DevelopmentPlanBody b, CancellationToken ct)
     {
-        var v = await CurrentViewer(ct) ?? throw PersonLinkRequired();
+        var v = await LinkedViewer(ct);
         if (b.PersonId is not { } personId) throw LearningAccess.PersonNotFound();
-        if (personId == v.Me) throw new AppException("idp_self_forbidden", "Власний план розвитку веде інший керівник, HRBP чи адміністратор навчання.");
+        if (v.Selves.Contains(personId)) throw new AppException("idp_self_forbidden", "Власний план розвитку веде інший керівник, HRBP чи адміністратор навчання.");
         var title = CheckTitle(b.Title);
         var (from, to) = CheckPeriod(b.PeriodFrom, b.PeriodTo);
         var placement = (await people.Placements([personId], ct)).GetValueOrDefault(personId);
@@ -372,7 +376,7 @@ internal sealed class LearningPlans(
     /// <summary>План для зміни: видимий глядачу (інакше 404), з перевіркою версії (<c>xmin</c>), якщо її передано.</summary>
     private async Task<Idp> ForManage(Guid id, uint? version, CancellationToken ct)
     {
-        var v = await CurrentViewer(ct) ?? throw LearningAccess.IdpNotFound();
+        var v = await CurrentViewer(ct);
         var p = await db.Idps.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null || !v.Sees(p.PersonId, p.DepartmentId)) throw LearningAccess.IdpNotFound();
         if (version is { } ver) db.Entry(p).Property<uint>("xmin").OriginalValue = ver;
@@ -819,7 +823,7 @@ internal sealed class LearningPlans(
             _ => null
         };
         if (planId is not { } pid) return null;
-        var v = await CurrentViewer(ct) ?? throw LearningAccess.IdpNotFound();
+        var v = await CurrentViewer(ct);
         var p = await db.Idps.AsNoTracking().Where(x => x.Id == pid).Select(x => new { x.PersonId, x.DepartmentId }).FirstOrDefaultAsync(ct);
         if (p is null || !v.Sees(p.PersonId, p.DepartmentId)) throw LearningAccess.IdpNotFound();
         if (!ok) return null;

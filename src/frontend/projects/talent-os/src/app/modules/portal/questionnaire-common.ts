@@ -7,17 +7,22 @@ import { UiBadgeTone } from 'ui';
 
 export type TemplateKind = 'staff' | 'security';
 
-/** Шаблон анкети (підписи полів) для перегляду й виправлень; кадровик і СБ беруть його з різних ендпоінтів (різні дозволи). */
+/**
+ * Шаблон анкети (підписи полів) для перегляду й виправлень; кадровик і СБ беруть його з різних ендпоінтів (різні дозволи).
+ * Версія — та, за якою заповнено анкету (v1 лишаються v1).
+ */
 @Injectable({ providedIn: 'root' })
 export class QuestionnaireTemplates {
   private readonly api = inject(PortalService);
-  private readonly cache = new Map<TemplateKind, Observable<QuestionnaireTemplate>>();
+  private readonly cache = new Map<string, Observable<QuestionnaireTemplate>>();
 
-  get(kind: TemplateKind): Observable<QuestionnaireTemplate> {
-    let t = this.cache.get(kind);
+  get(kind: TemplateKind, version?: number): Observable<QuestionnaireTemplate> {
+    const key = `${kind}:${version ?? ''}`;
+    let t = this.cache.get(key);
     if (!t) {
-      t = (kind === 'security' ? this.api.getSecurityQuestionnaireTemplate() : this.api.getStaffQuestionnaireTemplate()).pipe(shareReplay(1));
-      this.cache.set(kind, t);
+      const params = version ? { version } : {};
+      t = (kind === 'security' ? this.api.getSecurityQuestionnaireTemplate(params) : this.api.getStaffQuestionnaireTemplate(params)).pipe(shareReplay(1));
+      this.cache.set(key, t);
     }
     return t;
   }

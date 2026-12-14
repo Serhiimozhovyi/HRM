@@ -29,6 +29,12 @@ public static class RecruitingPermissions
     public const string ShortlistWrite = "recruiting.shortlist.write";
     public const string InterviewQuestionsWrite = "recruiting.interview-questions.write";
 
+    // Офер (TDD offer-approval). approve / approve_salary діють із PR 2 (погодження через Processes).
+    public const string OfferRead = "recruiting.offer.read";
+    public const string OfferWrite = "recruiting.offer.write";
+    public const string OfferApprove = "recruiting.offer.approve";
+    public const string OfferApproveSalary = "recruiting.offer.approve_salary";
+
     /// <summary>
     /// Висновок психолога в карті найму, перехід на офер чи найм заявки з переданою карткою, прийняття відповідальності (разом із
     /// <see cref="DecisionWrite"/>). Ізольований (ADR-0024): ролі отримують його лише міграцією, не в редакторі матриці.
@@ -67,11 +73,15 @@ public sealed class RecruitingModule : ModuleBase
         "recruiting.ai.interview-questions", "—", "AI: питання до інтерв'ю",
         "Вмикає задачу AI «питання до інтерв'ю» за вакансією і за заявкою кандидата. Питання за вакансією ПД не містять; за заявкою — потребують висновку юриста поза Local. Вимкнено — набір питань редагується вручну.");
 
+    public static readonly FeatureDefinition OfferFeature = new(
+        RecruitingFeatureKeys.Offer, "—", "Офер кандидату",
+        "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), вкладка «Офер» у картці кандидата. Вимкнено — ендпоінти оферу 404, етап «офер» працює як раніше.");
+
     public override string Name => "Recruiting";
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
 
     /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
     public override IReadOnlyList<SettingDefinition> Settings =>
@@ -98,6 +108,10 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.AiRequest, "Запуск AI-задач рекрутингу (розбір резюме, short list, питання до інтерв'ю)"),
         new(RecruitingPermissions.ShortlistWrite, "Позначка short list на заявці кандидата"),
         new(RecruitingPermissions.InterviewQuestionsWrite, "Набір питань до інтерв'ю й критеріїв оцінки"),
+        new(RecruitingPermissions.OfferRead, "Перегляд оферу кандидату (оклад — лише з org.salary.read)"),
+        new(RecruitingPermissions.OfferWrite, "Створення й редагування чернетки оферу, скасування оферу"),
+        new(RecruitingPermissions.OfferApprove, "Погодження оферу (керівник найму, HRBP)"),
+        new(RecruitingPermissions.OfferApproveSalary, "Погодження окладу в офері (C&B)"),
         new(RecruitingPermissions.PsychConclusionRead, "Висновок психолога про кандидата в карті найму й прийняття відповідальності за «умовно рекомендовано»",
             Isolated: true, GrantedWithRole: true)
     ];
@@ -107,6 +121,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddHrmDbContext<RecruitingDbContext>(configuration, Schema);
         services.AddIntegrationEvents(typeof(Contracts.RequisitionSubmitted).Assembly);
         services.AddScoped<Application.Visibility>();
+        services.AddScoped<Application.OfferAccess>();
         services.AddScoped<Application.CandidateViews>();
         services.AddScoped<Application.CandidateSearchEngine>();
         services.TryAddSingleton(new Application.SearchBudgets());

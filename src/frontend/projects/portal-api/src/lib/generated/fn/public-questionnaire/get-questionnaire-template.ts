@@ -10,11 +10,13 @@ import { RequestBuilder } from '../../request-builder';
 import { QuestionnaireTemplate } from '../../models/questionnaire-template';
 
 export interface GetQuestionnaireTemplate$Params {
+  version?: (number | string);
 }
 
 export function getQuestionnaireTemplate(http: HttpClient, rootUrl: string, params?: GetQuestionnaireTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<QuestionnaireTemplate>> {
   const rb = new RequestBuilder(rootUrl, getQuestionnaireTemplate.PATH, 'get');
   if (params) {
+    rb.query('version', params.version, {});
   }
 
   return http.request(

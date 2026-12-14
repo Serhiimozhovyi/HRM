@@ -8,7 +8,8 @@ on:
 
 # Новий пуш у PR скасовує попередній запуск; на main запуски не скасовуються (кожен коміт перевіряється).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # PR: одна група на гілку, старий прогін скасовується. Push у main: група на коміт — кожен прогін доходить до кінця (інакше GitHub скасовує очікуваний прогін новішим).
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

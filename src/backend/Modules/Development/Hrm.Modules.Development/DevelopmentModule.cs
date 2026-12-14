@@ -112,6 +112,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<TrainingTypes>();
         services.AddScoped<NeedCalculator>();
         services.AddScoped<AnnualNeed>();
+        services.AddScoped<TrainingEvents>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();

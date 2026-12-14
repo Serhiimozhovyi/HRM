@@ -41,7 +41,7 @@ internal static class PublicEndpoints
         // 20 МБ — ліміт Settings files.max-bytes; +1 МБ на службові частини multipart.
         const long maxUpload = 21L * 1024 * 1024;
 
-        g.MapGet("/template", (IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(), ct))
+        g.MapGet("/template", (int? version, IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(version), ct))
             .WithName("getQuestionnaireTemplate").RequireFeature(feature);
 
         g.MapPost("/otp", async (LinkRequest body, IDispatcher d, CancellationToken ct) =>

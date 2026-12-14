@@ -14,5 +14,6 @@ export interface SecuritySectionDto {
   sectionId: string;
   securityFields: JsonElement;
   status: string;
+  templateVersion: (number | string);
   vacancyTitle: string;
 }
