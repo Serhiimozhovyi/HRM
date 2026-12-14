@@ -125,6 +125,8 @@ public sealed class QuestionnaireChecker(QuestionnaireTemplate template, DateOnl
                 issues.Add(new ValidationIssue(fieldPath, $"Заповніть поле «{field.Label}»."));
             if (present && field.Type == FieldType.Checkbox && field.Required && strict && result[field.Key]!.GetValue<bool>() is false)
                 issues.Add(new ValidationIssue(fieldPath, $"Потрібне підтвердження: «{field.Label}»."));
+            if (present && field.ConflictsWith is { } other && result[field.Key] is JsonValue on && on.GetValue<bool>() && result.ContainsKey(other))
+                issues.Add(new ValidationIssue(fieldPath, $"Або позначте «{field.Label}», або заповніть «{fields.First(f => f.Key == other).Label}»."));
             if (present && field.Type is not (FieldType.List or FieldType.Checkbox) && field.Format is { } format)
                 CheckFormat(field, format, result[field.Key]!.GetValue<string>(), result, fieldPath, issues);
         }
@@ -217,6 +219,7 @@ public sealed class QuestionnaireChecker(QuestionnaireTemplate template, DateOnl
             "passport_series" => FieldFormats.IsPassportSeries(value),
             "passport_number" => FieldFormats.IsPassportNumber(value, siblings["passport_type"]?.GetValue<string>()),
             "edrpou" => FieldFormats.IsEdrpou(value),
+            "year" => value.Length == 4 && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y >= 1900 && y <= today.Year,
             "past_date" => FieldFormats.TryDate(value, out var d) && d <= today,
             "birth_date" => FieldFormats.TryDate(value, out var b) && b <= today.AddYears(-14) && b >= today.AddYears(-100),
             _ => true
@@ -229,6 +232,7 @@ public sealed class QuestionnaireChecker(QuestionnaireTemplate template, DateOnl
             "passport_number" => "Номер: 6 цифр для паспорта-книжечки або 9 цифр для ID-картки.",
             "edrpou" => "ЄДРПОУ: 8 цифр.",
             "birth_date" => "Некоректна дата народження.",
+            "year" => "Рік: чотири цифри, не пізніше поточного.",
             _ => "Дата не може бути в майбутньому."
         }));
     }

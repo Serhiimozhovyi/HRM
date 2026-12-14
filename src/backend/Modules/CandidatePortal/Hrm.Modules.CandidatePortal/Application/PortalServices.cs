@@ -187,8 +187,8 @@ internal sealed class FutureEmployeeRegistrar(IFieldProtector protector, IDispat
     public async Task TryRegister(Questionnaire questionnaire, CancellationToken ct)
     {
         if (!questionnaire.ReadyForFutureEmployee) return;
-        var personalSection = QuestionnaireTemplate.V1.Section("personal")!;
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.V1, QuestionnaireData.Parse(questionnaire.DataJson), protector,
+        var personalSection = QuestionnaireTemplate.For(questionnaire.TemplateVersion).Section("personal")!;
+        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), QuestionnaireData.Parse(questionnaire.DataJson), protector,
             questionnaire.Id, s => s.Id == personalSection.Id);
         var personal = data["personal"] as JsonObject;
         string? Get(string key) => personal?[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;

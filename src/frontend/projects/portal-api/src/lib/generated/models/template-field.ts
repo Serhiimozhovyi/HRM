@@ -5,6 +5,7 @@ import { FieldType } from '../models/field-type';
 import { RequiredWhen } from '../models/required-when';
 import { TemplateOption } from '../models/template-option';
 export interface TemplateField {
+  conflictsWith?: (string | null);
   format?: (string | null);
   hint?: (string | null);
   items?: (Array<TemplateField> | null);

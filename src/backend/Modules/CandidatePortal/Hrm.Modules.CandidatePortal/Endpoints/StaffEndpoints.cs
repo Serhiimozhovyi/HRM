@@ -29,7 +29,7 @@ internal static class StaffEndpoints
             .WithName("listQuestionnaires").RequireFeature(feature).RequirePermission(PortalPermissions.QuestionnaireRead);
 
         // Шаблон анкети для відображення (підписи полів): той самий, що бачить кандидат. Окремо для кадровика й СБ (різні дозволи).
-        g.MapGet("/questionnaires/template", (IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(), ct))
+        g.MapGet("/questionnaires/template", (int? version, IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(version), ct))
             .WithName("getStaffQuestionnaireTemplate").RequireFeature(feature).RequirePermission(PortalPermissions.QuestionnaireRead);
 
         g.MapGet("/questionnaires/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetQuestionnaireQuery(id), ct))
@@ -61,7 +61,7 @@ internal static class StaffEndpoints
                 d.Query(new ListSecurityQuestionnairesQuery(status, limit ?? 50), ct))
             .WithName("listSecurityQuestionnaires").RequireFeature(feature).RequirePermission(PortalPermissions.QuestionnaireSecurity);
 
-        g.MapGet("/security/template", (IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(), ct))
+        g.MapGet("/security/template", (int? version, IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateQuery(version), ct))
             .WithName("getSecurityQuestionnaireTemplate").RequireFeature(feature).RequirePermission(PortalPermissions.QuestionnaireSecurity);
 
         g.MapGet("/questionnaires/{id:guid}/security", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetSecuritySectionQuery(id), ct))
