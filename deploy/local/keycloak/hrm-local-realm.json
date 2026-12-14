@@ -72,6 +72,22 @@
       ]
     },
     {
+      "id": "50505050-5050-4050-8050-505050505050",
+      "username": "manager2",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Керівник Другий",
+      "lastName": "Тестовий",
+      "email": "manager2@talent-os.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "manager2-dev",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "id": "33333333-3333-4333-8333-333333333333",
       "username": "hradmin",
       "enabled": true,
