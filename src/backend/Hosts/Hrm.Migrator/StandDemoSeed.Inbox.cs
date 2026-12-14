@@ -248,7 +248,9 @@ internal static partial class StandDemoSeed
         if (employee is null || who.Employee is not { } employeeUser) return;
         if (await db.Cases.AnyAsync(c => c.NewcomerName == $"{EmployeePerson} Тест", ct)) return;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var template = await db.Templates.FirstOrDefaultAsync(t => t.Name == EmployeeTemplate, ct);
+        // Один активний шаблон підрозділу без посади (унікальний індекс): беремо будь-який наявний (у т. ч. «Агроном» LocalSeeder), інакше створюємо свій.
+        var template = await db.Templates.FirstOrDefaultAsync(t => t.Active && t.Process == TemplateProcesses.Onboarding && t.PositionId == null
+                                                                  && t.DepartmentId == department.Id, ct);
         if (template is null)
         {
             template = new ChecklistTemplate(EmployeeTemplate, null, null, department.Id, false);

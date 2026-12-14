@@ -98,13 +98,14 @@ internal static class LocalSeeder
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
-    public static async Task Run(IServiceProvider services, CancellationToken ct = default)
+    /// <param name="importSample">false — без зразка оргструктури, як на тестовому стенді (тести сіду стенду проходять той самий шлях).</param>
+    public static async Task Run(IServiceProvider services, CancellationToken ct = default, bool importSample = true)
     {
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         await SeedAgent(sp.GetRequiredService<AiDbContext>(), sp.GetRequiredService<IConfiguration>().GetSection("AiTasks:LocalAgent"), sp.GetRequiredService<TimeProvider>(), ct);
         await SeedToggles(sp.GetRequiredService<SettingsDbContext>(), ct);
-        await ImportSample(sp, ct);
+        if (importSample) await ImportSample(sp, ct);
         var sales = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking()
             .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
@@ -746,6 +747,8 @@ internal static class LocalSeeder
         OnboardingDbContext db, AccessDbContext access, OrgDbContext org, Guid department, TimeProvider time, CancellationToken ct)
     {
         if (await db.Templates.AnyAsync(t => t.Name == AgronomistTemplate, ct)) return;
+        // Справи вже є (шаблон підрозділу створено іншим сідом) — нічого не робимо.
+        if (await db.Cases.AnyAsync(c => c.NewcomerName == "Іваненко Тест Вигаданий" && c.DepartmentId == department, ct)) return;
         var departmentName = await org.Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstAsync(ct);
         var manager = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "22222222-2222-4222-8222-222222222222").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         var mentor = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "55555555-5555-4555-8555-555555555555").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
@@ -754,8 +757,12 @@ internal static class LocalSeeder
             .Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
 
-        var template = new ChecklistTemplate(AgronomistTemplate, null, null, department, false);
-        db.Templates.Add(template);
+        // Активний шаблон підрозділу без посади може бути лише один (ix_checklist_template_process_position_id_department_id): на стенді його вже
+        // створює демо-сід (StandDemoSeed), тож беремо наявний і пунктів у нього не додаємо; задачі справ будуються з переліку нижче.
+        var existingTemplate = await db.Templates.FirstOrDefaultAsync(t => t.Active && t.Process == TemplateProcesses.Onboarding && t.PositionId == null
+                                                                           && t.DepartmentId == department, ct);
+        var template = existingTemplate ?? new ChecklistTemplate(AgronomistTemplate, null, null, department, false);
+        if (existingTemplate is null) db.Templates.Add(template);
         (string Phase, string Category, string Title, string Kind, string? Role, int? Offset, bool Approval, int? Step)[] items =
         [
             (Phases.Preboarding, Categories.HrDocument, "Внести фізособу й наказ у 1С (вручну)", AssigneeKinds.Role, "hr_admin", -3, false, 4),
@@ -766,7 +773,7 @@ internal static class LocalSeeder
             (Phases.FirstDay, Categories.Meeting, "Знайомство з командою й виїзд на поле", AssigneeKinds.Mentor, null, 0, false, null),
             (Phases.Probation, Categories.Other, "План задач на випробувальний термін: 3–5 цілей", AssigneeKinds.Manager, null, 3, false, null)
         ];
-        for (var i = 0; i < items.Length; i++)
+        for (var i = 0; i < items.Length && existingTemplate is null; i++)
         {
             var it = items[i];
             db.Items.Add(new ChecklistItem(template.Id, it.Phase, it.Category, it.Title, null, it.Kind, it.Role, it.Offset, it.Approval, i + 1, it.Step));

@@ -9,6 +9,7 @@ using Npgsql;
 using Testcontainers.PostgreSql;
 using DemoSeed = migrator::Hrm.Migrator.StandDemoSeed;
 using StandSeed = migrator::Hrm.Migrator.StandSeed;
+using LocalSeeder = migrator::Hrm.Migrator.LocalSeeder;
 
 namespace Hrm.IntegrationTests;
 
@@ -40,6 +41,15 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         builder.Services.AddHrmModules(builder.Configuration);
         _sp = builder.Build().Services;
         await MigrationRunner.Run(_sp);
+    }
+
+    /// <summary>Весь LocalSeeder, як мігратор стенду (без зразка оргструктури, з файлом вакансій і прапорцем демо).</summary>
+    protected async Task RunLocalSeeder()
+    {
+        var config = (IConfigurationRoot)_sp.GetRequiredService<IConfiguration>();
+        config["StandSeed:Vacancies"] = VacanciesFile();
+        config["HrAdmin:Military:Source"] = DemoSeed.Source;
+        await LocalSeeder.Run(_sp, CancellationToken.None, importSample: false);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -210,6 +220,25 @@ public sealed class StandSeedDemoOnTests() : StandSeedTestsBase(true)
 {
     [Fact]
     public Task Demo_adds_data_and_rerun_changes_nothing() => Rerun_and_live_stand_do_not_change_existing_rows();
+}
+
+/// <summary>
+/// Той самий шлях, що й на стенді: увесь LocalSeeder (SeedStand → StandDemoSeed → блоки Local на демо-відділі, у т. ч. SeedOnboarding) на свіжій базі
+/// з прапорцем демо, потім повторний запуск. Ловить конфлікти унікальних індексів між блоками (як шаблон адаптації відділу).
+/// </summary>
+public sealed class StandSeedLocalSeederTests() : StandSeedTestsBase(true)
+{
+    [Fact]
+    public async Task Full_local_seeder_with_demo_runs_on_fresh_db_and_reruns()
+    {
+        await RunLocalSeeder();
+        (await Scalar("select count(*) from org.department where ext_ref = 'DEMO'")).ShouldBe(1);
+        (await Scalar("select count(*) from onboard.checklist_template t join org.department d on d.id = t.department_id where d.ext_ref = 'DEMO' and t.active and t.process = 'onboarding' and t.position_id is null")).ShouldBe(1);
+        (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
+        (await Scalar("select count(*) from recruit.candidate where full_name like 'Етапенко %'")).ShouldBeGreaterThan(5);
+        await RunLocalSeeder();
+        (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
+    }
 }
 
 /// <summary>Вхід employee уже прив'язано до іншої особи: сід прив'язки не змінює, плану адаптації й запису до психолога для нього не створює.</summary>
