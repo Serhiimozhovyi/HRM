@@ -145,8 +145,8 @@ export class SecurityDetail implements OnInit {
   }
 
   ngOnInit(): void {
-    this.templates.get('security').subscribe((t) => this.template.set(t));
     this.portal.getQuestionnaireSecuritySection({ id: this.id() }).subscribe((c) => {
+      this.templates.get('security', Number(c.templateVersion)).subscribe((t) => this.template.set(t));
       this.content.set(c);
       this.loadHistory(c.applicationId);
     });

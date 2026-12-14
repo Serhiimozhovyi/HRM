@@ -21,7 +21,7 @@ internal sealed class ZupPackage
     public static ZupPackage From(Questionnaire q, JsonObject data, DateTimeOffset now)
     {
         var p = new ZupPackage();
-        var template = QuestionnaireTemplate.V1;
+        var template = QuestionnaireTemplate.For(q.TemplateVersion);
         string? Text(string section, string key) => Value(template, data, section, key);
 
         void Person(string label, string key, string section, string field) => p._person.Add(new Row(label, key, Text(section, field)));
@@ -60,12 +60,17 @@ internal sealed class ZupPackage
 
         p.Table(data, template, "education", "education", "Освіта", "education",
             [("Навчальний заклад", "institution"), ("Факультет", "faculty"), ("Місто", "city"), ("Спеціальність", "specialty"),
-             ("Форма навчання", "studyForm"), ("Початок навчання", "startedOn"), ("Закінчення навчання", "endedOn"), ("Документ про освіту", "diploma")],
-            ["institution", "faculty", "city", "specialty", "study_form", "started_on", "ended_on", "diploma"]);
+             ("Форма навчання", "studyForm"), ("Початок навчання", "startedOn"), ("Закінчення навчання", "endedOn"), ("Документ про освіту", "diploma"),
+             ("Кваліфікація", "qualification"), ("Дата видачі диплома", "diplomaDate")],
+            ["institution", "faculty", "city", "specialty", "study_form", "started_on", "ended_on", "diploma", "qualification", "diploma_date"]);
+        p.Table(data, template, "education", "degrees", "Наукові ступені", "degrees",
+            [("Ступінь / звання", "kind"), ("Назва", "title"), ("Рік присвоєння", "year"), ("Документ", "document"), ("Дата документа", "documentDate")],
+            ["kind", "title", "year", "document", "document_date"]);
         p.Table(data, template, "experience", "jobs", "Трудова діяльність", "employment",
             [("Початок роботи", "startedOn"), ("Закінчення роботи", "endedOn"), ("Роботодавець", "employer"), ("ЄДРПОУ", "edrpou"), ("Посада", "position"),
-             ("Підрозділ", "department"), ("Причина звільнення", "dismissalReason"), ("Рекомендації (ПІБ)", "referenceName"), ("Рекомендації (телефон)", "referencePhone")],
-            ["started_on", "ended_on", "employer", "edrpou", "position", "department", "dismissal_reason", "reference_name", "reference_phone"]);
+             ("Підрозділ", "department"), ("Причина звільнення", "dismissalReason"), ("Рекомендації (ПІБ)", "referenceName"), ("Рекомендації (телефон)", "referencePhone"),
+             ("Вид діяльності роботодавця", "employerActivity")],
+            ["started_on", "ended_on", "employer", "edrpou", "position", "department", "dismissal_reason", "reference_name", "reference_phone", "employer_activity"]);
         return p;
     }
 
@@ -75,7 +80,8 @@ internal sealed class ZupPackage
         var rows = new List<string?[]>();
         var array = new JsonArray();
         var list = (data[sectionId] as JsonObject)?[listKey] as JsonArray ?? [];
-        var field = template.Section(sectionId)!.Fields.First(f => f.Key == listKey);
+        // Схема пакета однакова для всіх версій шаблону: полів, яких немає у версії анкети (v1), — порожні колонки.
+        var field = template.Section(sectionId)!.Fields.FirstOrDefault(f => f.Key == listKey);
         foreach (var item in list.OfType<JsonObject>())
         {
             var obj = new JsonObject();
@@ -83,7 +89,7 @@ internal sealed class ZupPackage
             for (var i = 0; i < fields.Length; i++)
             {
                 obj[columns[i].Key] = item[fields[i]]?.DeepClone();
-                cells[i] = Label(field.Items!.First(f => f.Key == fields[i]), item[fields[i]]);
+                cells[i] = Label(field?.Items?.FirstOrDefault(f => f.Key == fields[i]), item[fields[i]]);
             }
             array.Add(obj);
             rows.Add(cells);
@@ -94,16 +100,16 @@ internal sealed class ZupPackage
 
     private static string? Value(QuestionnaireTemplate template, JsonObject data, string sectionId, string key)
     {
-        var field = template.Section(sectionId)!.Fields.First(f => f.Key == key);
+        var field = template.Section(sectionId)!.Fields.FirstOrDefault(f => f.Key == key);
         return Label(field, (data[sectionId] as JsonObject)?[key]);
     }
 
     /// <summary>Для списків значень — підпис варіанта (в xlsx), для решти — як є.</summary>
-    private static string? Label(TemplateField field, JsonNode? node)
+    private static string? Label(TemplateField? field, JsonNode? node)
     {
         var text = node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
         if (text is null) return null;
-        return field.Options?.FirstOrDefault(o => o.Value == text)?.Label ?? text;
+        return field?.Options?.FirstOrDefault(o => o.Value == text)?.Label ?? text;
     }
 
     public byte[] ToJson()

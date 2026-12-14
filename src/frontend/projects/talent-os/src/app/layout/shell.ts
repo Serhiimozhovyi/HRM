@@ -123,7 +123,7 @@ export class Shell {
         ...(this.manager.off() ? [] : slice('network', 'manager', '/manager', PERMISSIONS.managerCabinetRead)),
         ...(this.hrRequests.moduleOn() ? slice('clipboard-list', 'hrRequests', '/hr-requests', PERMISSIONS.hrRequestRead) : []),
         // Розвиток і навчання (F-108): робочі черги для ролей навчання; іншим — неактивний пункт.
-        ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningCatalogManage].some((p) => this.auth.hasPermission(p))
+        ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningCatalogManage, PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport, PERMISSIONS.learningEventsRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: '/development' }] : [off('graduation', 'development')]),
         // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),

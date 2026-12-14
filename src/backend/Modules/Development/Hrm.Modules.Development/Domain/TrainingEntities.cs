@@ -12,6 +12,13 @@ public static class NeedCalcStatuses
     public const string Failed = "failed";
 }
 
+public static class NeedFailReasons
+{
+    public const string Error = "error";
+    public const string Timeout = "timeout";
+    public const string AttemptsExceeded = "attempts_exceeded";
+}
+
 public static class TrainingEventStatuses
 {
     public const string Planned = "planned";
@@ -38,7 +45,45 @@ public sealed class NeedCalc : Entity
     public Guid ByUserId { get; private set; }
     public string Status { get; private set; } = NeedCalcStatuses.Running;
 
+    /// <summary>Скільки разів розрахунок брали в роботу (рахується до початку, тож і перерваний збоєм воркера спроба враховується).</summary>
+    public int Attempts { get; private set; }
+
+    public DateTimeOffset? StartedAt { get; private set; }
+
+    /// <summary>Чому розрахунок завершився <c>failed</c>: <c>error</c>, <c>timeout</c>, <c>attempts_exceeded</c>.</summary>
+    public string? FailReason { get; private set; }
+
     private NeedCalc() { }
+
+    public const int MaxAttempts = 3;
+    public static readonly TimeSpan Timeout = TimeSpan.FromHours(1);
+
+    /// <summary>Береться в роботу: нова спроба й час початку.</summary>
+    public void Begin(DateTimeOffset now)
+    {
+        Attempts++;
+        StartedAt = now;
+    }
+
+    /// <summary>Спроби вичерпано або останній початок давно минув без завершення (воркер впав чи завис).</summary>
+    public string? StaleReason(DateTimeOffset now) =>
+        Attempts >= MaxAttempts ? NeedFailReasons.AttemptsExceeded : StartedAt is { } at && now - at > Timeout ? NeedFailReasons.Timeout : null;
+
+    /// <summary>Запит на розрахунок: стоїть у черзі зі статусом <c>running</c>, поки його не підхопить джоба <c>development-need</c>.</summary>
+    public static NeedCalc Request(int year, Guid? courseId, Guid byUserId) => new() { Year = year, CourseId = courseId, ByUserId = byUserId };
+
+    public void Finish(DateTimeOffset now)
+    {
+        Status = NeedCalcStatuses.Done;
+        CalculatedAt = now;
+    }
+
+    public void Fail(DateTimeOffset now, string reason)
+    {
+        Status = NeedCalcStatuses.Failed;
+        CalculatedAt = now;
+        FailReason = reason;
+    }
 }
 
 public sealed class NeedRow : Entity
@@ -51,6 +96,17 @@ public sealed class NeedRow : Entity
     public int ValidCount { get; private set; }
 
     private NeedRow() { }
+
+    /// <summary><c>CoveredCount</c> — охоплені правилом; <c>ValidCount</c> — з чинним до кінця року строком; <c>PeopleCount</c> — потребують навчання (охоплені без чинного).</summary>
+    public NeedRow(Guid calcId, Guid courseId, Guid enterpriseId, int peopleCount, int coveredCount, int validCount)
+    {
+        CalcId = calcId;
+        CourseId = courseId;
+        EnterpriseId = enterpriseId;
+        PeopleCount = peopleCount;
+        CoveredCount = coveredCount;
+        ValidCount = validCount;
+    }
 }
 
 public sealed class NeedPerson : Entity
@@ -63,6 +119,17 @@ public sealed class NeedPerson : Entity
     public DateOnly? ValidUntil { get; private set; }
 
     private NeedPerson() { }
+
+    /// <summary><c>ValidUntil</c> — коли спливає строк останнього факту (null — факту немає).</summary>
+    public NeedPerson(Guid calcId, Guid courseId, Guid personId, Guid enterpriseId, Guid departmentId, DateOnly? validUntil)
+    {
+        CalcId = calcId;
+        CourseId = courseId;
+        PersonId = personId;
+        EnterpriseId = enterpriseId;
+        DepartmentId = departmentId;
+        ValidUntil = validUntil;
+    }
 }
 
 /// <summary>Плановий захід (навчальна група). «Перенесено» — не стан, а <c>RescheduleCount &gt; 0</c> і історія переносів.</summary>
@@ -88,7 +155,33 @@ public sealed class TrainingEvent : Entity
     public DateTimeOffset? FactAt { get; private set; }
 
     private TrainingEvent() { }
+
+    public const int MaxCapacity = 1000;
+
+    public static TrainingEvent Create(Guid courseId, TrainingEventFields f) { var e = new TrainingEvent { CourseId = courseId }; e.Apply(f); return e; }
+
+    /// <summary>Зміна полів (PR 3). Дати змінюються тут лише до перенесень PR 4; після них — через перенесення з повідомленнями.</summary>
+    public void Apply(TrainingEventFields f)
+    {
+        Title = f.Title;
+        StartsAt = f.StartsAt;
+        EndsAt = f.EndsAt;
+        DurationHours = f.DurationHours;
+        Location = f.Location;
+        OnlineLinkText = f.OnlineLinkText;
+        ResponsiblePersonId = f.ResponsiblePersonId;
+        ResponsibleUserId = f.ResponsibleUserId;
+        Capacity = f.Capacity;
+        EnterpriseId = f.EnterpriseId;
+    }
+
+    public bool Open => Status == TrainingEventStatuses.Planned;
 }
+
+/// <summary>Поля заходу, які задає адміністратор навчання (без статусу й факту).</summary>
+public sealed record TrainingEventFields(
+    string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal DurationHours, string? Location, string? OnlineLinkText,
+    Guid ResponsiblePersonId, Guid? ResponsibleUserId, int Capacity, Guid? EnterpriseId);
 
 public sealed class TrainingEventReschedule : Entity
 {
@@ -118,6 +211,19 @@ public sealed class TrainingParticipant : Entity
     public DateTimeOffset AddedAt { get; private set; }
 
     private TrainingParticipant() { }
+
+    /// <summary>Запланований учасник: підрозділ і підприємство — знімок основного місця роботи на момент запису.</summary>
+    public TrainingParticipant(Guid eventId, Guid personId, Guid departmentId, Guid enterpriseId, Guid? userId, Guid addedBy, DateTimeOffset at)
+    {
+        EventId = eventId;
+        PersonId = personId;
+        DepartmentId = departmentId;
+        EnterpriseId = enterpriseId;
+        UserId = userId;
+        Planned = true;
+        AddedByUserId = addedBy;
+        AddedAt = at;
+    }
 }
 
 /// <summary>Місцевий інструктаж: поіменно; кількістю — лише люди, яких немає в системі (Q-294).</summary>
@@ -165,4 +271,32 @@ public sealed class MonthlyReport : Entity
     public string TotalsJson { get; private set; } = "{}";
 
     private MonthlyReport() { }
+}
+
+/// <summary>Підсумок для однієї особи й виду: <c>Needs</c> — потребує навчання в році; <c>ValidUntil</c> — коли спливає строк останнього факту (null — факту немає або вид одноразовий).</summary>
+public readonly record struct NeedVerdict(bool Needs, DateOnly? ValidUntil);
+
+/// <summary>Правила річної потреби (БВ-10) без доступу до даних: охоплення правилом виду й потреба за останнім фактом та періодичністю.</summary>
+public static class NeedRules
+{
+    public static DateOnly YearEnd(int year) => new(year, 12, 31);
+
+    /// <summary>Порожній список правила охоплення — «усі»; непорожні критерії діють разом (І).</summary>
+    public static bool Covered(Course course, Guid positionId, string? category, string? function, Guid enterpriseId) =>
+        (course.CoveragePositionIds.Length == 0 || course.CoveragePositionIds.Contains(positionId))
+        && (course.CoverageEnterpriseIds.Length == 0 || course.CoverageEnterpriseIds.Contains(enterpriseId))
+        && (course.CoverageCategories.Length == 0 || (category is not null && course.CoverageCategories.Contains(category, StringComparer.OrdinalIgnoreCase)))
+        && (course.CoverageFunctions.Length == 0 || (function is not null && course.CoverageFunctions.Contains(function, StringComparer.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// Без факту — потребує. Одноразовий вид (періодичність не задана) з фактом — не потребує ніколи. Періодичний: потребує, якщо
+    /// <c>дата останнього факту + періодичність</c> не пізніше 31.12 року (строк уже минув або спливе цього року).
+    /// </summary>
+    public static NeedVerdict Verdict(int? periodicityMonths, DateOnly? lastCompletedOn, int year)
+    {
+        if (lastCompletedOn is not { } last) return new NeedVerdict(true, null);
+        if (periodicityMonths is not { } months) return new NeedVerdict(false, null);
+        var until = last.AddMonths(months);
+        return new NeedVerdict(until <= YearEnd(year), until);
+    }
 }

@@ -464,7 +464,7 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
     }
 
     [Fact]
-    public async Task Nobody_manages_an_own_plan_and_without_a_person_link_reads_are_empty_and_create_is_422()
+    public async Task Nobody_manages_an_own_plan_and_without_a_person_link_reads_follow_the_scope_and_create_is_422()
     {
         await using var pw = await NewPlanWorld();
         try
@@ -489,13 +489,83 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
             await ShouldFail(await manager.Post($"{Idps}/{id}/actions/{Actions(plan)[0]["id"]}/complete"), HttpStatusCode.NotFound, "idp_not_found");
             (await fx.Sql<string>($"select status from develop.idp where id = '{id}'")).ShouldBe("active");
 
-            // Без зв'язку з особою: список порожній, картка 404, створення 422, вхідних немає.
+            // Без зв'язку з особою: список, картка й черга — за областю права (рішення 2026-12-14), створення 422.
             var unlinked = pw.W.Manager;
             var e = await Staff(pw.W);
             await ShouldFail(await unlinked.Post(Idps, NewPlanBody(e.Person.Id)), HttpStatusCode.UnprocessableEntity, "person_link_required");
-            (await unlinked.GetJson($"{Idps}?status=all"))["items"]!.AsArray().Count.ShouldBe(0);
-            await ShouldFail(await unlinked.Get($"{Idps}/{id}"), HttpStatusCode.NotFound, "idp_not_found");
-            (await InboxKeys(unlinked)).ShouldNotContain($"development.idp-review:{id}");
+            Ids(await unlinked.GetJson($"{Idps}?status=all")).ShouldContain(id);
+            (await unlinked.Get($"{Idps}/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            // План «без власника» (власник — сам працівник плану) іде всім тримачам області, тепер і без зв'язку.
+            (await InboxKeys(unlinked)).ShouldContain($"development.idp-review:{id}");
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Learning_admin_without_a_person_link_sees_plans_of_the_own_scope_only()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var inside = await Active(pw.Hrbp, (await Staff(pw.W)).Person.Id);
+            var (_, otherHrbp) = await Linked("hrbp", ScopeKind.Subtree, pw.W.Other.Id, (await Staff(pw.W, pw.W.Dept)).Person);
+            var outside = await Active(otherHrbp, (await Staff(pw.W, pw.W.Other)).Person.Id);
+            var insideId = inside["id"]!.GetValue<Guid>();
+            var outsideId = outside["id"]!.GetValue<Guid>();
+
+            // Адміністратор навчання з областю підрозділу, обліковий запис не пов'язано з працівником.
+            var adminUser = await fx.CreateUser("learning_admin", ScopeKind.Subtree, pw.W.Dept.Id);
+            var admin = fx.ClientFor(adminUser);
+            var ids = Ids(await admin.GetJson(Idps));
+            ids.ShouldContain(insideId);
+            ids.ShouldNotContain(outsideId);
+            (await admin.Get($"{Idps}/{insideId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await ShouldFail(await admin.Get($"{Idps}/{outsideId}"), HttpStatusCode.NotFound, "idp_not_found");
+            await ShouldFail(await admin.Get($"{Idps}?departmentId={pw.W.Other.Id}"), HttpStatusCode.NotFound, "department_not_found");
+
+            // Черга «ІПР на перегляд» на головній: план області — так, чужої області — ні (обидва «належать» адміну, строк сьогодні).
+            await fx.Exec($"update develop.idp set owner_user_id = '{adminUser.Id}', next_review_on = '{Today():yyyy-MM-dd}' where id in ('{insideId}', '{outsideId}')");
+            var inbox = await InboxKeys(admin);
+            inbox.ShouldContain($"development.idp-review:{insideId}");
+            inbox.ShouldNotContain($"development.idp-review:{outsideId}");
+
+            // Дії в області без зв'язку доступні: перегляд — 200; чужа область — 404.
+            var card = await admin.GetJson($"{Idps}/{insideId}");
+            await Ok(admin, await admin.Post($"{Idps}/{insideId}/reviews", new { comment = "Вигаданий перегляд", nextReviewOn = Today().AddDays(30), version = V(card) }));
+            var outsideVersion = (await otherHrbp.GetJson($"{Idps}/{outsideId}"))["version"]!.GetValue<uint>();
+            await ShouldFail(await admin.Post($"{Idps}/{outsideId}/reviews", new { comment = "x", nextReviewOn = Today().AddDays(30), version = outsideVersion }),
+                HttpStatusCode.NotFound, "idp_not_found");
+
+            // Керівник із зв'язком — як і раніше: область без власного плану.
+            Ids(await pw.Manager.GetJson(Idps)).ShouldContain(insideId);
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Unlinked_admin_with_the_verified_work_email_of_a_planned_employee_neither_sees_nor_changes_that_plan()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var adminUser = await fx.CreateUser("learning_admin", ScopeKind.Subtree, pw.W.Dept.Id);
+            var self = await NewEmployee(pw.W, null, adminUser.Email);
+            _persons.Add(self.Person.Id);
+            var plan = await Active(pw.Hrbp, self.Person.Id);
+            var id = plan["id"]!.GetValue<Guid>();
+            await fx.Exec($"update develop.idp set owner_user_id = '{adminUser.Id}', next_review_on = '{Today():yyyy-MM-dd}' where id = '{id}'");
+
+            var admin = fx.ClientFor(adminUser, emailVerified: true);
+            Ids(await admin.GetJson($"{Idps}?status=all")).ShouldNotContain(id);
+            await ShouldFail(await admin.Get($"{Idps}/{id}"), HttpStatusCode.NotFound, "idp_not_found");
+            await ShouldFail(await admin.Post($"{Idps}/{id}/reviews", new { comment = "x", nextReviewOn = Today().AddDays(30), version = V(plan) }),
+                HttpStatusCode.NotFound, "idp_not_found");
+            await ShouldFail(await admin.Post($"{Idps}/{id}/close", new { comment = "x", version = V(plan) }), HttpStatusCode.NotFound, "idp_not_found");
+            (await InboxKeys(admin)).ShouldNotContain($"development.idp-review:{id}");
+            (await fx.Sql<string>($"select status from develop.idp where id = '{id}'")).ShouldBe("active");
+
+            // Той самий email без підтвердження Keycloak ознакою не є: план видно (ризик Q-311).
+            Ids(await fx.ClientFor(adminUser).GetJson($"{Idps}?status=all")).ShouldContain(id);
         }
         finally { await Cleanup(); }
     }

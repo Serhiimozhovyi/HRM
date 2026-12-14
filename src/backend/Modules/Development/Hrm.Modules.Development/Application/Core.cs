@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
@@ -131,7 +132,7 @@ internal sealed class LearningCrypto(IFieldProtector protector)
 }
 
 /// <summary>Області користувача й типові 404.</summary>
-internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
+internal sealed class LearningAccess(IDataScope scope, ICurrentUser user, IEmployeeDirectory directory)
 {
     public static NotFoundException AssignmentNotFound() => new("assignment_not_found", "Призначення не знайдено.");
     public static NotFoundException PersonNotFound() => new("person_not_found", "Працівника не знайдено.");
@@ -148,6 +149,17 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
 
     public Guid Me => user.UserId ?? throw new ForbiddenException();
     public Guid? Employee => user.EmployeeId;
+
+    /// <summary>
+    /// Особи, якими є користувач (для правила «власний план не веде ніхто»): зв'язок з особою; без нього — особи Org з робочим email, що збігається
+    /// з email токена, лише підтвердженим Keycloak (<c>email_verified</c>). Без обох ознак — порожньо (ризик Q-311).
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> Selves(CancellationToken ct)
+    {
+        if (user.EmployeeId is { } me) return new HashSet<Guid> { me };
+        if (user.VerifiedEmail is not { } email) return new HashSet<Guid>();
+        return (await directory.FindPersonsByEmail([email.Trim().ToLowerInvariant()], ct)).Select(p => p.PersonId).ToHashSet();
+    }
     public bool Has(string permission) => user.Has(permission);
 
     public Task<DepartmentScope> Manage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.AssignmentManage, ct);
@@ -158,6 +170,10 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user)
     public Task<DepartmentScope> Rules(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.RuleManage, ct);
     public Task<DepartmentScope> ReserveManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveManage, ct);
     public Task<DepartmentScope> ReserveRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.ReserveRead, ct);
+    public Task<DepartmentScope> EventsManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsManage, ct);
+    public Task<DepartmentScope> EventsRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsRead, ct);
+    public Task<DepartmentScope> EventsFact(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsFact, ct);
+    public Task<DepartmentScope> EventsReport(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsReport, ct);
     public Task<DepartmentScope> Idp(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.IdpManage, ct);
 
     /// <summary>Проходи виявлення й рішення щодо них — лише область «все» (як імпорт LMS): інакше 403.</summary>

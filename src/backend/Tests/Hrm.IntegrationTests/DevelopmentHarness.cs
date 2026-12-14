@@ -151,6 +151,15 @@ public abstract class DevelopmentHarness(HrmFixture fixture) : IAsyncLifetime
         return s.ServiceProvider.GetRequiredService<Hrm.Modules.Development.Contracts.IDevelopmentJobs>();
     }
 
+    /// <summary>Тогл <c>development.events</c> (зріз 3) вимкнено за замовчуванням: тест вмикає або вимикає його на час дії й повертає як було.</summary>
+    private protected async Task WithEvents(bool enabled, Func<Task> action)
+    {
+        var was = await fx.Sql<bool>("select enabled from settings.feature_toggle where key = 'development.events'");
+        await fx.Exec($"update settings.feature_toggle set enabled = {enabled} where key = 'development.events'");
+        try { await action(); }
+        finally { await fx.Exec($"update settings.feature_toggle set enabled = {was} where key = 'development.events'"); }
+    }
+
     private protected async Task WithToggleOff(string key, Func<Task> action)
     {
         await fx.Exec($"update settings.feature_toggle set enabled = false where key = '{key}'");

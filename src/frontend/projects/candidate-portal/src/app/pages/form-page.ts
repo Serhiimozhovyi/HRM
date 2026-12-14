@@ -6,7 +6,7 @@ import { PublicDocumentDto, PublicQuestionnaireDto, PublicQuestionnaireService, 
 import {
   QSection, QuestionnaireLabels, SectionGroup, UiQuestionnaireField, buildGroup, isDocumentRequired, missingRequired, toPayload,
 } from 'questionnaire';
-import { debounceTime, firstValueFrom, forkJoin } from 'rxjs';
+import { debounceTime, firstValueFrom, map, switchMap } from 'rxjs';
 import { UiButton, UiDialog, UiIcon } from 'ui';
 import { problemOf } from '../core/problem';
 import { DocumentsStep } from './documents-step';
@@ -253,7 +253,10 @@ export class FormPage implements OnInit {
 
   protected load(): void {
     this.state.set('loading');
-    forkJoin({ template: this.api.getQuestionnaireTemplate(), q: this.api.getPublicQuestionnaire() }).subscribe({
+    // Шаблон — тієї версії, за якою видано анкету (v1 лишається v1).
+    this.api.getPublicQuestionnaire().pipe(
+      switchMap((q) => this.api.getQuestionnaireTemplate({ version: q.templateVersion }).pipe(map((template) => ({ template, q })))),
+    ).subscribe({
       next: ({ template, q }) => {
         this.template.set(template);
         this.q.set(q);

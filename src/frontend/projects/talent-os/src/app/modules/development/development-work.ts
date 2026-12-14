@@ -10,7 +10,7 @@ import { FULL_LIMIT } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
 
 /** Будь-яке з прав робочих черг навчання. */
-export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningCatalogManage];
+export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningCatalogManage, PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport, PERMISSIONS.learningEventsRead];
 
 /**
  * «Розвиток і навчання» (F-108): три черги — запити на навчання, пакети автопризначень, ІПР на перегляд.
@@ -29,6 +29,8 @@ export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PER
     } @else {
       <ui-page-header [title]="'development.work.title' | transloco" [subtitle]="'development.work.subtitle' | transloco">
         @if (has(perms.learningCatalogManage)) { <a routerLink="/development/training-types" data-test="dev-training-types">{{ 'development.types.open' | transloco }}</a> }
+        @if (has(perms.learningEventsManage) || has(perms.learningEventsReport)) { <a routerLink="/development/needs" data-test="dev-needs">{{ 'development.need.open' | transloco }}</a> }
+        @if (has(perms.learningEventsRead)) { <a routerLink="/development/events" data-test="dev-events">{{ 'development.events.open' | transloco }}</a> }
       </ui-page-header>
       @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="requests" /> }
       @if (has(perms.learningRuleManage)) { <app-home-queue [config]="runs" /> }
