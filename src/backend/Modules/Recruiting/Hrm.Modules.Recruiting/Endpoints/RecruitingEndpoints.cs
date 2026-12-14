@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hrm.Modules.AiTasks.Contracts;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Application;
 using Hrm.Modules.Recruiting.Application.Ai;
 using Hrm.Modules.Recruiting.Domain;
@@ -26,6 +27,7 @@ public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
 public sealed record AcceptPsychConclusionResponsibilityRequest(Guid AssessmentId, int Revision);
+public sealed record AdvertSalaryRequest(decimal? Min, decimal? Max, string? Note);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 public sealed record ResumeParseRequest(Guid FileId);
 public sealed record ApplyResumeParseRequest(IReadOnlyList<ItemDecisionDto>? Fields, IReadOnlyList<ItemDecisionDto>? Profile);
@@ -90,6 +92,19 @@ internal static class RecruitingEndpoints
             .WithName("rejectRequisition")
             .RequireFeature(feature)
             .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapPut("/requisitions/{id:guid}/advert-salary", (Guid id, AdvertSalaryRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SetAdvertSalaryCommand(id, body.Min, body.Max, body.Note), ct))
+            .WithName("setRequisitionAdvertSalary")
+            .WithDescription(
+                "Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. " +
+                "PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. " +
+                "Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник " +
+                "штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі " +
+                "заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(OrgPermissionCodes.SalaryRead);
 
         g.MapGet("/vacancies", (IDispatcher d, CancellationToken ct) => d.Query(new ListVacanciesQuery(), ct))
             .WithName("listVacancies")

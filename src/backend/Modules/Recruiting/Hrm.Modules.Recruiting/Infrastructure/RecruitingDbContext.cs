@@ -48,6 +48,9 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Salary).HasPrecision(12, 2);
             b.Property(x => x.FieldsJson).HasColumnName("fields").HasColumnType("jsonb");
             b.Property(x => x.DecisionComment).HasMaxLength(2000);
+            b.Property(x => x.AdvertSalaryMin).HasPrecision(12, 2);
+            b.Property(x => x.AdvertSalaryMax).HasPrecision(12, 2);
+            b.Property(x => x.AdvertSalaryNote).HasMaxLength(200);
             b.HasIndex(x => x.DepartmentId);
         });
         modelBuilder.Entity<Vacancy>(b =>

@@ -145,6 +145,8 @@ export type { ApproveRequisition$Params as ApproveRequisition$Params } from './f
 export { approveRequisition as approveRequisition } from './fn/recruiting/approve-requisition';
 export type { RejectRequisition$Params as RejectRequisition$Params } from './fn/recruiting/reject-requisition';
 export { rejectRequisition as rejectRequisition } from './fn/recruiting/reject-requisition';
+export type { SetRequisitionAdvertSalary$Params as SetRequisitionAdvertSalary$Params } from './fn/recruiting/set-requisition-advert-salary';
+export { setRequisitionAdvertSalary as setRequisitionAdvertSalary } from './fn/recruiting/set-requisition-advert-salary';
 export type { ListVacancies$Params as ListVacancies$Params } from './fn/recruiting/list-vacancies';
 export { listVacancies as listVacancies } from './fn/recruiting/list-vacancies';
 export type { ListStages$Params as ListStages$Params } from './fn/recruiting/list-stages';
