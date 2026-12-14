@@ -200,6 +200,28 @@ public class DevelopmentEventTests(HrmFixture fixture) : DevelopmentHarness(fixt
     }
 
     [Fact]
+    public async Task Hr_admin_reads_events_and_needs_but_cannot_write()
+    {
+        // Рішення 2026-12-14 (Q-318): лише читання заходів і потреби наявними дозволами ролі.
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var (course, ev, trainer) = await NewEvent(w);
+            var p = await NewEmployee(w);
+            var hrAdmin = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+            (await hrAdmin.Get(Events)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await hrAdmin.Get($"{Events}/{ev}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await hrAdmin.Get($"{Api}/needs")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            (await hrAdmin.Post(Events, Body(course, trainer.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await hrAdmin.Put($"{Events}/{ev}", Body(course, trainer.Person.Id))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await hrAdmin.Post($"{Events}/{ev}/participants", new { personIds = new[] { p.Person.Id } })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await hrAdmin.Delete($"{Events}/{ev}/participants/{p.Person.Id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await hrAdmin.Post($"{Api}/needs", new { year = Today().Year, courseId = course })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        });
+    }
+
+    [Fact]
     public async Task Foreign_enterprise_manager_gets_404_and_scoped_readers_see_only_their_people()
     {
         await using var w = await NewWorld();
