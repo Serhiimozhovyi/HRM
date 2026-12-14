@@ -1441,7 +1441,12 @@
       "hr_document": "Кадровий документ",
       "meeting": "Зустріч",
       "learning": "Навчання",
-      "other": "Інше"
+      "other": "Інше",
+      "access_revoke": "Відкликання доступів",
+      "asset_return": "Повернення ТМЦ",
+      "handover": "Передача справ",
+      "settlement": "Розрахунок",
+      "exit_interview": "Вихідне інтерв'ю"
     },
     "assigneeKind": {
       "role": "За роллю",
@@ -1908,6 +1913,7 @@
       "day": "день {{day}}",
       "plan": "План адаптації",
       "myTasks": "Мої задачі",
+      "noTasks": "Відкритих задач щодо підопічного немає",
       "forms": "Мої анкети"
     },
     "link": {
@@ -2911,7 +2917,7 @@
       "asset_return": "Повернення ТМЦ",
       "handover": "Передача справ",
       "settlement": "Розрахунок",
-      "exit_interview": "Exit interview"
+      "exit_interview": "Вихідне інтерв'ю"
     },
     "categories": {
       "voluntary": "За власним бажанням",

@@ -23,7 +23,7 @@ namespace Hrm.Migrator;
 /// й ветеранів більші за ліміт головної (12). Військові картки з'являються із заглушки (<c>HrAdmin:Military:Source</c> = <see cref="Source"/>).
 /// Типово вимкнено (<see cref="Enabled"/>): без прапорця нічого не створюється. Лише додає: кожен блок пропускається цілком, якщо його дані вже є, і нічого наявного не змінює чи не видаляє — безпечно на живій базі стенду.
 /// </summary>
-internal static class StandDemoSeed
+internal static partial class StandDemoSeed
 {
     public const string Source = "seed:stand-demo";
     private const int People = 16;
@@ -34,44 +34,73 @@ internal static class StandDemoSeed
     /// <summary>Демо-набір вимкнено за замовчуванням: вмикається <c>StandSeed:Demo</c> = 1/true (змінна <c>STAND_DEMO</c> у deploy/stand).</summary>
     public static bool Enabled(IConfiguration config) => config["StandSeed:Demo"]?.Trim().ToLowerInvariant() is "1" or "true";
 
-    public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin);
+    public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin, Guid? Employee = null, Guid? Cnb = null,
+        Guid? PayApprover = null);
 
-    public static async Task Run(IServiceProvider sp, Guid root, Actors who, CancellationToken ct)
+    /// <summary>Повертає демо-відділ (для блоків LocalSeeder, які на Local засіваються на зразку) або null, якщо демо-набір вимкнено.</summary>
+    public static async Task<Guid?> Run(IServiceProvider sp, Guid root, Actors who, CancellationToken ct)
     {
-        if (!Enabled(sp.GetRequiredService<IConfiguration>())) return;
+        if (!Enabled(sp.GetRequiredService<IConfiguration>())) return null;
         var org = sp.GetRequiredService<OrgDbContext>();
         var time = sp.GetRequiredService<TimeProvider>();
-        var department = await SeedOrg(org, root, time, ct);
+        var (enterprise, statsDepartment) = await SeedEnterprise(org, root, ct);
+        var department = await SeedOrg(org, root, enterprise, time, ct);
         await SeedRecruiting(sp, org, department, who, time, ct);
-        var people = await org.Employments.AsNoTracking().Where(e => e.Source == Source).OrderBy(e => e.ExtRef)
+        // Повний набір (кожен блок — власна охорона й транзакція; стенд, де вже був старий демо-сід, добудовується).
+        await SeedPipeline(sp, department.Id, who, time, ct);
+        await SeedOffers(sp, department.Id, time, ct);
+        await SeedQuestionnaires(sp, department.Id, who, time, ct);
+        await SeedApprovals(sp, org, department, who, time, ct);
+        await SeedCompensation(sp, org, department, time, ct);
+        var employeeRow = await SeedEmployee(sp, org, department, who, time, ct);
+        // План адаптації й запис до психолога для входу employee — лише якщо вхід справді прив'язано саме до вигаданої особи сіду.
+        (Guid Person, Guid Employment)? employee = employeeRow is { Linked: true } e ? (e.Person, e.Employment) : null;
+        if (who.LearningAdmin is { } needAdmin) await SeedNeeds(sp, department.Id, needAdmin, time, ct);
+        await SeedExits(sp, org, department, who, time, ct);
+        await SeedExitAnalytics(sp, statsDepartment, who.ManagerA, time, ct);
+        await SeedExitReasons(sp, statsDepartment, who.ManagerA, time, ct);
+        await SeedOnboardingPlans(sp, department, who, employee, time, ct);
+        await SeedOwnRequests(sp, department, [who.ManagerB, who.Cnb, who.PayApprover], time, ct);
+        await SeedPayRequest(sp, Source, who.ManagerA, time, ct);
+        await SeedPayRequest(sp, PoltavaSeed.Source, who.ManagerA, time, ct);
+        await SeedHeldRun(sp, time, ct);
+        if (who.Psychologist is { } psychologistUser)
+        {
+            await SeedPipelineConclusion(sp, department.Id, psychologistUser, ct);
+            await SeedPsychology(sp, psychologistUser, who, employee, enterprise, time, ct);
+        }
+        var people = await org.Employments.AsNoTracking().Where(e => e.Source == Source && e.ExtRef.StartsWith("M")).OrderBy(e => e.ExtRef)
             .Select(e => new Person_(e.PersonId, e.Id)).ToListAsync(ct);
-        if (people.Count == 0) return;
+        if (people.Count == 0) return department.Id;
         if (who.LearningAdmin is { } admin)
         {
             await SeedLearningRequests(sp.GetRequiredService<DevelopmentDbContext>(), department.Id, people, who.ManagerA, time, ct);
             await SeedPlans(sp.GetRequiredService<DevelopmentDbContext>(), department.Id, people, admin, time, ct);
         }
         if (who.Coordinator is { } coordinator) await SeedVeterans(sp, department.Id, people, coordinator, time, ct);
+        await SeedVeteranWork(sp, department.Id, who.Lead, time, ct);
         // Військові картки: заглушка джерела «seed:stand-demo» (config HrAdmin__Military__Source у compose стенду); лише якщо записів ще немає.
         var jobs = sp.GetRequiredService<Hrm.Modules.HrAdmin.Contracts.IHrControlJobs>();
         if (!await sp.GetRequiredService<Hrm.Modules.HrAdmin.Infrastructure.HrAdminDbContext>().MilitaryRecords.AnyAsync(ct)
             && sp.GetRequiredService<IConfiguration>()["HrAdmin:Military:Source"] == Source)
             await jobs.RunMilitarySync(ct);
+        return department.Id;
     }
 
     private sealed record Person_(Guid PersonId, Guid EmploymentId);
 
     private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Kyiv).DateTime);
 
-    private static async Task<Department> SeedOrg(OrgDbContext db, Guid root, TimeProvider time, CancellationToken ct)
+    private static async Task<Department> SeedOrg(OrgDbContext db, Guid root, Guid enterprise, TimeProvider time, CancellationToken ct)
     {
         var existing = await db.Departments.FirstOrDefaultAsync(d => d.Source == Source && d.ExtRef == "DEMO", ct);
         if (existing is not null) return existing;
         var parent = await db.Departments.FirstAsync(d => d.Id == root, ct);
         // Усе або нічого: напівстворений відділ (відділ є, штату чи людей немає) зробив би сід неповним назавжди.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var department = new Department(Source, "DEMO", parent.EnterpriseId, "Демо-відділ (вигадане)");
-        department.Update(parent.EnterpriseId, department.Name, parent.Id);
+        // Власне вигадане підприємство (а не реальне підприємство кореня стенду): демо-рядки не змішуються з даними тестувальників у розрізах.
+        var department = new Department(Source, "DEMO", enterprise, "Демо-відділ (вигадане)");
+        department.Update(enterprise, department.Name, parent.Id);
         department.SetPath(Department.BuildPath(parent.Path, department.Id));
         db.Departments.Add(department);
         await db.SaveChangesAsync(ct);
@@ -110,7 +139,7 @@ internal static class StandDemoSeed
         var now = time.GetUtcNow();
         var units = await (from u in org.StaffingUnits.AsNoTracking()
                            join p in org.Positions.AsNoTracking() on u.PositionId equals p.Id
-                           where u.Source == Source && u.ExtRef != "U-STAFF"
+                           where u.Source == Source && (u.ExtRef == "U-AGRO" || u.ExtRef == "U-MECH")
                            select new { u.ExtRef, u.Id, u.Rate, u.Salary, PositionId = p.Id, Position = p.Name }).ToListAsync(ct);
         // Частковий штат (відділ без обох штатних одиниць) — не валимо мігратор, просто нічого не засіваємо.
         if (units.Count != 2) return;

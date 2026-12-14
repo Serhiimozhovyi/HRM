@@ -9,6 +9,7 @@ using Npgsql;
 using Testcontainers.PostgreSql;
 using DemoSeed = migrator::Hrm.Migrator.StandDemoSeed;
 using StandSeed = migrator::Hrm.Migrator.StandSeed;
+using LocalSeeder = migrator::Hrm.Migrator.LocalSeeder;
 
 namespace Hrm.IntegrationTests;
 
@@ -33,11 +34,22 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         builder.Configuration["Files:Storage"] = "Disk";
         builder.Configuration["Files:Disk:Root"] = Path.Combine(Path.GetTempPath(), $"hrm-stand-seed-{Guid.NewGuid():N}");
         builder.Configuration["Portal:PublicBaseUrl"] = "http://portal.test";
+        builder.Configuration["Psychology:Encryption:FieldKey"] = HrmFixture.PsychFieldKey;
+        builder.Configuration["Psychology:Encryption:BlindIndexKey"] = HrmFixture.PsychBlindKey;
         if (demo) builder.Configuration["StandSeed:Demo"] = "true";
         builder.UseMigratorConnection();
         builder.Services.AddHrmModules(builder.Configuration);
         _sp = builder.Build().Services;
         await MigrationRunner.Run(_sp);
+    }
+
+    /// <summary>Весь LocalSeeder, як мігратор стенду (без зразка оргструктури, з файлом вакансій і прапорцем демо).</summary>
+    protected async Task RunLocalSeeder()
+    {
+        var config = (IConfigurationRoot)_sp.GetRequiredService<IConfiguration>();
+        config["StandSeed:Vacancies"] = VacanciesFile();
+        config["HrAdmin:Military:Source"] = DemoSeed.Source;
+        await LocalSeeder.Run(_sp, CancellationToken.None, importSample: false);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -62,13 +74,33 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         return user.Id;
     }
 
+    protected Guid? Psychologist;
+    protected Guid? Employee;
+    protected Guid? Cnb;
+    protected Guid? PayApprover;
+    protected Guid? Lead;
+
+    /// <summary>Склад служби (психолог) і тестовий вхід працівника — як на стенді.</summary>
+    protected async Task Staff()
+    {
+        Psychologist = await User("Психолог Вигаданий");
+        Employee = await User("Працівник Вигаданий");
+        Cnb = await User("C&B Вигадана");
+        PayApprover = await User("Погоджувач Вигаданий");
+        Lead = await User("Відповідальний за ветеранів Вигаданий");
+        await using var scope = _sp.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Hrm.Modules.Psychology.Infrastructure.PsychDbContext>();
+        db.Staff.Add(new Hrm.Modules.Psychology.Domain.Staff(Psychologist.Value, Hrm.Modules.Psychology.Domain.StaffKinds.Psychologist, "Психолог Вигаданий", null));
+        await db.SaveChangesAsync();
+    }
+
     protected async Task<Guid?> Seed(Guid recruiter, Guid managerA, Guid managerB, Guid hr, Guid admin, Guid coordinator)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StandSeed:Vacancies"] = VacanciesFile() }).Build();
         await using var scope = _sp.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         if (await StandSeed.Run(sp, config, recruiter, managerA, managerB, hr, CancellationToken.None) is not { } root) return null;
-        await DemoSeed.Run(sp, root, new DemoSeed.Actors(recruiter, managerA, managerB, hr, null, coordinator, null, admin), CancellationToken.None);
+        await DemoSeed.Run(sp, root, new DemoSeed.Actors(recruiter, managerA, managerB, hr, Psychologist, coordinator, Lead, admin, Employee, Cnb, PayApprover), CancellationToken.None);
         return root;
     }
 
@@ -88,7 +120,7 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         await connection.OpenAsync();
         var tables = new List<string>();
         await using (var list = new NpgsqlCommand(
-            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org') order by 1", connection))
+            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org','portal','comp','onboard','psych','access','hradmin') order by 1", connection))
         await using (var reader = await list.ExecuteReaderAsync())
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         foreach (var table in tables)
@@ -107,17 +139,65 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         var hr = await User("Кадровик Вигаданий");
         var admin = await User("Навчання Вигадане");
         var coordinator = await User("Координатор Вигаданий");
+        await Staff();
 
         (await Seed(recruiter, managerA, managerB, hr, admin, coordinator)).ShouldNotBeNull();
 
         // Нове авторство, тип вакансії й демо-дані.
         (await Scalar("select count(distinct created_by) from recruit.requisition where fields ? 'code'")).ShouldBe(3);
         (await Scalar("select count(*) from recruit.requisition where fields ->> 'vacancyType' <> 'permanent'")).ShouldBe(0);
-        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerA}' and salary = 42000 and department_name like 'Демо%'")).ShouldBe(1);
-        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerB}' and salary is null and department_name like 'Демо%'")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerA}' and salary = 42000 and status = 'Approved' and department_name like 'Демо%'")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerB}' and salary is null and status = 'Approved' and department_name like 'Демо%'")).ShouldBe(1);
         (await Scalar("select count(*) from develop.learning_request where status = 'new'")).ShouldBeGreaterThan(12);
         (await Scalar("select count(*) from develop.idp where status = 'active' and next_review_on <= current_date")).ShouldBeGreaterThan(12);
         (await Scalar($"select count(*) from veterans.veteran_case where coordinator_user_id = '{coordinator}'")).ShouldBeGreaterThan(12);
+        // Повний набір: кожен активний етап воронки, офер (скасована версія й чернетка), анкети в усіх статусах, погодження заявок, C&B.
+        (await Scalar("select count(*) from recruit.pipeline_stage s where s.is_active and not exists (select 1 from recruit.application a join org.department d on d.id = a.department_id where d.ext_ref = 'DEMO' and a.stage_code = s.code)")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.candidate where email not like '%@example.test' and full_name like 'Етапенко%'")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.offer where status = 'cancelled'")).ShouldBe(1);
+        (await Scalar("select count(*) from recruit.offer where status = 'draft'")).ShouldBe(1);
+        (await Scalar("select count(distinct status) from portal.questionnaire")).ShouldBe(5);
+        (await Scalar("select count(*) from portal.outgoing_email")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.candidate c join recruit.application a on a.candidate_id = c.id where c.full_name = '{DemoSeed.PortalCandidate}' and a.stage_code = 'security_check'")).ShouldBe(1);
+        (await Scalar("select count(*) from recruit.requisition where status in ('Submitted', 'Rejected', 'Draft') and department_name like 'Демо%'")).ShouldBe(3);
+        (await Scalar("select count(*) from comp.salary_range where source = 'seed:stand-demo'")).ShouldBe(3);
+        (await Scalar("select count(*) from org.employment where source = 'seed:stand-demo' and salary is not null")).ShouldBe(5);
+        // Тестовий вхід працівника прив'язано до вигаданої особи; у неї є запит на навчання, ІПР і запис до психолога.
+        (await Scalar($@"select count(*) from access.""user"" u join org.person p on p.id = u.employee_id where u.id = '{Employee}' and p.last_name = '{DemoSeed.EmployeePerson}'")).ShouldBe(1);
+        (await Scalar("select count(*) from develop.learning_request where hr_request_number = 'ДЕМО2-W01'")).ShouldBe(1);
+        (await Scalar("select count(*) from develop.idp where title = 'Демо-ІПР працівника' and status = 'active'")).ShouldBe(1);
+        // Річна потреба: завершений розрахунок із рядком і людьми.
+        (await Scalar("select count(*) from develop.need_calc where status = 'done'")).ShouldBe(1);
+        (await Scalar("select count(*) from develop.need_person")).ShouldBe(8);
+        // Звільнення на різних кроках.
+        (await Scalar("select count(distinct status) from onboard.exit_case where leaver_name like 'Звільнюк %'")).ShouldBeGreaterThanOrEqualTo(3);
+        // Психслужба: слоти на найближчі дні, консультації з нотатками (шифротекст, без відкритого тексту), групові заходи, запис працівника, висновок по кандидату.
+        (await Scalar("select count(*) from psych.slot where starts_at > now()")).ShouldBeGreaterThanOrEqualTo(15);
+        (await Scalar("select count(*) from psych.consultation where notes_protected is not null and notes_protected not like '%Вигадані%'")).ShouldBe(9);
+        (await Scalar("select count(distinct status) from psych.group_event")).ShouldBe(3);
+        (await Scalar("select count(*) from psych.booking where status = 'booked'")).ShouldBe(1);
+        (await Scalar("select count(*) from psych.assessment where status = 'final'")).ShouldBe(2);
+        // Вхідні й черги: запити до HR від manager2, C&B і погоджувача; запит на зміну окладу на погодженні; підказки й наступні дії ветеранів;
+        // утриманий прохід автопризначень; задачі новачка в плані працівника; аналітика звільнень і статистика психслужби понад поріг малих груп.
+        (await Scalar($"select count(distinct initiator_user_id) from hradmin.hr_request where initiator_user_id in ('{managerB}', '{Cnb}', '{PayApprover}') and status <> 'draft'")).ShouldBe(3);
+        (await Scalar("select count(*) from hradmin.hr_request where type_code = 'salary_change' and status <> 'draft'")).ShouldBe(1);
+        (await Scalar("select count(*) from veterans.military_suggestion where status = 'open'")).ShouldBe(2);
+        (await Scalar($"select count(*) from veterans.support_request where next_action_assignee_user_id = '{Lead}'")).ShouldBe(3);
+        (await Scalar("select count(*) from develop.trigger_run where status = 'held'")).ShouldBe(1);
+        (await Scalar($"select count(*) from onboard.onboarding_case where newcomer_user_id = '{Employee}'")).ShouldBe(1);
+        (await Scalar("select count(*) from onboard.exit_case where status in ('separated', 'closed') and reason_category is not null")).ShouldBeGreaterThanOrEqualTo(5);
+        (await Scalar("select count(distinct client_id) from psych.consultation where status = 'final' and enterprise_id is not null")).ShouldBeGreaterThanOrEqualTo(5);
+        // Демо-відділ і рядки аналітики — на власному вигаданому підприємстві.
+        (await Scalar("select count(*) from org.department d join org.enterprise e on e.id = d.enterprise_id where d.ext_ref in ('DEMO', 'DEMO-STAT') and e.ext_ref = 'E-DEMO'")).ShouldBe(2);
+        (await Scalar("select count(*) from onboard.exit_case c join org.department d on d.id = c.department_id where c.leaver_name like 'Відійшлюк %' and d.ext_ref <> 'DEMO-STAT'")).ShouldBe(0);
+        // «За причинами»: окремі 5 справ з однією кодованою добровільною причиною, щоб клітинка пройшла поріг малих груп.
+        (await Scalar("select count(*) from onboard.exit_case c join org.department d on d.id = c.department_id where c.leaver_name like 'Причинюк %' and d.ext_ref = 'DEMO-STAT' and c.reason_code is not null")).ShouldBe(5);
+        (await Scalar("select count(distinct reason_code) from onboard.exit_case where leaver_name like 'Причинюк %'")).ShouldBe(1);
+        // Наявна справа «Новачок Вигаданий» не отримує демо-задач.
+        (await Scalar("select count(*) from onboard.case_task t join onboard.onboarding_case c on c.id = t.case_id where c.newcomer_name = 'Новачок Вигаданий' and t.title like '%(демо)'")).ShouldBe(0);
+        (await Scalar("select count(*) from psych.consultation c where c.enterprise_id is not null and c.enterprise_id <> (select id from org.enterprise where ext_ref = 'E-DEMO')")).ShouldBe(0);
+        (await Scalar("select count(*) from develop.need_calc where course_id is null")).ShouldBe(0);
+        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
 
         // Повторний запуск на тій самій базі нічого не змінює.
         var before = await Snapshot();
@@ -129,6 +209,14 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         var live = await Snapshot();
         await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
         (await Snapshot()).ShouldBe(live);
+
+        // Стенд, де частини нового набору ще немає (старий демо-сід): охорона — на блок, тож відсутній блок добудовується, решта не змінюється.
+        await Scalar("with d as (delete from recruit.offer returning 1) select count(*) from d");
+        var withoutOffers = await Snapshot();
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        var rebuilt = await Snapshot();
+        (await Scalar("select count(*) from recruit.offer")).ShouldBe(2);
+        foreach (var (table, value) in withoutOffers.Where(t => t.Key != "recruit.offer")) rebuilt[table].ShouldBe(value, table);
     }
 }
 
@@ -137,6 +225,49 @@ public sealed class StandSeedDemoOnTests() : StandSeedTestsBase(true)
 {
     [Fact]
     public Task Demo_adds_data_and_rerun_changes_nothing() => Rerun_and_live_stand_do_not_change_existing_rows();
+}
+
+/// <summary>
+/// Той самий шлях, що й на стенді: увесь LocalSeeder (SeedStand → StandDemoSeed → блоки Local на демо-відділі, у т. ч. SeedOnboarding) на свіжій базі
+/// з прапорцем демо, потім повторний запуск. Ловить конфлікти унікальних індексів між блоками (як шаблон адаптації відділу).
+/// </summary>
+public sealed class StandSeedLocalSeederTests() : StandSeedTestsBase(true)
+{
+    [Fact]
+    public async Task Full_local_seeder_with_demo_runs_on_fresh_db_and_reruns()
+    {
+        await RunLocalSeeder();
+        (await Scalar("select count(*) from org.department where ext_ref = 'DEMO'")).ShouldBe(1);
+        (await Scalar("select count(*) from onboard.checklist_template t join org.department d on d.id = t.department_id where d.ext_ref = 'DEMO' and t.active and t.process = 'onboarding' and t.position_id is null")).ShouldBe(1);
+        (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
+        (await Scalar("select count(*) from recruit.candidate where full_name like 'Етапенко %'")).ShouldBeGreaterThan(5);
+        await RunLocalSeeder();
+        (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
+    }
+}
+
+/// <summary>Вхід employee уже прив'язано до іншої особи: сід прив'язки не змінює, плану адаптації й запису до психолога для нього не створює.</summary>
+public sealed class StandSeedDemoLinkedEmployeeTests() : StandSeedTestsBase(true)
+{
+    [Fact]
+    public async Task Employee_linked_elsewhere_gets_no_plan_or_booking()
+    {
+        var recruiter = await User("Рекрутер Вигаданий");
+        var managerA = await User("Керівник А Вигаданий");
+        var managerB = await User("Керівник Б Вигаданий");
+        var hr = await User("Кадровик Вигаданий");
+        var admin = await User("Навчання Вигадане");
+        var coordinator = await User("Координатор Вигаданий");
+        await Staff();
+        var other = Guid.NewGuid();
+        await Scalar($@"with u as (update access.""user"" set employee_id = '{other}' where id = '{Employee}' returning 1) select count(*) from u");
+
+        (await Seed(recruiter, managerA, managerB, hr, admin, coordinator)).ShouldNotBeNull();
+
+        (await Scalar($@"select count(*) from access.""user"" where id = '{Employee}' and employee_id = '{other}'")).ShouldBe(1);
+        (await Scalar($"select count(*) from onboard.onboarding_case where newcomer_user_id = '{Employee}'")).ShouldBe(0);
+        (await Scalar("select count(*) from psych.booking")).ShouldBe(0);
+    }
 }
 
 /// <summary>Прапорець вимкнено (типово, у тому числі живий стенд): жодних демо-даних, повторний запуск наявного не змінює.</summary>
