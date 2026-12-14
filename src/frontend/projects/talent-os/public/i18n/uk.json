@@ -1431,7 +1431,12 @@
       "hr_document": "Кадровий документ",
       "meeting": "Зустріч",
       "learning": "Навчання",
-      "other": "Інше"
+      "other": "Інше",
+      "access_revoke": "Відкликання доступів",
+      "asset_return": "Повернення ТМЦ",
+      "handover": "Передача справ",
+      "settlement": "Розрахунок",
+      "exit_interview": "Exit interview"
     },
     "assigneeKind": {
       "role": "За роллю",

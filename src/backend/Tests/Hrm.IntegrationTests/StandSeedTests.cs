@@ -66,12 +66,18 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
 
     protected Guid? Psychologist;
     protected Guid? Employee;
+    protected Guid? Cnb;
+    protected Guid? PayApprover;
+    protected Guid? Lead;
 
     /// <summary>Склад служби (психолог) і тестовий вхід працівника — як на стенді.</summary>
     protected async Task Staff()
     {
         Psychologist = await User("Психолог Вигаданий");
         Employee = await User("Працівник Вигаданий");
+        Cnb = await User("C&B Вигадана");
+        PayApprover = await User("Погоджувач Вигаданий");
+        Lead = await User("Відповідальний за ветеранів Вигаданий");
         await using var scope = _sp.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Hrm.Modules.Psychology.Infrastructure.PsychDbContext>();
         db.Staff.Add(new Hrm.Modules.Psychology.Domain.Staff(Psychologist.Value, Hrm.Modules.Psychology.Domain.StaffKinds.Psychologist, "Психолог Вигаданий", null));
@@ -84,7 +90,7 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         await using var scope = _sp.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         if (await StandSeed.Run(sp, config, recruiter, managerA, managerB, hr, CancellationToken.None) is not { } root) return null;
-        await DemoSeed.Run(sp, root, new DemoSeed.Actors(recruiter, managerA, managerB, hr, Psychologist, coordinator, null, admin, Employee), CancellationToken.None);
+        await DemoSeed.Run(sp, root, new DemoSeed.Actors(recruiter, managerA, managerB, hr, Psychologist, coordinator, Lead, admin, Employee, Cnb, PayApprover), CancellationToken.None);
         return root;
     }
 
@@ -104,7 +110,7 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         await connection.OpenAsync();
         var tables = new List<string>();
         await using (var list = new NpgsqlCommand(
-            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org','portal','comp','onboard','psych','access') order by 1", connection))
+            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org','portal','comp','onboard','psych','access','hradmin') order by 1", connection))
         await using (var reader = await list.ExecuteReaderAsync())
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         foreach (var table in tables)
@@ -157,10 +163,21 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         (await Scalar("select count(distinct status) from onboard.exit_case where leaver_name like 'Звільнюк %'")).ShouldBeGreaterThanOrEqualTo(3);
         // Психслужба: слоти на найближчі дні, консультації з нотатками (шифротекст, без відкритого тексту), групові заходи, запис працівника, висновок по кандидату.
         (await Scalar("select count(*) from psych.slot where starts_at > now()")).ShouldBeGreaterThanOrEqualTo(15);
-        (await Scalar("select count(*) from psych.consultation where notes_protected is not null and notes_protected not like '%Вигадані%'")).ShouldBe(3);
+        (await Scalar("select count(*) from psych.consultation where notes_protected is not null and notes_protected not like '%Вигадані%'")).ShouldBe(9);
         (await Scalar("select count(distinct status) from psych.group_event")).ShouldBe(3);
         (await Scalar("select count(*) from psych.booking where status = 'booked'")).ShouldBe(1);
         (await Scalar("select count(*) from psych.assessment where status = 'final'")).ShouldBe(2);
+        // Вхідні й черги: запити до HR від manager2, C&B і погоджувача; запит на зміну окладу на погодженні; підказки й наступні дії ветеранів;
+        // утриманий прохід автопризначень; задачі новачка в плані працівника; аналітика звільнень і статистика психслужби понад поріг малих груп.
+        (await Scalar($"select count(distinct initiator_user_id) from hradmin.hr_request where initiator_user_id in ('{managerB}', '{Cnb}', '{PayApprover}') and status <> 'draft'")).ShouldBe(3);
+        (await Scalar("select count(*) from hradmin.hr_request where type_code = 'salary_change' and status <> 'draft'")).ShouldBe(1);
+        (await Scalar("select count(*) from veterans.military_suggestion where status = 'open'")).ShouldBe(2);
+        (await Scalar($"select count(*) from veterans.support_request where next_action_assignee_user_id = '{Lead}'")).ShouldBe(3);
+        (await Scalar("select count(*) from develop.trigger_run where status = 'held'")).ShouldBe(1);
+        (await Scalar($"select count(*) from onboard.onboarding_case where newcomer_user_id = '{Employee}'")).ShouldBe(1);
+        (await Scalar("select count(*) from onboard.exit_case where status in ('separated', 'closed') and reason_category is not null")).ShouldBeGreaterThanOrEqualTo(5);
+        (await Scalar("select count(distinct client_id) from psych.consultation where status = 'final' and enterprise_id is not null")).ShouldBeGreaterThanOrEqualTo(5);
+        (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);
 
         // Повторний запуск на тій самій базі нічого не змінює.
         var before = await Snapshot();

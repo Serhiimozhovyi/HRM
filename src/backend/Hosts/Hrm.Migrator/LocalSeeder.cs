@@ -657,7 +657,8 @@ internal static class LocalSeeder
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
         var stand = !string.IsNullOrEmpty(sp.GetRequiredService<IConfiguration>()["StandSeed:Vacancies"]);
-        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), !stand, ct);
+        // Демо-набір стенду: вигадані вакансії кластера теж (інакше в HRBP, чия область — кластер, «відкритих вакансій немає»). Блок охороняється сам.
+        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), !stand || StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()), ct);
         // Психодіагностика кандидатів (зріз 2 психології): вигадані вакансії, заявки на «Перевірка психолога» й картки. На стенді — ні.
         if (!stand && await Id(PsychologistSubject) is { } psychologist)
             await PsychCandidatesSeed.Run(sp, manager, hr, await Id(RecruiterSubject), psychologist, ct);
@@ -683,7 +684,7 @@ internal static class LocalSeeder
         // Демо-дані ролей (відділ, заявки двох керівників, черги навчання й ветеранів): лише додає, див. StandDemoSeed. Після видачі областей.
         if (managerB is { } second
             && await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
-                await Id(VeteranLeadSubject), await Id(LearningAdminSubject), await Id(EmployeeSubject)), ct) is { } demo)
+                await Id(VeteranLeadSubject), await Id(LearningAdminSubject), await Id(EmployeeSubject), await Id(CnbSubject), await Id(PayApproverSubject)), ct) is { } demo)
         {
             // Розділи, які на Local засіваються на зразку оргструктури (на стенді зразка немає): ті самі блоки на демо-відділі.
             // Кожен блок має власну охорону (за назвою чи підрозділом) і лише додає.

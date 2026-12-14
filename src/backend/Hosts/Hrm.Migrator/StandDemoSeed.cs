@@ -34,7 +34,8 @@ internal static partial class StandDemoSeed
     /// <summary>Демо-набір вимкнено за замовчуванням: вмикається <c>StandSeed:Demo</c> = 1/true (змінна <c>STAND_DEMO</c> у deploy/stand).</summary>
     public static bool Enabled(IConfiguration config) => config["StandSeed:Demo"]?.Trim().ToLowerInvariant() is "1" or "true";
 
-    public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin, Guid? Employee = null);
+    public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin, Guid? Employee = null, Guid? Cnb = null,
+        Guid? PayApprover = null);
 
     /// <summary>Повертає демо-відділ (для блоків LocalSeeder, які на Local засіваються на зразку) або null, якщо демо-набір вимкнено.</summary>
     public static async Task<Guid?> Run(IServiceProvider sp, Guid root, Actors who, CancellationToken ct)
@@ -53,6 +54,12 @@ internal static partial class StandDemoSeed
         var employee = await SeedEmployee(sp, org, department, who, time, ct);
         if (who.LearningAdmin is { } needAdmin) await SeedNeeds(sp, department.Id, needAdmin, time, ct);
         await SeedExits(sp, org, department, who, time, ct);
+        await SeedExitAnalytics(sp, department, who.ManagerA, time, ct);
+        await SeedOnboardingPlans(sp, department, who, employee, time, ct);
+        await SeedOwnRequests(sp, department, [who.ManagerB, who.Cnb, who.PayApprover], time, ct);
+        await SeedPayRequest(sp, Source, who.ManagerA, time, ct);
+        await SeedPayRequest(sp, PoltavaSeed.Source, who.ManagerA, time, ct);
+        await SeedHeldRun(sp, time, ct);
         if (who.Psychologist is { } psychologistUser)
         {
             await SeedPipelineConclusion(sp, department.Id, psychologistUser, ct);
@@ -67,6 +74,7 @@ internal static partial class StandDemoSeed
             await SeedPlans(sp.GetRequiredService<DevelopmentDbContext>(), department.Id, people, admin, time, ct);
         }
         if (who.Coordinator is { } coordinator) await SeedVeterans(sp, department.Id, people, coordinator, time, ct);
+        await SeedVeteranWork(sp, department.Id, who.Lead, time, ct);
         // Військові картки: заглушка джерела «seed:stand-demo» (config HrAdmin__Military__Source у compose стенду); лише якщо записів ще немає.
         var jobs = sp.GetRequiredService<Hrm.Modules.HrAdmin.Contracts.IHrControlJobs>();
         if (!await sp.GetRequiredService<Hrm.Modules.HrAdmin.Infrastructure.HrAdminDbContext>().MilitaryRecords.AnyAsync(ct)

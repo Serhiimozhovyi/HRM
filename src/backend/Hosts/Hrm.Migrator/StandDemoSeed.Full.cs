@@ -308,7 +308,14 @@ internal static partial class StandDemoSeed
         var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == psychologistUser, ct);
         if (staff is null) return;
         var now = time.GetUtcNow();
-        // Слоти на 5 найближчих робочих днів від дати запуску: день без жодного слота психолога отримує три вільні.
+        // Слоти на сьогодні й 5 найближчих робочих днів від дати запуску: день без жодного слота психолога отримує вільні.
+        var todayFrom = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(Today(time).ToDateTime(TimeOnly.MinValue), Kyiv), TimeSpan.Zero);
+        if (!await db.Slots.AnyAsync(s => s.StaffId == staff.Id && s.StartsAt >= todayFrom && s.StartsAt < todayFrom.AddDays(1), ct))
+            foreach (var hour in new[] { 10, 13, 16, 18 })
+            {
+                var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(Today(time).ToDateTime(new TimeOnly(hour, 0)), Kyiv), TimeSpan.Zero);
+                db.Slots.Add(new Slot(staff.Id, start, start.AddMinutes(50), Formats.All));
+            }
         var day = Today(time).AddDays(1);
         for (var added = 0; added < 5; day = day.AddDays(1))
         {
@@ -326,8 +333,10 @@ internal static partial class StandDemoSeed
         await db.SaveChangesAsync(ct);
         var crypto = sp.GetRequiredService<PsychCrypto>();
         await SeedGroups(db, crypto, staff, enterprise, time, ct);
+        await SeedPsychStats(db, crypto, staff, enterprise, time, ct);
         if (who.Employee is { } employeeUser && employee is { } e) await SeedEmployeeBooking(db, crypto, staff, employeeUser, e.Person, time, ct);
-        if (await db.Consultations.AnyAsync(c => c.StaffId == staff.Id, ct)) return;
+        // Консультації без підприємства (картки психолога); консультації статистики мають підприємство й власну охорону.
+        if (await db.Consultations.AnyAsync(c => c.StaffId == staff.Id && c.EnterpriseId == null, ct)) return;
         var today = Today(time);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var (name, category, daysAgo, final) in new[]
