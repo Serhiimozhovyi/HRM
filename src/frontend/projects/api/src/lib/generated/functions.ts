@@ -211,6 +211,12 @@ export type { ListSecurityChecks$Params as ListSecurityChecks$Params } from './f
 export { listSecurityChecks as listSecurityChecks } from './fn/recruiting/list-security-checks';
 export type { RecordSecurityCheck$Params as RecordSecurityCheck$Params } from './fn/recruiting/record-security-check';
 export { recordSecurityCheck as recordSecurityCheck } from './fn/recruiting/record-security-check';
+export type { GetOffer$Params as GetOffer$Params } from './fn/recruiting/get-offer';
+export { getOffer as getOffer } from './fn/recruiting/get-offer';
+export type { SaveOffer$Params as SaveOffer$Params } from './fn/recruiting/save-offer';
+export { saveOffer as saveOffer } from './fn/recruiting/save-offer';
+export type { CancelOffer$Params as CancelOffer$Params } from './fn/recruiting/cancel-offer';
+export { cancelOffer as cancelOffer } from './fn/recruiting/cancel-offer';
 export type { StartResumeParse$Params as StartResumeParse$Params } from './fn/recruiting/start-resume-parse';
 export { startResumeParse as startResumeParse } from './fn/recruiting/start-resume-parse';
 export type { GetResumeParse$Params as GetResumeParse$Params } from './fn/recruiting/get-resume-parse';

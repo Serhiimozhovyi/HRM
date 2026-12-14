@@ -14,6 +14,8 @@ export const PERMISSIONS = {
   applicationMove: 'recruiting.application.move',
   scorecardWrite: 'recruiting.scorecard.write',
   decisionWrite: 'recruiting.decision.write',
+  offerRead: 'recruiting.offer.read',
+  offerWrite: 'recruiting.offer.write',
   publicationWrite: 'recruiting.publication.write',
   questionnaireSend: 'portal.questionnaire.send',
   questionnaireStatus: 'portal.questionnaire.status',
