@@ -226,7 +226,11 @@ public sealed class Consultation : Entity
     public string Format { get; private set; } = Domain.Formats.InPerson;
     public string VisitType { get; private set; } = VisitTypes.Primary;
     public string Category { get; private set; } = ClientCategories.Employee;
+    /// <summary>Перша тема картки — колонка першої фази міграції (TDD R-PS, PR 1): пишеться разом із <see cref="Topics"/>, читається з таблиці.</summary>
     public string? TopicCode { get; private set; }
+    private readonly List<ConsultationTopic> _topics = [];
+    /// <summary>Теми картки (psych.consultation_topic), до <see cref="MaxTopics"/>.</summary>
+    public IReadOnlyList<ConsultationTopic> Topics => _topics;
     public string? VeteranStage { get; private set; }
     public int? DurationMin { get; private set; }
     [Sensitive] public string? NotesProtected { get; private set; }
@@ -249,7 +253,20 @@ public sealed class Consultation : Entity
         EnterpriseId = enterpriseId;
     }
 
+    /// <summary>Ліміт тем на картку (Q-312, рішення Сергія, 2026-12-14).</summary>
+    public const int MaxTopics = 5;
+
     public bool IsFinal => Status == ConsultationStatuses.Final;
+
+    /// <summary>Заміна набору тем; коди вже перевірені за класифікатором. <see cref="TopicCode"/> — перша тема (перехідна колонка).</summary>
+    public void SetTopics(IReadOnlyList<string> codes)
+    {
+        EnsureDraft();
+        _topics.RemoveAll(t => !codes.Contains(t.TopicCode));
+        foreach (var code in codes.Where(code => _topics.All(t => t.TopicCode != code)))
+            _topics.Add(new ConsultationTopic(Id, code));
+        TopicCode = codes.Count > 0 ? codes[0] : null;
+    }
 
     public void EnsureDraft()
     {
@@ -257,7 +274,7 @@ public sealed class Consultation : Entity
     }
 
     public void UpdateMeta(DateOnly heldOn, DateTimeOffset startsAt, string format, string visitType, string category,
-        string? topicCode, string? veteranStage, int? durationMin)
+        string? veteranStage, int? durationMin)
     {
         EnsureDraft();
         HeldOn = heldOn;
@@ -265,7 +282,6 @@ public sealed class Consultation : Entity
         Format = format;
         VisitType = visitType;
         Category = category;
-        TopicCode = topicCode;
         VeteranStage = veteranStage;
         DurationMin = durationMin;
     }
@@ -280,6 +296,21 @@ public sealed class Consultation : Entity
     {
         EnsureDraft();
         Status = ConsultationStatuses.Final;
+    }
+}
+
+/// <summary>Рядок psych.consultation_topic: тема картки з класифікатора (БВ-17). Не <see cref="Entity"/>: зміна тем — update картки.</summary>
+public sealed class ConsultationTopic
+{
+    public Guid ConsultationId { get; private set; }
+    public string TopicCode { get; private set; } = "";
+
+    private ConsultationTopic() { }
+
+    public ConsultationTopic(Guid consultationId, string topicCode)
+    {
+        ConsultationId = consultationId;
+        TopicCode = topicCode;
     }
 }
 

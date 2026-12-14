@@ -70,6 +70,13 @@ public sealed class StatsService(
             .Where(c => c.Status == ConsultationStatuses.Final && c.HeldOn >= start && c.HeldOn < end && c.EnterpriseId != null && ids.Contains(c.EnterpriseId!.Value))
             .Select(c => new StatRow(c.EnterpriseId!.Value, c.ClientId, c.HeldOn, c.VisitType, c.Format, c.Category, c.TopicCode))
             .ToListAsync(ct);
+        // Теми (БВ-17): рядок на пару «консультація × тема»; кількість у клітинці теми = консультації з цією темою, частка — від усіх
+        // консультацій підприємства (сума часток може бути понад 100 %). Поріг — за унікальними клієнтами клітинки, як і раніше.
+        var topicRows = await db.Consultations.AsNoTracking()
+            .Where(c => c.Status == ConsultationStatuses.Final && c.HeldOn >= start && c.HeldOn < end && c.EnterpriseId != null && ids.Contains(c.EnterpriseId!.Value))
+            .Join(db.ConsultationTopics.AsNoTracking(), c => c.Id, t => t.ConsultationId,
+                (c, t) => new StatRow(c.EnterpriseId!.Value, c.ClientId, c.HeldOn, c.VisitType, c.Format, c.Category, t.TopicCode))
+            .ToListAsync(ct);
         var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Code, t => t.Title, ct);
 
         var result = new List<EnterpriseStatsDto>();
@@ -85,7 +92,7 @@ public sealed class StatsService(
             var repeatCell = repeatClients > 0 && (check.Hidden(repeat) || SmallCellSuppression.Suppressed(clients - repeatClients, min) && clients > repeatClients)
                 ? new StatCell(null, true) : new StatCell(repeatClients, false);
 
-            var topicCells = check.Cells(mine.Where(r => r.TopicCode != null).ToList(), r => r.TopicCode!);
+            var topicCells = check.Cells(topicRows.Where(r => r.EnterpriseId == e.Id).ToList(), r => r.TopicCode!);
             result.Add(new EnterpriseStatsDto(e.Id, e.Name, false, null, mine.Count, clients, repeatCell,
                 Cells(check, mine, r => r.Format), Cells(check, mine, r => r.Category),
                 topicCells.Select(t => new TopicShareDto(t.Key, topics.GetValueOrDefault(t.Key, t.Key),
