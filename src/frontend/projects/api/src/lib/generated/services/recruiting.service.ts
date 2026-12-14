@@ -317,7 +317,7 @@ export class RecruitingService extends BaseService {
   static readonly SetRequisitionAdvertSalaryPath = '/api/v1/recruiting/requisitions/{id}/advert-salary';
 
   /**
-   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. Змінює власник org.salary.read на підрозділ заявки (C&B, керівник найму, HR-адміністратор); інші — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
+   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `setRequisitionAdvertSalary()` instead.
@@ -330,7 +330,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. Змінює власник org.salary.read на підрозділ заявки (C&B, керівник найму, HR-адміністратор); інші — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
+   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `setRequisitionAdvertSalary$Response()` instead.

@@ -107,4 +107,30 @@ public class RecruitingAdvertSalaryTests(HrmFixture fx)
         (await foreignCnb.Put($"{Api}/requisitions/{id}/advert-salary", new { min = 1m })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await hr.Put($"{Api}/requisitions/{Guid.NewGuid()}/advert-salary", new { min = 1m })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
+
+    [Fact]
+    public async Task Another_hiring_manager_of_the_department_cannot_edit_and_rejected_requisition_is_locked()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var org = await fx.ImportSample(hr, tag);
+        var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, org.Sales));
+        var other = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, org.Sales));
+
+        var id = (await manager.Read<JsonNode>(await manager.Post($"{Api}/requisitions", new { staffingUnitId = org.EastUnit, headcount = 1 })))["id"]!.GetValue<Guid>();
+
+        // Інший керівник того самого підрозділу: оклад бачить, але вилку чужої заявки не змінює.
+        var denied = await other.Put($"{Api}/requisitions/{id}/advert-salary", new { min = 1m, max = 2m });
+        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await denied.Content.ReadAsStringAsync()).ShouldContain("not_vacancy_manager");
+        var card = await other.Read<JsonNode>(await other.Get($"{Api}/requisitions/{id}"));
+        card["canEditAdvertSalary"]!.GetValue<bool>().ShouldBeFalse();
+        (await hr.Read<JsonNode>(await hr.Get($"{Api}/requisitions/{id}")))["canEditAdvertSalary"]!.GetValue<bool>().ShouldBeTrue();
+
+        // Відхилена заявка: 409 і canEdit = false навіть для автора.
+        await manager.Post($"{Api}/requisitions/{id}/submit");
+        (await hr.Post($"{Api}/requisitions/{id}/reject", new { comment = "Немає бюджету" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.Put($"{Api}/requisitions/{id}/advert-salary", new { min = 1m })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await manager.Read<JsonNode>(await manager.Get($"{Api}/requisitions/{id}")))["canEditAdvertSalary"]!.GetValue<bool>().ShouldBeFalse();
+    }
 }

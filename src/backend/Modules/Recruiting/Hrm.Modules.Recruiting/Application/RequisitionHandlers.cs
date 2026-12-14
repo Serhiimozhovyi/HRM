@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentValidation;
+using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
@@ -17,14 +18,14 @@ public sealed record RequisitionDto(
     decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote, bool CanEditAdvertSalary)
 {
     /// <summary>Оклад — лише з <c>org.salary.read</c> на підрозділ заявки (як у штатному розкладі Org); інакше <c>null</c> і <c>SalaryVisible = false</c>.</summary>
-    public static RequisitionDto From(Requisition r, DepartmentScope salaryScope)
+    public static RequisitionDto From(Requisition r, RequisitionAccess access)
     {
-        var visible = salaryScope.Allows(r.DepartmentId);
+        var visible = access.Salary.Allows(r.DepartmentId);
         return new(
             r.Id, r.Status.ToString().ToLowerInvariant(), r.StaffingUnitId, r.DepartmentId, r.DepartmentName, r.PositionName,
             visible ? r.Salary : null, r.ManagerName, r.Headcount, JsonDocument.Parse(r.FieldsJson).RootElement.Clone(), r.CreatedAt,
             r.SubmittedAt, r.DecidedAt, r.DecisionComment, visible,
-            r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote, visible && r.Status != RequisitionStatus.Rejected);
+            r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote, access.CanEditAdvert(r) && r.Status != RequisitionStatus.Rejected);
     }
 }
 
@@ -41,6 +42,29 @@ internal static class SalaryScope
 {
     public static Task<DepartmentScope> Load(IDataScope scope, CancellationToken ct) =>
         scope.DepartmentIds(OrgPermissionCodes.SalaryRead, ct);
+}
+
+/// <summary>
+/// Що користувач може з окладом заявки: бачити точний оклад (<c>org.salary.read</c> на підрозділ) і змінювати вилку для оголошення (Q-282).
+/// Вилку на весь підрозділ змінюють C&amp;B (<c>comp.salary.read</c>) і HR-адміністратор (<c>recruiting.requisition.approve</c>);
+/// решта власників <c>org.salary.read</c> (керівник найму) — лише свої заявки: автор або керівник штатної одиниці,
+/// як у <see cref="Visibility.RunsOrManagesVacancy"/>.
+/// </summary>
+public sealed record RequisitionAccess(DepartmentScope Salary, DepartmentScope CnbScope, DepartmentScope ApproveScope, Guid? Me, Guid? Person)
+{
+    public static async Task<RequisitionAccess> Load(IDataScope scope, ICurrentUser user, CancellationToken ct) => new(
+        await SalaryScope.Load(scope, ct),
+        await scope.DepartmentIds(CompensationPermissionCodes.SalaryRead, ct),
+        await scope.DepartmentIds(RecruitingPermissions.RequisitionApprove, ct),
+        user.UserId, user.EmployeeId);
+
+    public bool EditsWholeDepartment(Requisition r) =>
+        Salary.Allows(r.DepartmentId) && (CnbScope.Allows(r.DepartmentId) || ApproveScope.Allows(r.DepartmentId));
+
+    public bool ManagesOwn(Requisition r) =>
+        (Me is { } me && r.CreatedBy == me) || (Person is { } person && r.ManagerPersonId == person);
+
+    public bool CanEditAdvert(Requisition r) => Salary.Allows(r.DepartmentId) && (EditsWholeDepartment(r) || ManagesOwn(r));
 }
 
 public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
@@ -78,7 +102,7 @@ internal sealed class CreateRequisitionValidator : AbstractValidator<CreateRequi
     }
 }
 
-internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirectory org, IDataScope scope)
+internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirectory org, IDataScope scope, ICurrentUser user)
     : ICommandHandler<CreateRequisitionCommand, RequisitionDto>
 {
     public async Task<RequisitionDto> Handle(CreateRequisitionCommand command, CancellationToken ct)
@@ -92,7 +116,7 @@ internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirec
         var requisition = Requisition.Create(unit, command.Headcount, fields);
         db.Requisitions.Add(requisition);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -106,7 +130,7 @@ internal sealed class SubmitRequisitionHandler(RecruitingDbContext db, IDataScop
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionSubmit, command.Id, ct);
         requisition.Submit(user.UserId, time.GetUtcNow());
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -121,7 +145,7 @@ internal sealed class ApproveRequisitionHandler(RecruitingDbContext db, IDataSco
         var vacancy = requisition.Approve(user.UserId, time.GetUtcNow(), command.Comment);
         db.Vacancies.Add(vacancy);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -148,7 +172,7 @@ internal sealed class RejectRequisitionHandler(RecruitingDbContext db, IDataScop
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionApprove, command.Id, ct);
         requisition.Reject(user.UserId, time.GetUtcNow(), command.Comment);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -159,7 +183,7 @@ internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope s
 {
     public async Task<RequisitionDto> Handle(GetRequisitionQuery query, CancellationToken ct) =>
         RequisitionDto.From(await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct),
-            await SalaryScope.Load(scope, ct));
+            await RequisitionAccess.Load(scope, user, ct));
 }
 
 /// <summary>Keyset-пагінація за Id (UUIDv7 сортується за часом створення), нові першими.</summary>
@@ -183,8 +207,8 @@ internal sealed class ListRequisitionsHandler(RecruitingDbContext db, IDataScope
         if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(r => r.Id.CompareTo(after) < 0);
 
         var rows = await q.OrderByDescending(r => r.Id).Take(limit + 1).ToListAsync(ct);
-        var salaryScope = await SalaryScope.Load(scope, ct);
-        var items = rows.Take(limit).Select(r => RequisitionDto.From(r, salaryScope)).ToList();
+        var access = await RequisitionAccess.Load(scope, user, ct);
+        var items = rows.Take(limit).Select(r => RequisitionDto.From(r, access)).ToList();
         return new Page<RequisitionDto>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
     }
 }
@@ -242,18 +266,20 @@ internal sealed class SetAdvertSalaryValidator : AbstractValidator<SetAdvertSala
     }
 }
 
-internal sealed class SetAdvertSalaryHandler(RecruitingDbContext db, IDataScope scope)
+internal sealed class SetAdvertSalaryHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
     : ICommandHandler<SetAdvertSalaryCommand, RequisitionDto>
 {
     public async Task<RequisitionDto> Handle(SetAdvertSalaryCommand command, CancellationToken ct)
     {
         var requisition = await db.Requisitions.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
-        var salaryScope = await SalaryScope.Load(scope, ct);
+        var access = await RequisitionAccess.Load(scope, user, ct);
         // Без org.salary.read на підрозділ заявки вона для цієї дії не існує: 404, як і для чужого підрозділу.
-        if (requisition is null || !salaryScope.Allows(requisition.DepartmentId))
+        if (requisition is null || !access.Salary.Allows(requisition.DepartmentId))
             throw new NotFoundException("requisition_not_found", "Заявку не знайдено.");
+        // Керівник найму — лише своя заявка (Q-282/Q-283).
+        if (!access.CanEditAdvert(requisition)) throw Visibility.NotVacancyManager();
         requisition.SetAdvertSalary(command.Min, command.Max, command.Note);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, salaryScope);
+        return RequisitionDto.From(requisition, access);
     }
 }
