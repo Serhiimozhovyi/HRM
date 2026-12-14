@@ -313,9 +313,18 @@ internal sealed class AdvertSalaryQueueHandler(RecruitingDbContext db, IDataScop
             var ids = access.Salary.DepartmentIds.ToList();
             q = q.Where(r => ids.Contains(r.DepartmentId));
         }
-        var rows = await q.OrderBy(r => r.Id).Take(500).ToListAsync(ct);
-        return rows.Where(access.CanEditAdvert).Take(200)
+        // «Лише свої» для керівника найму — у SQL (як RequisitionAccess.ManagesOwn), щоб ліміт діяв уже після фільтра.
+        if (!access.CnbScope.Unrestricted && !access.ApproveScope.Unrestricted)
+        {
+            var whole = access.CnbScope.DepartmentIds.Concat(access.ApproveScope.DepartmentIds).Distinct().ToList();
+            var me = access.Me;
+            var person = access.Person;
+            q = q.Where(r => whole.Contains(r.DepartmentId)
+                || (me != null && r.CreatedBy == me) || (person != null && r.ManagerPersonId == person));
+        }
+        // Увесь предикат — у SQL; ліміт після фільтра. Найстаріші (за датою подання, інакше створення) першими.
+        return await q.OrderBy(r => r.SubmittedAt ?? r.CreatedAt).ThenBy(r => r.Id).Take(200)
             .Select(r => new AdvertSalaryQueueItemDto(r.Id, r.PositionName, r.DepartmentName, r.SubmittedAt ?? r.CreatedAt))
-            .ToList();
+            .ToListAsync(ct);
     }
 }

@@ -20,6 +20,7 @@ public class RecruitingAdvertQueueTests(HrmFixture fx)
         var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
         var org = await fx.ImportSample(hr, tag);
         var cnb = fx.ClientFor(await fx.CreateUser("cnb", ScopeKind.Subtree, org.Sales));
+        var approver = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
         var foreignCnb = fx.ClientFor(await fx.CreateUser("cnb", ScopeKind.Subtree, org.West));
 
         async Task<Guid> Submitted()
@@ -30,6 +31,9 @@ public class RecruitingAdvertQueueTests(HrmFixture fx)
         }
         var draft = (await hr.Read<JsonNode>(await hr.Post($"{Api}/requisitions", new { staffingUnitId = org.EastUnit, headcount = 1 })))["id"]!.GetValue<Guid>();
         var open = await Submitted();
+        var second = await Submitted();
+        var rejected = await Submitted();
+        (await approver.Post($"{Api}/requisitions/{rejected}/reject", new { comment = "Немає бюджету" })).StatusCode.ShouldBe(HttpStatusCode.OK);
         var withRange = await Submitted();
         (await hr.Put($"{Api}/requisitions/{withRange}/advert-salary", new { min = 1000m })).StatusCode.ShouldBe(HttpStatusCode.OK);
 
@@ -45,6 +49,11 @@ public class RecruitingAdvertQueueTests(HrmFixture fx)
         ids.ShouldContain(open);
         ids.ShouldNotContain(draft);
         ids.ShouldNotContain(withRange);
+        ids.ShouldNotContain(rejected);
+        // Порядок: найстаріші за датою подання першими.
+        ids.IndexOf(open).ShouldBeLessThan(ids.IndexOf(second));
+        var dates = rows.Select(r => r!["date"]!.GetValue<DateTimeOffset>()).ToList();
+        dates.ShouldBe(dates.OrderBy(d => d).ToList());
         var row = rows.Single(r => r!["id"]!.GetValue<Guid>() == open)!.AsObject();
         row.Select(p => p.Key).OrderBy(k => k).ShouldBe(new[] { "date", "departmentName", "id", "positionName" });
 
@@ -73,21 +82,37 @@ public class RecruitingAdvertQueueTests(HrmFixture fx)
     }
 
     [Fact]
-    public async Task Hiring_manager_gets_only_own_requisitions_via_api()
+    public async Task Hiring_manager_gets_only_own_requisitions_even_beyond_the_limit_of_foreign_ones()
     {
         var tag = Guid.NewGuid().ToString("N")[..6];
         var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
         var org = await fx.ImportSample(hr, tag);
         var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, org.Sales));
         var other = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, org.Sales));
+        // Чужа заявка того самого підрозділу без вилки — створена раніше; плюс понад ліміт (200) її копій, старших за свою.
+        var foreign = (await other.Read<JsonNode>(await other.Post($"{Api}/requisitions", new { staffingUnitId = org.EastUnit, headcount = 1 })))["id"]!.GetValue<Guid>();
+        (await other.Post($"{Api}/requisitions/{foreign}/submit")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await fx.Exec($"""
+            create temp table q_clone as select r.*, g from recruit.requisition r cross join generate_series(1, 205) g where r.id = '{foreign}';
+            update q_clone set id = ('00' || substr(md5(id::text || g::text), 1, 30))::uuid;
+            alter table q_clone drop column g;
+            insert into recruit.requisition select * from q_clone;
+            drop table q_clone;
+            """);
         var id = (await manager.Read<JsonNode>(await manager.Post($"{Api}/requisitions", new { staffingUnitId = org.EastUnit, headcount = 1 })))["id"]!.GetValue<Guid>();
-        await manager.Post($"{Api}/requisitions/{id}/submit");
+        (await manager.Post($"{Api}/requisitions/{id}/submit")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         (await manager.Read<JsonNode>(await manager.Get($"{Api}/requisitions/advert-salary-queue"))).AsArray()
-            .Select(r => r!["id"]!.GetValue<Guid>()).ShouldContain(id);
+            .Select(r => r!["id"]!.GetValue<Guid>()).ShouldBe(new[] { id });
+        // Автор чужих заявок бачить лише свої (понад ліміт — рівно 200 рядків), заявки першого керівника — ні.
+        var othersQueue = (await other.Read<JsonNode>(await other.Get($"{Api}/requisitions/advert-salary-queue"))).AsArray();
+        othersQueue.Count.ShouldBe(200);
         (await other.Read<JsonNode>(await other.Get($"{Api}/requisitions/advert-salary-queue"))).AsArray()
             .Select(r => r!["id"]!.GetValue<Guid>()).ShouldNotContain(id);
-        (await hr.Read<JsonNode>(await hr.Get($"{Api}/requisitions/advert-salary-queue"))).AsArray()
+        // Прибираємо копії (спільна БД тестів); HR-адміністратор бачить заявку керівника.
+        await fx.Exec($"delete from recruit.requisition where id::text like '00%' and staffing_unit_id = (select staffing_unit_id from recruit.requisition where id = '{foreign}')");
+        var salesHr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, org.Sales));
+        (await salesHr.Read<JsonNode>(await salesHr.Get($"{Api}/requisitions/advert-salary-queue"))).AsArray()
             .Select(r => r!["id"]!.GetValue<Guid>()).ShouldContain(id);
     }
 }

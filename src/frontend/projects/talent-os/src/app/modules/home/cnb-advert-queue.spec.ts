@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { RecruitingService } from 'api';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
 import { provideTestI18n } from '../../../testing/test-providers';
 import { CnbAdvertQueue } from './cnb-advert-queue';
 
@@ -9,8 +10,8 @@ const rows = [
   { id: 'r2', positionName: 'Механік', departmentName: 'Відділ продажів', date: '2026-12-11T09:00:00Z' },
 ];
 
-async function mount(items: typeof rows) {
-  const api = { getAdvertSalaryQueue: vi.fn(() => of(items)), setRequisitionAdvertSalary: vi.fn(() => of({})) };
+async function mount(items: typeof rows, over: Record<string, unknown> = {}) {
+  const api = { getAdvertSalaryQueue: vi.fn(() => of(items)), setRequisitionAdvertSalary: vi.fn(() => of({})), ...over };
   TestBed.configureTestingModule({ providers: [provideTestI18n(), { provide: RecruitingService, useValue: api }] });
   const fixture = TestBed.createComponent(CnbAdvertQueue);
   fixture.detectChanges();
@@ -65,4 +66,22 @@ describe('Черга C&B «Заявки без вилки» (Q-282)', () => {
     expect(api.setRequisitionAdvertSalary).not.toHaveBeenCalled();
     expect(el.querySelector('[data-test="queue-error"]')).not.toBeNull();
   });
+
+  it('модуль рекрутингу вимкнено (404) — віджет прихований', async () => {
+    const { el } = await mount([], { getAdvertSalaryQueue: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))) });
+    expect(el.querySelector('[data-test="cnb-advert-queue"]')).toBeNull();
+  });
+
+  for (const [status, text] of [[409, 'відхилено'], [403, 'Немає права']] as const) {
+    it(`PUT ${status} — пояснення в рядку`, async () => {
+      const { el, fixture } = await mount(rows, { setRequisitionAdvertSalary: vi.fn(() => throwError(() => new HttpErrorResponse({ status }))) });
+      await type(el, '[data-test="queue-min"]', '1000');
+      fixture.detectChanges();
+      (el.querySelector('[data-test="queue-save"]') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-test="queue-error"]')?.textContent).toContain(text);
+      expect(el.querySelectorAll('[data-test="advert-queue-row"]').length).toBe(2);
+    });
+  }
 });

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslocoPipe } from '@jsverse/transloco';
@@ -5,6 +6,7 @@ import { AdvertSalaryQueueItemDto, RecruitingService } from 'api';
 import { UiButton, UiEmptyState, UiToastService } from 'ui';
 import { TranslocoService } from '@jsverse/transloco';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { quiet } from '../manager/manager-common';
 
 interface Draft { min: number | null; max: number | null; note: string; error: string | null; busy: boolean }
 
@@ -16,6 +18,7 @@ interface Draft { min: number | null; max: number | null; note: string; error: s
   selector: 'app-cnb-advert-queue',
   imports: [FormsModule, TranslocoPipe, UiButton, UiEmptyState, KyivDatePipe],
   template: `
+    @if (!off()) {
     <section class="queue" data-test="cnb-advert-queue">
       <h2>{{ 'home.advertQueue.title' | transloco }}</h2>
       <p class="ui-mute">{{ 'home.advertQueue.hint' | transloco }}</p>
@@ -50,6 +53,7 @@ interface Draft { min: number | null; max: number | null; note: string; error: s
         </ul>
       }
     </section>
+    }
   `,
   styles: `
     .queue { margin-bottom: 12px; max-width: 900px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 16px 20px; }
@@ -72,17 +76,19 @@ export class CnbAdvertQueue implements OnInit {
   private readonly i18n = inject(TranslocoService);
   protected readonly rows = signal<AdvertSalaryQueueItemDto[] | null>(null);
   protected readonly error = signal(false);
+  /** Модуль рекрутингу (тогл заявок) вимкнено: сервер відповідає 404 — віджет не показуємо. */
+  protected readonly off = signal(false);
   protected drafts: Record<string, Draft> = {};
 
   ngOnInit(): void { this.load(); }
 
   private load(): void {
-    this.api.getAdvertSalaryQueue().subscribe({
+    this.api.getAdvertSalaryQueue(undefined, quiet()).subscribe({
       next: (rows) => {
         for (const r of rows) this.drafts[r.id] ??= { min: null, max: null, note: '', error: null, busy: false };
         this.rows.set(rows);
       },
-      error: () => this.error.set(true),
+      error: (e: unknown) => (e instanceof HttpErrorResponse && e.status === 404 ? this.off.set(true) : this.error.set(true)),
     });
   }
 
@@ -104,7 +110,12 @@ export class CnbAdvertQueue implements OnInit {
         this.toast.success(this.i18n.translate('requisitions.advert.saved'));
         this.rows.update((rows) => rows?.filter((x) => x.id !== r.id) ?? rows);
       },
-      error: () => this.patch(r.id, { busy: false }),
+      // Тост із заголовком ProblemDetails показує інтерсептор; у рядку — пояснення для 409 (заявку відхилено) і 403 (немає права).
+      error: (e: unknown) => {
+        const status = e instanceof HttpErrorResponse ? e.status : 0;
+        const error = status === 409 ? 'home.advertQueue.conflict' : status === 403 ? 'home.advertQueue.forbidden' : null;
+        this.patch(r.id, { busy: false, error });
+      },
     });
   }
 }
