@@ -79,7 +79,7 @@ internal static partial class StandDemoSeed
                                   join c in recruiting.Candidates.AsNoTracking() on a.CandidateId equals c.Id
                                   where a.VacancyId == vacancy.Id && a.Status == ApplicationStatus.Active
                                   orderby c.FullName, a.Id
-                                  select new { a.Id, a.StageCode }).ToListAsync(ct);
+                                  select new { a.Id, a.StageCode, c.FullName }).ToListAsync(ct);
         if (applications.Count == 0) return;
 
         var mechanic = vacancy.Title.Contains("механ", StringComparison.OrdinalIgnoreCase);
@@ -106,7 +106,23 @@ internal static partial class StandDemoSeed
             ["stages"] = new JsonArray(),
             ["aliases"] = aliases
         };
-        await AddCompleted(ai, RecruitingAiTypes.Shortlist, vacancy, recruiter, input, result, time, ct);
+        var taskId = await AddCompleted(ai, RecruitingAiTypes.Shortlist, vacancy, recruiter, input, result, time, ct);
+
+        // Як рішення рекрутера «До short list» (DecideShortlistHandler): лише сильні серед щойно доданих «Розподіленко» — бал AI потрапляє в заявку
+        // (головна рекрутера). Наявних заявок не чіпаємо.
+        var strong = ranking.Where(r => r.Fit == FitLevels.Strong)
+            .Select(r => (Id: (Guid)aliases[r.Alias]!.GetValue<Guid>(), r.Score))
+            .Where(r => applications.Any(a => a.Id == r.Id && a.FullName.StartsWith(SpreadPrefix + " ")))
+            .ToDictionary(r => r.Id, r => r.Score);
+        if (strong.Count == 0) return;
+        var now = time.GetUtcNow();
+        var ids = strong.Keys.ToList();
+        foreach (var application in (await recruiting.Applications.Where(a => ids.Contains(a.Id)).ToListAsync(ct)).Where(a => !a.IsShortlisted))
+        {
+            application.Shortlist(now, recruiter, ShortlistSources.Ai, strong[application.Id], taskId);
+            recruiting.AiDecisions.Add(new AiSuggestionDecision(taskId, SuggestionKinds.CandidateRank, application.Id.ToString(), SuggestionDecisions.Accepted));
+        }
+        await recruiting.SaveChangesAsync(ct);
     }
 
     private static RankItem Rank(string alias, int level, int i, bool mechanic) => level switch
@@ -185,7 +201,7 @@ internal static partial class StandDemoSeed
     /// Завершена задача тими самими доменними кроками, що й звичайний шлях агента (постановка → захоплення → результат), одним збереженням:
     /// у черзі вона не буває. Результат серіалізується так само (<see cref="AiResultJson.Strict"/>, той самий SHA-256).
     /// </summary>
-    private static async Task AddCompleted<T>(AiDbContext ai, string type, Vacancy vacancy, Guid recruiter, JsonObject input, T result, TimeProvider time,
+    private static async Task<Guid> AddCompleted<T>(AiDbContext ai, string type, Vacancy vacancy, Guid recruiter, JsonObject input, T result, TimeProvider time,
         CancellationToken ct)
     {
         var now = time.GetUtcNow();
@@ -198,5 +214,6 @@ internal static partial class StandDemoSeed
         task.ClearEvents();
         ai.Tasks.Add(task);
         await ai.SaveChangesAsync(ct);
+        return task.Id;
     }
 }

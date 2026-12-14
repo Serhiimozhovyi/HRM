@@ -152,6 +152,10 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
             (await Scalar($"select count(*) from ai.task t, jsonb_array_elements(t.result::jsonb -> 'ranking') r where t.type = 'recruiting.shortlist' and r ->> 'fit' = '{fit}'")).ShouldBeGreaterThan(0, fit);
         var ranked = await Scalar("select count(*) from ai.task t, jsonb_object_keys(t.input_ref::jsonb -> 'aliases') k where t.type = 'recruiting.shortlist'");
         (await Scalar($"select count(*) from recruit.application where status = 'Active' and vacancy_id in ({demo})")).ShouldBeGreaterThan(ranked);
+        // Сильні серед «Розподіленко» прийняті в short list (бал AI у заявці); інші заявки AI-позначки не мають.
+        (await Scalar($"select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and a.ai_score >= 70 and c.full_name like 'Розподіленко %' and a.vacancy_id in ({demo})")).ShouldBeGreaterThan(0);
+        (await Scalar("select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and c.full_name not like 'Розподіленко %'")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.ai_suggestion_decision where decision = 'accepted'")).ShouldBe(await Scalar("select count(*) from recruit.application where shortlist_source = 'ai'"));
         // Ні вебхука агенту, ні сповіщення автору за демо-задачами.
         (await Scalar($"select count(*) from platform.outbox_message o join ai.task t on o.payload::text like '%' || t.id::text || '%' where t.model = '{DemoSeed.DemoAiModel}'")).ShouldBe(0);
     }
