@@ -13585,7 +13585,7 @@
         "tags": [
           "Development"
         ],
-        "description": "ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — порожньо. Коди: department_not_found (404), validation (422).",
+        "description": "ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — уся область права. Коди: department_not_found (404), validation (422).",
         "operationId": "listDevelopmentPlans",
         "parameters": [
           {

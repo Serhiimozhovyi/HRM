@@ -124,18 +124,18 @@ internal sealed class DevelopmentActionSource(
     }
 
     /// <summary>
-    /// Перегляд ІПР: активні плани в області <c>development.idp.manage</c>, не власний план; лише зі зв'язком з особою (fail-closed). Дія — власнику; план «без
+    /// Перегляд ІПР: активні плани в області <c>development.idp.manage</c>, не власний план; без зв'язку з особою — уся область, крім осіб із тим самим підтвердженим email (рішення 2026-12-14, Q-311). Дія — власнику; план «без
     /// власника» (власник утратив <c>development.idp.manage</c> в області плану чи сам є працівником плану) — усім тримачам області, як і нагадування власнику
     /// тоді не надсилається. Дія з'являється за <c>development.idp.review-notice-days</c> (7) днів до <c>next_review_on</c>.
     /// </summary>
     private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> IdpReviews(DateOnly today, int max, CancellationToken ct)
     {
-        if (access.Employee is not { } me) return ([], 0, 0);
+        var selves = (await access.Selves(ct)).ToList();
         var scope = await access.Idp(ct);
         var notice = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.IdpReviewNoticeDays, DevelopmentSettings.DefaultIdpReviewNoticeDays, 0, 90, logger, ct);
         var edge = today.AddDays(notice);
         var userId = user.UserId!.Value;
-        var q = db.Idps.AsNoTracking().Where(p => p.Status == IdpStatuses.Active && p.PersonId != me && p.NextReviewOn != null && p.NextReviewOn <= edge);
+        var q = db.Idps.AsNoTracking().Where(p => p.Status == IdpStatuses.Active && !selves.Contains(p.PersonId) && p.NextReviewOn != null && p.NextReviewOn <= edge);
         if (!scope.Unrestricted)
         {
             var ids = scope.DepartmentIds.ToList();
