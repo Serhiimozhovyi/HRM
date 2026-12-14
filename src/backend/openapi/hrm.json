@@ -11738,6 +11738,422 @@
         }
       }
     },
+    "/api/v1/development/events": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Заходи, що перетинають період from…to (дати за Києвом; за замовчуванням −31…+120 днів, не довше 400). Область вужча за «все» — заходи без підприємства й підприємств області. До 500 (truncated). Код: range_invalid (422).",
+        "operationId": "listTrainingEvents",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventListDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: course_not_found (404); course_archived (409); dates_invalid, duration_invalid, capacity_invalid, responsible_not_found, enterprise_not_found, enterprise_required, title_too_long, location_too_long, link_too_long (422).",
+        "operationId": "createTrainingEvent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningEventBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/calendar": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Календар заходів за період (те саме, що /events, без фільтра статусу).",
+        "operationId": "getTrainingCalendar",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Код: event_not_found (404).",
+        "operationId": "getTrainingEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, concurrency (409); capacity_below_participants та коди створення (422).",
+        "operationId": "updateTrainingEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningEventBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/participants": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Поіменно — лише учасники з підрозділів області; кожен перегляд пишеться в журнал доступу.",
+        "operationId": "listTrainingEventParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventParticipantPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Масовий запис: підрозділи з піддеревом (positionIds — фільтр), особи, fromNeed (лише events.manage). Керівник — лише люди свого піддерева (Q-293). Усе або нічого: capacity_exceeded (409, free, requested). Коди: event_not_found, department_not_found, person_not_found, need_calc_not_found (404); event_closed, need_not_ready (409); participants_required, too_many_people (422).",
+        "operationId": "addTrainingEventParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningEventParticipantsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventAddResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/participants/{personId}": {
+      "delete": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Лише учасник з підрозділу області запису. Коди: participant_not_found, event_not_found (404); event_closed (409).",
+        "operationId": "removeTrainingEventParticipant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/fill": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Наповнення за підрозділами області; учасники поза областю — otherCount без назв.",
+        "operationId": "getTrainingEventFill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventFillDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/departments": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Підрозділи області запису (для вибору піддерева), впорядковані за шляхом.",
+        "operationId": "listTrainingEventDepartments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningEventDepartmentDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/people": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Пошук працівників за ПІБ (від 3 символів, до 20) в області запису: відповідальний і окремі учасники.",
+        "operationId": "searchTrainingEventPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningEventPersonHitDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/requests": {
       "get": {
         "tags": [
@@ -30184,6 +30600,578 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "LearningEventAddResultDto": {
+        "required": [
+          "added",
+          "skippedExisting",
+          "skippedInactive",
+          "freeSeats"
+        ],
+        "type": "object",
+        "properties": {
+          "added": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedExisting": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedInactive": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSeats": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningEventBody": {
+        "required": [
+          "courseId",
+          "title",
+          "startsAt",
+          "endsAt",
+          "durationHours",
+          "location",
+          "onlineLinkText",
+          "responsiblePersonId",
+          "capacity",
+          "enterpriseId",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onlineLinkText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "responsiblePersonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningEventDepartmentDto": {
+        "required": [
+          "id",
+          "parentId",
+          "name",
+          "depth",
+          "enterpriseName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "depth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enterpriseName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningEventDto": {
+        "required": [
+          "id",
+          "courseId",
+          "courseTitle",
+          "title",
+          "startsAt",
+          "endsAt",
+          "durationHours",
+          "location",
+          "onlineLinkText",
+          "responsiblePersonId",
+          "responsibleName",
+          "capacity",
+          "participantsCount",
+          "freeSeats",
+          "status",
+          "rescheduleCount",
+          "enterpriseId",
+          "enterpriseName",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onlineLinkText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "responsiblePersonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsibleName": {
+            "type": "string"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "participantsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSeats": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "rescheduleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "enterpriseName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningEventFillDto": {
+        "required": [
+          "eventId",
+          "capacity",
+          "participantsCount",
+          "freeSeats",
+          "rows",
+          "otherCount"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "capacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "participantsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeSeats": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningEventFillRowDto"
+            }
+          },
+          "otherCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningEventFillRowDto": {
+        "required": [
+          "departmentId",
+          "departmentName",
+          "enterpriseName",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "enterpriseName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningEventListDto": {
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningEventDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningEventNeedSource": {
+        "required": [
+          "calcId",
+          "enterpriseId"
+        ],
+        "type": "object",
+        "properties": {
+          "calcId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "LearningEventParticipantDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "addedAt",
+          "addedByMe",
+          "removable"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "addedByMe": {
+            "type": "boolean"
+          },
+          "removable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningEventParticipantPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningEventParticipantDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningEventParticipantsBody": {
+        "required": [
+          "departmentIds",
+          "positionIds",
+          "personIds",
+          "fromNeed"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "positionIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "personIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "fromNeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningEventNeedSource"
+              }
+            ]
+          }
+        }
+      },
+      "LearningEventPersonHitDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

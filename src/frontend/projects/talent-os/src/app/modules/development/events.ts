@@ -1,0 +1,431 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import {
+  DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
+  LearningNeedCalcDto, LearningTrainingTypeDto,
+} from 'api';
+import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { AuthService } from '../../core/auth/auth.service';
+import { PERMISSIONS } from '../../core/permissions';
+
+const ZONE = 'Europe/Kyiv';
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Дата `YYYY-MM-DD` моменту за Києвом. */
+export function kyivDay(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+}
+
+/** Час `HH:mm` моменту за Києвом. */
+export function kyivTime(iso: string): string {
+  return new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+}
+
+/** Київський локальний час → ISO (UTC) з урахуванням літнього часу. */
+export function kyivIso(day: string, time: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const [hh, mm] = time.split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+    .formatToParts(new Date(guess)).reduce<Record<string, number>>((a, p) => (p.type === 'literal' ? a : { ...a, [p.type]: Number(p.value) }), {});
+  const shown = Date.UTC(parts['year'], parts['month'] - 1, parts['day'], parts['hour'], parts['minute']);
+  return new Date(guess - (shown - guess)).toISOString();
+}
+
+/** Тижні місяця (пн–нд) з датами `YYYY-MM-DD`; дні сусідніх місяців — null. */
+export function monthGrid(year: number, month: number): (string | null)[][] {
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const lead = (first.getUTCDay() + 6) % 7;
+  const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${year}-${pad(month)}-${pad(i + 1)}`)];
+  while (cells.length % 7) cells.push(null);
+  return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+}
+
+interface Draft {
+  id: string | null; version: number | string | null; courseId: string; title: string; day: string; from: string; to: string; duration: string;
+  location: string; link: string; responsibleId: string; responsibleName: string; capacity: number; enterpriseId: string;
+}
+
+/**
+ * «Заходи» (ТЗ 8, PR 3): календар місяця й список навчальних груп; створення й зміна (`development.events.manage`), картка з наповненням за підрозділами,
+ * учасниками й записом — з піддерева оргструктури, окремих людей або потреби року. Керівник (`development.events.fact`) записує людей свого піддерева
+ * в межах вільних місць (Q-293). Поіменні списки сервер віддає лише в області й пише в журнал доступу.
+ */
+@Component({
+  selector: 'app-training-events',
+  imports: [TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge],
+  template: `
+    <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
+      <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
+      @if (canManage) { <button uiButton variant="primary" type="button" (click)="create()" data-test="ev-create">{{ 'development.events.create' | transloco }}</button> }
+    </ui-page-header>
+    @if (off()) {
+      <ui-empty-state icon="graduation" [title]="'development.events.title' | transloco" [description]="'development.events.off' | transloco" data-test="ev-off" />
+    } @else {
+      <div class="bar">
+        <button uiButton variant="ghost" size="sm" type="button" (click)="shift(-1)" data-test="ev-prev" [attr.aria-label]="'development.events.prev' | transloco">‹</button>
+        <strong data-test="ev-month">{{ monthTitle() }}</strong>
+        <button uiButton variant="ghost" size="sm" type="button" (click)="shift(1)" data-test="ev-next" [attr.aria-label]="'development.events.next' | transloco">›</button>
+      </div>
+      @if (loaded() && events().length === 0) {
+        <ui-empty-state icon="graduation" [title]="'development.events.empty.title' | transloco"
+                        [description]="(canManage ? 'development.events.empty.textManage' : 'development.events.empty.textRead') | transloco" data-test="ev-empty" />
+      }
+      <table class="cal" [attr.aria-label]="'development.events.calendar' | transloco" data-test="ev-calendar">
+        <thead><tr>@for (d of weekdays; track d) { <th scope="col">{{ ('development.events.wd.' + d) | transloco }}</th> }</tr></thead>
+        <tbody>
+          @for (week of grid(); track $index) {
+            <tr>
+              @for (day of week; track $index) {
+                <td [class.out]="!day">
+                  @if (day) {
+                    <div class="num">{{ +day.slice(8) }}</div>
+                    @for (e of byDay().get(day) ?? []; track e.id) {
+                      <button type="button" class="chip" [class.full]="e.freeSeats === 0" (click)="open(e)" data-test="ev-chip">
+                        {{ time(e.startsAt) }} {{ e.title || e.courseTitle }} · {{ e.participantsCount }}/{{ e.capacity }}
+                      </button>
+                    }
+                  }
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @if (draft(); as d) {
+      <ui-drawer [title]="(d.id ? 'development.events.edit' : 'development.events.create') | transloco" [width]="560" (closed)="draft.set(null)">
+        <form class="form" (submit)="$event.preventDefault(); save()">
+          <ui-form-field [label]="'development.events.f.course' | transloco" [required]="true" #fc>
+            <select [id]="fc.controlId" [value]="d.courseId" (change)="patch({ courseId: $any($event.target).value })" data-test="ev-f-course">
+              <option value="">—</option>
+              @for (c of courses(); track c.courseId) { <option [value]="c.courseId" [selected]="c.courseId === d.courseId">{{ c.title }}</option> }
+            </select>
+          </ui-form-field>
+          <ui-form-field [label]="'development.events.f.title' | transloco" #ft>
+            <input [id]="ft.controlId" maxlength="300" [value]="d.title" (input)="patch({ title: $any($event.target).value })" />
+          </ui-form-field>
+          <div class="row">
+            <ui-form-field [label]="'development.events.f.day' | transloco" [required]="true" #fd>
+              <input [id]="fd.controlId" type="date" [value]="d.day" (input)="patch({ day: $any($event.target).value })" data-test="ev-f-day" />
+            </ui-form-field>
+            <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
+              <input [id]="ff.controlId" type="time" [value]="d.from" (input)="patch({ from: $any($event.target).value })" />
+            </ui-form-field>
+            <ui-form-field [label]="'development.events.f.to' | transloco" #fto>
+              <input [id]="fto.controlId" type="time" [value]="d.to" (input)="patch({ to: $any($event.target).value })" />
+            </ui-form-field>
+          </div>
+          <div class="row">
+            <ui-form-field [label]="'development.events.f.capacity' | transloco" [required]="true" #fcap>
+              <input [id]="fcap.controlId" type="number" min="1" [value]="d.capacity" (input)="patch({ capacity: +$any($event.target).value })" data-test="ev-f-capacity" />
+            </ui-form-field>
+            <ui-form-field [label]="'development.events.f.duration' | transloco" [hint]="'development.events.f.durationHint' | transloco" #fdu>
+              <input [id]="fdu.controlId" type="number" min="0.5" step="0.5" [value]="d.duration" (input)="patch({ duration: $any($event.target).value })" />
+            </ui-form-field>
+          </div>
+          <ui-form-field [label]="'development.events.f.location' | transloco" #fl>
+            <input [id]="fl.controlId" maxlength="300" [value]="d.location" (input)="patch({ location: $any($event.target).value })" />
+          </ui-form-field>
+          <ui-form-field [label]="'development.events.f.link' | transloco" [hint]="'development.events.f.linkHint' | transloco" #fli>
+            <input [id]="fli.controlId" maxlength="500" [value]="d.link" (input)="patch({ link: $any($event.target).value })" />
+          </ui-form-field>
+          <ui-form-field [label]="'development.events.f.responsible' | transloco" [required]="true" [hint]="d.responsibleName" #fr>
+            <input [id]="fr.controlId" type="search" [placeholder]="'development.events.searchHint' | transloco" (input)="search($any($event.target).value, 'responsible')" data-test="ev-f-responsible" />
+          </ui-form-field>
+          @if (hitsFor() === 'responsible') {
+            <ul class="hits">@for (h of hits(); track h.personId) { <li><button type="button" (click)="pickResponsible(h)" data-test="ev-hit">{{ h.fullName }} · {{ h.departmentName }}</button></li> }</ul>
+          }
+          <div class="actions">
+            <button uiButton variant="primary" type="submit" [disabled]="saving() || !valid()" data-test="ev-save">{{ 'development.events.save' | transloco }}</button>
+          </div>
+        </form>
+      </ui-drawer>
+    }
+
+    @if (selected(); as e) {
+      <ui-drawer [title]="e.title || e.courseTitle" [subtitle]="day(e.startsAt) + ' ' + time(e.startsAt) + '–' + time(e.endsAt)" [width]="720" (closed)="close()">
+        <dl class="facts">
+          <dt>{{ 'development.events.f.course' | transloco }}</dt><dd>{{ e.courseTitle }}</dd>
+          <dt>{{ 'development.events.f.responsible' | transloco }}</dt><dd>{{ e.responsibleName }}</dd>
+          @if (e.location) { <dt>{{ 'development.events.f.location' | transloco }}</dt><dd>{{ e.location }}</dd> }
+          @if (e.onlineLinkText) { <dt>{{ 'development.events.f.link' | transloco }}</dt><dd>{{ e.onlineLinkText }}</dd> }
+          <dt>{{ 'development.events.status' | transloco }}</dt><dd><ui-status-badge>{{ ('development.events.st.' + e.status) | transloco }}</ui-status-badge></dd>
+        </dl>
+        @if (canManage && e.status === 'planned') { <button uiButton variant="ghost" size="sm" type="button" (click)="edit(e)" data-test="ev-edit">{{ 'development.events.edit' | transloco }}</button> }
+
+        @if (fill(); as f) {
+          <h3>{{ 'development.events.fill.title' | transloco }}</h3>
+          <p data-test="ev-fill-total">{{ 'development.events.fill.total' | transloco: { n: f.participantsCount, cap: f.capacity, free: f.freeSeats } }}</p>
+          <table class="grid" data-test="ev-fill">
+            <thead><tr><th scope="col">{{ 'development.events.fill.department' | transloco }}</th><th scope="col">{{ 'development.events.fill.enterprise' | transloco }}</th><th scope="col">{{ 'development.events.fill.count' | transloco }}</th></tr></thead>
+            <tbody>
+              @for (r of f.rows; track r.departmentId) { <tr><td>{{ r.departmentName }}</td><td>{{ r.enterpriseName ?? '—' }}</td><td>{{ r.count }}</td></tr> }
+              @if (+f.otherCount > 0) { <tr data-test="ev-fill-other"><td colspan="2">{{ 'development.events.fill.other' | transloco }}</td><td>{{ f.otherCount }}</td></tr> }
+            </tbody>
+          </table>
+        }
+
+        @if (canEnroll && e.status === 'planned') {
+          <h3>{{ 'development.events.add.title' | transloco }}</h3>
+          @if (e.freeSeats === 0) { <p class="muted" data-test="ev-no-seats">{{ 'development.events.add.noSeats' | transloco }}</p> }
+          @else {
+            <p class="muted">{{ (canManage ? 'development.events.add.hintManage' : 'development.events.add.hintManager') | transloco: { free: e.freeSeats } }}</p>
+            <fieldset class="tree" data-test="ev-tree">
+              <legend>{{ 'development.events.add.departments' | transloco }}</legend>
+              @for (dep of departments(); track dep.id) {
+                <label [style.padding-left.px]="16 * +dep.depth"><input type="checkbox" [checked]="picked().has(dep.id)" (change)="toggle(dep.id)" data-test="ev-dep" /> {{ dep.name }}</label>
+              }
+            </fieldset>
+            <input type="search" [placeholder]="'development.events.add.person' | transloco" [attr.aria-label]="'development.events.add.person' | transloco"
+                   (input)="search($any($event.target).value, 'participant')" data-test="ev-person" />
+            @if (hitsFor() === 'participant') {
+              <ul class="hits">@for (h of hits(); track h.personId) { <li><button type="button" (click)="pickPerson(h)">{{ h.fullName }} · {{ h.departmentName }}</button></li> }</ul>
+            }
+            @if (persons().length) { <p data-test="ev-persons">{{ personsLabel() }}</p> }
+            <div class="actions">
+              <button uiButton variant="primary" type="button" [disabled]="adding() || (picked().size === 0 && persons().length === 0)" (click)="add()" data-test="ev-add">{{ 'development.events.add.submit' | transloco }}</button>
+              @if (canManage && needCalc()) {
+                <button uiButton variant="ghost" type="button" [disabled]="adding()" (click)="addFromNeed()" data-test="ev-add-need">{{ 'development.events.add.fromNeed' | transloco: { year: needCalc()!.year } }}</button>
+              }
+            </div>
+          }
+        }
+
+        <h3>{{ 'development.events.people.title' | transloco }}</h3>
+        @if (participants().length === 0) { <p class="muted" data-test="ev-people-empty">{{ 'development.events.people.empty' | transloco }}</p> }
+        @else {
+          <table class="grid" data-test="ev-people">
+            <tbody>
+              @for (p of participants(); track p.personId) {
+                <tr>
+                  <td>{{ p.fullName }}</td><td>{{ p.departmentName ?? '—' }}</td><td>{{ p.positionName ?? '—' }}</td>
+                  <td>@if (p.removable) { <button uiButton variant="ghost" size="sm" type="button" (click)="remove(p)" data-test="ev-remove">{{ 'development.events.people.remove' | transloco }}</button> }</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </ui-drawer>
+    }
+  `,
+  styles: `
+    .bar { display: flex; gap: var(--space-2, 8px); align-items: center; margin-bottom: var(--space-3, 12px); }
+    .cal { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .cal th { text-align: left; font-weight: 600; padding: 4px 6px; color: var(--text-muted, #5b6470); }
+    .cal td { vertical-align: top; height: 96px; border: 1px solid var(--border, #e3e6ea); padding: 4px; }
+    .cal td.out { background: var(--surface-muted, #f6f7f9); }
+    .num { font-size: 12px; color: var(--text-muted, #5b6470); }
+    .chip { display: block; width: 100%; text-align: left; margin-top: 2px; padding: 2px 4px; border: 0; border-radius: 4px; background: var(--accent-soft, #e6f0ff);
+      font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip.full { background: var(--surface-muted, #eceef1); }
+    .form { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
+    .row { display: flex; gap: var(--space-3, 12px); }
+    .actions { display: flex; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
+    .hits { list-style: none; margin: 0; padding: 0; }
+    .hits button { border: 0; background: none; padding: 4px 0; cursor: pointer; font: inherit; text-align: left; }
+    .tree { display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--border, #e3e6ea); padding: 8px; margin: 0 0 8px; }
+    .facts { display: grid; grid-template-columns: 180px 1fr; gap: 4px 12px; }
+    .grid { width: 100%; border-collapse: collapse; }
+    .grid td, .grid th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border, #e3e6ea); }
+    .muted { color: var(--text-muted, #5b6470); }
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class TrainingEvents {
+  private readonly api = inject(DevelopmentService);
+  private readonly auth = inject(AuthService);
+  private readonly toast = inject(UiToastService);
+  private readonly t = inject(TranslocoService);
+
+  protected readonly canManage = this.auth.hasPermission(PERMISSIONS.learningEventsManage);
+  protected readonly canEnroll = this.canManage || this.auth.hasPermission(PERMISSIONS.learningEventsFact);
+  protected readonly weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  private readonly now = new Date();
+  protected readonly month = signal({ y: Number(kyivDay(this.now.toISOString()).slice(0, 4)), m: Number(kyivDay(this.now.toISOString()).slice(5, 7)) });
+  protected readonly events = signal<LearningEventDto[]>([]);
+  protected readonly loaded = signal(false);
+  protected readonly off = signal(false);
+  protected readonly grid = computed(() => monthGrid(this.month().y, this.month().m));
+  protected readonly byDay = computed(() => {
+    const map = new Map<string, LearningEventDto[]>();
+    for (const e of this.events()) {
+      const d = kyivDay(e.startsAt);
+      map.set(d, [...(map.get(d) ?? []), e]);
+    }
+    return map;
+  });
+  protected readonly monthTitle = computed(() =>
+    new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(this.month().y, this.month().m - 1, 15))));
+
+  protected readonly courses = signal<LearningTrainingTypeDto[]>([]);
+  protected readonly draft = signal<Draft | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly valid = computed(() => {
+    const d = this.draft();
+    return !!d && !!d.courseId && !!d.day && !!d.from && !!d.to && d.to > d.from && d.capacity >= 1 && !!d.responsibleId;
+  });
+
+  protected readonly selected = signal<LearningEventDto | null>(null);
+  protected readonly fill = signal<LearningEventFillDto | null>(null);
+  protected readonly participants = signal<LearningEventParticipantDto[]>([]);
+  protected readonly departments = signal<LearningEventDepartmentDto[]>([]);
+  protected readonly picked = signal<Set<string>>(new Set());
+  protected readonly persons = signal<LearningEventPersonHitDto[]>([]);
+  protected readonly personsLabel = computed(() => this.persons().map((p) => p.fullName).join(', '));
+  protected readonly hits = signal<LearningEventPersonHitDto[]>([]);
+  protected readonly hitsFor = signal<'responsible' | 'participant' | null>(null);
+  protected readonly adding = signal(false);
+  protected readonly needCalc = signal<LearningNeedCalcDto | null>(null);
+  private searchId = 0;
+
+  constructor() {
+    this.load();
+  }
+
+  protected day(iso: string): string { const d = kyivDay(iso); return `${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}`; }
+  protected time(iso: string): string { return kyivTime(iso); }
+
+  protected shift(delta: number): void {
+    const { y, m } = this.month();
+    const n = m + delta;
+    this.month.set(n < 1 ? { y: y - 1, m: 12 } : n > 12 ? { y: y + 1, m: 1 } : { y, m: n });
+    this.load();
+  }
+
+  private load(): void {
+    const { y, m } = this.month();
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    this.api.listTrainingEvents({ from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` }).subscribe({
+      next: (list) => { this.events.set(list.items); this.loaded.set(true); },
+      error: (e: unknown) => { this.loaded.set(true); if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); },
+    });
+  }
+
+  // ---- Створення й зміна ----
+
+  private loadCourses(): void {
+    if (this.courses().length) return;
+    this.api.listTrainingTypes({ mandatory: 'mandatory', limit: 200 }).subscribe({ next: (p) => this.courses.set(p.items) });
+  }
+
+  protected create(): void {
+    this.loadCourses();
+    const { y, m } = this.month();
+    this.draft.set({ id: null, version: null, courseId: '', title: '', day: `${y}-${pad(m)}-01`, from: '09:00', to: '13:00', duration: '', location: '', link: '',
+      responsibleId: '', responsibleName: '', capacity: 20, enterpriseId: '' });
+  }
+
+  protected edit(e: LearningEventDto): void {
+    this.loadCourses();
+    this.draft.set({ id: e.id, version: e.version, courseId: e.courseId, title: e.title ?? '', day: kyivDay(e.startsAt), from: kyivTime(e.startsAt), to: kyivTime(e.endsAt),
+      duration: String(e.durationHours), location: e.location ?? '', link: e.onlineLinkText ?? '', responsibleId: e.responsiblePersonId, responsibleName: e.responsibleName,
+      capacity: Number(e.capacity), enterpriseId: e.enterpriseId ?? '' });
+  }
+
+  protected patch(p: Partial<Draft>): void { const d = this.draft(); if (d) this.draft.set({ ...d, ...p }); }
+
+  protected save(): void {
+    const d = this.draft();
+    if (!d || !this.valid()) return;
+    const body = {
+      courseId: d.courseId, title: d.title || null, startsAt: kyivIso(d.day, d.from), endsAt: kyivIso(d.day, d.to), durationHours: d.duration ? Number(d.duration) : null,
+      location: d.location || null, onlineLinkText: d.link || null, responsiblePersonId: d.responsibleId, capacity: d.capacity, enterpriseId: d.enterpriseId || null,
+      version: d.version,
+    };
+    this.saving.set(true);
+    const call = d.id ? this.api.updateTrainingEvent({ id: d.id, body }) : this.api.createTrainingEvent({ body });
+    call.subscribe({
+      next: (e) => {
+        this.saving.set(false);
+        this.draft.set(null);
+        this.toast.success(this.t.translate('development.events.saved'));
+        this.load();
+        if (this.selected()?.id === e.id) this.selected.set(e);
+      },
+      error: () => this.saving.set(false),
+    });
+  }
+
+  protected search(q: string, target: 'responsible' | 'participant'): void {
+    const id = ++this.searchId;
+    if (q.trim().length < 3) { this.hits.set([]); this.hitsFor.set(null); return; }
+    this.api.searchTrainingEventPeople({ q }).subscribe({ next: (h) => { if (id === this.searchId) { this.hits.set(h); this.hitsFor.set(target); } } });
+  }
+
+  protected pickResponsible(h: LearningEventPersonHitDto): void {
+    this.patch({ responsibleId: h.personId, responsibleName: h.fullName });
+    this.hitsFor.set(null);
+  }
+
+  // ---- Картка заходу ----
+
+  protected open(e: LearningEventDto): void {
+    this.selected.set(e);
+    this.picked.set(new Set());
+    this.persons.set([]);
+    this.refreshCard(e.id);
+    if (this.canEnroll && !this.departments().length) this.api.listTrainingEventDepartments().subscribe({ next: (d) => this.departments.set(d) });
+    if (this.canManage) {
+      this.needCalc.set(null);
+      this.api.listNeedCalcs({ year: Number(kyivDay(e.startsAt).slice(0, 4)) }).subscribe({
+        next: (l) => this.needCalc.set(l.items.find((c) => c.status === 'done' && (c.courseId === null || c.courseId === e.courseId)) ?? null),
+      });
+    }
+  }
+
+  protected close(): void { this.selected.set(null); this.fill.set(null); this.participants.set([]); }
+
+  private refreshCard(id: string): void {
+    this.api.getTrainingEventFill({ id }).subscribe({ next: (f) => this.fill.set(f) });
+    this.api.listTrainingEventParticipants({ id, limit: 200 }).subscribe({ next: (p) => this.participants.set(p.items) });
+    this.api.getTrainingEvent({ id }).subscribe({ next: (e) => { if (this.selected()?.id === id) this.selected.set(e); } });
+  }
+
+  protected toggle(id: string): void {
+    const next = new Set(this.picked());
+    if (next.has(id)) next.delete(id); else next.add(id);
+    this.picked.set(next);
+  }
+
+  protected pickPerson(h: LearningEventPersonHitDto): void {
+    if (!this.persons().some((p) => p.personId === h.personId)) this.persons.set([...this.persons(), h]);
+    this.hitsFor.set(null);
+  }
+
+  protected add(): void {
+    this.send({ departmentIds: [...this.picked()], positionIds: null, personIds: this.persons().map((p) => p.personId), fromNeed: null });
+  }
+
+  protected addFromNeed(): void {
+    const calc = this.needCalc();
+    if (calc) this.send({ departmentIds: null, positionIds: null, personIds: null, fromNeed: { calcId: calc.id, enterpriseId: this.selected()?.enterpriseId ?? null } });
+  }
+
+  private send(body: LearningEventParticipantsBody): void {
+    const e = this.selected();
+    if (!e) return;
+    this.adding.set(true);
+    this.api.addTrainingEventParticipants({ id: e.id, body }).subscribe({
+      next: (r) => {
+        this.adding.set(false);
+        this.picked.set(new Set());
+        this.persons.set([]);
+        this.toast.success(this.t.translate('development.events.add.done', { added: r.added, existing: r.skippedExisting, inactive: r.skippedInactive }));
+        this.refreshCard(e.id);
+        this.load();
+      },
+      error: () => this.adding.set(false),
+    });
+  }
+
+  protected remove(p: LearningEventParticipantDto): void {
+    const e = this.selected();
+    if (!e) return;
+    this.api.removeTrainingEventParticipant({ id: e.id, personId: p.personId }).subscribe({ next: () => { this.refreshCard(e.id); this.load(); } });
+  }
+}
