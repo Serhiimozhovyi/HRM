@@ -54,7 +54,7 @@ internal static partial class StandDemoSeed
     }
 
     private static async Task<JobApplication> AddCandidate(RecruitingDbContext db, DemoVacancy v, string name, string email, int phone, Guid recruiter,
-        DateTimeOffset at, CancellationToken ct)
+        DateTimeOffset at, CancellationToken ct, bool quiet = false)
     {
         var source = await db.Sources.AsNoTracking().OrderBy(s => s.SortOrder).FirstAsync(ct);
         var candidate = Candidate.Create(name, email, [Phone(phone)], "Київ", source.Id, DateOnly.FromDateTime(at.UtcDateTime));
@@ -65,6 +65,9 @@ internal static partial class StandDemoSeed
         await db.SaveChangesAsync(ct);
         var received = await db.Stages.AsNoTracking().FirstAsync(s => s.Code == "received", ct);
         db.Transitions.Add(application.MoveTo(received, null, at, null, null, false, null, Context(v, true)));
+        // quiet: без ApplicationStageChanged в outbox (сповіщення керівникам, автостворення адаптації, автонадсилання анкети) — для демо-рядків,
+        // яким побічні дії не потрібні.
+        if (quiet) application.ClearEvents();
         await db.SaveChangesAsync(ct);
         return application;
     }
