@@ -300,30 +300,34 @@ internal static partial class StandDemoSeed
     /// консультаціями — дві завершені й одна чернетка, без нотаток і без змісту. Без ключів Psychology чи без складу служби — нічого.
     /// Охорона консультацій — будь-яка консультація цього психолога.
     /// </summary>
-    private static async Task SeedPsychology(IServiceProvider sp, Guid psychologistUser, TimeProvider time, CancellationToken ct)
+    private static async Task SeedPsychology(IServiceProvider sp, Guid psychologistUser, Actors who, (Guid Person, Guid Employment)? employee, Guid enterprise,
+        TimeProvider time, CancellationToken ct)
     {
         if (FieldProtectionRegistration.TryCreateDomain(sp.GetRequiredService<IConfiguration>(), "Psychology:Encryption", "psych") is not null) return;
         var db = sp.GetRequiredService<PsychDbContext>();
         var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == psychologistUser, ct);
         if (staff is null) return;
         var now = time.GetUtcNow();
-        if (!await db.Slots.AnyAsync(s => s.StaffId == staff.Id && s.StartsAt > now, ct))
+        // Слоти на 5 найближчих робочих днів від дати запуску: день без жодного слота психолога отримує три вільні.
+        var day = Today(time).AddDays(1);
+        for (var added = 0; added < 5; day = day.AddDays(1))
         {
-            var day = Today(time).AddDays(1);
-            for (var added = 0; added < 4; day = day.AddDays(1))
+            if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+            added++;
+            var from = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), Kyiv), TimeSpan.Zero);
+            var to = from.AddDays(1);
+            if (await db.Slots.AnyAsync(s => s.StaffId == staff.Id && s.StartsAt >= from && s.StartsAt < to, ct)) continue;
+            foreach (var hour in new[] { 10, 12, 15 })
             {
-                if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
-                foreach (var hour in new[] { 10, 12, 15 })
-                {
-                    var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(hour, 0)), Kyiv), TimeSpan.Zero);
-                    db.Slots.Add(new Slot(staff.Id, start, start.AddMinutes(50), Formats.All));
-                }
-                added++;
+                var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(hour, 0)), Kyiv), TimeSpan.Zero);
+                db.Slots.Add(new Slot(staff.Id, start, start.AddMinutes(50), Formats.All));
             }
-            await db.SaveChangesAsync(ct);
         }
-        if (await db.Consultations.AnyAsync(c => c.StaffId == staff.Id, ct)) return;
+        await db.SaveChangesAsync(ct);
         var crypto = sp.GetRequiredService<PsychCrypto>();
+        await SeedGroups(db, crypto, staff, enterprise, time, ct);
+        if (who.Employee is { } employeeUser && employee is { } e) await SeedEmployeeBooking(db, crypto, staff, employeeUser, e.Person, time, ct);
+        if (await db.Consultations.AnyAsync(c => c.StaffId == staff.Id, ct)) return;
         var today = Today(time);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var (name, category, daysAgo, final) in new[]
@@ -343,6 +347,9 @@ internal static partial class StandDemoSeed
             var startsAt = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(held.ToDateTime(new TimeOnly(11, 0)), Kyiv), TimeSpan.Zero);
             var consultation = new Consultation(null, client.Id, staff.Id, held, startsAt, Formats.InPerson, VisitTypes.Primary, category, null);
             consultation.UpdateMeta(held, startsAt, Formats.InPerson, VisitTypes.Primary, category, null, null, 50);
+            // Вигаданий зміст картки — тим самим захищеним шляхом, що й у застосунку (шифр із контекстом картки й поля).
+            consultation.SetNotes(crypto.Protect("consultation", consultation.Id, "notes",
+                $"Вигадані нотатки психолога (демо стенду): запит — адаптація до навантаження; висновок — {(final ? "рекомендовано повторну зустріч через 2 тижні" : "чернетка, уточнити після зустрічі")}."));
             if (final) consultation.Complete();
             db.Consultations.Add(consultation);
         }
@@ -362,8 +369,8 @@ internal static partial class StandDemoSeed
         if (course is null) return;
         var org = sp.GetRequiredService<OrgDbContext>();
         var enterprise = await org.Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.EnterpriseId).FirstAsync(ct);
-        var people = await org.Employments.AsNoTracking().Where(e => e.Source == Source && e.ExtRef.StartsWith("M")).OrderBy(e => e.ExtRef)
-            .Select(e => e.PersonId).Take(5).ToListAsync(ct);
+        var people = await org.Employments.AsNoTracking().Where(e => e.Source == Source && (e.ExtRef.StartsWith("M") || e.ExtRef == "E-W01"))
+            .OrderBy(e => e.ExtRef).Select(e => e.PersonId).Take(6).ToListAsync(ct);
         if (people.Count == 0) return;
         var time = sp.GetRequiredService<TimeProvider>();
         var now = time.GetUtcNow();

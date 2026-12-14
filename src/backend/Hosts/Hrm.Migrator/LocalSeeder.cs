@@ -362,12 +362,13 @@ internal static class LocalSeeder
     /// (вигадане)» призначається людям зразка з дедлайнами +3, +10 і −2 дні (видно всі кроки нагадувань), і створюється один погоджений запит
     /// «навчання» (передано адміністратору навчання). Ідемпотентно: сід лише на порожньому каталозі й без запитів «навчання».
     /// </summary>
-    private static async Task SeedLearning(IServiceProvider sp, Guid department, CancellationToken ct)
+    /// <param name="runJobs">false — стенд (демо-відділ): без глобальних джоб LMS і щоденних нагадувань, які зачепили б призначення реальних тестувальників.</param>
+    private static async Task SeedLearning(IServiceProvider sp, Guid department, CancellationToken ct, bool runJobs = true)
     {
         var db = sp.GetRequiredService<DevelopmentDbContext>();
         var time = sp.GetRequiredService<TimeProvider>();
         var jobs = sp.GetRequiredService<IDevelopmentJobs>();
-        if (!await db.Courses.AnyAsync(ct)) await jobs.RunLmsPull(ct);
+        if (runJobs && !await db.Courses.AnyAsync(ct)) await jobs.RunLmsPull(ct);
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         var admin = await Id(LearningAdminSubject);
@@ -396,7 +397,7 @@ internal static class LocalSeeder
             batch.Count(i, 0, 0);
             db.Batches.Add(batch);
             await db.SaveChangesAsync(ct);
-            await jobs.RunDaily(ct);
+            if (runJobs) await jobs.RunDaily(ct);
         }
         await SeedTrainingRequest(sp, department, ct);
     }
@@ -682,7 +683,7 @@ internal static class LocalSeeder
         // Демо-дані ролей (відділ, заявки двох керівників, черги навчання й ветеранів): лише додає, див. StandDemoSeed. Після видачі областей.
         if (managerB is { } second
             && await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
-                await Id(VeteranLeadSubject), await Id(LearningAdminSubject)), ct) is { } demo)
+                await Id(VeteranLeadSubject), await Id(LearningAdminSubject), await Id(EmployeeSubject)), ct) is { } demo)
         {
             // Розділи, які на Local засіваються на зразку оргструктури (на стенді зразка немає): ті самі блоки на демо-відділі.
             // Кожен блок має власну охорону (за назвою чи підрозділом) і лише додає.
@@ -690,7 +691,7 @@ internal static class LocalSeeder
             await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), access, sp.GetRequiredService<OrgDbContext>(), demo, time, ct);
             await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), access, sp.GetRequiredService<OrgDbContext>(), demo, time, ct);
             await SeedHrRequests(sp, demo, ct);
-            await SeedLearning(sp, demo, ct);
+            await SeedLearning(sp, demo, ct, runJobs: false);
             if (await Id(LearningAdminSubject) is { } learningAdmin) await StandDemoSeed.SeedTrainingEvent(sp, demo, learningAdmin, ct);
             await SeedReserve(sp, demo, ct);
             await SeedHrEvents(sp, demo, ct);

@@ -34,7 +34,7 @@ internal static partial class StandDemoSeed
     /// <summary>Демо-набір вимкнено за замовчуванням: вмикається <c>StandSeed:Demo</c> = 1/true (змінна <c>STAND_DEMO</c> у deploy/stand).</summary>
     public static bool Enabled(IConfiguration config) => config["StandSeed:Demo"]?.Trim().ToLowerInvariant() is "1" or "true";
 
-    public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin);
+    public sealed record Actors(Guid Recruiter, Guid ManagerA, Guid ManagerB, Guid Hr, Guid? Psychologist, Guid? Coordinator, Guid? Lead, Guid? LearningAdmin, Guid? Employee = null);
 
     /// <summary>Повертає демо-відділ (для блоків LocalSeeder, які на Local засіваються на зразку) або null, якщо демо-набір вимкнено.</summary>
     public static async Task<Guid?> Run(IServiceProvider sp, Guid root, Actors who, CancellationToken ct)
@@ -50,7 +50,14 @@ internal static partial class StandDemoSeed
         await SeedQuestionnaires(sp, department.Id, who, time, ct);
         await SeedApprovals(sp, org, department, who, time, ct);
         await SeedCompensation(sp, org, department, time, ct);
-        if (who.Psychologist is { } psychologistUser) await SeedPsychology(sp, psychologistUser, time, ct);
+        var employee = await SeedEmployee(sp, org, department, who, time, ct);
+        if (who.LearningAdmin is { } needAdmin) await SeedNeeds(sp, department.Id, needAdmin, time, ct);
+        await SeedExits(sp, org, department, who, time, ct);
+        if (who.Psychologist is { } psychologistUser)
+        {
+            await SeedPipelineConclusion(sp, department.Id, psychologistUser, ct);
+            await SeedPsychology(sp, psychologistUser, who, employee, department.EnterpriseId, time, ct);
+        }
         var people = await org.Employments.AsNoTracking().Where(e => e.Source == Source && e.ExtRef.StartsWith("M")).OrderBy(e => e.ExtRef)
             .Select(e => new Person_(e.PersonId, e.Id)).ToListAsync(ct);
         if (people.Count == 0) return department.Id;
