@@ -1165,6 +1165,58 @@
         }
       }
     },
+    "/api/v1/recruiting/requisitions/{id}/advert-salary": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.",
+        "operationId": "setRequisitionAdvertSalary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvertSalaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequisitionDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/vacancies": {
       "get": {
         "tags": [
@@ -2498,6 +2550,108 @@
                   "items": {
                     "$ref": "#/components/schemas/SecurityCheckDto"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/offer": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "getOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferViewDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.",
+        "operationId": "saveOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/offer/cancel": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "cancelOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
                 }
               }
             }
@@ -13585,7 +13739,7 @@
         "tags": [
           "Development"
         ],
-        "description": "ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — уся область права. Коди: department_not_found (404), validation (422).",
+        "description": "ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — уся область права, крім плану особи з тим самим підтвердженим email. Коди: department_not_found (404), validation (422).",
         "operationId": "listDevelopmentPlans",
         "parameters": [
           {
@@ -18898,6 +19052,40 @@
             "format": "date-time"
           },
           "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AdvertSalaryRequest": {
+        "required": [
+          "min",
+          "max",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "min": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "max": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "note": {
             "type": [
               "null",
               "string"
@@ -35804,6 +35992,259 @@
           }
         }
       },
+      "OfferDto": {
+        "required": [
+          "id",
+          "applicationId",
+          "version",
+          "status",
+          "positionName",
+          "departmentId",
+          "startDate",
+          "salaryAmount",
+          "salaryCurrency",
+          "salaryVisible",
+          "salaryFilled",
+          "probationMonths",
+          "conditions",
+          "respondBy",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "cancelledAt",
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "salaryAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "salaryCurrency": {
+            "type": "string"
+          },
+          "salaryVisible": {
+            "type": "boolean"
+          },
+          "salaryFilled": {
+            "type": "boolean"
+          },
+          "probationMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "conditions": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "respondBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "createdBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "OfferRequest": {
+        "required": [
+          "positionName",
+          "startDate",
+          "salaryAmount",
+          "salaryCurrency",
+          "probationMonths",
+          "conditions",
+          "respondBy",
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "salaryAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "salaryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "probationMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "conditions": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "respondBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          },
+          "clearSalary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "OfferViewDto": {
+        "required": [
+          "current",
+          "versions",
+          "canEdit",
+          "salaryVisible",
+          "defaultPositionName",
+          "departmentName"
+        ],
+        "type": "object",
+        "properties": {
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OfferDto"
+              }
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "salaryVisible": {
+            "type": "boolean"
+          },
+          "defaultPositionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          }
+        }
+      },
       "OnboardingHrEventDto": {
         "required": [
           "id",
@@ -38285,7 +38726,11 @@
           "submittedAt",
           "decidedAt",
           "decisionComment",
-          "salaryVisible"
+          "salaryVisible",
+          "advertSalaryMin",
+          "advertSalaryMax",
+          "advertSalaryNote",
+          "canEditAdvertSalary"
         ],
         "type": "object",
         "properties": {
@@ -38361,6 +38806,33 @@
             ]
           },
           "salaryVisible": {
+            "type": "boolean"
+          },
+          "advertSalaryMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryMax": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canEditAdvertSalary": {
             "type": "boolean"
           }
         }
@@ -42857,7 +43329,10 @@
           "openings",
           "status",
           "openedAt",
-          "salaryVisible"
+          "salaryVisible",
+          "advertSalaryMin",
+          "advertSalaryMax",
+          "advertSalaryNote"
         ],
         "type": "object",
         "properties": {
@@ -42905,6 +43380,30 @@
           },
           "salaryVisible": {
             "type": "boolean"
+          },
+          "advertSalaryMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryMax": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "advertSalaryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

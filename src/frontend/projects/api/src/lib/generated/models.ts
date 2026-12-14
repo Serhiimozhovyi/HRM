@@ -17,6 +17,7 @@ export type { AddRolePermissionRequest } from './models/add-role-permission-requ
 export type { AddStaffRequest } from './models/add-staff-request';
 export type { AddTaskRequest } from './models/add-task-request';
 export type { AdminTaskDto } from './models/admin-task-dto';
+export type { AdvertSalaryRequest } from './models/advert-salary-request';
 export type { AgeBucketDto } from './models/age-bucket-dto';
 export type { AgentClientDto } from './models/agent-client-dto';
 export type { AiAvailabilityDto } from './models/ai-availability-dto';
@@ -379,6 +380,9 @@ export type { NotesDto } from './models/notes-dto';
 export type { NotesRequest } from './models/notes-request';
 export type { NotificationDto } from './models/notification-dto';
 export type { NotificationsDto } from './models/notifications-dto';
+export type { OfferDto } from './models/offer-dto';
+export type { OfferRequest } from './models/offer-request';
+export type { OfferViewDto } from './models/offer-view-dto';
 export type { OnboardingHrEventDto } from './models/onboarding-hr-event-dto';
 export type { PageOfCandidateListItemDto } from './models/page-of-candidate-list-item-dto';
 export type { PageOfCaseListItemDto } from './models/page-of-case-list-item-dto';

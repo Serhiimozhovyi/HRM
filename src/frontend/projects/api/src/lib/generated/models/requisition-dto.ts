@@ -3,6 +3,10 @@
 
 import { JsonElement } from '../models/json-element';
 export interface RequisitionDto {
+  advertSalaryMax: (number | string | null);
+  advertSalaryMin: (number | string | null);
+  advertSalaryNote: (string | null);
+  canEditAdvertSalary: boolean;
   createdAt: string;
   decidedAt: (string | null);
   decisionComment: (string | null);
