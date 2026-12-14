@@ -175,10 +175,11 @@ internal static class LocalSeeder
     {
         if (!await sp.GetRequiredService<IFeatureToggles>().IsEnabled(HrEventFeatureKeys.Module, ct)) return;
         var db = sp.GetRequiredService<HrAdminDbContext>();
-        if (await db.HrEvents.AnyAsync(ct)) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        // Охорона за піддеревом: живі події інших підрозділів стенду не заважають демо-відділу.
+        if (await db.HrEvents.AnyAsync(e => subtree.Contains(e.DepartmentId), ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         if (await access.Users.AsNoTracking().Where(u => u.KeycloakId == HrSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct) is not { } hr) return;
-        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
         var employments = await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(subtree, null, null, 3, ct);
         if (employments.Count < 3) return;
         var time = sp.GetRequiredService<TimeProvider>();
@@ -239,7 +240,8 @@ internal static class LocalSeeder
     private static async Task SeedHrRequests(IServiceProvider sp, Guid department, CancellationToken ct)
     {
         var db = sp.GetRequiredService<HrAdminDbContext>();
-        if (await db.Requests.AnyAsync(ct)) return;
+        // Охорона за підрозділом (а не «будь-який запит»): на стенді з живими запитами демо-відділ однаково отримує свої.
+        if (await db.Requests.AnyAsync(r => r.DepartmentId == department && r.TypeCode == HrRequestTypes.HrQuestion, ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
@@ -461,11 +463,11 @@ internal static class LocalSeeder
         var toggles = sp.GetRequiredService<IFeatureToggles>();
         if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct)) return;
         var db = sp.GetRequiredService<DevelopmentDbContext>();
-        if (await db.KeyPositions.AnyAsync(ct)) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        if (await db.KeyPositions.AnyAsync(k => subtree.Contains(k.DepartmentId), ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         var admin = await access.Users.AsNoTracking().Where(u => u.KeycloakId == LearningAdminSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (admin is null) return;
-        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
         var org = sp.GetRequiredService<OrgDbContext>();
         var pairs = await org.StaffingUnits.AsNoTracking().Where(u => subtree.Contains(u.DepartmentId)).Select(u => new { u.PositionId, u.DepartmentId }).Distinct()
             .OrderBy(u => u.DepartmentId).ThenBy(u => u.PositionId).Take(3).ToListAsync(ct);
@@ -597,7 +599,7 @@ internal static class LocalSeeder
     private static async Task SeedTrainingRequest(IServiceProvider sp, Guid department, CancellationToken ct)
     {
         var db = sp.GetRequiredService<HrAdminDbContext>();
-        if (await db.Requests.AnyAsync(r => r.TypeCode == HrRequestTypes.Training, ct)) return;
+        if (await db.Requests.AnyAsync(r => r.TypeCode == HrRequestTypes.Training && r.DepartmentId == department, ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
@@ -678,9 +680,21 @@ internal static class LocalSeeder
             if (await Id(subject) is { } user) grants.Add((user, role));
         await StandSeed.GrantScopes(access, root, grants, ct);
         // Демо-дані ролей (відділ, заявки двох керівників, черги навчання й ветеранів): лише додає, див. StandDemoSeed. Після видачі областей.
-        if (managerB is { } second)
-            await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
-                await Id(VeteranLeadSubject), await Id(LearningAdminSubject)), ct);
+        if (managerB is { } second
+            && await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
+                await Id(VeteranLeadSubject), await Id(LearningAdminSubject)), ct) is { } demo)
+        {
+            // Розділи, які на Local засіваються на зразку оргструктури (на стенді зразка немає): ті самі блоки на демо-відділі.
+            // Кожен блок має власну охорону (за назвою чи підрозділом) і лише додає.
+            var time = sp.GetRequiredService<TimeProvider>();
+            await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), access, sp.GetRequiredService<OrgDbContext>(), demo, time, ct);
+            await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), access, sp.GetRequiredService<OrgDbContext>(), demo, time, ct);
+            await SeedHrRequests(sp, demo, ct);
+            await SeedLearning(sp, demo, ct);
+            if (await Id(LearningAdminSubject) is { } learningAdmin) await StandDemoSeed.SeedTrainingEvent(sp, demo, learningAdmin, ct);
+            await SeedReserve(sp, demo, ct);
+            await SeedHrEvents(sp, demo, ct);
+        }
         // Шапка кабінету показує дату імпорту за джерелами підрозділів: демо-джерело теж має запис про імпорт (лише коли демо-відділ є).
         if (managerB is not null) await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandDemoSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
     }

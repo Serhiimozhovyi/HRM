@@ -88,7 +88,7 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         await connection.OpenAsync();
         var tables = new List<string>();
         await using (var list = new NpgsqlCommand(
-            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org') order by 1", connection))
+            "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('recruit','develop','veterans','org','portal','comp') order by 1", connection))
         await using (var reader = await list.ExecuteReaderAsync())
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         foreach (var table in tables)
@@ -113,11 +113,22 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         // Нове авторство, тип вакансії й демо-дані.
         (await Scalar("select count(distinct created_by) from recruit.requisition where fields ? 'code'")).ShouldBe(3);
         (await Scalar("select count(*) from recruit.requisition where fields ->> 'vacancyType' <> 'permanent'")).ShouldBe(0);
-        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerA}' and salary = 42000 and department_name like 'Демо%'")).ShouldBe(1);
-        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerB}' and salary is null and department_name like 'Демо%'")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerA}' and salary = 42000 and status = 'Approved' and department_name like 'Демо%'")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.requisition where created_by = '{managerB}' and salary is null and status = 'Approved' and department_name like 'Демо%'")).ShouldBe(1);
         (await Scalar("select count(*) from develop.learning_request where status = 'new'")).ShouldBeGreaterThan(12);
         (await Scalar("select count(*) from develop.idp where status = 'active' and next_review_on <= current_date")).ShouldBeGreaterThan(12);
         (await Scalar($"select count(*) from veterans.veteran_case where coordinator_user_id = '{coordinator}'")).ShouldBeGreaterThan(12);
+        // Повний набір: кожен активний етап воронки, офер (скасована версія й чернетка), анкети в усіх статусах, погодження заявок, C&B.
+        (await Scalar("select count(*) from recruit.pipeline_stage s where s.is_active and not exists (select 1 from recruit.application a join org.department d on d.id = a.department_id where d.ext_ref = 'DEMO' and a.stage_code = s.code)")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.candidate where email not like '%@example.test' and full_name like 'Етапенко%'")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.offer where status = 'cancelled'")).ShouldBe(1);
+        (await Scalar("select count(*) from recruit.offer where status = 'draft'")).ShouldBe(1);
+        (await Scalar("select count(distinct status) from portal.questionnaire")).ShouldBe(5);
+        (await Scalar("select count(*) from portal.outgoing_email")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.candidate c join recruit.application a on a.candidate_id = c.id where c.full_name = '{DemoSeed.PortalCandidate}' and a.stage_code = 'security_check'")).ShouldBe(1);
+        (await Scalar("select count(*) from recruit.requisition where status in ('Submitted', 'Rejected', 'Draft') and department_name like 'Демо%'")).ShouldBe(3);
+        (await Scalar("select count(*) from comp.salary_range where source = 'seed:stand-demo'")).ShouldBe(3);
+        (await Scalar("select count(*) from org.employment where source = 'seed:stand-demo' and salary is not null")).ShouldBe(4);
 
         // Повторний запуск на тій самій базі нічого не змінює.
         var before = await Snapshot();
@@ -129,6 +140,14 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         var live = await Snapshot();
         await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
         (await Snapshot()).ShouldBe(live);
+
+        // Стенд, де частини нового набору ще немає (старий демо-сід): охорона — на блок, тож відсутній блок добудовується, решта не змінюється.
+        await Scalar("with d as (delete from recruit.offer returning 1) select count(*) from d");
+        var withoutOffers = await Snapshot();
+        await Seed(recruiter, managerA, managerB, hr, admin, coordinator);
+        var rebuilt = await Snapshot();
+        (await Scalar("select count(*) from recruit.offer")).ShouldBe(2);
+        foreach (var (table, value) in withoutOffers.Where(t => t.Key != "recruit.offer")) rebuilt[table].ShouldBe(value, table);
     }
 }
 
