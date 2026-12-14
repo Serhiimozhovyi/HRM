@@ -155,11 +155,19 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         // Сильні серед «Розподіленко» прийняті в short list (бал AI у заявці); інші заявки AI-позначки не мають.
         (await Scalar($"select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and a.ai_score >= 70 and c.full_name like 'Розподіленко %' and a.vacancy_id in ({demo})")).ShouldBeGreaterThan(0);
         (await Scalar("select count(*) from recruit.application a join recruit.candidate c on c.id = a.candidate_id where a.shortlist_source = 'ai' and c.full_name not like 'Розподіленко %'")).ShouldBe(0);
-        (await Scalar("select count(*) from recruit.ai_suggestion_decision where decision = 'accepted'")).ShouldBe(await Scalar("select count(*) from recruit.application where shortlist_source = 'ai'"));
+        (await Scalar("select count(*) from recruit.ai_suggestion_decision where decision = 'accepted' and item_kind = 'candidate_rank'")).ShouldBe(await Scalar("select count(*) from recruit.application where shortlist_source = 'ai'"));
         // Нові «Розподіленко» — без побічних дій: жодного повідомлення outbox про їхні заявки чи кандидатів, без справ адаптації й анкет.
         (await Scalar("select count(*) from platform.outbox_message o join recruit.application a on o.payload::text like '%' || a.id::text || '%' join recruit.candidate c on c.id = a.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name like 'Розподіленко %'")).ShouldBe(0);
         (await Scalar("select count(*) from portal.questionnaire q join recruit.candidate c on c.id = q.candidate_id where c.full_name like 'Розподіленко %'")).ShouldBe(0);
+        // Питання: по 9 на вакансію, без критеріїв (ключі латиницею інтерфейс показує як є).
+        (await Scalar($"select count(*) from ai.task where model = '{DemoSeed.DemoAiModel}' and type = 'recruiting.interview-questions' and (jsonb_array_length(result::jsonb -> 'questions') <> 9 or jsonb_array_length(result::jsonb -> 'criteria') <> 0)")).ShouldBe(0);
+        // Агроном: набір прийнято (джерело ai, рішення accepted по 9 питаннях); механік: лише пропозиція.
+        (await Scalar($"select count(*) from recruit.interview_question_set s join recruit.vacancy v on v.id = s.vacancy_id where s.source = 'ai' and s.application_id is null and s.model = '{DemoSeed.DemoAiModel}' and v.title ilike '%агроном%' and v.id in ({demo})")).ShouldBe(1);
+        (await Scalar($"select count(*) from recruit.interview_question_set s join recruit.vacancy v on v.id = s.vacancy_id where v.title ilike '%механ%' and v.id in ({demo})")).ShouldBe(0);
+        (await Scalar("select count(*) from recruit.ai_suggestion_decision d join recruit.interview_question_set s on s.ai_task_id = d.ai_task_id where d.item_kind = 'question' and d.decision = 'accepted'")).ShouldBe(9);
+        // «Найм» не понад кількість місць.
+        (await Scalar($"select count(*) from recruit.vacancy v where v.id in ({demo}) and (select count(*) from recruit.application a where a.vacancy_id = v.id and a.status = 'Hired') > v.openings")).ShouldBe(0);
         // Ні вебхука агенту, ні сповіщення автору за демо-задачами.
         (await Scalar($"select count(*) from platform.outbox_message o join ai.task t on o.payload::text like '%' || t.id::text || '%' where t.model = '{DemoSeed.DemoAiModel}'")).ShouldBe(0);
     }

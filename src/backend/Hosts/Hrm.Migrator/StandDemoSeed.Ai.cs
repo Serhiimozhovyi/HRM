@@ -39,6 +39,7 @@ internal static partial class StandDemoSeed
         {
             await SeedShortlist(recruiting, ai, v.Vacancy, who.Recruiter, time, ct);
             await SeedQuestions(ai, v.Vacancy, who.Recruiter, time, ct);
+            await AcceptQuestions(recruiting, ai, v.Vacancy, ct);
         }
     }
 
@@ -67,6 +68,10 @@ internal static partial class StandDemoSeed
             for (var i = 0; i < stages.Count && n < MaxSpread; i++, n++)
             {
                 var stage = stages[i];
+                // «Найм» — лише якщо є вільне місце (найнятих заявок і лічильник вакансії менше за кількість місць): інакше «Найнято 2 з 1».
+                if (stage.Code == RecruitingStages.Hired
+                    && Math.Max(v.Vacancy.HiredCount, await db.Applications.CountAsync(a => a.VacancyId == v.Vacancy.Id && a.Status == ApplicationStatus.Hired, ct)) >= v.Vacancy.Openings)
+                    continue;
                 var name = $"{SpreadPrefix} {FirstNames[(i + vi * 5) % FirstNames.Length]} Вигаданий-{n + 1:00}";
                 var application = await AddCandidate(db, v, name, $"rozpodil{n + 1:00}@example.test", 60 + n, who.Recruiter, now.AddDays(-(stages.Count - i) - 3), ct, quiet: true);
                 if (stage.Code == "received") continue;
@@ -179,7 +184,10 @@ internal static partial class StandDemoSeed
                 Q("Охорона праці", "Що ви робите перед початком ремонту техніки в полі?", QuestionTypes.Situational, "Знеструмлення, фіксація, засоби захисту."),
                 Q("Сезонне навантаження", "Як ви організовували роботу, коли під час жнив одночасно ламалися дві машини?", QuestionTypes.Behavioral, "Пріоритети, комунікація з бригадиром."),
                 Q("Взаємодія", "Опишіть випадок, коли механізатор не погоджувався з вашим діагнозом.", QuestionTypes.Behavioral, "Аргументація, спокій, результат."),
-                Q("Облік", "Як ви ведете облік запчастин і виконаних ремонтів?", QuestionTypes.Situational, "Акуратність, знання журналів чи програм.")
+                Q("Облік", "Як ви ведете облік запчастин і виконаних ремонтів?", QuestionTypes.Situational, "Акуратність, знання журналів чи програм."),
+                Q("Електрика техніки", "Як ви перевіряєте електропроводку комбайна, якщо не запускається стартер?", QuestionTypes.Technical, "Порядок вимірювань, робота з мультиметром."),
+                Q("Профілактика", "Який план техобслуговування ви склали б для парку тракторів перед посівною?", QuestionTypes.Situational, "Періодичність, перелік робіт, запас запчастин."),
+                Q("Навчання", "Чого нового з сучасної техніки ви навчилися за останній рік і як?", QuestionTypes.Behavioral, "Самостійність у навчанні, приклади застосування.")
             ]
             :
             [
@@ -188,20 +196,44 @@ internal static partial class StandDemoSeed
                 Q("Захист рослин", "Що робитимете, якщо після обприскування виявили опік посівів?", QuestionTypes.Situational, "Аналіз причини, документування, комунікація."),
                 Q("Планування", "Розкажіть про сезон, коли погода зірвала план сівби.", QuestionTypes.Behavioral, "Гнучкість, перепланування, результат."),
                 Q("Команда", "Як ви ставите задачі механізаторам і контролюєте якість робіт?", QuestionTypes.Behavioral, "Чіткість, контроль, зворотний зв'язок."),
-                Q("Документація", "Які польові документи ви ведете і як часто?", QuestionTypes.Situational, "Регулярність, знання форм обліку.")
+                Q("Документація", "Які польові документи ви ведете і як часто?", QuestionTypes.Situational, "Регулярність, знання форм обліку."),
+                Q("Ґрунти", "Як ви оцінюєте стан ґрунту перед сівбою і що робите, якщо він перезволожений?", QuestionTypes.Technical, "Ознаки готовності ґрунту, альтернативні рішення."),
+                Q("Бюджет", "Як ви скоротили б витрати на захист рослин без втрати врожайності?", QuestionTypes.Situational, "Розрахунки, пороги шкодочинності, пріоритети."),
+                Q("Безпека", "Розкажіть, як ви організовуєте безпечну роботу з пестицидами на складі й у полі.", QuestionTypes.Behavioral, "Засоби захисту, зберігання, інструктаж.")
             ];
         var result = new InterviewQuestionsResult
         {
-            Questions = questions,
-            Criteria =
-            [
-                new CriterionItem { Key = "professional", Name = "Професійні знання", Description = "Глибина знань за профілем вакансії (демо)." },
-                new CriterionItem { Key = "safety", Name = "Безпека й відповідальність", Description = "Дотримання правил і відповідальність за результат (демо)." },
-                new CriterionItem { Key = "teamwork", Name = "Взаємодія з командою", Description = "Комунікація з колегами й керівником (демо)." }
-            ]
+            // Без критеріїв: інтерфейс показує їхні ключі латиницею як є; демо-набір — лише питання.
+            Questions = questions
         };
         await AddCompleted(ai, RecruitingAiTypes.InterviewQuestions, vacancy, recruiter, new JsonObject { ["vacancyId"] = vacancy.Id }, result, time, ct);
     }
+
+    /// <summary>
+    /// На вакансії агронома демо-питання прийнято в набір вакансії, як рекрутер кнопкою «Прийняти» на всіх пунктах (PutInterviewQuestionsHandler:
+    /// набір із джерелом ai, задачею й моделлю, рішення accepted по q1…qN). На вакансії механіка питання лишаються пропозицією.
+    /// Охорона — набір питань вакансії вже є (будь-який) або демо-задачі немає.
+    /// </summary>
+    private static async Task AcceptQuestions(RecruitingDbContext recruiting, AiDbContext ai, Vacancy vacancy, CancellationToken ct)
+    {
+        if (vacancy.Title.Contains("механ", StringComparison.OrdinalIgnoreCase)) return;
+        if (await recruiting.QuestionSets.AnyAsync(q => q.VacancyId == vacancy.Id && q.ApplicationId == null, ct)) return;
+        var task = await ai.Tasks.AsNoTracking()
+            .Where(t => t.Type == RecruitingAiTypes.InterviewQuestions && t.SubjectType == RecruitingAiTypes.SubjectVacancy && t.SubjectId == vacancy.Id)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id).FirstOrDefaultAsync(ct);
+        if (task is not { Status: AiTaskStatuses.Completed, Model: DemoAiModel, Result: { } json }) return;
+        var result = JsonSerializer.Deserialize<InterviewQuestionsResult>(json, WebJson)!;
+        var set = new InterviewQuestionSet(vacancy.Id, null);
+        set.Replace(JsonSerializer.Serialize(result.Questions, WebJson), JsonSerializer.Serialize(result.Criteria, WebJson), QuestionSetSources.Ai, task.Id, task.Model);
+        recruiting.QuestionSets.Add(set);
+        for (var i = 0; i < result.Questions.Count; i++)
+            recruiting.AiDecisions.Add(new AiSuggestionDecision(task.Id, SuggestionKinds.Question, $"q{i + 1}", SuggestionDecisions.Accepted));
+        foreach (var c in result.Criteria)
+            recruiting.AiDecisions.Add(new AiSuggestionDecision(task.Id, SuggestionKinds.Criterion, c.Key, SuggestionDecisions.Accepted));
+        await recruiting.SaveChangesAsync(ct);
+    }
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static QuestionItem Q(string competency, string question, string type, string listenFor) =>
         new() { Competency = competency, Question = question, Type = type, ListenFor = listenFor };
