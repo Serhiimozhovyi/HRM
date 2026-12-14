@@ -464,7 +464,7 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
     }
 
     [Fact]
-    public async Task Nobody_manages_an_own_plan_and_without_a_person_link_reads_are_empty_and_create_is_422()
+    public async Task Nobody_manages_an_own_plan_and_without_a_person_link_reads_follow_the_scope_and_create_is_422()
     {
         await using var pw = await NewPlanWorld();
         try
@@ -489,13 +489,40 @@ public class DevelopmentPlanTests(HrmFixture fixture) : DevelopmentHarness(fixtu
             await ShouldFail(await manager.Post($"{Idps}/{id}/actions/{Actions(plan)[0]["id"]}/complete"), HttpStatusCode.NotFound, "idp_not_found");
             (await fx.Sql<string>($"select status from develop.idp where id = '{id}'")).ShouldBe("active");
 
-            // Без зв'язку з особою: список порожній, картка 404, створення 422, вхідних немає.
+            // Без зв'язку з особою: список і картка — за областю права (рішення 2026-12-14), створення 422, вхідних немає.
             var unlinked = pw.W.Manager;
             var e = await Staff(pw.W);
             await ShouldFail(await unlinked.Post(Idps, NewPlanBody(e.Person.Id)), HttpStatusCode.UnprocessableEntity, "person_link_required");
-            (await unlinked.GetJson($"{Idps}?status=all"))["items"]!.AsArray().Count.ShouldBe(0);
-            await ShouldFail(await unlinked.Get($"{Idps}/{id}"), HttpStatusCode.NotFound, "idp_not_found");
+            Ids(await unlinked.GetJson($"{Idps}?status=all")).ShouldContain(id);
+            (await unlinked.Get($"{Idps}/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
             (await InboxKeys(unlinked)).ShouldNotContain($"development.idp-review:{id}");
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Learning_admin_without_a_person_link_sees_plans_of_the_own_scope_only()
+    {
+        await using var pw = await NewPlanWorld();
+        try
+        {
+            var inside = await Active(pw.Hrbp, (await Staff(pw.W)).Person.Id);
+            var (_, otherHrbp) = await Linked("hrbp", ScopeKind.Subtree, pw.W.Other.Id, (await Staff(pw.W, pw.W.Dept)).Person);
+            var outside = await Active(otherHrbp, (await Staff(pw.W, pw.W.Other)).Person.Id);
+            var insideId = inside["id"]!.GetValue<Guid>();
+            var outsideId = outside["id"]!.GetValue<Guid>();
+
+            // Адміністратор навчання з областю підрозділу, обліковий запис не пов'язано з працівником.
+            var admin = fx.ClientFor(await fx.CreateUser("learning_admin", ScopeKind.Subtree, pw.W.Dept.Id));
+            var ids = Ids(await admin.GetJson(Idps));
+            ids.ShouldContain(insideId);
+            ids.ShouldNotContain(outsideId);
+            (await admin.Get($"{Idps}/{insideId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await ShouldFail(await admin.Get($"{Idps}/{outsideId}"), HttpStatusCode.NotFound, "idp_not_found");
+            await ShouldFail(await admin.Get($"{Idps}?departmentId={pw.W.Other.Id}"), HttpStatusCode.NotFound, "department_not_found");
+
+            // Керівник із зв'язком — як і раніше: область без власного плану.
+            Ids(await pw.Manager.GetJson(Idps)).ShouldContain(insideId);
         }
         finally { await Cleanup(); }
     }

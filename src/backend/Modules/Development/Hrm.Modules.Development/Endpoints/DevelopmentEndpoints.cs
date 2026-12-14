@@ -459,7 +459,7 @@ internal static class DevelopmentEndpoints
         p.MapGet("/", (Guid? departmentId, string? status, bool? reviewDue, string? cursor, LearningPlans s, CancellationToken ct) => s.List(departmentId, status, reviewDue, cursor, ct))
             .WithName("listDevelopmentPlans")
             .WithDescription("ІПР області без власного; status — draft, active, closed, cancelled, open (за замовчуванням: draft і active) або all; reviewDue — активні з переглядом " +
-                             "протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — порожньо. Коди: department_not_found (404), validation (422).")
+                             "протягом review-notice-days. Без текстів цілей і дій. Без зв'язку з особою — уся область права. Коди: department_not_found (404), validation (422).")
             .RequirePermission(Manage);
         p.MapGet("/{id:guid}", (Guid id, LearningPlans s, CancellationToken ct) => s.Get(id, ct))
             .WithName("getDevelopmentPlan")
