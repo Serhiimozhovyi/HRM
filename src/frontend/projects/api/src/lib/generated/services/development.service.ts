@@ -89,6 +89,8 @@ import { getMyDevelopmentPlan } from '../fn/development/get-my-development-plan'
 import { GetMyDevelopmentPlan$Params } from '../fn/development/get-my-development-plan';
 import { getMyLearning } from '../fn/development/get-my-learning';
 import { GetMyLearning$Params } from '../fn/development/get-my-learning';
+import { getNeedCalc } from '../fn/development/get-need-calc';
+import { GetNeedCalc$Params } from '../fn/development/get-need-calc';
 import { getReserveKeyPosition } from '../fn/development/get-reserve-key-position';
 import { GetReserveKeyPosition$Params } from '../fn/development/get-reserve-key-position';
 import { getReserveNomination } from '../fn/development/get-reserve-nomination';
@@ -112,6 +114,10 @@ import { LearningExchangePageDto } from '../models/learning-exchange-page-dto';
 import { LearningImportReportDto } from '../models/learning-import-report-dto';
 import { LearningLmsStatusDto } from '../models/learning-lms-status-dto';
 import { LearningMineDto } from '../models/learning-mine-dto';
+import { LearningNeedCalcDto } from '../models/learning-need-calc-dto';
+import { LearningNeedCalcListDto } from '../models/learning-need-calc-list-dto';
+import { LearningNeedDto } from '../models/learning-need-dto';
+import { LearningNeedPeoplePageDto } from '../models/learning-need-people-page-dto';
 import { LearningPendingEnrolmentPageDto } from '../models/learning-pending-enrolment-page-dto';
 import { LearningPersonDto } from '../models/learning-person-dto';
 import { LearningPositionDto } from '../models/learning-position-dto';
@@ -162,6 +168,10 @@ import { listLmsExchanges } from '../fn/development/list-lms-exchanges';
 import { ListLmsExchanges$Params } from '../fn/development/list-lms-exchanges';
 import { listLmsPendingEnrolments } from '../fn/development/list-lms-pending-enrolments';
 import { ListLmsPendingEnrolments$Params } from '../fn/development/list-lms-pending-enrolments';
+import { listNeedCalcs } from '../fn/development/list-need-calcs';
+import { ListNeedCalcs$Params } from '../fn/development/list-need-calcs';
+import { listNeedPeople } from '../fn/development/list-need-people';
+import { ListNeedPeople$Params } from '../fn/development/list-need-people';
 import { listReserveKeyPositions } from '../fn/development/list-reserve-key-positions';
 import { ListReserveKeyPositions$Params } from '../fn/development/list-reserve-key-positions';
 import { listReserveNominations } from '../fn/development/list-reserve-nominations';
@@ -183,6 +193,8 @@ import { recordLearningCompletion } from '../fn/development/record-learning-comp
 import { RecordLearningCompletion$Params } from '../fn/development/record-learning-completion';
 import { reopenDevelopmentAction } from '../fn/development/reopen-development-action';
 import { ReopenDevelopmentAction$Params } from '../fn/development/reopen-development-action';
+import { requestNeedCalc } from '../fn/development/request-need-calc';
+import { RequestNeedCalc$Params } from '../fn/development/request-need-calc';
 import { ReserveKeyPositionDetailDto } from '../models/reserve-key-position-detail-dto';
 import { ReserveKeyPositionPageDto } from '../models/reserve-key-position-page-dto';
 import { ReserveNominationDto } from '../models/reserve-nomination-dto';
@@ -908,7 +920,7 @@ export class DevelopmentService extends BaseService {
   static readonly UpdateTrainingTypePath = '/api/v1/development/courses/{id}/mandatory';
 
   /**
-   * Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).
+   * Повна заміна: ознака, періодичність, тривалість і всі чотири списки охоплення беруться з тіла цілком; пропущений або порожній список означає «усі», пропущена періодичність — «одноразово», пропущена тривалість очищає значення. version — версія з GET (xmin): без неї перевірки на паралельну зміну немає, з застарілою — 409. Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `updateTrainingType()` instead.
@@ -921,7 +933,7 @@ export class DevelopmentService extends BaseService {
   }
 
   /**
-   * Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).
+   * Повна заміна: ознака, періодичність, тривалість і всі чотири списки охоплення беруться з тіла цілком; пропущений або порожній список означає «усі», пропущена періодичність — «одноразово», пропущена тривалість очищає значення. version — версія з GET (xmin): без неї перевірки на паралельну зміну немає, з застарілою — 409. Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `updateTrainingType$Response()` instead.
@@ -932,6 +944,130 @@ export class DevelopmentService extends BaseService {
     const resp = this.updateTrainingType$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningTrainingTypeDto>): LearningTrainingTypeDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listNeedCalcs()` */
+  static readonly ListNeedCalcsPath = '/api/v1/development/needs';
+
+  /**
+   * Розрахунки потреби (останні 30), за роком. Статуси: running, done, failed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listNeedCalcs()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listNeedCalcs$Response(params?: ListNeedCalcs$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningNeedCalcListDto>> {
+    const obs = listNeedCalcs(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Розрахунки потреби (останні 30), за роком. Статуси: running, done, failed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listNeedCalcs$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listNeedCalcs(params?: ListNeedCalcs$Params, context?: HttpContext): Observable<LearningNeedCalcListDto> {
+    const resp = this.listNeedCalcs$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningNeedCalcListDto>): LearningNeedCalcListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `requestNeedCalc()` */
+  static readonly RequestNeedCalcPath = '/api/v1/development/needs';
+
+  /**
+   * Ставить розрахунок річної потреби в чергу (джоба development-need підхоплює його за хвилину); статус опитується через GET /needs/{calcId}. Запит на ту саму пару «рік × вид», що вже чекає чи рахується, повертає наявний. Коди: year_invalid, course_not_mandatory (422); course_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `requestNeedCalc()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  requestNeedCalc$Response(params: RequestNeedCalc$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningNeedCalcDto>> {
+    const obs = requestNeedCalc(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Ставить розрахунок річної потреби в чергу (джоба development-need підхоплює його за хвилину); статус опитується через GET /needs/{calcId}. Запит на ту саму пару «рік × вид», що вже чекає чи рахується, повертає наявний. Коди: year_invalid, course_not_mandatory (422); course_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `requestNeedCalc$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  requestNeedCalc(params: RequestNeedCalc$Params, context?: HttpContext): Observable<LearningNeedCalcDto> {
+    const resp = this.requestNeedCalc$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningNeedCalcDto>): LearningNeedCalcDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getNeedCalc()` */
+  static readonly GetNeedCalcPath = '/api/v1/development/needs/{calcId}';
+
+  /**
+   * Кількості за видом і підприємством. Область вужча за «все» — рядки лише за підрозділами області (partial = true, охоплені й чинні не повертаються). Без ПІБ. Код: need_calc_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getNeedCalc()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getNeedCalc$Response(params: GetNeedCalc$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningNeedDto>> {
+    const obs = getNeedCalc(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Кількості за видом і підприємством. Область вужча за «все» — рядки лише за підрозділами області (partial = true, охоплені й чинні не повертаються). Без ПІБ. Код: need_calc_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getNeedCalc$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getNeedCalc(params: GetNeedCalc$Params, context?: HttpContext): Observable<LearningNeedDto> {
+    const resp = this.getNeedCalc$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningNeedDto>): LearningNeedDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listNeedPeople()` */
+  static readonly ListNeedPeoplePath = '/api/v1/development/needs/{calcId}/people';
+
+  /**
+   * Поіменна розгортка потреби за видом (і підприємством): ПІБ, підрозділ, посада, строк і причина (never, expired, expiring). Лише в області користувача; кожен перегляд пишеться в журнал доступу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listNeedPeople()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listNeedPeople$Response(params: ListNeedPeople$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningNeedPeoplePageDto>> {
+    const obs = listNeedPeople(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Поіменна розгортка потреби за видом (і підприємством): ПІБ, підрозділ, посада, строк і причина (never, expired, expiring). Лише в області користувача; кожен перегляд пишеться в журнал доступу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listNeedPeople$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listNeedPeople(params: ListNeedPeople$Params, context?: HttpContext): Observable<LearningNeedPeoplePageDto> {
+    const resp = this.listNeedPeople$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningNeedPeoplePageDto>): LearningNeedPeoplePageDto => r.body)
     );
   }
 

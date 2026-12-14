@@ -81,6 +81,7 @@ interface Draft {
     @if (draft(); as d) {
       <ui-drawer [title]="d.title" [subtitle]="'development.types.edit.title' | transloco" [width]="560" (closed)="close()">
         <form class="edit" (submit)="$event.preventDefault(); save()" data-test="tt-form">
+          <p class="hint">{{ 'development.types.edit.replaceHint' | transloco }}</p>
           @if (d.fromLms) { <p class="hint">{{ 'development.types.edit.lms' | transloco }}</p> }
           <ui-switch [label]="'development.types.edit.isMandatory' | transloco" [checked]="d.isMandatory" (checkedChange)="patch({ isMandatory: $event })" data-test="tt-is-mandatory" />
           @if (d.isMandatory) {
@@ -233,7 +234,8 @@ export class TrainingTypes {
 
   protected save(): void {
     const d = this.draft();
-    if (!d || this.monthsError() || this.durationError()) return;
+    // Версія з GET обов'язкова: без неї збереження не перевіряло б паралельну зміну й мовчки перезаписало б чужу правку.
+    if (!d || this.monthsError() || this.durationError() || d.version === null || d.version === undefined) return;
     this.saving.set(true);
     this.api.updateTrainingType({
       id: d.courseId,

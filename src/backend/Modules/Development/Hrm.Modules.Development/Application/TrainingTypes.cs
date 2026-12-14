@@ -90,7 +90,7 @@ internal sealed class TrainingTypes(DevelopmentDbContext db, IMetricFacts org, C
     }
 
     private static LearningTrainingTypeDto Dto(Course c, uint version) =>
-        new(c.Id, c.Title, c.Direction, c.Format, c.IsLms, c.Status, c.IsMandatory, c.PeriodicityMonths, c.DefaultDurationHours ?? c.Hours,
+        new(c.Id, c.Title, c.Direction, c.Format, c.IsLms, c.Status, c.IsMandatory, c.PeriodicityMonths, c.DefaultDurationHours,
             c.CoveragePositionIds, c.CoverageCategories, c.CoverageFunctions, c.CoverageEnterpriseIds, version);
 
     private static Guid[] Distinct(IReadOnlyList<Guid>? ids) => ids is null ? [] : ids.Where(x => x != Guid.Empty).Distinct().ToArray();
