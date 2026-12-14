@@ -11,6 +11,7 @@ public sealed record RequiredWhen(string Field, string Value, string? Section = 
 /// Поле шаблону. <see cref="Protected"/> — значення шифрується в БД (AES-GCM) і ніколи не потрапляє в журнали й аудит.
 /// <see cref="SecurityOnly"/> — поле розділу загального доступу, значення якого бачить лише служба безпеки
 /// (portal.questionnaire.security): кадровик його не отримує й не перезаписує, у пакет для 1С воно не йде (рішення Сергія, 2026-12-14, Q-285).
+/// <see cref="ConflictsWith"/> — для прапорця: увімкнений прапорець несумісний із заповненим списком-сусідом (напр. «перерв не було» і періоди).
 /// Для <see cref="FieldType.List"/> вкладені поля — в <see cref="Items"/>, кількість записів — <see cref="MinItems"/>…<see cref="MaxItems"/>.
 /// </summary>
 public sealed record TemplateField(
@@ -27,7 +28,8 @@ public sealed record TemplateField(
     int MinItems = 0,
     int MaxItems = 0,
     string? Hint = null,
-    bool SecurityOnly = false);
+    bool SecurityOnly = false,
+    string? ConflictsWith = null);
 
 /// <summary>Вид документа розділу «Документи» (БВ-11): <see cref="Required"/> або умовна обов'язковість.</summary>
 public sealed record DocumentKind(string Code, string Label, bool Required = false, RequiredWhen? RequiredWhen = null);
@@ -39,18 +41,38 @@ public sealed record TemplateSection(
 
 public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSection> Sections)
 {
-    public const int CurrentVersion = 1;
+    /// <summary>Версія для нових анкет. Анкета зберігає свою версію; валідація й відображення — за <see cref="For"/>.</summary>
+    public const int CurrentVersion = 2;
 
     public TemplateSection? Section(string id) => Sections.FirstOrDefault(s => s.Id == id);
 
     /// <summary>Шаблон версії 1: Шапка (БВ-2), I–V (БВ-3…БВ-7), Документи (БВ-11). Покриває поля «Особового листка» (БВ-8).</summary>
-    public static QuestionnaireTemplate V1 { get; } = Build();
+    public static QuestionnaireTemplate V1 { get; } = Build(1);
+
+    /// <summary>
+    /// Шаблон версії 2 (TDD questionnaire-fields-v2, PR 1): спеціалізація роботодавця й посада рекомендодавця, кваліфікація й дата
+    /// диплома, наукові ступені/звання й праці; у розділі IV — посада й телефон родича, вид перерви, «перерв не було».
+    /// Нові поля необов'язкові до Q-305.
+    /// </summary>
+    public static QuestionnaireTemplate V2 { get; } = Build(2);
+
+    public static QuestionnaireTemplate Current => For(CurrentVersion);
+
+    /// <summary>Шаблон за версією анкети; невідома версія — помилка даних, а не тихий перехід на іншу.</summary>
+    public static QuestionnaireTemplate For(int version) => version switch
+    {
+        1 => V1,
+        2 => V2,
+        _ => throw new ArgumentOutOfRangeException(nameof(version), version, "Невідома версія шаблону анкети.")
+    };
 
     public static IReadOnlyList<TemplateField> Walk(IEnumerable<TemplateField> fields) =>
         fields.SelectMany(f => new[] { f }.Concat(f.Items is null ? [] : Walk(f.Items))).ToList();
 
-    private static QuestionnaireTemplate Build()
+    private static QuestionnaireTemplate Build(int version)
     {
+        var v2 = version >= 2;
+        TemplateField[] V2Only(params TemplateField[] fields) => v2 ? fields : [];
         TemplateOption[] YesNo = [new("no", "Ні"), new("yes", "Так")];
         var header = new TemplateSection("header", "Шапка", [
             new("enterprise", "Підприємство", FieldType.Text, MaxLength: 300),
@@ -103,8 +125,21 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
                     new("full_time", "Денна"), new("part_time", "Заочна"), new("evening", "Вечірня"), new("distance", "Дистанційна")]),
                 new("started_on", "Початок навчання", FieldType.Date, Required: true, Format: "past_date"),
                 new("ended_on", "Закінчення навчання", FieldType.Date, Format: "date_any"),
-                new("diploma", "Документ про освіту (серія, номер)", FieldType.Text, MaxLength: 100)
-            ])
+                new("diploma", "Документ про освіту (серія, номер)", FieldType.Text, MaxLength: 100),
+                ..V2Only(
+                    new("qualification", "Кваліфікація за дипломом", FieldType.Text, MaxLength: 300),
+                    new("diploma_date", "Дата видачі диплома", FieldType.Date, Format: "past_date"))
+            ]),
+            ..V2Only(
+                new("degrees", "Науковий ступінь, вчене звання", FieldType.List, MaxItems: 5, Items: [
+                    new("kind", "Ступінь чи звання", FieldType.Select, Required: true, Options: [
+                        new("degree", "Науковий ступінь"), new("title", "Вчене звання")]),
+                    new("title", "Назва (напр. кандидат наук, доцент)", FieldType.Text, Required: true, MaxLength: 300),
+                    new("year", "Рік присвоєння", FieldType.Text, Format: "year", Hint: "Чотири цифри"),
+                    new("document", "Документ (серія, номер)", FieldType.Text, MaxLength: 100),
+                    new("document_date", "Дата видачі документа", FieldType.Date, Format: "past_date")
+                ]),
+                new("works", "Наукові праці й винаходи", FieldType.TextArea, MaxLength: 2000))
         ]);
 
         var experience = new TemplateSection("experience", "III. Досвід роботи", [
@@ -117,7 +152,10 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
                 new("department", "Підрозділ", FieldType.Text, MaxLength: 300),
                 new("dismissal_reason", "Причина звільнення", FieldType.Text, MaxLength: 300),
                 new("reference_name", "Контакт для рекомендацій (ПІБ)", FieldType.Text, MaxLength: 300),
-                new("reference_phone", "Телефон для рекомендацій", FieldType.Phone)
+                new("reference_phone", "Телефон для рекомендацій", FieldType.Phone),
+                ..V2Only(
+                    new("employer_activity", "Спеціалізація (вид діяльності) роботодавця", FieldType.Text, MaxLength: 300),
+                    new("reference_position", "Посада особи для рекомендацій", FieldType.Text, MaxLength: 300))
             ])
         ]);
 
@@ -130,13 +168,18 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
                 new("birth_date", "Дата народження", FieldType.Date, Format: "past_date", Protected: true),
                 new("tax_id", "РНОКПП (ІПН)", FieldType.Text, Format: "tax_id", Protected: true),
                 new("workplace", "Місце роботи / навчання", FieldType.Text, MaxLength: 300),
-                new("residence", "Місце проживання", FieldType.TextArea, MaxLength: 500, Protected: true)
+                new("residence", "Місце проживання", FieldType.TextArea, MaxLength: 500, Protected: true),
+                ..V2Only(
+                    new("position", "Посада", FieldType.Text, MaxLength: 300),
+                    new("phone", "Телефон", FieldType.Phone, Protected: true))
             ]),
-            new("gaps", "Періоди без роботи понад місяць", FieldType.List, MaxItems: 20, Items: [
+            new("gaps", v2 ? "Перерви в роботі чи навчанні понад місяць" : "Періоди без роботи понад місяць", FieldType.List, MaxItems: 20, Items: [
+                ..V2Only(new TemplateField("kind", "Робота чи навчання", FieldType.Select, Options: [new("work", "Робота"), new("study", "Навчання")])),
                 new("from", "З", FieldType.Date, Required: true, Format: "past_date"),
                 new("to", "По", FieldType.Date, Required: true, Format: "past_date"),
                 new("reason", "Причина", FieldType.Text, Required: true, MaxLength: 500)
             ]),
+            ..V2Only(new TemplateField("no_gaps", "Перерв понад місяць не було", FieldType.Checkbox, ConflictsWith: "gaps")),
             new("verification_consent", "Погоджуюсь на перевірку наданих даних службою безпеки", FieldType.Checkbox, Required: true)
         ], SecurityOnly: true, Description: "Цей розділ бачить лише служба безпеки.");
 
@@ -154,6 +197,6 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
             new("other", "Інші документи")
         ]);
 
-        return new QuestionnaireTemplate(CurrentVersion, [header, personal, education, experience, family, consent, documents]);
+        return new QuestionnaireTemplate(version, [header, personal, education, experience, family, consent, documents]);
     }
 }

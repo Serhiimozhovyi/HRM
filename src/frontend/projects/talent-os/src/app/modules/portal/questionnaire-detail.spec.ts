@@ -17,6 +17,7 @@ const content = (status: string, extra: Record<string, unknown> = {}) => ({
 
 describe('QuestionnaireDetail', () => {
   const api = { getQuestionnaire: vi.fn(), verifyQuestionnaire: vi.fn(), exportQuestionnaire: vi.fn(), markQuestionnaireTransferred: vi.fn(), correctQuestionnaireSection: vi.fn() };
+  const templates = { get: vi.fn(() => of(TEMPLATE)) };
   const ALL = ['portal.questionnaire.read', 'portal.questionnaire.verify', 'portal.questionnaire.export'];
 
   async function setup(status: string, perms = ALL, extra: Record<string, unknown> = {}) {
@@ -24,13 +25,19 @@ describe('QuestionnaireDetail', () => {
     api.getQuestionnaire.mockReturnValue(of(content(status, extra)));
     TestBed.configureTestingModule({ providers: [
       provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
-      { provide: PortalService, useValue: api }, { provide: QuestionnaireTemplates, useValue: { get: () => of(TEMPLATE) } },
+      { provide: PortalService, useValue: api }, { provide: QuestionnaireTemplates, useValue: templates },
     ] });
     const f = TestBed.createComponent(QuestionnaireDetail);
     f.componentRef.setInput('id', 'q1');
     await f.whenStable();
     return { f, el: f.nativeElement as HTMLElement };
   }
+
+  it('шаблон — версії анкети', async () => {
+    templates.get.mockClear();
+    await setup('submitted', ALL, { templateVersion: 2 });
+    expect(templates.get).toHaveBeenCalledWith('staff', 2);
+  });
 
   it('заповнена: показує розділи з позначкою виправлення, «Перевірено» викликає verify; експорту ще немає', async () => {
     const { f, el } = await setup('submitted');

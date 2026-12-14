@@ -155,13 +155,23 @@ export class QuestionnaireDetail implements OnInit {
   });
 
   ngOnInit(): void {
-    this.templates.get('staff').subscribe((t) => this.template.set(t));
     this.reload();
   }
 
   protected dataOf(sectionId: string): unknown { return (this.content()?.data as Record<string, unknown> | undefined)?.[sectionId] ?? {}; }
 
-  private reload(): void { this.api.getQuestionnaire({ id: this.id() }).subscribe((c) => this.content.set(c)); }
+  private reload(): void {
+    this.api.getQuestionnaire({ id: this.id() }).subscribe((c) => {
+      const version = Number(c.templateVersion);
+      if (this.templateVersion !== version) {
+        this.templateVersion = version;
+        this.templates.get('staff', version).subscribe((t) => this.template.set(t));
+      }
+      this.content.set(c);
+    });
+  }
+
+  private templateVersion?: number;
 
   private run<T>(call: Observable<T>, done: string, after: (r: T) => void = () => this.reload()): void {
     if (this.busy()) return;
