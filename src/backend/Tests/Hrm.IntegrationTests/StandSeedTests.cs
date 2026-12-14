@@ -190,6 +190,11 @@ public abstract class StandSeedTestsBase(bool demo) : IAsyncLifetime
         // Демо-відділ і рядки аналітики — на власному вигаданому підприємстві.
         (await Scalar("select count(*) from org.department d join org.enterprise e on e.id = d.enterprise_id where d.ext_ref in ('DEMO', 'DEMO-STAT') and e.ext_ref = 'E-DEMO'")).ShouldBe(2);
         (await Scalar("select count(*) from onboard.exit_case c join org.department d on d.id = c.department_id where c.leaver_name like 'Відійшлюк %' and d.ext_ref <> 'DEMO-STAT'")).ShouldBe(0);
+        // «За причинами»: окремі 5 справ з однією кодованою добровільною причиною, щоб клітинка пройшла поріг малих груп.
+        (await Scalar("select count(*) from onboard.exit_case c join org.department d on d.id = c.department_id where c.leaver_name like 'Причинюк %' and d.ext_ref = 'DEMO-STAT' and c.reason_code is not null")).ShouldBe(5);
+        (await Scalar("select count(distinct reason_code) from onboard.exit_case where leaver_name like 'Причинюк %'")).ShouldBe(1);
+        // Наявна справа «Новачок Вигаданий» не отримує демо-задач.
+        (await Scalar("select count(*) from onboard.case_task t join onboard.onboarding_case c on c.id = t.case_id where c.newcomer_name = 'Новачок Вигаданий' and t.title like '%(демо)'")).ShouldBe(0);
         (await Scalar("select count(*) from psych.consultation c where c.enterprise_id is not null and c.enterprise_id <> (select id from org.enterprise where ext_ref = 'E-DEMO')")).ShouldBe(0);
         (await Scalar("select count(*) from develop.need_calc where course_id is null")).ShouldBe(0);
         (await Scalar("select count(*) from psych.slot where starts_at::date = (now() at time zone 'Europe/Kyiv')::date")).ShouldBeGreaterThanOrEqualTo(1);

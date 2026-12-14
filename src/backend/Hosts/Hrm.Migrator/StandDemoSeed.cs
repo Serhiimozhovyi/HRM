@@ -58,6 +58,7 @@ internal static partial class StandDemoSeed
         if (who.LearningAdmin is { } needAdmin) await SeedNeeds(sp, department.Id, needAdmin, time, ct);
         await SeedExits(sp, org, department, who, time, ct);
         await SeedExitAnalytics(sp, statsDepartment, who.ManagerA, time, ct);
+        await SeedExitReasons(sp, statsDepartment, who.ManagerA, time, ct);
         await SeedOnboardingPlans(sp, department, who, employee, time, ct);
         await SeedOwnRequests(sp, department, [who.ManagerB, who.Cnb, who.PayApprover], time, ct);
         await SeedPayRequest(sp, Source, who.ManagerA, time, ct);

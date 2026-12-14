@@ -27,6 +27,7 @@ namespace Hrm.Migrator;
 internal static partial class StandDemoSeed
 {
     private const string ExitAnalyticsPrefix = "Відійшлюк";
+    private const string ExitReasonPrefix = "Причинюк";
     private const string EmployeeTemplate = "Демо-спеціаліст (вигаданий шаблон)";
 
     private static async Task<HrRequest> StartRequest(IServiceProvider sp, HrAdminDbContext db, RequestType type, HrRequest r, Guid initiator, string departmentName,
@@ -187,6 +188,40 @@ internal static partial class StandDemoSeed
     }
 
     /// <summary>
+    /// Розріз «За причинами»: 5 вигаданих звільнень демо-відділу статистики з однією кодованою причиною (перша активна добровільна з довідника),
+    /// щоб клітинка пройшла поріг малих груп. Додає нові справи, наявних не змінює. Охорона — ПІБ на <see cref="ExitReasonPrefix"/> у підрозділі.
+    /// </summary>
+    private static async Task SeedExitReasons(IServiceProvider sp, Department department, Guid manager, TimeProvider time, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<OnboardingDbContext>();
+        if (await db.ExitCases.AnyAsync(c => c.LeaverName.StartsWith(ExitReasonPrefix + " ") && c.DepartmentId == department.Id, ct)) return;
+        var templateId = await db.Templates.AsNoTracking().Where(t => t.IsDefault && t.Active && t.Process == TemplateProcesses.Offboarding)
+            .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+        var reason = await db.Reasons.AsNoTracking().Where(r => r.Active && r.Category == ExitReasonCategories.Voluntary)
+            .OrderBy(r => r.SortOrder).ThenBy(r => r.Code).Select(r => r.Code).FirstOrDefaultAsync(ct);
+        if (templateId is null || reason is null) return;
+        var today = Today(time);
+        var quarter = new DateOnly(today.Year, (today.Month - 1) / 3 * 3 + 1, 1);
+        var now = time.GetUtcNow();
+        string[] names = ["Богдан", "Галина", "Євген", "Злата", "Кирило"];
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        for (var i = 0; i < names.Length; i++)
+        {
+            var lastDay = today.AddDays(-1 - i) < quarter ? quarter : today.AddDays(-1 - i);
+            if (lastDay >= today) lastDay = today.AddDays(-1);
+            var c = ExitCase.Create(ExitSources.Manual, null, null, null, $"{ExitReasonPrefix} {names[i]} Вигаданий", null, department.Id, department.Name,
+                null, "Демо-спеціаліст", manager, templateId.Value, lastDay, lastDay.AddDays(-14), ExitReasonCategories.Voluntary);
+            c.SetReason(ExitReasonCategories.Voluntary, reason, null, "Вигаданий коментар (демо стенду).");
+            db.ExitCases.Add(c);
+            await db.SaveChangesAsync(ct);
+            c.Separate(0);
+            if (i % 2 == 0) c.Close(now);
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
     /// Консультації для статистики психслужби: 6 вигаданих клієнтів підприємства демо-відділу з завершеними консультаціями в поточному кварталі (поріг
     /// малих груп не змінюється). Охорона — консультації цього психолога з підприємством демо-відділу.
     /// </summary>
@@ -220,7 +255,7 @@ internal static partial class StandDemoSeed
     }
 
     /// <summary>
-    /// Адаптація: власний вигаданий шаблон, задачі «для новачка» в справі «Новачок Вигаданий» (якщо вона є) і справа адаптації вигаданого працівника
+    /// Адаптація: власний вигаданий шаблон, справа адаптації вигаданого працівника
     /// «Працівенко Тест», прив'язана до тестового входу <c>employee</c> (на випробувальному терміні). Охорона — шаблон, задачі й справа за назвами.
     /// </summary>
     private static async Task SeedOnboardingPlans(IServiceProvider sp, Department department, Actors who, (Guid Person, Guid Employment)? employee, TimeProvider time,
@@ -235,16 +270,7 @@ internal static partial class StandDemoSeed
             (Phases.Probation, Categories.Other, "Скласти план цілей на випробувальний термін (демо)", AssigneeKinds.Newcomer, 5)
         ];
 
-        // Задачі новачка в справі «Новачок Вигаданий» (створює LocalSeeder; на стенді — на демо-відділі).
-        var newcomerCase = await db.Cases.FirstOrDefaultAsync(c => c.NewcomerName == "Новачок Вигаданий", ct);
-        if (newcomerCase is not null && !await db.Tasks.AnyAsync(t => t.CaseId == newcomerCase.Id && t.Title == newcomerItems[0].Title, ct))
-        {
-            var order = await db.Tasks.Where(t => t.CaseId == newcomerCase.Id).MaxAsync(t => (int?)t.SortOrder, ct) ?? 0;
-            foreach (var it in newcomerItems)
-                db.Tasks.Add(CaseTask.Create(newcomerCase, null, it.Phase, it.Category, it.Title, null, it.Kind, null, it.Offset, null, false, false, ++order, null, today));
-            await db.SaveChangesAsync(ct);
-        }
-
+        // Задач у наявну справу «Новачок Вигаданий» не додаємо: справа може бути з попереднього запуску (на живому стенді), а сід лише додає нові записи.
         if (employee is null || who.Employee is not { } employeeUser) return;
         if (await db.Cases.AnyAsync(c => c.NewcomerName == $"{EmployeePerson} Тест", ct)) return;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

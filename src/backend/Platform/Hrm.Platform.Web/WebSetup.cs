@@ -166,7 +166,16 @@ public static class WebSetup
         });
 
         var spa = !app.Environment.IsDevelopment() && File.Exists(Path.Combine(app.Environment.WebRootPath ?? "", "index.html"));
-        if (spa) app.UseStaticFiles();
+        // index.html і переклади /i18n/*.json — без кешу браузера (лише з перевіркою ETag), інакше після оновлення видно сирі ключі.
+        if (spa) app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = c =>
+            {
+                var path = c.Context.Request.Path;
+                if (path.StartsWithSegments("/i18n") || c.File.Name.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+                    c.Context.Response.Headers.CacheControl = "no-cache";
+            }
+        });
 
         app.UseMiddleware<RequestBodyLimitMiddleware>();
         app.UseMiddleware<HubOriginMiddleware>();
@@ -196,6 +205,7 @@ public static class WebSetup
                     return Task.CompletedTask;
                 }
                 ctx.Response.ContentType = "text/html";
+                ctx.Response.Headers.CacheControl = "no-cache";
                 return ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath!, "index.html"));
             });
         return app;
