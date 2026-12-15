@@ -122,6 +122,19 @@ v2. Міграції даних немає (jsonb).
 - Пакет 1С: схема однакова для v1 і v2 (для v1 нові колонки порожні, лист «Наукові ступені» без рядків).
 - Тогл `CandidatePortal:TemplateV2` не вводили: v2 — для всіх нових анкет, видані v1 лишаються v1.
 
+## Як зроблено PR 2 (2026-12-14)
+
+- Окрема версія шаблону `V3` (`CurrentVersion = 3`), щоб уже розпочаті анкети v2 не отримали нових обов'язкових полів; v1/v2
+  без змін. Розділ V v3: `has_benefits`, `benefits` (TextArea ≤ 1000, `Protected`), `ack_personal_data`, `ack_internal_rules`
+  (обов'язкові, Q-305), опис розділу — текст повідомлення про наслідки. Тексти й версії — `ConsentTexts` (тимчасові до Q-02).
+- При надсиланні анкети в корінь `data` пишеться `consent_meta` (`template_version`, `signed_at`, для v3 — `notice_version`,
+  `ack_personal_data_version`, `ack_internal_rules_version`). Міграції немає (jsonb).
+- `TemplateField.PersonalSheet`; `GET /api/v1/portal/questionnaires/{id}/personal-sheet` (`portal.questionnaire.read`) повертає
+  проєкцію: лише позначені поля, розділ IV навіть не розшифровується, поля `SecurityOnly` (зокрема «так/ні» судимості) не входять;
+  перегляд пишеться в `audit.access_log`. Працює для v1–v3. Екран кадровика `/portal/questionnaires/{id}/personal-sheet`.
+- Пільги бачить кадровик (таблиця вище): у змісті анкети, листку й пакеті 1С (`hasBenefits`, `benefits`, `ackPersonalDataOn`,
+  `ackInternalRulesOn` — дата підпису за Києвом).
+
 ## Ризики й відкриті питання
 
 Рішення Сергія, 2026-12-14: Q-305 (нові поля необов'язкові до таблиці HR), Q-307 (кадровик — лише сімейний стан),
