@@ -13,3 +13,6 @@ src/backend/Hosts/Hrm.Web/wwwroot/
 deploy/stand/seed/*candidates*.json
 deploy/stand/.env
 deploy/stand/.secrets/
+
+# Graphify: локальна карта коду, будується командою graphify update .
+graphify-out/
