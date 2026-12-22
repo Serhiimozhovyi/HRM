@@ -74,10 +74,28 @@ public sealed class HrAdminModule : ModuleBase
         HrEventFeatureKeys.Onboarding, "—", "Кадрові події зі справ Onboarding",
         "Кожні 15 хвилин (джоба hr-events-sync, фаза feed) відкриває кадрові події прийому й звільнення зі справ Onboarding за 90 днів або приєднує справу до ручної події; «наказ оформлено» в справі закриває крок «Наказ у 1С», а наказ, внесений у події, ставить «наказ оформлено» в справі звільнення й закриває пункти кроків 4 і 5 справи адаптації; вхідні Onboarding про наказ і дату з Org для справи з подією не показуються. Потребує тоглу hr-events. Вимкнено — справи й вхідні Onboarding працюють як до зрізу.");
 
+    public static readonly FeatureDefinition PayReviewFeature = new(
+        HrAdminFeatureKeys.PayReview, "БВ-2", "Перевірка окладу C&B у переведенні",
+        "Запит на переведення з новим окладом спершу перевіряє C&B, потім погоджує інша людина. Стосується запитів, надісланих після ввімкнення. Вимкнено — запит погоджують без цього кроку.");
+
+    public static readonly FeatureDefinition SalaryCheckFeature = new(
+        HrAdminFeatureKeys.SalaryCheck, "БВ-3", "Перевірка нового окладу",
+        "У запиті на зміну окладу HR і C&B бачать, чи новий оклад у межах діапазону посади й чи вміститься він у бюджет ФОП підрозділу. Лише попередження: рішення не блокує. Діапазон потребує comp.salary, бюджет — comp.payroll. Вимкнено — перевірки не видно.");
+
+    public static readonly FeatureDefinition AccessChangesFeature = new(
+        HrEventFeatureKeys.AccessChanges, "БВ-2", "Зміна доступів після переведення",
+        "Після реєстрації наказу про переведення ІТ отримує задачу змінити доступи працівника: сторінка «Зміна доступів», вхідна дія, стан у картці кадрової події. Потребує тоглу hr-events. Вимкнено — сторінка повертає 404, вхідної дії немає.");
+
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new(HrEventSettings.AccessDays, "Кадрові події: скільки робочих днів має ІТ на зміну доступів після переведення", SettingValueType.Int,
+            HrEventSettings.DefaultAccessDays.ToString(System.Globalization.CultureInfo.InvariantCulture), 0, 30, Permission: SettingDefinition.HrPolicyPermission)
+    ];
+
     public override IReadOnlyList<FeatureDefinition> Features =>
     [
         ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, PersonalDataReminderFeature, HrEventsFeature,
-        HrEventRequestsFeature, HrEventReconcileFeature, HrEventOnboardingFeature
+        HrEventRequestsFeature, HrEventReconcileFeature, HrEventOnboardingFeature, PayReviewFeature, AccessChangesFeature, SalaryCheckFeature
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -154,6 +172,7 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<HrEventAccess>();
         services.AddScoped<HrEventCrypto>();
         services.AddScoped<HrEventService>();
+        services.AddScoped<AccessChanges>();
         services.AddScoped<HrEventWorker>();
         services.AddScoped<HrEventChecker>();
         services.AddScoped<HrEventOpener>();

@@ -54,6 +54,8 @@ import { createRequisition } from '../fn/recruiting/create-requisition';
 import { CreateRequisition$Params } from '../fn/recruiting/create-requisition';
 import { createRequisitionTemplate } from '../fn/recruiting/create-requisition-template';
 import { CreateRequisitionTemplate$Params } from '../fn/recruiting/create-requisition-template';
+import { createStage } from '../fn/recruiting/create-stage';
+import { CreateStage$Params } from '../fn/recruiting/create-stage';
 import { decideApplication } from '../fn/recruiting/decide-application';
 import { DecideApplication$Params } from '../fn/recruiting/decide-application';
 import { decideOffer } from '../fn/recruiting/decide-offer';
@@ -95,6 +97,8 @@ import { getResumeParse } from '../fn/recruiting/get-resume-parse';
 import { GetResumeParse$Params } from '../fn/recruiting/get-resume-parse';
 import { getShortlist } from '../fn/recruiting/get-shortlist';
 import { GetShortlist$Params } from '../fn/recruiting/get-shortlist';
+import { getStageSettings } from '../fn/recruiting/get-stage-settings';
+import { GetStageSettings$Params } from '../fn/recruiting/get-stage-settings';
 import { getVacancy } from '../fn/recruiting/get-vacancy';
 import { GetVacancy$Params } from '../fn/recruiting/get-vacancy';
 import { getVacancyBoard } from '../fn/recruiting/get-vacancy-board';
@@ -136,6 +140,8 @@ import { OfferDto } from '../models/offer-dto';
 import { OfferLetterPreviewDto } from '../models/offer-letter-preview-dto';
 import { OfferRulesDto } from '../models/offer-rules-dto';
 import { OfferViewDto } from '../models/offer-view-dto';
+import { orderStages } from '../fn/recruiting/order-stages';
+import { OrderStages$Params } from '../fn/recruiting/order-stages';
 import { PageOfCandidateListItemDto } from '../models/page-of-candidate-list-item-dto';
 import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
 import { planInterview } from '../fn/recruiting/plan-interview';
@@ -186,6 +192,7 @@ import { ShortlistDto } from '../models/shortlist-dto';
 import { ShortlistMarkDto } from '../models/shortlist-mark-dto';
 import { SourceDto } from '../models/source-dto';
 import { StageDto } from '../models/stage-dto';
+import { StageSettingsDto } from '../models/stage-settings-dto';
 import { startInterviewQuestions } from '../fn/recruiting/start-interview-questions';
 import { StartInterviewQuestions$Params } from '../fn/recruiting/start-interview-questions';
 import { startResumeParse } from '../fn/recruiting/start-resume-parse';
@@ -196,10 +203,14 @@ import { submitOffer } from '../fn/recruiting/submit-offer';
 import { SubmitOffer$Params } from '../fn/recruiting/submit-offer';
 import { submitRequisition } from '../fn/recruiting/submit-requisition';
 import { SubmitRequisition$Params } from '../fn/recruiting/submit-requisition';
+import { switchStage } from '../fn/recruiting/switch-stage';
+import { SwitchStage$Params } from '../fn/recruiting/switch-stage';
 import { updateCandidateView } from '../fn/recruiting/update-candidate-view';
 import { UpdateCandidateView$Params } from '../fn/recruiting/update-candidate-view';
 import { updateRequisitionTemplate } from '../fn/recruiting/update-requisition-template';
 import { UpdateRequisitionTemplate$Params } from '../fn/recruiting/update-requisition-template';
+import { updateStage } from '../fn/recruiting/update-stage';
+import { UpdateStage$Params } from '../fn/recruiting/update-stage';
 import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
 import { UploadCandidateFile$Params } from '../fn/recruiting/upload-candidate-file';
 import { VacancyDetailDto } from '../models/vacancy-detail-dto';
@@ -656,6 +667,161 @@ export class RecruitingService extends BaseService {
     const resp = this.listStages$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<StageDto>>): Array<StageDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `createStage()` */
+  static readonly CreateStagePath = '/api/v1/recruiting/stages';
+
+  /**
+   * Додає власний етап перед офером; місце змінює PUT /stages/order. 409 stage_name_taken.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createStage()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createStage$Response(params: CreateStage$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StageSettingsDto>>> {
+    const obs = createStage(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Додає власний етап перед офером; місце змінює PUT /stages/order. 409 stage_name_taken.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createStage$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createStage(params: CreateStage$Params, context?: HttpContext): Observable<Array<StageSettingsDto>> {
+    const resp = this.createStage$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StageSettingsDto>>): Array<StageSettingsDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getStageSettings()` */
+  static readonly GetStageSettingsPath = '/api/v1/recruiting/stages/settings';
+
+  /**
+   * Усі етапи воронки разом із вимкненими, з кількістю активних кандидатів і межами зміни (БВ-10). Етапи спільні для компанії: потрібна область «вся компанія», інакше 403 stage_settings_forbidden.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getStageSettings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getStageSettings$Response(params?: GetStageSettings$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StageSettingsDto>>> {
+    const obs = getStageSettings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Усі етапи воронки разом із вимкненими, з кількістю активних кандидатів і межами зміни (БВ-10). Етапи спільні для компанії: потрібна область «вся компанія», інакше 403 stage_settings_forbidden.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getStageSettings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getStageSettings(params?: GetStageSettings$Params, context?: HttpContext): Observable<Array<StageSettingsDto>> {
+    const resp = this.getStageSettings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StageSettingsDto>>): Array<StageSettingsDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `orderStages()` */
+  static readonly OrderStagesPath = '/api/v1/recruiting/stages/order';
+
+  /**
+   * Порядок усіх робочих етапів разом із вимкненими, без найму й відмови. 422 stage_order_invalid — порушено сталий порядок; 409 stage_list_changed — перелік етапів уже інший.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `orderStages()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  orderStages$Response(params: OrderStages$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StageSettingsDto>>> {
+    const obs = orderStages(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Порядок усіх робочих етапів разом із вимкненими, без найму й відмови. 422 stage_order_invalid — порушено сталий порядок; 409 stage_list_changed — перелік етапів уже інший.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `orderStages$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  orderStages(params: OrderStages$Params, context?: HttpContext): Observable<Array<StageSettingsDto>> {
+    const resp = this.orderStages$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StageSettingsDto>>): Array<StageSettingsDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `updateStage()` */
+  static readonly UpdateStagePath = '/api/v1/recruiting/stages/{code}';
+
+  /**
+   * Назва, строк, лист кандидату й сповіщення керівника. Новий строк діє для кандидатів, які перейдуть на етап після зміни. 409 — етап змінив хтось інший або назва зайнята.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateStage()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateStage$Response(params: UpdateStage$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StageSettingsDto>>> {
+    const obs = updateStage(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Назва, строк, лист кандидату й сповіщення керівника. Новий строк діє для кандидатів, які перейдуть на етап після зміни. 409 — етап змінив хтось інший або назва зайнята.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateStage$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateStage(params: UpdateStage$Params, context?: HttpContext): Observable<Array<StageSettingsDto>> {
+    const resp = this.updateStage$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StageSettingsDto>>): Array<StageSettingsDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `switchStage()` */
+  static readonly SwitchStagePath = '/api/v1/recruiting/stages/{code}/active';
+
+  /**
+   * Вмикає чи вимикає етап. 409 stage_required — етап потрібен системі; 409 stage_in_use — на етапі є активні кандидати.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `switchStage()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  switchStage$Response(params: SwitchStage$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<StageSettingsDto>>> {
+    const obs = switchStage(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вмикає чи вимикає етап. 409 stage_required — етап потрібен системі; 409 stage_in_use — на етапі є активні кандидати.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `switchStage$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  switchStage(params: SwitchStage$Params, context?: HttpContext): Observable<Array<StageSettingsDto>> {
+    const resp = this.switchStage$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<StageSettingsDto>>): Array<StageSettingsDto> => r.body)
     );
   }
 

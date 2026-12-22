@@ -10,7 +10,9 @@ import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
-import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, num, quiet, showProblem } from './hr-requests-common';
+import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, isPayReviewProblem, num, quiet, showProblem } from './hr-requests-common';
+import { PayReview } from './pay-review';
+import { SalaryCheck } from './salary-check';
 import { RequestDialog } from './request-dialog';
 import { RequestEventLine } from './request-event-line';
 import { ListMemory } from '../../core/list-state';
@@ -23,7 +25,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
  */
 @Component({
   selector: 'app-request-card',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiFormField, UiIcon, UiStatusBadge, KyivDatePipe, RequestDialog, RequestEventLine],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiFormField, UiIcon, UiStatusBadge, KyivDatePipe, PayReview, SalaryCheck, RequestDialog, RequestEventLine],
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'hrRequests.card.notFound' | transloco" [description]="'hrRequests.card.notFoundText' | transloco" data-test="request-not-found">
@@ -62,6 +64,8 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
         @if (exitCaseId(); as ex) { <a uiButton [routerLink]="['/offboarding', ex]" data-test="to-exit-case">{{ 'hrRequests.actions.exitCase' | transloco }}</a> }
       </div>
 
+      <app-pay-review [card]="c" (reviewed)="reviewed($event)" />
+      <app-salary-check [card]="c" />
       @if (c.hrEvent; as ev) { <div class="event-line"><app-request-event-line [event]="ev" /></div> }
       @if (c.status === 'in_approval' && c.process.engine === 'bpms') {
         <p class="notice" data-test="bpms-note"><ui-icon name="info" [size]="14" /> {{ 'hrRequests.card.bpms' | transloco: { step: (c.process.status ?? '—') } }}</p>
@@ -350,7 +354,7 @@ export class RequestCard implements OnInit {
   /** 409 — «Запит змінився. Перегляньте актуальний стан» і перечитування картки; решта помилок — toast з ProblemDetails. */
   private async onFailure(e: unknown): Promise<void> {
     if (!(e instanceof HttpErrorResponse)) return;
-    if (e.status === 409) {
+    if (e.status === 409 && !isPayReviewProblem(e)) {
       this.conflict.set(true);
       this.load();
       setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('[data-test="request-conflict"]')?.focus());
@@ -358,6 +362,9 @@ export class RequestCard implements OnInit {
     }
     showProblem(this.toast, this.i18n, e);
   }
+
+  /** Перевірку окладу збережено: свіжа картка замінює поточну. */
+  protected reviewed(c: HrRequestCardDto): void { this.seq++; this.applyCard(c); }
 
   protected submit(): void { void this.run(this.api.submitHrRequest({ id: this.id() }, quiet()), 'hrRequests.toast.sent'); }
   protected claim(): void { void this.run(this.api.claimHrRequest({ id: this.id() }, quiet()), 'hrRequests.toast.claimed'); }

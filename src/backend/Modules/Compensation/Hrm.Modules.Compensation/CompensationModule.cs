@@ -16,7 +16,7 @@ namespace Hrm.Modules.Compensation;
 /// <c>file</c> — завантаження C&amp;B, <c>stub</c> — лише Local, CI, Testing), щомісячний знімок окладів з Org (<c>ISalaryFacts</c> дозволено лише тут),
 /// статистика окладів посада × підприємство для C&amp;B, поіменний список «нижче діапазону» з журналом доступу, лічильники для алертів Reports.
 /// Контроль ФОП (БВ-9, TDD payroll-control): порт <c>IPayrollSource</c>, відхилення бюджет/факт, місячний звіт з AI-аналізом (AiTasks).
-/// Назовні — лише агрегати без сум.
+/// Назовні — лише агрегати й коди без сум (перевірка нового окладу для HR Admin — ADR-0033).
 /// </summary>
 public sealed class CompensationModule : ModuleBase
 {
@@ -39,11 +39,16 @@ public sealed class CompensationModule : ModuleBase
         "Вмикає AI-задачу compensation.payroll-analysis: агент отримує лише агреговані суми груп від порогу, без ПІБ і окладів. Потребує comp.payroll і ai.tasks. " +
         "Вимкнено — висновок звіту пише C&B.");
 
+    public static readonly FeatureDefinition RewardsFeature = new(
+        CompensationFeatureKeys.Rewards, "БВ-10", "Ваша загальна винагорода",
+        "Щорічне повідомлення працівнику: C&B переглядає й надсилає, працівник бачить своє на сторінці «Моя винагорода». Потребує comp і comp.salary. " +
+        "Вимкнено, поки дані про оклади тестові, а тексти не погодив HR (Q-365).");
+
     public override string Name => "Compensation";
     public override string Schema => "comp";
     public override Type DbContextType => typeof(CompensationDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, SalaryFeature, PayrollFeature, PayrollAiFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, SalaryFeature, PayrollFeature, PayrollAiFeature, RewardsFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -79,6 +84,8 @@ public sealed class CompensationModule : ModuleBase
         services.AddScoped<PayrollImporter>();
         services.AddScoped<PayrollReader>();
         services.AddScoped<PayrollControlQueries>();
+        services.AddScoped<ISalaryCheck, SalaryCheck>();
+        services.AddScoped<Rewards>();
         services.AddScoped<PayrollReportBuilder>();
         services.AddScoped<PayrollReportService>();
         services.AddScoped<IAiTaskType, PayrollAnalysisTaskType>();

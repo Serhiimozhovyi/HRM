@@ -30,7 +30,17 @@ public sealed record HrEventActionsDto(
 public sealed record HrEventCardDto(
     HrEventItemDto Event, string? SourceRef, Guid? RequestId, Guid? EmploymentId, Guid? StaffingUnitId, DateOnly? TemporaryUntil, string Note, string CancelReason,
     DateTimeOffset? DoneAt, DateTimeOffset? CancelledAt, IReadOnlyList<HrEventStepDto> Steps, IReadOnlyList<HrEventLogDto> History, HrEventActionsDto Actions,
-    uint Version, string? SourceStatus, DateTimeOffset? SourceSyncedAt, DateTimeOffset? SourceAttachedAt, HrEventSourceRequestDto? Request);
+    uint Version, string? SourceStatus, DateTimeOffset? SourceSyncedAt, DateTimeOffset? SourceAttachedAt, HrEventSourceRequestDto? Request, HrEventAccessChangeDto? AccessChange);
+
+/// <summary>Стан задачі ІТ «змінити доступи» в картці події: <c>open</c> або <c>done</c>.</summary>
+public sealed record HrEventAccessChangeDto(string Status, DateOnly? DueOn, bool Overdue, DateTimeOffset? DoneAt, string? DoneByName);
+
+/// <summary>Задача ІТ: кого, звідки, куди й з якої дати переводять. Окладу, номера наказу й приміток немає.</summary>
+public sealed record AccessChangeItemDto(
+    Guid Id, string Number, string? PersonName, string? DepartmentName, string? TargetDepartmentName, string? TargetPositionName, DateOnly EffectiveDate,
+    DateOnly? TemporaryUntil, string Status, DateOnly? DueOn, bool Overdue, DateTimeOffset? DoneAt, string? DoneByName, uint Version);
+
+public sealed record AccessChangePage(IReadOnlyList<AccessChangeItemDto> Items, string? NextCursor);
 
 /// <summary>Запит HR, з якого відкрито подію: людський номер, статус і чи його закрито (<c>done</c>).</summary>
 public sealed record HrEventSourceRequestDto(Guid Id, string Number, string Status, bool Closed);

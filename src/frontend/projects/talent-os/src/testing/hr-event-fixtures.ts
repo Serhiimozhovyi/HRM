@@ -33,7 +33,7 @@ export function hrEventCard(over: Partial<HrEventCardDto> = {}, item: Partial<Hr
       hrEventStep({ code: 'confirm', name: 'Зміна в копії 1С', seq: 4, status: 'pending', dueOn: null, doneAt: null, doneByUserId: null, doneByName: null, doneOrigin: null }),
     ],
     history: [{ kind: 'created', step: null, byUserId: 'u1', byName: 'Кадровик Т.', at: '2026-12-10T08:00:00Z', data: {} }],
-    actions: noEventActions, version: 3, sourceStatus: null, sourceSyncedAt: null, sourceAttachedAt: null, request: null, ...over,
+    actions: noEventActions, version: 3, sourceStatus: null, sourceSyncedAt: null, sourceAttachedAt: null, request: null, accessChange: null, ...over,
   };
 }
 

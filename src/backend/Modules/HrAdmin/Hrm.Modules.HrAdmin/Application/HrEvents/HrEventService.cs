@@ -398,7 +398,8 @@ internal sealed class HrEventService(
         var log = await db.HrEventLogs.AsNoTracking().Where(l => l.EventId == e.Id).OrderBy(l => l.At).ThenBy(l => l.Id).ToListAsync(ct);
         var steps = e.Steps.OrderBy(x => x.Seq).ToList();
         var live = e.IsLive;
-        var actorIds = log.Where(l => l.ByUserId != null).Select(l => l.ByUserId!.Value).Concat(steps.Where(x => x.DoneBy != null).Select(x => x.DoneBy!.Value)).Distinct().ToList();
+        var actorIds = log.Where(l => l.ByUserId != null).Select(l => l.ByUserId!.Value).Concat(steps.Where(x => x.DoneBy != null).Select(x => x.DoneBy!.Value))
+            .Concat(e.AccessDoneBy is { } changedBy ? [changedBy] : []).Distinct().ToList();
         var actors = (await directory.GetUsers(actorIds, ct)).ToDictionary(u => u.UserId, u => u.Name);
         var stepDtos = steps.Select(x => new HrEventStepDto(x.Code, HrEventCatalog.StepName(x.Code), x.Seq, x.Status, x.ActivatedAt, x.DueOn, live && x.IsOverdue(today), x.DoneAt,
             x.DoneBy, x.DoneBy is { } d ? actors.GetValueOrDefault(d) : null, x.DoneOrigin, x.Reference, x.ReferenceDate,
@@ -425,7 +426,11 @@ internal sealed class HrEventService(
             canHandle && live && active?.Status == HrEventStepStatuses.Failed);
         return new HrEventCardDto(item, sourceRef, request?.Id, e.EmploymentId, e.StaffingUnitId, e.TemporaryUntil, crypto.Unprotect(HrEventCrypto.Context(e.Id, "note"), e.Note),
             crypto.Unprotect(HrEventCrypto.Context(e.Id, "cancel_reason"), e.CancelReason), e.DoneAt, e.CancelledAt, stepDtos, history, actions,
-            db.Entry(e).Property<uint>("xmin").CurrentValue, e.SourceStatus, e.SourceSyncedAt, e.SourceAttachedAt, request);
+            db.Entry(e).Property<uint>("xmin").CurrentValue, e.SourceStatus, e.SourceSyncedAt, e.SourceAttachedAt, request,
+            e.AccessStatus is { } access && await toggles.IsEnabled(HrEventFeatureKeys.AccessChanges, ct)
+                ? new HrEventAccessChangeDto(access, e.AccessDueOn, access == HrEventAccessStates.Open && e.AccessDueOn < today, e.AccessDoneAt,
+                    e.AccessDoneBy is { } doneBy ? actors.GetValueOrDefault(doneBy) : null)
+                : null);
     }
 
     private static IReadOnlyDictionary<string, string?> WithoutRequest(IReadOnlyDictionary<string, string?> data) =>

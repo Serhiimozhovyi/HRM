@@ -1627,6 +1627,224 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Додає власний етап перед офером; місце змінює PUT /stages/order. 409 stage_name_taken.",
+        "operationId": "createStage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StageSettingsDto"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/stages/settings": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Усі етапи воронки разом із вимкненими, з кількістю активних кандидатів і межами зміни (БВ-10). Етапи спільні для компанії: потрібна область «вся компанія», інакше 403 stage_settings_forbidden.",
+        "operationId": "getStageSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StageSettingsDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/stages/order": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Порядок усіх робочих етапів разом із вимкненими, без найму й відмови. 422 stage_order_invalid — порушено сталий порядок; 409 stage_list_changed — перелік етапів уже інший.",
+        "operationId": "orderStages",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StageSettingsDto"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/stages/{code}": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Назва, строк, лист кандидату й сповіщення керівника. Новий строк діє для кандидатів, які перейдуть на етап після зміни. 409 — етап змінив хтось інший або назва зайнята.",
+        "operationId": "updateStage",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StageSettingsDto"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/stages/{code}/active": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Вмикає чи вимикає етап. 409 stage_required — етап потрібен системі; 409 stage_in_use — на етапі є активні кандидати.",
+        "operationId": "switchStage",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StageSettingsDto"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/recruiting/analytics": {
@@ -7801,6 +8019,80 @@
         }
       }
     },
+    "/api/v1/hr-requests/{id}/pay-review": {
+      "post": {
+        "tags": [
+          "HrRequests"
+        ],
+        "description": "Крок C&B у переведенні з новим окладом: підтвердити оклад або не погодитися (коментар обов'язковий). Без підтвердження рішення «погодити» дає 409 pay_review_required чи pay_review_declined; погодити має інша людина (409 pay_review_same_person). 404 — тогл hr-requests.pay-review вимкнено.",
+        "operationId": "reviewHrRequestPay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrRequestPayReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrRequestCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-requests/{id}/salary-check": {
+      "get": {
+        "tags": [
+          "HrRequests"
+        ],
+        "description": "Новий оклад у запиті на зміну окладу проти діапазону посади (within, below, above, unknown) і бюджету ФОП підрозділу (within, over, unknown). Лише коди, без меж і сум; рішення не блокує. Бачить той, хто вирішує чи виконує запит і має hradmin.hr-event.pay; ініціатору — 403. 404 — тогл hr-requests.salary-check вимкнено чи в запиті немає що перевіряти.",
+        "operationId": "getHrRequestSalaryCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrRequestSalaryCheckDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hr-requests/{id}/done": {
       "post": {
         "tags": [
@@ -9061,6 +9353,97 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MilitaryImportPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-changes": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Задачі ІТ «змінити доступи» після зареєстрованого наказу про переведення. status: open (за замовчуванням, від найближчого строку) або done. Область — підрозділ, з якого чи в який переводять.",
+        "operationId": "listAccessChanges",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChangePage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-changes/{id}/done": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Позначити, що доступи змінено. 404 access_change_not_found; 409 access_change_closed, version_conflict; 422 validation (без version).",
+        "operationId": "completeAccessChange",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChangeItemDto"
                 }
               }
             }
@@ -21147,6 +21530,279 @@
         }
       }
     },
+    "/api/v1/compensation/rewards": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Працівники з окладом у знімках року: ПІБ, підрозділ, посада, коли надіслано й переглянуто. Сум немає. state: sent, unsent. Область — comp.salary.read; кожен показ — у журналі доступу.",
+        "operationId": "listRewards",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardRowPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/search": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Те саме, що listRewards, за частиною ПІБ (від 2 символів, до 50 людей). ПІБ — у тілі, а не в адресі.",
+        "operationId": "searchRewards",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRewardsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardRowPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/{employmentId}": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Що отримає працівник за нинішніми даними й що вже надіслано. Поза областю чи без окладу за рік — 404 reward_not_found.",
+        "operationId": "previewReward",
+        "parameters": [
+          {
+            "name": "employmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardPreviewDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/send": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Надсилає повідомлення вибраним (до 200). Уже надіслане замінюється новими цифрами. Без окладу за рік — пропущено. Хоч один поза областю — 404 і не надіслано нікому. 409 reward_conflict — одночасне надсилання.",
+        "operationId": "sendRewards",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRewardsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRewardsResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/me/rewards": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Надіслані мені повідомлення про винагороду за роками, без сум. Без зв'язку з особою — порожньо.",
+        "operationId": "listMyRewards",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyRewardDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/me/rewards/{id}/open": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Моє повідомлення із сумами; перший перегляд запам'ятовується. Чуже — 404 reward_not_found.",
+        "operationId": "openMyReward",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyRewardDetailsDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/compensation/salary-ranges/imports": {
       "post": {
         "tags": [
@@ -22851,6 +23507,124 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "AccessChangeItemDto": {
+        "required": [
+          "id",
+          "number",
+          "personName",
+          "departmentName",
+          "targetDepartmentName",
+          "targetPositionName",
+          "effectiveDate",
+          "temporaryUntil",
+          "status",
+          "dueOn",
+          "overdue",
+          "doneAt",
+          "doneByName",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "personName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetDepartmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetPositionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "temporaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "doneByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AccessChangePage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessChangeItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -33364,6 +34138,44 @@
           }
         }
       },
+      "HrEventAccessChangeDto": {
+        "required": [
+          "status",
+          "dueOn",
+          "overdue",
+          "doneAt",
+          "doneByName"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "doneByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "HrEventActionsDto": {
         "required": [
           "canClaim",
@@ -33568,7 +34380,8 @@
           "sourceStatus",
           "sourceSyncedAt",
           "sourceAttachedAt",
-          "request"
+          "request",
+          "accessChange"
         ],
         "type": "object",
         "properties": {
@@ -33679,6 +34492,16 @@
               },
               {
                 "$ref": "#/components/schemas/HrEventSourceRequestDto"
+              }
+            ]
+          },
+          "accessChange": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrEventAccessChangeDto"
               }
             ]
           }
@@ -35096,7 +35919,8 @@
           "history",
           "comments",
           "actions",
-          "hrEvent"
+          "hrEvent",
+          "payReview"
         ],
         "type": "object",
         "properties": {
@@ -35329,6 +36153,16 @@
               },
               {
                 "$ref": "#/components/schemas/HrRequestHrEventDto"
+              }
+            ]
+          },
+          "payReview": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrRequestPayReviewDto"
               }
             ]
           }
@@ -35747,6 +36581,61 @@
           }
         }
       },
+      "HrRequestPayReviewBody": {
+        "required": [
+          "confirm",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrRequestPayReviewDto": {
+        "required": [
+          "state",
+          "byName",
+          "at",
+          "comment",
+          "canReview"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canReview": {
+            "type": "boolean"
+          }
+        }
+      },
       "HrRequestPeopleDto": {
         "required": [
           "items",
@@ -35857,6 +36746,33 @@
             "format": "date-time"
           },
           "engineChanged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HrRequestSalaryCheckDto": {
+        "required": [
+          "range",
+          "budget",
+          "budgetMonth",
+          "budgetTestData"
+        ],
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "budget": {
+            "type": "string"
+          },
+          "budgetMonth": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "budgetTestData": {
             "type": "boolean"
           }
         }
@@ -43974,6 +44890,78 @@
           }
         }
       },
+      "MyRewardDetailsDto": {
+        "required": [
+          "id",
+          "year",
+          "positionName",
+          "departmentName",
+          "sentAt",
+          "figures"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/RewardFiguresDto"
+          }
+        }
+      },
+      "MyRewardDto": {
+        "required": [
+          "id",
+          "year",
+          "sentAt",
+          "openedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "NewcomerRowDto": {
         "required": [
           "caseId",
@@ -50106,6 +51094,174 @@
           }
         }
       },
+      "RewardFiguresDto": {
+        "required": [
+          "monthlySalary",
+          "salaryTotal",
+          "months",
+          "courses",
+          "learningMinutes",
+          "missing"
+        ],
+        "type": "object",
+        "properties": {
+          "monthlySalary": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "salaryTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "months": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "courses": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "learningMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RewardPreviewDto": {
+        "required": [
+          "employee",
+          "year",
+          "current",
+          "sent"
+        ],
+        "type": "object",
+        "properties": {
+          "employee": {
+            "$ref": "#/components/schemas/RewardRowDto"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "current": {
+            "$ref": "#/components/schemas/RewardFiguresDto"
+          },
+          "sent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RewardFiguresDto"
+              }
+            ]
+          }
+        }
+      },
+      "RewardRowDto": {
+        "required": [
+          "employmentId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "sentAt",
+          "openedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "employmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RewardRowPage": {
+        "required": [
+          "year",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RoleDto": {
         "required": [
           "code",
@@ -50875,6 +52031,29 @@
           }
         }
       },
+      "SearchRewardsRequest": {
+        "required": [
+          "year",
+          "query"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "query": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SectionFlagsDto": {
         "required": [
           "vacancies",
@@ -51072,6 +52251,58 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "SendRewardsRequest": {
+        "required": [
+          "year",
+          "employmentIds"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "employmentIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "SendRewardsResult": {
+        "required": [
+          "sent",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "sent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skipped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -51826,6 +53057,26 @@
           }
         }
       },
+      "StageActiveRequest": {
+        "required": [
+          "isActive"
+        ],
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "StageDto": {
         "required": [
           "code",
@@ -51869,6 +53120,138 @@
           },
           "hasLetter": {
             "type": "boolean"
+          }
+        }
+      },
+      "StageOrderRequest": {
+        "required": [
+          "codes"
+        ],
+        "type": "object",
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "StageRequest": {
+        "required": [
+          "name",
+          "slaDays",
+          "hasLetter",
+          "notifyManager"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slaDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasLetter": {
+            "type": "boolean"
+          },
+          "notifyManager": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "StageSettingsDto": {
+        "required": [
+          "code",
+          "name",
+          "sortOrder",
+          "slaDays",
+          "isTerminal",
+          "hasLetter",
+          "letterAvailable",
+          "notifyManager",
+          "isActive",
+          "isSystem",
+          "canSwitchOff",
+          "activeCount",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "slaDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isTerminal": {
+            "type": "boolean"
+          },
+          "hasLetter": {
+            "type": "boolean"
+          },
+          "letterAvailable": {
+            "type": "boolean"
+          },
+          "notifyManager": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "canSwitchOff": {
+            "type": "boolean"
+          },
+          "activeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },

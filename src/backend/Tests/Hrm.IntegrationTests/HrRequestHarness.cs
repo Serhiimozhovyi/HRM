@@ -118,11 +118,20 @@ public abstract class HrRequestHarness(HrmFixture fixture) : IAsyncLifetime
         return await client.Read<JsonNode>(response);
     }
 
-    /// <summary>Чернетка → надіслано (запит на погодженні).</summary>
+    /// <summary>
+    /// Чернетка → надіслано (запит на погодженні). Крок C&amp;B (переведення з новим окладом) одразу закриває окремий користувач: самим кроком займаються
+    /// тести <c>HrTransferFlowTests</c>, решті потрібен запит, який уже можна погодити.
+    /// </summary>
     private protected async Task<JsonNode> Sent(ApiClient client, string type, object form, Guid? employment = null, Guid? department = null)
     {
         var draft = await Create(client, type, form, employment, department);
-        return await Submit(client, draft["id"]!.GetValue<Guid>());
+        var id = draft["id"]!.GetValue<Guid>();
+        var sent = await Submit(client, id);
+        if (sent["payReview"]?["state"]?.GetValue<string>() != "pending") return sent;
+        var cnb = fx.ClientFor(await fx.CreateUser("cnb", ScopeKind.Subtree, sent["departmentId"]!.GetValue<Guid>()));
+        var review = await cnb.Post($"{Api}/{id}/pay-review", new { confirm = true });
+        review.StatusCode.ShouldBe(HttpStatusCode.OK, await review.Content.ReadAsStringAsync());
+        return await Card(client, id);
     }
 
     private protected static Task<JsonNode> Card(ApiClient client, Guid id) => client.GetJson($"{Api}/{id}");

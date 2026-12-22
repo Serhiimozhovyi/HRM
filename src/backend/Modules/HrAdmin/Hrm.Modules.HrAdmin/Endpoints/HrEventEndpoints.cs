@@ -16,8 +16,32 @@ internal static class HrEventEndpoints
         "Помилки: 404 hr_event_not_found (поза областю чи немає); 409 version_conflict, invalid_step, hr_event_closed, step_closed_by_source, order_already_propagated, not_manual_origin; " +
         "422 validation (зокрема без version — він обов'язковий у кожній дії), reference_required, reason_required, note_required.";
 
+    /// <summary>
+    /// Задачі ІТ після переведення — окремо від <c>/hr-events</c>: журнал подій лишається лише за дозволами <c>hradmin.hr-event.*</c>, а тут дозвіл ІТ.
+    /// Відповідь без окладу, номера наказу й приміток.
+    /// </summary>
+    private static void MapAccessChanges(IEndpointRouteBuilder api)
+    {
+        var access = api.MapGroup("/access-changes").WithTags("HrEvents").RequireFeature(HrEventFeatureKeys.Module).RequireFeature(HrEventFeatureKeys.AccessChanges);
+        access.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(ctx);
+        });
+        access.MapGet("/", (string? status, string? cursor, int? limit, AccessChanges s, CancellationToken ct) => s.List(status, cursor, limit ?? 25, ct))
+            .WithName("listAccessChanges")
+            .WithDescription("Задачі ІТ «змінити доступи» після зареєстрованого наказу про переведення. status: open (за замовчуванням, від найближчого строку) або done. " +
+                             "Область — підрозділ, з якого чи в який переводять.")
+            .RequirePermission(AccessChanges.Permission);
+        access.MapPost("/{id:guid}/done", (Guid id, HrEventVersionBody body, AccessChanges s, CancellationToken ct) => s.Done(id, body.Version, ct))
+            .WithName("completeAccessChange")
+            .WithDescription("Позначити, що доступи змінено. 404 access_change_not_found; 409 access_change_closed, version_conflict; 422 validation (без version).")
+            .RequirePermission(AccessChanges.Permission);
+    }
+
     public static void Map(IEndpointRouteBuilder api)
     {
+        MapAccessChanges(api);
         var g = api.MapGroup("/hr-events").WithTags("HrEvents").RequireFeature(HrEventFeatureKeys.Module);
         g.AddEndpointFilter(async (ctx, next) =>
         {

@@ -41,6 +41,18 @@ public static class RequestAwaiting
     public const string Handler = "handler";
 }
 
+/// <summary>
+/// Крок C&amp;B (БВ-2): переведення з новим окладом погоджується лише після перевірки окладу C&amp;B. null у запиті — перевірка не потрібна.
+/// </summary>
+public static class PayReviewStates
+{
+    public const string Pending = "pending";
+    public const string Confirmed = "confirmed";
+
+    /// <summary>C&amp;B не погодився з окладом: погодити запит не можна, поки він не змінить рішення; відхилити можна.</summary>
+    public const string Declined = "declined";
+}
+
 public static class CommentKinds
 {
     public const string Question = "question";
@@ -71,6 +83,12 @@ public static class RequestEventKinds
     public const string Answer = "answer";
     public const string Overdue = "overdue";
     public const string Purged = "purged";
+    /// <summary>C&amp;B підтвердив новий оклад у запиті на переведення.</summary>
+    public const string PayConfirmed = "pay_confirmed";
+
+    /// <summary>C&amp;B не погодився з новим окладом (текст — лише в запиті, шифр).</summary>
+    public const string PayDeclined = "pay_declined";
+
     public const string FileAdded = "file_added";
     public const string FileRemoved = "file_removed";
     public const string EngineChanged = "engine_changed";
@@ -178,6 +196,13 @@ public sealed class HrRequest : Entity
 
     public int HandoverAttempts { get; private set; }
 
+    /// <summary>Крок C&amp;B (<see cref="PayReviewStates"/>); null — новий оклад не вказано, вид без цього кроку або запит надіслано до його появи.</summary>
+    public string? PayReview { get; private set; }
+
+    public Guid? PayReviewBy { get; private set; }
+    public DateTimeOffset? PayReviewAt { get; private set; }
+    [Sensitive] public string PayReviewComment { get; private set; } = "";
+
     private HrRequest() { }
 
     public static HrRequest NewDraft(RequestType type, Guid initiator, Guid departmentId, string departmentName, Guid? copiedFrom = null) =>
@@ -228,6 +253,30 @@ public sealed class HrRequest : Entity
         DueOn = dueOn;
         SubjectUserId = subjectUserId;
     }
+
+    /// <summary>Під час надсилання: запит чекає на перевірку нового окладу C&amp;B.</summary>
+    public void RequirePayReview() => PayReview = PayReviewStates.Pending;
+
+    /// <summary>Рішення C&amp;B щодо нового окладу; поки запит на погодженні, його можна змінити.</summary>
+    public void ReviewPay(bool confirm, Guid by, DateTimeOffset now, string cipherComment)
+    {
+        if (Status != HrRequestStatuses.InApproval) throw new AppException("invalid_status", "Оклад перевіряють лише в запиті на погодженні.", 409);
+        if (PayReview is null) throw new AppException("pay_review_not_needed", "У цьому запиті перевірка окладу не потрібна.", 409);
+        PayReview = confirm ? PayReviewStates.Confirmed : PayReviewStates.Declined;
+        PayReviewBy = by;
+        PayReviewAt = now;
+        PayReviewComment = cipherComment;
+    }
+
+    /// <summary>Чому запит ще не можна погодити (крок C&amp;B); null — перешкод немає. Відхилити можна завжди.</summary>
+    public AppException? ApprovalProblem(Guid decider) => PayReview switch
+    {
+        PayReviewStates.Pending => new AppException("pay_review_required", "Спершу новий оклад має підтвердити C&B.", 409),
+        PayReviewStates.Declined => new AppException("pay_review_declined", "C&B не погодив новий оклад. Відхиліть запит або домовтеся з C&B про інше рішення.", 409),
+        PayReviewStates.Confirmed when PayReviewBy == decider =>
+            new AppException("pay_review_same_person", "Оклад підтвердили ви. Погодити запит має інша людина.", 409),
+        _ => null
+    };
 
     public void ProcessStarted(Guid runId, string engine, string typeCode, string decidePermission)
     {
@@ -425,6 +474,7 @@ public sealed class HrRequest : Entity
         DecisionComment = "";
         DoneNote = "";
         CancelReason = "";
+        PayReviewComment = "";
         PurgedAt = now;
         Raise(new HrRequestPurged(Id));
     }

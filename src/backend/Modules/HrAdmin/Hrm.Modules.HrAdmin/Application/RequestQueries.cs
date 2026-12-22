@@ -44,7 +44,7 @@ internal sealed class RequestViews(
         ProcessRunInfo? run = null;
         if (r.ProcessRunId is { } runId) run = (await engine.Get([runId], ct)).FirstOrDefault();
 
-        var userIds = new List<Guid?> { r.InitiatorUserId, r.DecidedByUserId, r.HandlerUserId, run?.AssigneeUserId };
+        var userIds = new List<Guid?> { r.InitiatorUserId, r.DecidedByUserId, r.PayReviewBy, r.HandlerUserId, run?.AssigneeUserId };
         userIds.AddRange(events.Select(e => e.ActorUserId));
         userIds.AddRange(commentRows.Select(c => (Guid?)c.AuthorUserId));
         var names = await Names(userIds, ct);
@@ -85,7 +85,11 @@ internal sealed class RequestViews(
             events.Select(e => new HrRequestEventDto(e.Id, e.Kind, e.FromStatus, e.ToStatus, e.ActorUserId, Name(e.ActorUserId), e.At,
                 JsonDocument.Parse(e.DataJson).RootElement.Clone())).ToList(),
             commentRows.Select(c => new HrRequestCommentDto(c.Id, c.AuthorUserId, Name(c.AuthorUserId), c.Kind, c.Internal, crypto.UnprotectComment(c.Id, c.Body), c.CreatedAt)).ToList(),
-            actions, hrEvent);
+            actions, hrEvent,
+            r.PayReview is { } state && engineName != ProcessEngines.Bpms && await availability.PayReviewOn(ct)
+                ? new HrRequestPayReviewDto(state, Name(r.PayReviewBy), r.PayReviewAt, isHr ? Text(r, "pay_review_comment", r.PayReviewComment) : null,
+                    isHr && r.Status == HrRequestStatuses.InApproval && s.PayReview.Allows(r.DepartmentId))
+                : null);
     }
 
     /// <summary>

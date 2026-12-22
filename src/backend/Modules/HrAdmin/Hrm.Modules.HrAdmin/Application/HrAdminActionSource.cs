@@ -24,6 +24,12 @@ public static class HrAdminActionKinds
     /// <summary>Запит на погодженні без жодного кандидата, що може його вирішити: потрібне призначення (HR-адміністратору).</summary>
     public const string Unrouted = "hr-requests.unrouted";
 
+    /// <summary>Переведення з новим окладом чекає на перевірку окладу C&amp;B (БВ-2).</summary>
+    public const string PayReview = "hr-requests.pay-review";
+
+    /// <summary>Наказ про переведення зареєстровано: ІТ має змінити доступи працівника (БВ-2).</summary>
+    public const string AccessChange = "hr-events.access-change";
+
     /// <summary>Строк трудових відносин, що закінчується (задача кадровику).</summary>
     public const string DeadlineTask = "hr-deadlines.task";
 
@@ -55,7 +61,7 @@ public static class HrAdminActionKinds
 /// </summary>
 internal sealed class HrAdminActionSource(
     HrAdminDbContext db, RequestAccess access, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IAccessDirectory directory, TimeProvider time,
-    ControlAccess control, Hrm.Modules.Org.Contracts.IEmploymentFacts facts, HrEventAccess hrEvents)
+    ControlAccess control, Hrm.Modules.Org.Contracts.IEmploymentFacts facts, HrEventAccess hrEvents, AccessChanges accessChanges)
     : IPendingActionSource
 {
     private const int UnroutedCheckLimit = 50;
@@ -75,6 +81,10 @@ internal sealed class HrAdminActionSource(
             // «Скасуйте наказ у 1С» і «джерело не знайдено» дає лише стрічка Onboarding: вимкнули hr-events.onboarding — таких дій немає (ревʼю PR 4).
             if (await toggles.IsEnabled(HrEventFeatureKeys.Onboarding, ct)) parts.Add(await HrEventSourcePart(me, today, max, ct));
         }
+        // Задача ІТ. Кадровик має той самий дозвіл, але веде саму подію: йому стан видно в картці, а вхідна була б зайвою.
+        if (user.Has(AccessChanges.Permission) && !user.Has(HrEventPermissionCodes.Handle) && await toggles.IsEnabled(HrEventFeatureKeys.Module, ct)
+            && await toggles.IsEnabled(HrEventFeatureKeys.AccessChanges, ct))
+            parts.Add(await AccessPart(today, max, ct));
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
 
@@ -101,6 +111,15 @@ internal sealed class HrAdminActionSource(
 
         var reply = queue.Where(r => r.Awaiting == RequestAwaiting.Handler && (r.HandlerUserId == me || r.HandlerUserId == null));
         parts.Add(await Part(reply, HrAdminActionKinds.Reply, "Є відповідь на питання", s, today, max, ct));
+
+        if (await toggles.IsEnabled(HrAdminFeatureKeys.PayReview, ct) && (s.PayReview.Unrestricted || s.PayReview.DepartmentIds.Count > 0))
+        {
+            var payAll = s.PayReview.Unrestricted;
+            var payIds = s.PayReview.DepartmentIds.ToList();
+            var review = queue.Where(r => r.Status == HrRequestStatuses.InApproval && r.Engine == ProcessEngines.Manual && r.PayReview == PayReviewStates.Pending
+                && (payAll || payIds.Contains(r.DepartmentId)));
+            parts.Add(await Part(review, HrAdminActionKinds.PayReview, "Перевірити новий оклад", s, today, max, ct));
+        }
 
         if (user.Has(HrAdminPermissionCodes.RequestHandle) && (s.Handle.Unrestricted || s.Handle.DepartmentIds.Count > 0)) parts.Add(await Unrouted(s, today, max, ct));
     }
@@ -217,6 +236,21 @@ internal sealed class HrAdminActionSource(
         return (items, total, 0);
     }
 
+    /// <summary>Задачі ІТ «змінити доступи»: номер події й підрозділ, без ПІБ.</summary>
+    private async Task<(IEnumerable<PendingAction>, int, int)> AccessPart(DateOnly today, int max, CancellationToken ct)
+    {
+        var query = (await accessChanges.Visible(ct)).AsNoTracking().Where(e => e.AccessStatus == HrEventAccessStates.Open);
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(e => e.AccessDueOn < today, ct);
+        var rows = await query.OrderBy(e => e.AccessDueOn).ThenBy(e => e.Id).Take(max)
+            .Select(e => new { e.Id, e.Number, Department = e.TargetDepartmentId ?? e.DepartmentId, e.AccessDueOn }).ToListAsync(ct);
+        var departments = await facts.GetDepartmentNames(rows.Select(r => r.Department).Distinct().ToList(), ct);
+        var items = rows.Select(r => new PendingAction($"{HrAdminActionKinds.AccessChange}:{r.Id}", "HrAdmin", HrAdminActionKinds.AccessChange,
+            $"Змінити доступи після переведення {HrEventNumber.Format(r.Number)}", HrEventCatalog.KindName(HrEventKinds.Transfer),
+            departments.GetValueOrDefault(r.Department), r.AccessDueOn, r.AccessDueOn < today, "/hr-events/access"));
+        return (items, total, overdue);
+    }
+
     private static string DeadlineTitle(string kindName, DateOnly due, DateOnly today)
     {
         var days = due.DayNumber - today.DayNumber;
@@ -261,8 +295,9 @@ internal sealed class HrAdminActionSource(
             query = query.Where(r => ids.Contains(r.DepartmentId));
         }
         var candidates = await query.OrderBy(r => r.Number).Take(UnroutedCheckLimit)
-            .Select(r => new { r.Id, r.Number, r.TypeCode, r.DepartmentId, r.DepartmentName, r.DueOn, r.InitiatorUserId, r.SubjectUserId, r.SubjectPersonId })
+            .Select(r => new { r.Id, r.Number, r.TypeCode, r.DepartmentId, r.DepartmentName, r.DueOn, r.InitiatorUserId, r.SubjectUserId, r.SubjectPersonId, r.PayReview })
             .ToListAsync(ct);
+        var payReview = await toggles.IsEnabled(HrAdminFeatureKeys.PayReview, ct);
         var items = new List<PendingAction>();
         foreach (var r in candidates)
         {
@@ -270,9 +305,13 @@ internal sealed class HrAdminActionSource(
             var excluded = new HashSet<Guid> { r.InitiatorUserId };
             if (r.SubjectUserId is { } subjectUser) excluded.Add(subjectUser);
             else if (r.SubjectPersonId is { } person && await directory.FindUserByEmployee(person, ct) is { } linked) excluded.Add(linked);
-            if ((await directory.FindUsersByPermission(type.DecidePermission, r.DepartmentId, ct)).Any(u => !excluded.Contains(u.UserId))) continue;
+            var canDecide = (await directory.FindUsersByPermission(type.DecidePermission, r.DepartmentId, ct)).Any(u => !excluded.Contains(u.UserId));
+            // Крок C&B теж може не мати виконавця: тоді запит не зрушить, тож кадровик має це побачити.
+            var canReview = !payReview || r.PayReview != PayReviewStates.Pending
+                || (await directory.FindUsersByPermission(HrControlPermissionCodes.DataCheckPay, r.DepartmentId, ct)).Any(u => !excluded.Contains(u.UserId));
+            if (canDecide && canReview) continue;
             items.Add(new PendingAction($"{HrAdminActionKinds.Unrouted}:{r.Id}", "HrAdmin", HrAdminActionKinds.Unrouted,
-                $"Немає кому погодити запит {HrRequestNumber.Format(r.Number)}", type.Name, r.DepartmentName, r.DueOn,
+                $"{(canDecide ? "Немає кому перевірити оклад у запиті" : "Немає кому погодити запит")} {HrRequestNumber.Format(r.Number)}", type.Name, r.DepartmentName, r.DueOn,
                 r.DueOn is { } d && d < today, $"/hr-requests/{r.Id}"));
         }
         return (items.Take(max).ToList(), items.Count, items.Count(i => i.Overdue));

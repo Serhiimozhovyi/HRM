@@ -47,6 +47,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/recruiting/interviews/interviews-page').then((m) => m.InterviewsPage),
       },
       {
+        path: 'recruiting/stages',
+        canActivate: [permissionGuard(PERMISSIONS.settingsWrite)],
+        loadComponent: () => import('./modules/recruiting/stages/stage-settings').then((m) => m.StageSettings),
+      },
+      {
         path: 'recruiting/applications/:id',
         canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
@@ -76,6 +81,12 @@ export const routes: Routes = [
         path: 'hr-requests',
         canActivate: [permissionGuard(PERMISSIONS.hrRequestRead)],
         loadChildren: () => import('./modules/hr-requests/hr-requests.routes').then((m) => m.HR_REQUEST_ROUTES),
+      },
+      {
+        // Задачі ІТ після переведення: окремий дозвіл, журналу подій ІТ не бачить.
+        path: 'hr-events/access',
+        canActivate: [permissionGuard(PERMISSIONS.accessAssignmentWrite)],
+        loadComponent: () => import('./modules/hr-events/access-changes').then((m) => m.AccessChanges),
       },
       {
         path: 'hr-events',
@@ -165,6 +176,17 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseRead, PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle,
           PERMISSIONS.veteransPostReview, PERMISSIONS.veteransMonitoringManage)],
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
+      },
+      {
+        // «Ваша загальна винагорода» (БВ-10): C&B переглядає й надсилає.
+        path: 'compensation/rewards',
+        canActivate: [permissionGuard(PERMISSIONS.salaryRead)],
+        loadComponent: () => import('./modules/rewards/rewards-page').then((m) => m.RewardsPage),
+      },
+      {
+        // Моя винагорода: кожному, хто ввійшов; сервер віддає лише власну.
+        path: 'me/rewards',
+        loadComponent: () => import('./modules/rewards/my-rewards').then((m) => m.MyRewards),
       },
       {
         path: 'compensation/salary-ranges',

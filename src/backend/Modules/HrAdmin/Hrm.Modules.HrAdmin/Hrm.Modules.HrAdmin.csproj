@@ -6,6 +6,8 @@
     <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
     <ProjectReference Include="../../Files/Hrm.Modules.Files.Contracts/Hrm.Modules.Files.Contracts.csproj" />
     <ProjectReference Include="../../Processes/Hrm.Modules.Processes.Contracts/Hrm.Modules.Processes.Contracts.csproj" />
+    <!-- Лише ISalaryCheck: новий оклад проти діапазону й бюджету, коди без сум (ADR-0033). -->
+    <ProjectReference Include="../../Compensation/Hrm.Modules.Compensation.Contracts/Hrm.Modules.Compensation.Contracts.csproj" />
     <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>

@@ -1332,6 +1332,11 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_terminal");
 
+                    b.Property<string>("LetterTemplate")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("letter_template");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
