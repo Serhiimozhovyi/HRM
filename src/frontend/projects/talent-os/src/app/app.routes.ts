@@ -47,6 +47,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/recruiting/interviews/interviews-page').then((m) => m.InterviewsPage),
       },
       {
+        path: 'recruiting/stages',
+        canActivate: [permissionGuard(PERMISSIONS.settingsWrite)],
+        loadComponent: () => import('./modules/recruiting/stages/stage-settings').then((m) => m.StageSettings),
+      },
+      {
         path: 'recruiting/applications/:id',
         canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),

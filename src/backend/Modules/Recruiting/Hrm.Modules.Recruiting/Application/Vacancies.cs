@@ -45,14 +45,15 @@ internal sealed class GetBoardHandler(RecruitingDbContext db, Visibility visibil
     public async Task<BoardDto> Handle(GetBoardQuery query, CancellationToken ct)
     {
         var vacancy = await visibility.Vacancy(query.VacancyId, RecruitingPermissions.CandidateRead, ct);
-        var stages = await db.Stages.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.SortOrder).ToListAsync(ct);
+        var stages = await db.Stages.AsNoTracking().OrderBy(s => s.SortOrder).ToListAsync(ct);
         var cards = await (from a in db.Applications.AsNoTracking()
                            join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
                            where a.VacancyId == vacancy.Id
                            orderby a.StageEnteredAt
                            select new { Application = a, c.FullName }).ToListAsync(ct);
         var now = time.GetUtcNow();
-        var columns = stages.Select(s => new BoardColumnDto(s.ToDto(), cards.Where(c => c.Application.StageCode == s.Code)
+        // Вимкнений етап показуємо, лише коли на ньому лишилися картки (напр. зняті заявки закритої вакансії).
+        var columns = stages.Where(s => s.IsActive || cards.Any(c => c.Application.StageCode == s.Code)).Select(s => new BoardColumnDto(s.ToDto(), cards.Where(c => c.Application.StageCode == s.Code)
             .Select(c =>
             {
                 var a = c.Application;

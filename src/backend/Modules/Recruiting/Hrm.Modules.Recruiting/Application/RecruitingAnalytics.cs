@@ -78,7 +78,7 @@ internal sealed class RecruitingAnalyticsHandler(RecruitingDbContext db, Visibil
     private const int MaxDays = 366 * 2;
 
     /// <summary>Від цього етапу кандидат вважається релевантним: пройшов скринінг. Short list теж робить релевантним.</summary>
-    private const string RelevantFrom = "hr_interview";
+    private const string RelevantFrom = StageCodes.HrInterview;
 
     public async Task<RecruitingAnalyticsDto> Handle(RecruitingAnalyticsQuery query, CancellationToken ct)
     {
@@ -123,9 +123,11 @@ internal sealed class RecruitingAnalyticsHandler(RecruitingDbContext db, Visibil
             .Where(i => appIds.Contains(i.ApplicationId) && i.Status == InterviewStatuses.Done && i.StartsAt >= start && i.StartsAt < end)
             .Select(i => new { i.ApplicationId }).ToListAsync(ct);
 
-        var stages = await db.Stages.AsNoTracking().Where(s => s.IsActive && s.Code != StageCodes.Rejected).OrderBy(s => s.SortOrder).ToListAsync(ct);
-        var order = stages.Select((s, i) => (s.Code, i)).ToDictionary(x => x.Code, x => x.i);
-        var relevantFrom = order.GetValueOrDefault(RelevantFrom, 1);
+        var allStages = await db.Stages.AsNoTracking().Where(s => s.Code != StageCodes.Rejected).OrderBy(s => s.SortOrder).ToListAsync(ct);
+        var stages = allStages.Where(s => s.IsActive).ToList();
+        var order = StageRules.FunnelIndex(allStages);
+        // Співбесіду з HR вимкнено — релевантний той, хто дійшов до наступного після неї етапу.
+        var relevantFrom = order.GetValueOrDefault(RelevantFrom, 1) + (stages.Any(s => s.Code == RelevantFrom) ? 0 : 1);
         var decisionFrom = order.GetValueOrDefault(RecruitingOverview.FinalistFromStage, int.MaxValue);
 
         bool InPeriod(DateTimeOffset at) => at >= start && at < end;

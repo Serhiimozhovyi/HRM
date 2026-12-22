@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingService, VacancyDto } from 'api';
 import { UiBadgeTone, UiButton, UiCell, UiColumn, UiDataTable, UiPageHeader, UiSort, UiStatusBadge, sortRows } from 'ui';
+import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
+import { PERMISSIONS } from '../../../core/permissions';
 import { listState } from '../../../core/list-state';
 import { matches } from '../../../layout/keyboard-layout';
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
@@ -12,9 +14,11 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
 
 @Component({
   selector: 'app-vacancy-list',
-  imports: [UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, TranslocoPipe, KyivDatePipe, UahPipe],
+  imports: [RouterLink, HasPermissionDirective, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, TranslocoPipe, KyivDatePipe, UahPipe],
   template: `
-    <ui-page-header [title]="'vacancies.title' | transloco" [subtitle]="'vacancies.subtitle' | transloco" />
+    <ui-page-header [title]="'vacancies.title' | transloco" [subtitle]="'vacancies.subtitle' | transloco">
+      <a *hasPermission="perms.settingsWrite" uiButton variant="ghost" routerLink="/recruiting/stages" data-test="stages">{{ 'stages.link' | transloco }}</a>
+    </ui-page-header>
     <div class="ui-filters">
       <input type="search" [value]="ls.v('q')" (input)="ls.set({ q: $any($event.target).value })" [placeholder]="'vacancies.find' | transloco" [attr.aria-label]="'vacancies.find' | transloco" data-test="find" />
       <div class="ui-seg" role="group" [attr.aria-label]="'vacancies.columns.status' | transloco">
@@ -53,6 +57,7 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VacancyList implements OnInit {
+  protected readonly perms = PERMISSIONS;
   private readonly api = inject(RecruitingService);
   private readonly router = inject(Router);
   private readonly i18n = inject(TranslocoService);

@@ -175,6 +175,16 @@ export type { ListVacancies$Params as ListVacancies$Params } from './fn/recruiti
 export { listVacancies as listVacancies } from './fn/recruiting/list-vacancies';
 export type { ListStages$Params as ListStages$Params } from './fn/recruiting/list-stages';
 export { listStages as listStages } from './fn/recruiting/list-stages';
+export type { CreateStage$Params as CreateStage$Params } from './fn/recruiting/create-stage';
+export { createStage as createStage } from './fn/recruiting/create-stage';
+export type { GetStageSettings$Params as GetStageSettings$Params } from './fn/recruiting/get-stage-settings';
+export { getStageSettings as getStageSettings } from './fn/recruiting/get-stage-settings';
+export type { OrderStages$Params as OrderStages$Params } from './fn/recruiting/order-stages';
+export { orderStages as orderStages } from './fn/recruiting/order-stages';
+export type { UpdateStage$Params as UpdateStage$Params } from './fn/recruiting/update-stage';
+export { updateStage as updateStage } from './fn/recruiting/update-stage';
+export type { SwitchStage$Params as SwitchStage$Params } from './fn/recruiting/switch-stage';
+export { switchStage as switchStage } from './fn/recruiting/switch-stage';
 export type { GetRecruitingAnalytics$Params as GetRecruitingAnalytics$Params } from './fn/recruiting/get-recruiting-analytics';
 export { getRecruitingAnalytics as getRecruitingAnalytics } from './fn/recruiting/get-recruiting-analytics';
 export type { ListSources$Params as ListSources$Params } from './fn/recruiting/list-sources';

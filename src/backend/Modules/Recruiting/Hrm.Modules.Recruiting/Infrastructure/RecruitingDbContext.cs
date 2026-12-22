@@ -92,6 +92,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Code).HasMaxLength(50);
             b.Property(x => x.Name).HasMaxLength(200);
             b.Property(x => x.CandidateTemplate).HasMaxLength(100);
+            b.Property(x => x.LetterTemplate).HasMaxLength(100);
             b.HasIndex(x => x.Code).IsUnique();
         });
         modelBuilder.Entity<CandidateSource>(b =>
