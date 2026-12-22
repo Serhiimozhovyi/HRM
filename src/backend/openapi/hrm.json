@@ -3355,6 +3355,37 @@
         }
       }
     },
+    "/api/v1/portal/questionnaires/{id}/personal-sheet": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getQuestionnairePersonalSheet",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalSheetDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/portal/questionnaires/{id}/sections/{sectionId}": {
       "put": {
         "tags": [
@@ -21886,6 +21917,48 @@
           }
         }
       },
+      "ConsentMetaDto": {
+        "required": [
+          "templateVersion",
+          "signedAt",
+          "noticeVersion",
+          "ackPersonalDataVersion",
+          "ackInternalRulesVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "templateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "signedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "noticeVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ackPersonalDataVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ackInternalRulesVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ConsultationCardDto": {
         "required": [
           "consultation",
@@ -36499,6 +36572,46 @@
           }
         }
       },
+      "PersonalSheetDto": {
+        "required": [
+          "id",
+          "status",
+          "templateVersion",
+          "data",
+          "consent"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "templateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "consent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConsentMetaDto"
+              }
+            ]
+          }
+        }
+      },
       "PersonDto": {
         "required": [
           "userId",
@@ -42480,6 +42593,10 @@
               "null",
               "string"
             ]
+          },
+          "personalSheet": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
