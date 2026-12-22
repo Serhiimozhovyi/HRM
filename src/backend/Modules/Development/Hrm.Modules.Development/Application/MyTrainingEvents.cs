@@ -31,16 +31,16 @@ internal sealed class MyTrainingEvents(DevelopmentDbContext db, LearningPeople p
         var participants = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == id).ToListAsync(ct);
         var ids = participants.Select(p => p.PersonId).ToList();
         var cards = await people.Cards(ids, ct);
-        var users = await people.Users(ids, ct);
+        var (users, dismissed) = await people.Reach(ids, ct);
         var items = participants.Select(p =>
             {
                 cards.TryGetValue(p.PersonId, out var card);
-                return new LearningMyEventPersonDto(p.PersonId, card?.FullName ?? "—", card?.DepartmentName, card?.PositionName, users.ContainsKey(p.PersonId));
+                return new LearningMyEventPersonDto(p.PersonId, card?.FullName ?? "—", card?.DepartmentName, card?.PositionName, users.ContainsKey(p.PersonId), !dismissed.Contains(p.PersonId));
             })
             .OrderBy(p => p.FullName, StringComparer.CurrentCulture).ThenBy(p => p.PersonId).ToList();
         if (items.Count > 0)
             await accessLog.RecordMany("training_participant", ids, AccessActions.View, $"event={id};count={items.Count};responsible", ct);
-        return new LearningMyEventDto((await events.Dtos([(row.Event, row.Version)], ct))[0], items, items.Count(i => !i.HasAccount));
+        return new LearningMyEventDto((await events.Dtos([(row.Event, row.Version)], ct))[0], items, items.Count(i => i.Working && !i.HasAccount));
     }
 
     /// <summary>Заходи користувача: за обліковим записом у заході або за особою, з якою він зв'язаний (запис могли створити після заходу).</summary>
@@ -52,7 +52,7 @@ internal sealed class MyTrainingEvents(DevelopmentDbContext db, LearningPeople p
     }
 }
 
-/// <summary><c>HasAccount</c> false — повідомлень від HRM людина не отримує: її попереджає відповідальний.</summary>
-public sealed record LearningMyEventPersonDto(Guid PersonId, string FullName, string? DepartmentName, string? PositionName, bool HasAccount);
+/// <summary><c>HasAccount</c> false — повідомлень від HRM людина не отримує: її попереджає відповідальний; <c>Working</c> false — вже не працює, попереджати не треба.</summary>
+public sealed record LearningMyEventPersonDto(Guid PersonId, string FullName, string? DepartmentName, string? PositionName, bool HasAccount, bool Working);
 
 public sealed record LearningMyEventDto(LearningEventDto Event, IReadOnlyList<LearningMyEventPersonDto> Participants, int WithoutAccount);

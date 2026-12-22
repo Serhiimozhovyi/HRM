@@ -8,13 +8,17 @@ const dateTimeFmt = new Intl.DateTimeFormat('uk-UA', {
 const moneyFmt = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', maximumFractionDigits: 0 });
 
 /** UTC → Київ, `DD.MM.YYYY` (або `DD.MM.YYYY, HH:mm`). */
+export function kyivDate(value: string | Date | null | undefined, withTime = false): string {
+  if (!value) return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return (withTime ? dateTimeFmt : dateFmt).format(d);
+}
+
 @Pipe({ name: 'kyivDate' })
 export class KyivDatePipe implements PipeTransform {
   transform(value: string | Date | null | undefined, withTime = false): string {
-    if (!value) return '';
-    const d = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(d.getTime())) return '';
-    return (withTime ? dateTimeFmt : dateFmt).format(d);
+    return kyivDate(value, withTime);
   }
 }
 

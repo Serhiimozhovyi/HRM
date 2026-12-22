@@ -101,7 +101,7 @@ internal sealed class TrainingEvents(
             throw new AppException("capacity_below_participants", $"Учасників уже {count}: місць не може бути менше.", 422, new Dictionary<string, object?> { ["participants"] = count });
         // Люди вже знають дату (записані або отримали нагадування) — дату змінює лише перенесення, з повідомленням кожному.
         if ((fields.StartsAt != e.StartsAt || fields.EndsAt != e.EndsAt) && (count > 0 || await db.EventReminders.AnyAsync(r => r.EventId == id, ct)))
-            throw new AppException("dates_locked", "У заході вже є учасники: змініть дату через «Перенести», щоб усі отримали повідомлення.", 409);
+            throw new AppException("dates_locked", "Люди вже знають дату заходу: змініть її через «Перенести», щоб усі отримали повідомлення.", 409);
         if (body.Version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
         e.Apply(fields);
         db.Touch(e);
@@ -157,6 +157,8 @@ internal sealed class TrainingEvents(
         if (await db.Database.SqlQuery<Guid>($"select id as \"Value\" from develop.training_event where id = {id} for update").AnyAsync(ct) is false) throw NotFound();
         var e = await db.TrainingEvents.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw NotFound();
         if (!await InScope(e, scope, ct)) throw NotFound();
+        // Захід усієї компанії бачать усі, але сповістити всю компанію може лише той, хто міг би такий захід створити (див. enterprise_required).
+        if (e.EnterpriseId is null && !scope.Unrestricted) throw new ForbiddenException("Це захід усієї компанії: перенести чи скасувати його може адміністратор з областю «вся компанія».");
         if (version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
         return e;
     }
@@ -192,7 +194,7 @@ internal sealed class TrainingEvents(
         var link = Trim(b.OnlineLinkText, 500, "link_too_long", "Посилання — до 500 символів.");
         if (!(await people.Cards([b.ResponsiblePersonId], ct)).ContainsKey(b.ResponsiblePersonId))
             throw new AppException("responsible_not_found", "Відповідального не знайдено в оргструктурі.");
-        var user = (await people.Users([b.ResponsiblePersonId], ct)).TryGetValue(b.ResponsiblePersonId, out var u) ? u : (Guid?)null;
+        var user = (await people.Reach([b.ResponsiblePersonId], ct)).Users.TryGetValue(b.ResponsiblePersonId, out var u) ? u : (Guid?)null;
         if (b.EnterpriseId is { } enterprise)
         {
             var all = await org.ListEnterprises(ct);
@@ -319,11 +321,11 @@ internal sealed class TrainingEvents(
         }
 
         var enterpriseOf = (await org.ListDepartments(ct)).ToDictionary(d => d.Id, d => d.EnterpriseId);
-        var users = await people.Users(eligible.Select(p => p.PersonId), ct);
+        var (users, _) = await people.Reach(eligible.Select(p => p.PersonId).ToList(), ct);
         var now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Блокування рядка заходу: паралельні записи не перевищать місткість.
-        var capacity = await db.Database.SqlQuery<int>($"select capacity as \"Value\" from develop.training_event where id = {e.Id} for update").SingleAsync(ct);
+        var capacity = (await LockOpen(e.Id, ct)).Capacity;
         var existing = (await db.TrainingParticipants.Where(p => p.EventId == e.Id).Select(p => p.PersonId).ToListAsync(ct)).ToHashSet();
         var fresh = eligible.Where(p => !existing.Contains(p.PersonId)).ToList();
         var free = Math.Max(0, capacity - existing.Count);
@@ -344,10 +346,21 @@ internal sealed class TrainingEvents(
         var scope = await EnrollScope(ct) ?? throw new ForbiddenException();
         var (e, _) = await Visible(id, await ReadScope(ct), ct);
         if (!e.Open) throw Closed(e);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockOpen(e.Id, ct);
         var p = await db.TrainingParticipants.FirstOrDefaultAsync(x => x.EventId == e.Id && x.PersonId == personId, ct);
         if (p is null || !scope.Allows(p.DepartmentId)) throw new NotFoundException("participant_not_found", "Учасника не знайдено.");
         db.TrainingParticipants.Remove(p);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Замок рядка заходу для зміни складу учасників: статус читається вже під замком, бо захід могли щойно скасувати або він почався.</summary>
+    private async Task<TrainingEvent> LockOpen(Guid id, CancellationToken ct)
+    {
+        if (await db.Database.SqlQuery<Guid>($"select id as \"Value\" from develop.training_event where id = {id} for update").AnyAsync(ct) is false) throw NotFound();
+        var e = await db.TrainingEvents.AsNoTracking().FirstAsync(x => x.Id == id, ct);
+        return e.Open ? e : throw Closed(e);
     }
 
     /// <summary>Наповнення за підрозділами: підрозділи області з назвами, решта — одним числом «інші». Одна особа — один рядок (унікальний ключ).</summary>
@@ -430,13 +443,17 @@ internal sealed class TrainingEvents(
         var titles = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title, ct);
         var cards = await people.Cards(events.Select(x => x.Event.ResponsiblePersonId), ct);
         var enterprises = (await org.ListEnterprises(ct)).ToDictionary(x => x.Id, x => x.Name);
+        var reminded = (await db.EventReminders.AsNoTracking().Where(r => ids.Contains(r.EventId)).Select(r => r.EventId).Distinct().ToListAsync(ct)).ToHashSet();
+        var canManage = access.Has(DevelopmentPermissionCodes.EventsManage);
+        var managed = canManage ? await VisibleEnterprises(await access.EventsManage(ct), ct) : [];
         return events.Select(x =>
         {
             var e = x.Event;
             var n = counts.GetValueOrDefault(e.Id);
             return new LearningEventDto(e.Id, e.CourseId, titles.GetValueOrDefault(e.CourseId, "—"), e.Title, e.StartsAt, e.EndsAt, e.DurationHours, e.Location, e.OnlineLinkText,
                 e.ResponsiblePersonId, cards.TryGetValue(e.ResponsiblePersonId, out var c) ? c.FullName : "—", e.Capacity, n, Math.Max(0, e.Capacity - n), e.Status,
-                e.RescheduleCount, e.EnterpriseId, e.EnterpriseId is { } ent ? enterprises.GetValueOrDefault(ent) : null, x.Version, e.CancelReason);
+                e.RescheduleCount, e.EnterpriseId, e.EnterpriseId is { } ent ? enterprises.GetValueOrDefault(ent) : null, x.Version, e.CancelReason,
+                n > 0 || reminded.Contains(e.Id), canManage && (managed is null || (e.EnterpriseId is { } own && managed.Contains(own))));
         }).ToList();
     }
 
@@ -457,11 +474,12 @@ public sealed record LearningEventBody(
     Guid CourseId, string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal? DurationHours, string? Location, string? OnlineLinkText,
     Guid ResponsiblePersonId, int Capacity, Guid? EnterpriseId, uint? Version);
 
-/// <summary><c>Status</c>: planned, in_progress, done, cancelled. <c>FreeSeats</c> = місця − учасники (усі, не лише в області).</summary>
+/// <summary><c>Status</c>: planned, in_progress, done, cancelled. <c>FreeSeats</c> = місця − учасники (усі, не лише в області).
+/// <c>DatesLocked</c> — дати змінює лише перенесення; <c>Manageable</c> — користувач може змінити, перенести чи скасувати захід.</summary>
 public sealed record LearningEventDto(
     Guid Id, Guid CourseId, string CourseTitle, string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal DurationHours, string? Location,
     string? OnlineLinkText, Guid ResponsiblePersonId, string ResponsibleName, int Capacity, int ParticipantsCount, int FreeSeats, string Status, int RescheduleCount,
-    Guid? EnterpriseId, string? EnterpriseName, uint Version, string? CancelReason);
+    Guid? EnterpriseId, string? EnterpriseName, uint Version, string? CancelReason, bool DatesLocked, bool Manageable);
 
 /// <summary><c>DurationHours</c> пропущено — як було, а якщо захід став довшим чи коротшим — з нових дат. <c>Version</c> — xmin з GET.</summary>
 public sealed record LearningEventRescheduleBody(DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal? DurationHours, string? Reason, uint? Version);

@@ -6,7 +6,7 @@ import {
   DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventRescheduleDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
-import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
 import { EventChange, EventChangeForm } from './event-change';
 import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
@@ -36,7 +36,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
+  imports: [UiDateInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
@@ -92,7 +92,7 @@ interface Draft {
           @if (d.datesLocked) { <p class="muted" data-test="ev-dates-locked">{{ 'development.events.datesLocked' | transloco }}</p> }
           <div class="row">
             <ui-form-field [label]="'development.events.f.day' | transloco" [required]="true" #fd>
-              <input [id]="fd.controlId" type="date" [value]="d.day" [disabled]="d.datesLocked" (input)="patch({ day: $any($event.target).value })" data-test="ev-f-day" />
+              <ui-date-input [inputId]="fd.controlId" [value]="d.day" [disabled]="d.datesLocked" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
               <input [id]="ff.controlId" type="time" [value]="d.from" [disabled]="d.datesLocked" (input)="patch({ from: $any($event.target).value })" />
@@ -139,7 +139,7 @@ interface Draft {
             @if (+e.rescheduleCount > 0) { <span class="muted" data-test="ev-moved">{{ 'development.events.moved' | transloco: { n: e.rescheduleCount } }}</span> }</dd>
           @if (e.cancelReason) { <dt>{{ 'development.events.change.reason' | transloco }}</dt><dd data-test="ev-cancel-reason">{{ e.cancelReason }}</dd> }
         </dl>
-        @if (canManage && !change()) {
+        @if (e.manageable && !change()) {
           <div class="actions">
             @if (e.status === 'planned') {
               <button uiButton variant="ghost" size="sm" type="button" (click)="edit(e)" data-test="ev-edit">{{ 'development.events.edit' | transloco }}</button>
@@ -150,7 +150,7 @@ interface Draft {
             }
           </div>
         }
-        @if (change(); as mode) { <app-event-change [event]="e" [mode]="mode" (closed)="change.set(null)" (done)="changed($event)" /> }
+        @if (change(); as mode) { <app-event-change [event]="e" [mode]="mode" (closed)="change.set(null)" (done)="changed($event)" (stale)="refreshCard(e.id)" /> }
         @if (history().length) {
           <h3>{{ 'development.events.history' | transloco }}</h3>
           <ul class="history" data-test="ev-history">
@@ -330,7 +330,7 @@ export class TrainingEvents {
     this.loadCourses();
     this.draft.set({ id: e.id, version: e.version, courseId: e.courseId, title: e.title ?? '', day: kyivDay(e.startsAt), from: kyivTime(e.startsAt), to: kyivTime(e.endsAt),
       duration: String(e.durationHours), location: e.location ?? '', link: e.onlineLinkText ?? '', responsibleId: e.responsiblePersonId, responsibleName: e.responsibleName,
-      capacity: Number(e.capacity), enterpriseId: e.enterpriseId ?? '', datesLocked: Number(e.participantsCount) > 0 });
+      capacity: Number(e.capacity), enterpriseId: e.enterpriseId ?? '', datesLocked: e.datesLocked });
   }
 
   protected patch(p: Partial<Draft>): void { const d = this.draft(); if (d) this.draft.set({ ...d, ...p }); }
@@ -396,7 +396,7 @@ export class TrainingEvents {
     this.load();
   }
 
-  private refreshCard(id: string): void {
+  protected refreshCard(id: string): void {
     if (Number(this.selected()?.rescheduleCount ?? 0) > 0) this.api.listTrainingEventReschedules({ id }).subscribe({ next: (h) => { if (this.selected()?.id === id) this.history.set(h); } });
     this.api.getTrainingEventFill({ id }).subscribe({ next: (f) => this.fill.set(f) });
     this.api.listTrainingEventParticipants({ id, limit: 200 }).subscribe({ next: (p) => this.participants.set(p.items) });

@@ -2,13 +2,13 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, ou
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { OnboardingService, ReferenceDto, TaskDto } from 'api';
-import { UiButton, UiDialog, UiFormField } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiDateInput } from 'ui';
 import { trimOrNull } from '../common';
 
 /** Додати пункт у план новачка або змінити наявний (назва, опис, виконавець, строк). */
 @Component({
   selector: 'app-task-form-dialog',
-  imports: [ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField],
+  imports: [UiDateInput, ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField],
   template: `
     <ui-dialog [title]="(task() ? 'onboarding.taskForm.editTitle' : 'onboarding.taskForm.addTitle') | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <form id="task-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
@@ -48,7 +48,7 @@ import { trimOrNull } from '../common';
         </div>
         <div class="two">
           <ui-form-field #dd [label]="'onboarding.taskForm.dueDate' | transloco">
-            <input [id]="dd.controlId" type="date" formControlName="dueDate" data-test="task-due" />
+            <ui-date-input [inputId]="dd.controlId" formControlName="dueDate" data-test="task-due" />
           </ui-form-field>
           @if (!task()) {
             <ui-form-field #of [label]="'onboarding.taskForm.offsetDays' | transloco" [hint]="'onboarding.taskForm.offsetHint' | transloco">

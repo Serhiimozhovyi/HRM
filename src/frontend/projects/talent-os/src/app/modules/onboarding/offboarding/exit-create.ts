@@ -5,7 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ExitEmploymentDto, ExitPersonHitDto, OffboardingService } from 'api';
 import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
-import { UiButton, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { ONBOARDING_STYLES } from '../common';
 import { PersonPicker } from '../person-picker';
@@ -17,7 +17,7 @@ import { OffboardingFeatures } from './offboarding-features';
  */
 @Component({
   selector: 'app-exit-create',
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, UiStatusBadge, PersonPicker, KyivDatePipe],
+  imports: [UiDateInput, ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, UiStatusBadge, PersonPicker, KyivDatePipe],
   template: `
     <ui-page-header [title]="'offboarding.create.title' | transloco" [subtitle]="'offboarding.create.subtitle' | transloco" [crumbs]="'offboarding.list.title' | transloco" />
     <div class="card form">
@@ -65,10 +65,10 @@ import { OffboardingFeatures } from './offboarding-features';
           <h2>{{ 'offboarding.create.dates' | transloco }}</h2>
           <div class="two">
             <ui-form-field #ld [label]="'offboarding.edit.lastDay' | transloco" [required]="true" [hint]="'offboarding.edit.lastDayHint' | transloco" [error]="lastDayError()">
-              <input [id]="ld.controlId" type="date" formControlName="lastDay" data-test="create-last-day" />
+              <ui-date-input [inputId]="ld.controlId" formControlName="lastDay" data-test="create-last-day" />
             </ui-form-field>
             <ui-form-field #nd [label]="'offboarding.edit.noticeDate' | transloco">
-              <input [id]="nd.controlId" type="date" formControlName="noticeDate" data-test="create-notice" />
+              <ui-date-input [inputId]="nd.controlId" formControlName="noticeDate" data-test="create-notice" />
             </ui-form-field>
           </div>
           <ui-form-field #rc [label]="'offboarding.create.category' | transloco" [hint]="'offboarding.create.categoryHint' | transloco">

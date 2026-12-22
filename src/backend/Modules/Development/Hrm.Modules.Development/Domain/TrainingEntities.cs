@@ -148,7 +148,8 @@ public sealed class TrainingEvent : Entity
     public Guid? EnterpriseId { get; private set; }
     public string Status { get; private set; } = TrainingEventStatuses.Planned;
     public int RescheduleCount { get; private set; }
-    public string? CancelReason { get; private set; }
+    /// <summary>Вільний текст: може містити персональні дані, тож у журнал змін не потрапляє.</summary>
+    [Sensitive] public string? CancelReason { get; private set; }
     public DateOnly? ActualDate { get; private set; }
     public decimal? ActualDurationHours { get; private set; }
     public Guid? FactByUserId { get; private set; }
@@ -230,7 +231,7 @@ public sealed class TrainingEventReschedule : Entity
     public DateTimeOffset OldEndsAt { get; private set; }
     public DateTimeOffset NewStartsAt { get; private set; }
     public DateTimeOffset NewEndsAt { get; private set; }
-    public string? Reason { get; private set; }
+    [Sensitive] public string? Reason { get; private set; }
     public Guid ByUserId { get; private set; }
     public DateTimeOffset At { get; private set; }
 

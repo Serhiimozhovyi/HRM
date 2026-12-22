@@ -35,7 +35,7 @@ internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeopl
             .ToLookup(r => r.PersonId, r => r.Step);
         var due = persons.Select(p => (Person: p, Steps: EventReminderRules.Due(e.StartsAt, now, steps, done[p].ToHashSet())))
             .Where(x => x.Steps.Send is not null || x.Steps.Skipped.Count > 0).ToList();
-        var users = await people.Users(due.Select(d => d.Person).Append(e.ResponsiblePersonId), ct);
+        var (users, dismissed) = await people.Reach([.. due.Select(d => d.Person), e.ResponsiblePersonId], ct);
         if (e.SetResponsibleUser(users.TryGetValue(e.ResponsiblePersonId, out var lead) ? lead : null)) db.Touch(e);
         if (due.Count == 0)
         {
@@ -43,13 +43,12 @@ internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeopl
             await db.SaveChangesAsync(ct);
             return true;
         }
-        var placements = await people.Placements(due.Select(d => d.Person), ct);
         var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
         foreach (var (person, (send, skipped)) in due)
         {
             foreach (var step in skipped) db.EventReminders.Add(new EventReminder(id, person, step, version, ReminderStatuses.SkippedLate, now));
             if (send is null) continue;
-            var status = placements.GetValueOrDefault(person) is { Active: false } ? ReminderStatuses.SkippedInactive : Status(users.ContainsKey(person), remindersOn);
+            var status = Status(person, users, dismissed, remindersOn);
             db.EventReminders.Add(new EventReminder(id, person, send, version, status, now));
             if (status == ReminderStatuses.Sent) db.Publish(new TrainingEventReminder(id, person, send, version), time);
         }
@@ -65,19 +64,20 @@ internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeopl
     {
         var now = time.GetUtcNow();
         var persons = await Recipients(e, ct);
-        var users = await people.Users(persons, ct);
+        var (users, dismissed) = await people.Reach(persons, ct);
+        e.SetResponsibleUser(users.TryGetValue(e.ResponsiblePersonId, out var lead) ? lead : null);
         var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
         var (send, skipped) = step == EventReminderSteps.Rescheduled ? EventReminderRules.Due(e.StartsAt, now, steps, new HashSet<string>()) : (null, []);
         foreach (var person in persons)
         {
-            db.EventReminders.Add(new EventReminder(e.Id, person, step, e.RescheduleCount, Status(users.ContainsKey(person), remindersOn), now));
+            db.EventReminders.Add(new EventReminder(e.Id, person, step, e.RescheduleCount, Status(person, users, dismissed, remindersOn), now));
             foreach (var s in send is null ? skipped : skipped.Append(send))
                 db.EventReminders.Add(new EventReminder(e.Id, person, s, e.RescheduleCount, ReminderStatuses.SkippedLate, now));
         }
     }
 
-    private static string Status(bool hasUser, bool remindersOn) =>
-        !hasUser ? ReminderStatuses.SkippedNoUser : remindersOn ? ReminderStatuses.Sent : ReminderStatuses.SkippedToggle;
+    private static string Status(Guid person, Dictionary<Guid, Guid> users, HashSet<Guid> dismissed, bool remindersOn) =>
+        dismissed.Contains(person) ? ReminderStatuses.SkippedInactive : !users.ContainsKey(person) ? ReminderStatuses.SkippedNoUser : remindersOn ? ReminderStatuses.Sent : ReminderStatuses.SkippedToggle;
 
     private async Task<List<Guid>> Recipients(TrainingEvent e, CancellationToken ct)
     {

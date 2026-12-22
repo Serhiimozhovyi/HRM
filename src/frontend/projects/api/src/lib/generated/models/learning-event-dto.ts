@@ -6,6 +6,7 @@ export interface LearningEventDto {
   capacity: (number | string);
   courseId: string;
   courseTitle: string;
+  datesLocked: boolean;
   durationHours: (number | string);
   endsAt: string;
   enterpriseId: (string | null);
@@ -13,6 +14,7 @@ export interface LearningEventDto {
   freeSeats: (number | string);
   id: string;
   location: (string | null);
+  manageable: boolean;
   onlineLinkText: (string | null);
   participantsCount: (number | string);
   rescheduleCount: (number | string);

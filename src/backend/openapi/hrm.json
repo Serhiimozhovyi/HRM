@@ -31225,7 +31225,9 @@
           "enterpriseId",
           "enterpriseName",
           "version",
-          "cancelReason"
+          "cancelReason",
+          "datesLocked",
+          "manageable"
         ],
         "type": "object",
         "properties": {
@@ -31342,6 +31344,12 @@
               "null",
               "string"
             ]
+          },
+          "datesLocked": {
+            "type": "boolean"
+          },
+          "manageable": {
+            "type": "boolean"
           }
         }
       },
@@ -32095,7 +32103,8 @@
           "fullName",
           "departmentName",
           "positionName",
-          "hasAccount"
+          "hasAccount",
+          "working"
         ],
         "type": "object",
         "properties": {
@@ -32119,6 +32128,9 @@
             ]
           },
           "hasAccount": {
+            "type": "boolean"
+          },
+          "working": {
             "type": "boolean"
           }
         }

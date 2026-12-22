@@ -42,7 +42,7 @@ describe('EventCreate (ручна подія)', () => {
     await new Promise((r) => setTimeout(r, 300));
     await fixture.whenStable();
     (q(el, '[data-test="person-option"]') as HTMLButtonElement).click();
-    set(el, '[data-test="create-date"]', '2026-12-23');
+    set(el, '[data-test="create-date"] input', '2026-12-23');
     set(el, '[data-test="create-target"]', 'd2', 'change');
     await fixture.whenStable();
   }
@@ -114,7 +114,7 @@ describe('EventCreate (ручна подія)', () => {
     await fill(fixture, el);
     (q(el, '[data-test="create-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    set(el, '[data-test="create-date"]', '2026-12-24');
+    set(el, '[data-test="create-date"] input', '2026-12-24');
     await fixture.whenStable();
     expect(q(el, '[data-test="duplicate"]')).toBeNull();
     (q(el, '[data-test="create-submit"]') as HTMLButtonElement).click();
@@ -135,7 +135,7 @@ describe('EventCreate (ручна подія)', () => {
     await fixture.whenStable();
     expect(q(el, '[data-test="search-denied"]')).not.toBeNull();
     set(el, '[data-test="person-id"]', 'p9');
-    set(el, '[data-test="create-date"]', '2026-12-23');
+    set(el, '[data-test="create-date"] input', '2026-12-23');
     events.createHrEvent.mockReturnValue(of(hrEventCard()));
     (q(el, '[data-test="create-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();

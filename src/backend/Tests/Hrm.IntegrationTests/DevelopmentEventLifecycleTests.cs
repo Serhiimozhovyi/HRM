@@ -147,6 +147,7 @@ public class DevelopmentEventLifecycleTests(HrmFixture fixture) : DevelopmentHar
             var history = (await w.Admin.GetJson($"{Events}/{s.Event}/reschedules")).AsArray();
             history.Count.ShouldBe(1);
             history[0]!["reason"]!.GetValue<string>().ShouldBe("Вигадана причина");
+            (await Count($"audit.change_log where entity_type like '%eschedule%' and changes::text like '%Вигадана причина%'")).ShouldBe(0);
 
             await Tick(KyivAt(day.AddDays(-7), 10, 0));
             (await Reminders(s.Event, "step = 'd7' and version = 1")).ShouldBe(3, "після перенесення нагадування надсилаються заново");
@@ -192,8 +193,78 @@ public class DevelopmentEventLifecycleTests(HrmFixture fixture) : DevelopmentHar
             (await Inbox(s.TrainerUser, s.Event, "cancelled:0")).ShouldBe(1);
             (await Count($"notify.inbox_item where dedupe_key like 'development:event:{s.Event}:%' and body like '%Таємна%'")).ShouldBe(0);
             (await InboxKeys(s.TrainerClient)).ShouldContain($"development.event-notify:{s.Event}");
+            // Ні лист, ні журнал змін причини не містять; ПІБ у листах немає.
+            var mails = await fx.Sql<string>($"select coalesce(string_agg(o::text, ' '), '') from notify.email_outbox o where o::text like '%{s.CourseTitle}%'");
+            mails.ShouldNotBeEmpty();
+            mails.ShouldNotContain("Таємна");
+            foreach (var e in new[] { s.Trainer, s.WithAccount, s.NoAccount }) mails.ShouldNotContain(e.Person.LastName);
+            (await Count("audit.change_log where changes::text like '%Таємна%'")).ShouldBe(0);
             await Tick(KyivAt(s.Day.AddDays(-1), 9, 0));
             (await Reminders(s.Event, "step <> 'cancelled'")).ShouldBe(0);
+        });
+    }
+
+    [Fact]
+    public async Task A_disabled_account_is_not_a_way_to_notify_and_the_active_one_wins()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var s = await Prepare(w, 10);
+            await fx.Exec($"update access.\"user\" set is_active = false where id = '{s.AccountUser.Id}'");
+            var start = KyivAt(s.Day, 9, 0);
+            await Tick(start.AddDays(-7));
+            (await Reminders(s.Event, "step = 'd7' and status = 'skipped_no_user'")).ShouldBe(2);
+            (await s.TrainerClient.GetJson($"{MyEvents}/{s.Event}"))["withoutAccount"]!.GetValue<int>().ShouldBe(2);
+
+            // Повернувся з новим записом: старий, вимкнений, не перехоплює повідомлення.
+            var (fresh, _) = await Account(s.WithAccount);
+            await Tick(start.AddDays(-1));
+            await Deliver();
+            (await Inbox(fresh, s.Event, "%:d1:0")).ShouldBe(1);
+            (await s.TrainerClient.GetJson($"{MyEvents}/{s.Event}"))["withoutAccount"]!.GetValue<int>().ShouldBe(1);
+        });
+    }
+
+    [Fact]
+    public async Task Enrolment_waiting_for_a_cancellation_does_not_get_into_the_cancelled_event()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var s = await Prepare(w, 12);
+            var late = await NewEmployee(w);
+            await w.Admin.EnsureAntiforgery();
+            await using var connection = new Npgsql.NpgsqlConnection(fx.AdminConnectionString);
+            await connection.OpenAsync();
+            await using var tx = await connection.BeginTransactionAsync();
+            await using (var cmd = new Npgsql.NpgsqlCommand($"update develop.training_event set status = 'cancelled' where id = '{s.Event}'", connection, tx)) await cmd.ExecuteNonQueryAsync();
+            var add = w.Admin.Post($"{Events}/{s.Event}/participants", new { personIds = new[] { late.Person.Id } });
+            var remove = w.Admin.Delete($"{Events}/{s.Event}/participants/{s.WithAccount.Person.Id}");
+            await Task.Delay(1500);
+            add.IsCompleted.ShouldBeFalse("запис чекає на замок заходу");
+            await tx.CommitAsync();
+            (await add).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await remove).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await Count($"develop.training_participant where event_id = '{s.Event}'")).ShouldBe(2);
+        });
+    }
+
+    [Fact]
+    public async Task Company_wide_event_is_moved_only_by_a_company_wide_admin()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var s = await Prepare(w, 12);
+            await fx.Exec($"update develop.training_event set enterprise_id = null where id = '{s.Event}'");
+            var narrow = fx.ClientFor(await fx.CreateUser("learning_admin", ScopeKind.Subtree, w.Dept.Id));
+            (await narrow.GetJson($"{Events}/{s.Event}"))["manageable"]!.GetValue<bool>().ShouldBeFalse();
+            (await narrow.Post($"{Events}/{s.Event}/cancel", new { reason = "x" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await narrow.Post($"{Events}/{s.Event}/reschedule", new { startsAt = KyivAt(s.Day.AddDays(1), 9, 0), endsAt = KyivAt(s.Day.AddDays(1), 13, 0) })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            var all = fx.ClientFor(await fx.CreateUser("learning_admin", ScopeKind.All, null));
+            (await all.GetJson($"{Events}/{s.Event}"))["manageable"]!.GetValue<bool>().ShouldBeTrue();
+            (await all.Post($"{Events}/{s.Event}/cancel", new { reason = "x" })).StatusCode.ShouldBe(HttpStatusCode.OK);
         });
     }
 

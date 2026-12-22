@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { DevelopmentService, LearningMyEventDto } from 'api';
+import { DevelopmentService, LearningMyEventDto, LearningMyEventPersonDto } from 'api';
 import { UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
 import { kyivDate, kyivTime } from './kyiv-time';
 
@@ -43,7 +43,7 @@ import { kyivDate, kyivTime } from './kyiv-time';
             @for (p of people(); track p.personId) {
               <tr data-test="my-person">
                 <td>{{ p.fullName }}</td><td>{{ p.departmentName ?? '—' }}</td><td>{{ p.positionName ?? '—' }}</td>
-                <td>{{ (p.hasAccount ? 'development.myEvent.byHrm' : 'development.myEvent.byYou') | transloco }}</td>
+                <td>{{ ('development.myEvent.' + (!p.working ? 'dismissed' : p.hasAccount ? 'byHrm' : 'byYou')) | transloco }}</td>
               </tr>
             }
           </tbody>
@@ -65,19 +65,30 @@ import { kyivDate, kyivTime } from './kyiv-time';
 })
 export class MyTrainingEvent {
   private readonly api = inject(DevelopmentService);
+  readonly id = input.required<string>();
   protected readonly data = signal<LearningMyEventDto | null>(null);
   protected readonly missing = signal(false);
   protected readonly date = kyivDate;
   protected readonly time = kyivTime;
 
   constructor() {
-    const id = inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
-    this.api.getMyTrainingEvent({ id }).subscribe({ next: (d) => this.data.set(d), error: () => this.missing.set(true) });
+    // Перехід між заходами (наприклад, зі сповіщення) не створює сторінку заново: дані читаються за адресою.
+    effect((cleanup) => {
+      const id = this.id();
+      this.data.set(null);
+      this.missing.set(false);
+      const sub = this.api.getMyTrainingEvent({ id }).subscribe({
+        next: (d) => this.data.set(d),
+        error: (e: unknown) => this.missing.set(e instanceof HttpErrorResponse && e.status === 404),
+      });
+      cleanup(() => sub.unsubscribe());
+    });
   }
 
   /** Спершу ті, кого треба попередити особисто; далі — за ПІБ, як віддав сервер. */
   protected people() {
     const list = this.data()?.participants ?? [];
-    return [...list.filter((p) => !p.hasAccount), ...list.filter((p) => p.hasAccount)];
+    const mine = (p: LearningMyEventPersonDto) => p.working && !p.hasAccount;
+    return [...list.filter(mine), ...list.filter((p) => !mine(p))];
   }
 }

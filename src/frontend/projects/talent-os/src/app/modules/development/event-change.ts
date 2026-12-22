@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningEventDto } from 'api';
-import { UiButton, UiFormField, UiToastService } from 'ui';
+import { UiButton, UiDateInput, UiFormField, UiToastService } from 'ui';
 import { kyivDay, kyivIso, kyivTime } from './kyiv-time';
 
 export type EventChange = 'reschedule' | 'cancel';
@@ -9,7 +10,7 @@ export type EventChange = 'reschedule' | 'cancel';
 /** Перенесення (нові дата й час, необов'язкова причина) або скасування (обов'язкова причина) заходу; кому піде повідомлення — сказано до підтвердження. */
 @Component({
   selector: 'app-event-change',
-  imports: [TranslocoPipe, UiButton, UiFormField],
+  imports: [TranslocoPipe, UiButton, UiDateInput, UiFormField],
   template: `
     <form class="form" (submit)="$event.preventDefault(); submit()" data-test="evc">
       <h3>{{ ('development.events.change.' + mode()) | transloco }}</h3>
@@ -17,7 +18,7 @@ export type EventChange = 'reschedule' | 'cancel';
       @if (mode() === 'reschedule') {
         <div class="row">
           <ui-form-field [label]="'development.events.f.day' | transloco" [required]="true" #fd>
-            <input [id]="fd.controlId" type="date" [value]="day()" (input)="day.set($any($event.target).value)" data-test="evc-day" />
+            <ui-date-input [inputId]="fd.controlId" [value]="day()" (valueChange)="day.set($event)" data-test="evc-day" />
           </ui-form-field>
           <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
             <input [id]="ff.controlId" type="time" [value]="from()" (input)="from.set($any($event.target).value)" data-test="evc-from" />
@@ -49,14 +50,21 @@ export class EventChangeForm {
   readonly mode = input.required<EventChange>();
   readonly closed = output<void>();
   readonly done = output<LearningEventDto>();
+  /** Захід змінив хтось інший (409): картка має перечитати його, введене лишається. */
+  readonly stale = output<void>();
 
   private readonly api = inject(DevelopmentService);
   private readonly toast = inject(UiToastService);
   private readonly t = inject(TranslocoService);
 
-  protected readonly day = linkedSignal(() => kyivDay(this.event().startsAt));
-  protected readonly from = linkedSignal(() => kyivTime(this.event().startsAt));
-  protected readonly to = linkedSignal(() => kyivTime(this.event().endsAt));
+  /** Початкові значення — один раз на захід: фонове оновлення картки не затирає введеного. */
+  private readonly eventId = computed(() => this.event().id);
+  private initial(value: (e: LearningEventDto) => string) {
+    return linkedSignal({ source: this.eventId, computation: () => untracked(() => value(this.event())) });
+  }
+  protected readonly day = this.initial((e) => kyivDay(e.startsAt));
+  protected readonly from = this.initial((e) => kyivTime(e.startsAt));
+  protected readonly to = this.initial((e) => kyivTime(e.endsAt));
   protected readonly reason = signal('');
   protected readonly busy = signal(false);
   protected readonly valid = computed(() =>
@@ -76,7 +84,10 @@ export class EventChangeForm {
         this.toast.success(this.t.translate(`development.events.change.${this.mode()}Done`));
         this.done.emit(e);
       },
-      error: () => this.busy.set(false),
+      error: (e: unknown) => {
+        this.busy.set(false);
+        if (e instanceof HttpErrorResponse && e.status === 409) this.stale.emit();
+      },
     });
   }
 }

@@ -7,4 +7,5 @@ export interface LearningMyEventPersonDto {
   hasAccount: boolean;
   personId: string;
   positionName: (string | null);
+  working: boolean;
 }

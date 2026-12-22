@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychologyService } from 'api';
-import { UiButton, UiDialog, UiFormField, UiToastService } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiToastService, UiDateInput } from 'ui';
 import { FORMATS, PSYCH_STYLES, addDays, kyivInstant, kyivToday, num } from './psych-common';
 
 /** Створення слотів: разовий слот або тижневий шаблон на період (БВ-1; сценарій 4 TDD). */
 @Component({
   selector: 'app-slot-dialog',
-  imports: [TranslocoPipe, UiDialog, UiButton, UiFormField],
+  imports: [UiDateInput, TranslocoPipe, UiDialog, UiButton, UiFormField],
   template: `
     <ui-dialog [title]="(mode() === 'pattern' ? 'psych.schedule.patternTitle' : 'psych.schedule.slotTitle') | transloco"
                [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
@@ -21,10 +21,10 @@ import { FORMATS, PSYCH_STYLES, addDays, kyivInstant, kyivToday, num } from './p
         </fieldset>
         <div class="row">
           <ui-form-field #f1 [label]="'psych.schedule.from' | transloco" [required]="true">
-            <input [id]="f1.controlId" type="date" [value]="from()" (input)="from.set($any($event.target).value)" data-test="pattern-from" />
+            <ui-date-input [inputId]="f1.controlId" [value]="from()" (valueChange)="from.set($event)" data-test="pattern-from" />
           </ui-form-field>
           <ui-form-field #f2 [label]="'psych.schedule.to' | transloco" [required]="true">
-            <input [id]="f2.controlId" type="date" [value]="to()" (input)="to.set($any($event.target).value)" data-test="pattern-to" />
+            <ui-date-input [inputId]="f2.controlId" [value]="to()" (valueChange)="to.set($event)" data-test="pattern-to" />
           </ui-form-field>
         </div>
         <ui-form-field #f3 [label]="'psych.schedule.times' | transloco" [hint]="'psych.schedule.timesHint' | transloco" [required]="true">
@@ -36,7 +36,7 @@ import { FORMATS, PSYCH_STYLES, addDays, kyivInstant, kyivToday, num } from './p
       } @else {
         <div class="row">
           <ui-form-field #g1 [label]="'psych.schedule.date' | transloco" [required]="true">
-            <input [id]="g1.controlId" type="date" [value]="from()" (input)="from.set($any($event.target).value)" data-test="slot-date" />
+            <ui-date-input [inputId]="g1.controlId" [value]="from()" (valueChange)="from.set($event)" data-test="slot-date" />
           </ui-form-field>
           <ui-form-field #g2 [label]="'psych.schedule.start' | transloco" [required]="true">
             <input [id]="g2.controlId" type="time" [value]="start()" (input)="start.set($any($event.target).value)" data-test="slot-start" />

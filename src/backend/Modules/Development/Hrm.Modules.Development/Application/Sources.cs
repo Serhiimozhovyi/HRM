@@ -139,8 +139,9 @@ internal sealed class DevelopmentActionSource(
     {
         var now = time.GetUtcNow();
         var userId = user.UserId!.Value;
+        var person = user.EmployeeId;
         var rows = await db.TrainingEvents.AsNoTracking()
-            .Where(e => e.ResponsibleUserId == userId && e.StartsAt > now && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.Cancelled))
+            .Where(e => (e.ResponsibleUserId == userId || (person != null && e.ResponsiblePersonId == person)) && e.StartsAt > now && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.Cancelled))
             .Select(e => new
             {
                 e.Id, e.StartsAt, e.Status, e.CourseId,
@@ -249,32 +250,32 @@ internal sealed class DevelopmentActionSource(
 }
 
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
-internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
+internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, LearningPeople people, TimeProvider time) : ILearningNoticeDirectory
 {
     public async Task<TrainingEventAudience?> TrainingAudience(Guid eventId, CancellationToken ct = default)
     {
         if (await TrainingNotice(eventId, ct) is not { } n) return null;
-        var persons = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == eventId).Select(p => p.PersonId).ToListAsync(ct);
-        var users = new HashSet<Guid>();
-        foreach (var chunk in persons.Chunk(1000))
-            foreach (var u in (await access.FindUsersByEmployees(chunk, ct)).Values) users.Add(u);
-        var lead = await access.FindUserByEmployee(n.Event.ResponsiblePersonId, ct);
-        if (lead is { } l) users.Remove(l);
-        return new TrainingEventAudience(Notice(n.Event, n.Title, persons.Count, 0), users.ToList(), lead);
+        var persons = await Participants(eventId, ct);
+        var (users, _) = await people.Reach([.. persons, n.Event.ResponsiblePersonId], ct);
+        Guid? lead = users.TryGetValue(n.Event.ResponsiblePersonId, out var l) ? l : null;
+        return new TrainingEventAudience(Notice(n.Event, n.Title, persons.Count, 0), persons.Where(users.ContainsKey).Select(p => users[p]).Where(u => u != lead).Distinct().ToList(), lead);
     }
 
     public async Task<TrainingEventRecipient?> TrainingRecipient(Guid eventId, Guid personId, CancellationToken ct = default)
     {
         if (await TrainingNotice(eventId, ct) is not { } n) return null;
-        var user = await access.FindUserByEmployee(personId, ct);
-        if (n.Event.ResponsiblePersonId != personId)
-            return await db.TrainingParticipants.AsNoTracking().AnyAsync(p => p.EventId == eventId && p.PersonId == personId, ct)
-                ? new TrainingEventRecipient(Notice(n.Event, n.Title, 0, 0), user, false) : null;
-        var persons = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == eventId).Select(p => p.PersonId).ToListAsync(ct);
-        var known = 0;
-        foreach (var chunk in persons.Chunk(1000)) known += (await access.FindUsersByEmployees(chunk, ct)).Count;
-        return new TrainingEventRecipient(Notice(n.Event, n.Title, persons.Count, persons.Count - known), user, true);
+        var persons = await Participants(eventId, ct);
+        var lead = n.Event.ResponsiblePersonId == personId;
+        if (!lead && !persons.Contains(personId)) return null;
+        var (users, dismissed) = await people.Reach(lead ? [.. persons, personId] : [personId], ct);
+        Guid? user = users.TryGetValue(personId, out var u) ? u : null;
+        return lead
+            ? new TrainingEventRecipient(Notice(n.Event, n.Title, persons.Count, persons.Count(p => !users.ContainsKey(p) && !dismissed.Contains(p))), user, true)
+            : new TrainingEventRecipient(Notice(n.Event, n.Title, 0, 0), user, false);
     }
+
+    private Task<List<Guid>> Participants(Guid eventId, CancellationToken ct) =>
+        db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == eventId).Select(p => p.PersonId).ToListAsync(ct);
 
     private async Task<(TrainingEvent Event, string Title)?> TrainingNotice(Guid eventId, CancellationToken ct)
     {
