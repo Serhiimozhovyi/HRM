@@ -8,13 +8,13 @@ public sealed record SalaryRangeRowErrorDto(int Row, string ExtRef, string Code)
 
 /// <summary>
 /// Звіт імпорту діапазонів: <c>inserted</c> — нових чинних діапазонів, <c>replaced</c> — замінених (попередніх чинних у межах заміни), <c>rejected</c> — рядків
-/// з помилками, <c>lost</c> — ключів, яких у новому файлі немає. Пробний запуск (<c>dryRun</c>) нічого не змінює, крім журналу імпорту.
+/// з помилками, <c>lost</c> — ключів, яких у новому файлі немає. <c>applied: false</c> — нічого не змінено: пробний запуск (<c>dryRun</c>) або є помилки рядків.
 /// </summary>
 public sealed record SalaryRangeImportReportDto(
-    Guid ImportId, string Source, string Adapter, bool DryRun, int Inserted, int Replaced, int Rejected, int Lost, IReadOnlyList<SalaryRangeRowErrorDto> Errors);
+    Guid ImportId, string Source, string Adapter, bool DryRun, bool Applied, int Inserted, int Replaced, int Rejected, int Lost, IReadOnlyList<SalaryRangeRowErrorDto> Errors);
 
 public sealed record SalaryRangeImportRunDto(
-    Guid Id, string Adapter, string Source, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, Guid? ByUserId, bool DryRun, int Inserted, int Replaced, int Rejected,
+    Guid Id, string Adapter, string Source, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, Guid? ByUserId, bool DryRun, bool Applied, int Inserted, int Replaced, int Rejected,
     IReadOnlyList<SalaryRangeRowErrorDto> Errors);
 
 public sealed record SalaryRangeImportRunPage(IReadOnlyList<SalaryRangeImportRunDto> Items, string? NextCursor);

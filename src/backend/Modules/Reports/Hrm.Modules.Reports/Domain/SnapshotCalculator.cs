@@ -62,7 +62,7 @@ public sealed class ExitKindMaps
 }
 
 /// <summary>Заморожені колонки відносин закритого місяця.</summary>
-public sealed record FrozenEmployment(Guid StaffingUnitId, decimal Fte, string? EmploymentType);
+public sealed record FrozenEmployment(Guid StaffingUnitId, decimal Fte, string? EmploymentType, decimal? OvertimeHours = null);
 
 public sealed record StaffingRef(Guid DepartmentId, Guid PositionId, decimal Rate);
 
@@ -131,7 +131,8 @@ public static class SnapshotCalculator
         IReadOnlyList<Separation> separations,
         IReadOnlyDictionary<(Guid EmploymentId, DateOnly Month), AbsenceDays> absences,
         IReadOnlyList<VacancySpan> vacancies,
-        ExitKindMaps maps)
+        ExitKindMaps maps,
+        IReadOnlyDictionary<Guid, decimal>? overtime = null)
     {
         var end = EffectiveEnd(month, today);
         var byPerson = spans.ToLookup(s => s.PersonId);
@@ -189,13 +190,16 @@ public static class SnapshotCalculator
             var activeEnd = IsActive(s, end);
             var activeDays = to.DayNumber - from.DayNumber + 1;
             var absence = absences.GetValueOrDefault((s.EmploymentId, month));
+            // Табель місяця видалено за строком зберігання: години закритого місяця лишаються замороженими.
+            var hours = overtime is { Count: > 0 } ? overtime.TryGetValue(s.EmploymentId, out var h) ? h : null : frozen?.GetValueOrDefault(s.EmploymentId)?.OvertimeHours;
             rows.Add(new EmploymentMonth
             {
                 Month = month, EmploymentId = s.EmploymentId, StaffingUnitId = unit, Fte = fte, EmploymentType = type,
                 DepartmentId = department, EnterpriseId = enterprise, PositionId = position, Segment = segment, Function = pos?.Function, Category = pos?.Category,
                 PersonId = s.PersonId, ActiveFrom = from, ActiveTo = to, ActiveEnd = activeEnd, HiredOn = hired, TenureStart = tenure[s.PersonId],
                 LeftOn = left, ExitKind = kind, ExitReason = reason,
-                AbsentDays = Math.Clamp(absence?.Days ?? 0, 0, activeDays), LongAbsenceEnd = activeEnd && absence?.LongAtEnd == true, LateMapped = lateMapped
+                AbsentDays = Math.Clamp(absence?.Days ?? 0, 0, activeDays), LongAbsenceEnd = activeEnd && absence?.LongAtEnd == true, LateMapped = lateMapped,
+                OvertimeHours = hours
             });
         }
 
@@ -243,7 +247,10 @@ public static class SnapshotCalculator
                 .Append(r.DepartmentId).Append('|').Append(r.EnterpriseId).Append('|').Append(r.PositionId).Append('|').Append(r.Segment).Append('|').Append(r.Function).Append('|')
                 .Append(r.Category).Append('|').Append(r.PersonId).Append('|').Append(D(r.ActiveFrom)).Append('|').Append(D(r.ActiveTo)).Append('|').Append(r.ActiveEnd).Append('|')
                 .Append(D(r.HiredOn)).Append('|').Append(D(r.TenureStart)).Append('|').Append(D(r.LeftOn)).Append('|').Append(r.ExitKind).Append('|').Append(r.ExitReason).Append('|')
-                .Append(r.AbsentDays).Append('|').Append(r.LongAbsenceEnd).Append('|').Append(r.LateMapped).Append('\n');
+                .Append(r.AbsentDays).Append('|').Append(r.LongAbsenceEnd).Append('|').Append(r.LateMapped);
+            // Лише коли є: хеші місяців без табеля не змінюються.
+            if (r.OvertimeHours is { } o) sb.Append("|O").Append(N(o));
+            sb.Append('\n');
             Flush();
         }
         foreach (var s in staffing.OrderBy(s => s.StaffingUnitId))

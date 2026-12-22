@@ -34,21 +34,22 @@ internal sealed partial class MilitaryViews(
         var liable = await live.CountAsync(r => r.RegistrationStatus == RegistrationStatuses.Liable, ct);
         var reserved = await live.CountAsync(r => r.Reserved, ct);
         var soon = await live.CountAsync(r => r.Reserved && r.ReservedUntil != null && r.ReservedUntil <= due, ct);
+        var deferred = await live.CountAsync(r => r.Deferred && (r.DeferredUntil == null || r.DeferredUntil >= today), ct);
         var mobilized = await live.CountAsync(r => r.ServiceStatus == ServiceStatuses.Mobilized, ct);
         var demobilized = await live.CountAsync(r => r.ServiceStatus == ServiceStatuses.Demobilized, ct);
         var since = time.GetUtcNow().AddDays(-7);
         var ids = access.Records(s).Select(r => r.Id);
         var changes = await db.MilitaryChanges.AsNoTracking().Where(c => c.At >= since && ids.Contains(c.RecordId))
             .GroupBy(c => c.Kind).Select(g => new MilitaryKindCountDto(g.Key, g.Count())).ToListAsync(ct);
-        var details = changes.Where(c => c.Kind is MilitaryChangeKinds.StatusChanged or MilitaryChangeKinds.ReservationChanged or MilitaryChangeKinds.Updated).Sum(c => c.Count);
+        var details = changes.Where(c => c.Kind is MilitaryChangeKinds.StatusChanged or MilitaryChangeKinds.ReservationChanged or MilitaryChangeKinds.DeferralChanged or MilitaryChangeKinds.Updated).Sum(c => c.Count);
         // Плитки — агрегати без окремого запису: entity_id — нульовий UUID («список, без одного об'єкта»), область — у details.
         await accessLog.RecordMany("military_summary", [Guid.Empty], AccessActions.View, $"scope={(s.MilitaryRead.Unrestricted ? "all" : "departments")}", ct);
         return new MilitarySummaryDto(liable, reserved, total == 0 ? 0 : Math.Round(reserved * 100m / total, 1), soon, mobilized, demobilized, details, changes.OrderBy(c => c.Kind).ToList(),
-            await LastRun(CheckJobs.MilitaryDeadlines, ct), await LastRun(CheckJobs.DataCheckMilitary, ct), total);
+            await LastRun(CheckJobs.MilitaryDeadlines, ct), await LastRun(CheckJobs.DataCheckMilitary, ct), total, deferred);
     }
 
     public async Task<MilitaryRecordPage> Records(
-        string? q, string? status, string? service, bool? reserved, int? dueWithin, Guid? departmentId, string? cursor, int limit, CancellationToken ct)
+        string? q, string? status, string? service, bool? reserved, bool? deferred, int? dueWithin, Guid? departmentId, string? cursor, int limit, CancellationToken ct)
     {
         var s = await access.Scopes(ct);
         var today = Kyiv.Today(time);
@@ -64,6 +65,7 @@ internal sealed partial class MilitaryViews(
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(r => r.RegistrationStatus == status);
         if (!string.IsNullOrWhiteSpace(service)) query = query.Where(r => r.ServiceStatus == service);
         if (reserved is { } res) query = query.Where(r => r.Reserved == res);
+        if (deferred is { } def) query = query.Where(r => def == (r.Deferred && (r.DeferredUntil == null || r.DeferredUntil >= today)));
         if (dueWithin is { } days) { var to = today.AddDays(Math.Clamp(days, 0, 366)); query = query.Where(r => r.Reserved && r.ReservedUntil != null && r.ReservedUntil <= to); }
         if (departmentId is { } dep) query = query.Where(r => r.DepartmentId == dep);
         if (!string.IsNullOrWhiteSpace(cursor))
@@ -78,7 +80,7 @@ internal sealed partial class MilitaryViews(
         var items = await Items(rows, today, ct);
         // Один запит — рядок на кожен показаний запис (хто кого бачив) з кодами фільтра й кількістю; пошуковий текст не пишемо (це ПІБ).
         var filter = $"q={(string.IsNullOrWhiteSpace(q) ? "-" : "set")};status={status ?? "-"};service={service ?? "-"};reserved={reserved?.ToString().ToLowerInvariant() ?? "-"};"
-                     + $"dueWithin={dueWithin?.ToString() ?? "-"};departmentId={departmentId?.ToString() ?? "-"};cursor={(cursor is null ? "-" : "set")};count={rows.Count}";
+                     + $"deferred={deferred?.ToString().ToLowerInvariant() ?? "-"};dueWithin={dueWithin?.ToString() ?? "-"};departmentId={departmentId?.ToString() ?? "-"};cursor={(cursor is null ? "-" : "set")};count={rows.Count}";
         await accessLog.RecordMany("military_record_list", rows.Count == 0 ? [Guid.Empty] : rows.Select(r => r.Id).ToList(), AccessActions.View, filter, ct);
         return new MilitaryRecordPage(items, next);
     }
@@ -186,7 +188,7 @@ internal sealed partial class MilitaryViews(
             return new MilitaryRecordItemDto(r.Id, r.PersonId, card?.FullName, card?.PositionName, r.DepartmentId, r.DepartmentId is { } d ? departments.GetValueOrDefault(d) : null,
                 r.RegistrationStatus, r.ServiceStatus, r.Reserved, r.ReservedUntil, r.ReservedUntil is { } until ? until.DayNumber - today.DayNumber : null, !r.IsLive,
                 deadline is null ? [] : steps[deadline.Id].OrderByDescending(x => x.ThresholdDays).Select(x => new MilitaryStepDto(x.ThresholdDays, x.Status, x.Audiences, x.At)).ToList(),
-                task?.Id, task?.Stage);
+                task?.Id, task?.Stage, r.Deferred, r.DeferredUntil);
         }).ToList();
     }
 

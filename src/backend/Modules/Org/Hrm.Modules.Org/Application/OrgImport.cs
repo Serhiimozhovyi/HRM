@@ -228,6 +228,14 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             }
             // Необов'язкова колонка function: немає колонки — поле не змінюється, порожня клітинка — null.
             if (row.Has("function")) position.SetFunction(MetricCode(row["function"]));
+            // Без колонки назва лишається тією, що була; порожня клітинка — назву прибрано (показуємо код).
+            if (row.Has("function_name")) position.SetFunctionName(row["function_name"] is { Length: > 0 } title ? title.Length > 200 ? title[..200] : title : null);
+            // Грейд (Q-173) — ключ до діапазону окладу, тож обрізати його не можна: задовгий — помилка рядка, решту полів посади збережено.
+            if (row.Has("grade"))
+            {
+                if (row["grade"].Length > 32) Fail("positions", row, "Грейд — до 32 символів.", ref failed, RejectionCodes.Other);
+                else position.SetGrade(row["grade"] is { Length: > 0 } grade ? grade : null);
+            }
         }
         _sheets.Add(new SheetReport("positions", created, updated, failed));
         await db.SaveChangesAsync(ct);

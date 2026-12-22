@@ -11,7 +11,7 @@ public sealed record ControlConfig(
 {
     public const int MilitaryWindowBack = 7;
 
-    public IReadOnlyList<ChainStep> ChainOf(string kind) => kind == DeadlineKinds.Reservation ? Reservation : Chains.GetValueOrDefault(kind) ?? [];
+    public IReadOnlyList<ChainStep> ChainOf(string kind) => kind is DeadlineKinds.Reservation or DeadlineKinds.Deferral ? Reservation : Chains.GetValueOrDefault(kind) ?? [];
 
     public static async Task<ControlConfig> Load(ISettings settings, CancellationToken ct)
     {

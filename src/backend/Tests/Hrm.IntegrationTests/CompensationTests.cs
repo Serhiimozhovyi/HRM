@@ -207,8 +207,12 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         (await Count($"comp.salary_range where source = '{org.Source}'")).ShouldBe(0);
         (await Count($"comp.import_run where source = '{org.Source}' and dry_run")).ShouldBe(1);
 
-        var real = await cnb.Read<JsonNode>(await Import(cnb, org.Source, file));
-        real["inserted"]!.GetValue<int>().ShouldBe(2);
+        // Застосування файлу з помилками рядків: нічого не змінено, але спроба лишається в журналі (Q-362).
+        (await cnb.Read<JsonNode>(await Import(cnb, org.Source, file)))["applied"]!.GetValue<bool>().ShouldBeFalse();
+        (await Count($"comp.salary_range where source = '{org.Source}'")).ShouldBe(0);
+
+        var real = await cnb.Read<JsonNode>(await Import(cnb, org.Source, Json(Range(p1.ExtRef, 10000, 15000), Range(p2.ExtRef, 12000, 18000))));
+        (real["applied"]!.GetValue<bool>(), real["inserted"]!.GetValue<int>()).ShouldBe((true, 2));
         (await Count($"comp.salary_range where source = '{org.Source}' and replaced_at is null")).ShouldBe(2);
 
         // Новий файл прибирає половину чинних ключів (> 20 %): 409 без змін, далі — з підтвердженням.
@@ -226,7 +230,7 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         var ranges = await cnb.GetJson($"{Comp}/salary-ranges?positionId={p1.Id}");
         ranges["items"]!.AsArray().Where(r => r!["source"]!.GetValue<string>() == org.Source).ShouldHaveSingleItem()!["min"]!.GetValue<decimal>().ShouldBe(11000m);
         var imports = await cnb.GetJson($"{Comp}/salary-ranges/imports?limit=200");
-        imports["items"]!.AsArray().Count(i => i!["source"]!.GetValue<string>() == org.Source).ShouldBe(3);
+        imports["items"]!.AsArray().Where(i => i!["source"]!.GetValue<string>() == org.Source).Select(i => i!["applied"]!.GetValue<bool>()).ShouldBe([true, true, false, false]);
 
         var template = await cnb.Get($"{Comp}/salary-ranges/imports/template");
         template.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -558,6 +562,9 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         var card = await admin.GetJson($"{AlertsApi}/{alertId}");
         card["subject"]!["kind"]!.GetValue<string>().ShouldBe("enterprise");
         card["function"]!.GetValue<string>().ShouldBe(function);
+        // Є назва функції — показуємо її, а не код (Q-174).
+        await fx.Exec($"update org.position set function_name = 'Вигадана {function}' where id = '{p.Id}'");
+        (await admin.GetJson($"{AlertsApi}/{alertId}"))["function"]!.GetValue<string>().ShouldBe($"Вигадана {function}");
         (await (await hrbp.Get($"{AlertsApi}/{alertId}")).Code()).ShouldBe("hr_alert_not_found");
         (await (await hrbp.Post($"{AlertsApi}/{alertId}/acknowledge", new { })).Code()).ShouldBe("hr_alert_not_found");
         (await hrbp.GetJson("/api/v1/manager/inbox")).ToJsonString().ShouldNotContain(key);
@@ -685,6 +692,40 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<bool>($"select bool_and(closed) from comp.salary_month where month = '{May:yyyy-MM-dd}' and enterprise_id = '{org.EnterpriseId}'")).ShouldBeTrue();
         (await Mismatches(org.EnterpriseId)).ShouldBe(0);
         (await Count($"comp.salary_month where position_id = '{r.Id}' and range_min is null and not below_range")).ShouldBe(2);
+    }
+
+    /// <summary>
+    /// Q-173: діапазон грейду діє лише для посад цього грейду, які не мають свого; діапазон посади завжди важливіший, навіть якщо він загальний, а
+    /// діапазон грейду — підприємства. Прибрали діапазони — ознака зникає.
+    /// </summary>
+    [Fact]
+    public async Task A_grade_range_applies_only_to_positions_without_their_own_range()
+    {
+        await using var org = await NewOrg();
+        var d = await org.Dept("Компенсації Грейд");
+        var own = await org.Position("Агроном");
+        var graded = await org.Position("Водій");
+        var plain = await org.Position("Охоронець");
+        await fx.Exec($"update org.position set grade = 'g4' where id in ('{own.Id}', '{graded.Id}')");
+        foreach (var (p, salary) in new[] { (own, 9000m), (graded, 9000m), (plain, 9000m) })
+            await org.Employ(await org.Person($"Грейд{p.Name}", "Тест"), await org.Unit(d, p, 1), Ago(400), salary: salary);
+        await SalarySnapshot();
+
+        object Grade(decimal min) => new { grade = "G4", enterpriseExtRef = "E", validFrom = "2016-01-01", min, max = 20000m };
+        var admin = await NewClient("cnb", ScopeKind.All, null);
+        await admin.Read<JsonNode>(await Import(admin, org.Source, Json(Range(own.ExtRef, 8000, 20000, "2016-01-01"), Grade(10000))));
+        Task<string> State(Guid position) =>
+            fx.Sql<string>($"select coalesce(range_min::int::text, '-') || ':' || below_range from comp.salary_month where month = '{June:yyyy-MM-dd}' and position_id = '{position}'");
+        (await State(own.Id)).ShouldBe("8000:false");
+        (await State(graded.Id)).ShouldBe("10000:true");
+        (await State(plain.Id)).ShouldBe("-:false");
+
+        // Нічний прохід дає те саме; новий мінімум грейду торкається лише посад без свого діапазону.
+        await SalarySnapshot();
+        (await State(graded.Id)).ShouldBe("10000:true");
+        await admin.Read<JsonNode>(await Import(admin, org.Source, Json(Range(own.ExtRef, 8000, 20000, "2016-01-01"), Grade(8500))));
+        (await State(own.Id)).ShouldBe("8000:false");
+        (await State(graded.Id)).ShouldBe("8500:false");
     }
 
     /// <summary>Журнал імпортів: область «підприємство» бачить лише імпорти своїх підприємств; область «все» — усі.</summary>

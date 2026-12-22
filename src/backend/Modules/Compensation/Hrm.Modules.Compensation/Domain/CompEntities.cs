@@ -12,7 +12,7 @@ public sealed class SalaryRange : Entity
     public string Source { get; private set; } = "";
     public Guid? PositionId { get; private set; }
 
-    /// <summary>Грейд замість посади (Q-158): зберігається, але в Org грейду немає, тож у перевірці «нижче діапазону» поки не бере участі (Q-173).</summary>
+    /// <summary>Грейд замість посади (Q-158): діє для посад цього грейду того самого джерела, якщо діапазону самої посади немає (Q-173).</summary>
     public string? Grade { get; private set; }
 
     /// <summary>Підприємство; null — загальний діапазон (діє, якщо для підприємства свого немає).</summary>
@@ -67,6 +67,9 @@ public sealed class ImportRun : Entity
     public int Inserted { get; private set; }
     public int Replaced { get; private set; }
     public int Rejected { get; private set; }
+
+    /// <summary>Вилки змінено. Відхилений файл (з 2026-12-22 — будь-яка помилка рядка) лічильників заміни не має; раніше застосовані з пропуском рядків їх мають.</summary>
+    public bool Applied => !DryRun && (Rejected == 0 || Inserted > 0 || Replaced > 0);
 
     /// <summary>jsonb: масив <c>{row, extRef, code}</c>.</summary>
     public string Warnings { get; private set; } = "[]";

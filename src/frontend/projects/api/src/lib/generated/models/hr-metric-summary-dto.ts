@@ -22,6 +22,9 @@ export interface HrMetricSummaryDto {
 [key: string]: SuppressedValueDto;
 } | null);
   monthStatus: string;
+  overtime?: ({
+[key: string]: SuppressedValueDto;
+} | null);
   period: string;
   sources: (null | HrMetricSourcesDto);
   workforce: ({

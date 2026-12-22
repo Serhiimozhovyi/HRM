@@ -489,6 +489,44 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_deferral_is_kept_apart_from_the_reservation_and_reminds_only_the_military_desk()
+    {
+        await using var s = await Build();
+        var until = Today().AddDays(100);
+        var row = new Mil("MD1", s.P1.ExtRef, "liable", "none", Deferred: true, DeferredUntil: Iso(until));
+        (await Imported(s, row))["errors"]!.AsArray().ShouldBeEmpty();
+        var id = await RecordId(s, "MD1");
+        async Task<JsonNode> Item() => (await s.Clerk.GetJson($"{Mp}/records/{id}"))["record"]!;
+        var item = await Item();
+        (item["reserved"]!.GetValue<bool>(), item["deferred"]!.GetValue<bool>(), item["deferredUntil"]!.GetValue<string>()).ShouldBe((false, true, Iso(until)));
+
+        // Файл без цих колонок відстрочку не стирає.
+        (await Imported(s, row with { Deferred = null, DeferredUntil = null }))["unchanged"]!.GetValue<int>().ShouldBe(1);
+        (await Item())["deferred"]!.GetValue<bool>().ShouldBeTrue();
+        (await s.ClerkDept.GetJson($"{Mp}/records?deferred=true"))["items"]!.AsArray().Select(x => x!["id"]!.GetValue<Guid>()).ShouldBe([id]);
+        (await s.ClerkDept.GetJson($"{Mp}/summary"))["deferred"]!.GetValue<int>().ShouldBe(1);
+        (await s.ClerkForeign.Get($"{Mp}/records/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // За 60 днів — задача столу; за 14 керівника, на відміну від бронювання, не повідомляємо.
+        foreach (var left in new[] { 60, 14 })
+        {
+            using var factory = At(KyivAt(until.AddDays(-left), 6, 30));
+            await Jobs(factory, j => j.RunDeadlines());
+        }
+        var deadline = await fx.Sql<Guid>($"select id as \"Value\" from hradmin.deadline where source_ref = 'hradmin.military_deferral:{id}'");
+        (await fx.Sql<string>($"select kind || ',' || permission || ',' || status as \"Value\" from hradmin.control_task where deadline_id = '{deadline}'")).ShouldBe("military.deferral,hradmin.military.handle,open");
+        await Deliver();
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where dedupe_key like 'hr-deadlines:{deadline}:%' and to_email = '{s.ManagerUser.Email}'")).ShouldBe(0);
+        (await s.Manager.Get($"{Hp}/notices/{deadline}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // Відстрочки більше немає — строк і задача закриваються самі.
+        await Imported(s, row with { Deferred = false, DeferredUntil = null });
+        using (var factory = At(KyivAt(until.AddDays(-13), 6, 30))) await Jobs(factory, j => j.RunDeadlines());
+        (await fx.Sql<string>($"select status as \"Value\" from hradmin.deadline where id = '{deadline}'")).ShouldBe("closed");
+        (await fx.Sql<string>($"select resolution as \"Value\" from hradmin.control_task where deadline_id = '{deadline}'")).ShouldBe("source_removed");
+    }
+
+    [Fact]
     public async Task A_late_first_run_catches_up_with_one_step_and_a_manager_without_an_account_gets_no_audience()
     {
         await using var s = await Build();

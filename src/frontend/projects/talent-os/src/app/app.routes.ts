@@ -262,6 +262,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/org/absence-import').then((m) => m.AbsenceImport),
       },
       {
+        path: 'org/import/overtime',
+        canActivate: [permissionGuard(PERMISSIONS.orgImport)],
+        loadComponent: () => import('./modules/org/overtime-import').then((m) => m.OvertimeImport),
+      },
+      {
         path: 'org/import/dimensions',
         canActivate: [permissionGuard(PERMISSIONS.orgImport)],
         loadComponent: () => import('./modules/org/org-dimensions').then((m) => m.OrgDimensions),

@@ -42,7 +42,7 @@ internal sealed class MetricFacts(OrgDbContext db) : IMetricFacts, IAbsenceFacts
         await db.Departments.AsNoTracking().Select(d => new MetricDepartment(d.Id, d.EnterpriseId, d.ParentId, d.Name, d.Path)).ToListAsync(ct);
 
     public async Task<IReadOnlyList<MetricPosition>> ListPositions(CancellationToken ct = default) =>
-        await db.Positions.AsNoTracking().Select(p => new MetricPosition(p.Id, p.Name, p.Category, p.Function)).ToListAsync(ct);
+        await db.Positions.AsNoTracking().Select(p => new MetricPosition(p.Id, p.Name, p.Category, p.Function, p.FunctionName, p.Grade, p.Source)).ToListAsync(ct);
 
     public async Task<IReadOnlyList<MetricEnterprise>> ListEnterprises(CancellationToken ct = default) =>
         await db.Enterprises.AsNoTracking().Select(e => new MetricEnterprise(e.Id, e.Name, e.Segment, e.Cluster)).ToListAsync(ct);

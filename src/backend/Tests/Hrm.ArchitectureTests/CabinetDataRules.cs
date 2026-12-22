@@ -32,7 +32,7 @@ public class CabinetDataRules
         typeof(StaffingRow), typeof(DepartmentNode), typeof(EmployeeRow), typeof(EmployeePage), typeof(TenureStats), typeof(TurnoverStats),
         typeof(DataFreshness), typeof(VacancyStageCount), typeof(VacancyOverview), typeof(VacancyStats), typeof(NewcomerOverview), typeof(PendingAction),
         typeof(PresenceStats), typeof(AbsenceCalendar), typeof(TeamAbsenceRow), typeof(AbsenceInterval), typeof(OverlapPeriod), typeof(CurrentAbsence),
-        typeof(AbsenceReturn), typeof(BalanceCount), typeof(EmploymentDeadline), typeof(AbsenceOverlapRule), typeof(AbsenceSyncResult), typeof(DepartmentStrain),
+        typeof(AbsenceReturn), typeof(BalanceCount), typeof(EmploymentDeadline), typeof(AbsenceOverlapRule), typeof(AbsenceSyncResult), typeof(DepartmentStrain), typeof(OvertimeOverview),
         typeof(Hrm.Modules.Reports.Contracts.DepartmentTrends), typeof(Hrm.Modules.Development.Contracts.ReserveOverview)
     ];
 

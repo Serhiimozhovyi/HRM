@@ -30,7 +30,7 @@ internal sealed class OrgDimensions(OrgDbContext db, IDataScope scope)
             query = query.Where(p => EF.Functions.ILike(p.Name, pattern));
         }
         var positions = await query.OrderBy(p => p.Name).ThenBy(p => p.Id).Take(MaxPositions + 1)
-            .Select(p => new OrgDimensionPositionDto(p.Id, p.Name, p.Category, p.Function, p.CategorySource != DimensionSources.OneC)).ToListAsync(ct);
+            .Select(p => new OrgDimensionPositionDto(p.Id, p.Name, p.Category, p.FunctionName ?? p.Function, p.CategorySource != DimensionSources.OneC, p.Grade)).ToListAsync(ct);
         var categories = await db.Positions.AsNoTracking().Where(p => p.Category != null).Select(p => p.Category!).Distinct().OrderBy(c => c).ToListAsync(ct);
         return new OrgDimensionsDto(enterprises, positions.Take(MaxPositions).ToList(), positions.Count > MaxPositions, withoutCategory,
             enterprises.Where(e => e.Cluster != null).Select(e => e.Cluster!).Distinct().Order(StringComparer.CurrentCulture).ToList(), categories);
@@ -79,7 +79,7 @@ public sealed record OrgDimensionBody(IReadOnlyList<Guid>? Ids, string? Value);
 /// <summary><c>Editable</c> false — значення прийшло з 1С.</summary>
 public sealed record OrgDimensionEnterpriseDto(Guid Id, string Name, string? Cluster, bool Editable);
 
-public sealed record OrgDimensionPositionDto(Guid Id, string Name, string? Category, string? Function, bool Editable);
+public sealed record OrgDimensionPositionDto(Guid Id, string Name, string? Category, string? Function, bool Editable, string? Grade);
 
 /// <summary><c>Truncated</c> — посад понад 200: звузьте пошук. <c>WithoutCategory</c> — скільки посад узагалі без категорії. <c>Clusters</c>, <c>Categories</c> — наявні значення для підказок.</summary>
 public sealed record OrgDimensionsDto(

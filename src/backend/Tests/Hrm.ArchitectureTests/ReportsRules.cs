@@ -101,13 +101,14 @@ public class ReportsRules
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(e => e.RoutePattern.RawText is { } t && t.StartsWith("/api/v1/reports", StringComparison.Ordinal)).ToList();
-        endpoints.Count.ShouldBe(10);
+        endpoints.Count.ShouldBe(12);
         foreach (var e in endpoints)
         {
             var toggles = e.Metadata.GetOrderedMetadata<Hrm.Platform.Security.RequireFeatureMetadata>().Select(m => m.Key).ToList();
             toggles.ShouldContain("reports", e.DisplayName);
             toggles.ShouldContain("reports.hr-metrics", e.DisplayName);
             if (e.RoutePattern.RawText!.Contains("/alerts", StringComparison.Ordinal)) toggles.ShouldContain("reports.alerts", e.DisplayName);
+            if (e.RoutePattern.RawText!.Contains("/military-quotas", StringComparison.Ordinal)) toggles.ShouldContain("reports.military", e.DisplayName);
             e.Metadata.GetMetadata<Hrm.Platform.Security.RequirePermissionMetadata>().ShouldNotBeNull(e.DisplayName);
         }
     }

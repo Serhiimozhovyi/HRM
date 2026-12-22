@@ -7,7 +7,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 
 /// <summary>
 /// Ручний адаптер порту військового обліку: книга <c>.xlsx</c> (аркуш <c>military</c>) або <c>.json</c> (масив у camelCase). Звання, ВОС, номери
-/// військових документів і невідомі колонки ігноруються й не зберігаються (мінімізація, SDR-0001). Помилки файлу — 400 до першої зміни БД;
+/// військових документів, підстава відстрочки й невідомі колонки ігноруються й не зберігаються (мінімізація, SDR-0001). Помилки файлу — 400 до першої зміни БД;
 /// помилки значень рядка — у <see cref="MilitaryBatch.ParseErrors"/> (код і номер рядка, без значень).
 /// </summary>
 public static class MilitaryFiles
@@ -36,7 +36,8 @@ public static class MilitaryFiles
         {
             string Get(string name) => columns.TryGetValue(name, out var index) ? row.Cell(index).GetFormattedString().Trim() : "";
             Add(rows, errors, row.RowNumber(), Get("ext_ref"), Get("person_ext_ref"), Get("registration_status"), Get("service_status"), Get("reserved"),
-                Get("reserved_from"), Get("reserved_until"), Get("mobilized_on"), Get("demobilized_on"), Get("tcc"), Get("reservation_ref"));
+                Get("reserved_from"), Get("reserved_until"), Get("mobilized_on"), Get("demobilized_on"), Get("tcc"), Get("reservation_ref"),
+                columns.ContainsKey("deferred") ? Get("deferred") : null, Get("deferred_until"));
         }
         return Complete(rows, errors);
     }
@@ -71,7 +72,8 @@ public static class MilitaryFiles
                 return "";
             }
             Add(rows, errors, n, Get("extRef"), Get("personExtRef"), Get("registrationStatus"), Get("serviceStatus"), Get("reserved"),
-                Get("reservedFrom"), Get("reservedUntil"), Get("mobilizedOn"), Get("demobilizedOn"), Get("tcc"), Get("reservationRef"));
+                Get("reservedFrom"), Get("reservedUntil"), Get("mobilizedOn"), Get("demobilizedOn"), Get("tcc"), Get("reservationRef"),
+                item.EnumerateObject().Any(p => string.Equals(p.Name, "deferred", StringComparison.OrdinalIgnoreCase)) ? Get("deferred") : null, Get("deferredUntil"));
         }
         return Complete(rows, errors);
     }
@@ -85,17 +87,20 @@ public static class MilitaryFiles
 
     private static void Add(
         List<MilitaryRow> rows, List<MilitaryError> errors, int rowNumber, string extRef, string personExtRef, string registration, string service, string reserved,
-        string reservedFrom, string reservedUntil, string mobilizedOn, string demobilizedOn, string tcc, string reservationRef)
+        string reservedFrom, string reservedUntil, string mobilizedOn, string demobilizedOn, string tcc, string reservationRef,
+        string? deferred, string deferredUntil)
     {
         if (!MilitaryRowValidator.TryYesNo(reserved, out var isReserved)) { errors.Add(new MilitaryError(rowNumber, extRef, MilitaryErrorCodes.BadReserved)); return; }
+        if (!MilitaryRowValidator.TryYesNo(deferred, out var isDeferred)) { errors.Add(new MilitaryError(rowNumber, extRef, MilitaryErrorCodes.BadDeferred)); return; }
         if (!MilitaryRowValidator.TryDate(reservedFrom, out var from) || !MilitaryRowValidator.TryDate(reservedUntil, out var until)
-            || !MilitaryRowValidator.TryDate(mobilizedOn, out var mobilized) || !MilitaryRowValidator.TryDate(demobilizedOn, out var demobilized))
+            || !MilitaryRowValidator.TryDate(mobilizedOn, out var mobilized) || !MilitaryRowValidator.TryDate(demobilizedOn, out var demobilized)
+            || !MilitaryRowValidator.TryDate(deferredUntil, out var deferredTo))
         {
             errors.Add(new MilitaryError(rowNumber, extRef, MilitaryErrorCodes.BadDate));
             return;
         }
         rows.Add(new MilitaryRow(extRef, personExtRef, registration, service, isReserved, from, until, mobilized, demobilized,
-            tcc.Length == 0 ? null : tcc, reservationRef.Length == 0 ? null : reservationRef) { Row = rowNumber });
+            tcc.Length == 0 ? null : tcc, reservationRef.Length == 0 ? null : reservationRef, deferred is null ? null : isDeferred, isDeferred ? deferredTo : null) { Row = rowNumber });
     }
 
     private static AppException Bad(string code, string message) => new(code, message, 400);

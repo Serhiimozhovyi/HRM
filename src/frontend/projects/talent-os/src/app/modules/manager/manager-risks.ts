@@ -65,7 +65,7 @@ const fired = (x: { state: string }): boolean => x.state === 'fired';
 
         <section class="card" data-test="risk-notes">
           <h2>{{ 'manager.risks.notesTitle' | transloco }}</h2>
-          <ul>@for (n of d.notes; track n.code) { <li [attr.data-note]="n.code">{{ 'manager.risks.note.' + n.code | transloco: { n: int(n.value) } }}</li> }</ul>
+          <ul>@for (n of d.notes; track n.code) { <li [attr.data-note]="n.code">{{ 'manager.risks.note.' + n.code | transloco: { n: int(n.value), month: month(n.value) } }}</li> }</ul>
         </section>
       </div>
     } @else { <p class="mute" data-test="risks-loading">{{ 'app.loading' | transloco }}</p> }
@@ -108,6 +108,9 @@ export class ManagerRisks {
   protected hit(s: RiskSignalDto): boolean { return fired(s); }
   protected tone(r: RiskDto): Tone { return fired(r) ? 'bad' : r.state === 'ok' ? 'ok' : 'neutral'; }
 
+  /** Місяць примітки (РРРРММ) як ММ.РРРР. */
+  protected month(v: number | string | null): string { const n = num(v); return `${String(n % 100).padStart(2, '0')}.${Math.floor(n / 100)}`; }
+
   /** Речення ознаки: з числами, «приховано» або «немає даних». */
   protected key(s: RiskSignalDto): string {
     return `manager.risks.signal.${s.code}.${s.state === 'hidden' || s.state === 'no_data' ? s.state : 'text'}`;
@@ -117,7 +120,7 @@ export class ManagerRisks {
     const t = d.thresholds;
     return {
       value: rate(num(s.value)), threshold: int(s.threshold), count: rate(s.count), of: rate(s.of), months: int(t.turnoverRecentMonths), exits: int(t.turnoverMinExits),
-      staffing: int(t.staffingMinPercent), days: int(t.balanceDays), leaves: int(t.sickLeaves), min: int(t.minGroup),
+      staffing: int(t.staffingMinPercent), days: int(t.balanceDays), leaves: int(t.sickLeaves), hours: int(t.overtimeHours), min: int(t.minGroup),
     };
   }
 

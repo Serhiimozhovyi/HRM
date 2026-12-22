@@ -646,6 +646,131 @@
         }
       }
     },
+    "/api/v1/org/overtime/import": {
+      "post": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Аркуш overtime: employee_ext_ref, month (РРРР-ММ), hours понад норму. Замінює свої місяці в межах області org.import; помилки рядків — applied=false, нічого не змінено. Коди: org_import_bad_file (400), confirmation_required (409).",
+        "operationId": "importOvertime",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "confirmDeletes",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OvertimeImportReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/overtime/imports": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Останні 20 завантажень табеля: місяці, лічильники й помилки рядків без годин. З обмеженою областю — лише власні.",
+        "operationId": "listOvertimeImports",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OvertimeImportRunDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/overtime/template": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Порожній шаблон .xlsx: аркуш overtime і «довідка».",
+        "operationId": "getOvertimeTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}": {
       "get": {
         "tags": [
@@ -10220,6 +10345,13 @@
             }
           },
           {
+            "name": "deferred",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "dueWithin",
             "in": "query",
             "schema": {
@@ -11048,6 +11180,63 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/people": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пошук особи за ПІБ для ручної події (від 3 символів, до 20): лише область hradmin.hr-event.handle, без самого користувача. Поля — ПІБ, підрозділ, посада, id чинних трудових відносин; окладу й контактів немає.",
+        "operationId": "searchHrEventPeople",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventPersonDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/departments": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Підрозділи області hradmin.hr-event.handle для вибору цільового: id, назва, шлях.",
+        "operationId": "listHrEventDepartments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventDepartmentDto"
+                  }
                 }
               }
             }
@@ -24571,6 +24760,167 @@
         }
       }
     },
+    "/api/v1/compensation/rewards/imports": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). source — джерело оргструктури для кодів осіб. Коди: comp_import_bad_file, comp_import_bad_source (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).",
+        "operationId": "importRewards",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "confirmDeletes",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardImportReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Журнал завантажень премій і пільг (нові першими): роки, лічильники, помилки рядків без сум і назв. Область «підприємство» бачить лише свої.",
+        "operationId": "listRewardImports",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardImportRunPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/imports/template": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Порожній шаблон .xlsx: аркуш rewards і «довідка» (без даних).",
+        "operationId": "getRewardImportTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/compensation/me/rewards": {
       "get": {
         "tags": [
@@ -24642,7 +24992,7 @@
         "tags": [
           "Compensation"
         ],
-        "description": "Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.",
+        "description": "Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Є помилки рядків — applied=false, нічого не змінено. Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.",
         "operationId": "importSalaryRanges",
         "parameters": [
           {
@@ -25587,6 +25937,89 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/military-quotas": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Квоти бронювання за підприємствами області («все» чи «підприємство»): percent — своя, null — діє спільна commonPercent (reports.military-quota-pct). Лічильників обліку немає.",
+        "operationId": "listMilitaryQuotas",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilitaryQuotasDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/military-quotas/{enterpriseId}": {
+      "put": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Задає квоту підприємства: percent 1…100 або null — повернути спільну. Зміна — у журналі змін. Коди: hr_military_quota_invalid (400), hr_metric_enterprise_not_found (404, поза областю).",
+        "operationId": "setMilitaryQuota",
+        "parameters": [
+          {
+            "name": "enterpriseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilitaryQuotaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilitaryQuotaDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -38144,6 +38577,26 @@
           }
         }
       },
+      "HrEventDepartmentDto": {
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "HrEventExchangeDto": {
         "required": [
           "id",
@@ -38460,6 +38913,44 @@
             }
           },
           "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventPersonDto": {
+        "required": [
+          "personId",
+          "employmentId",
+          "fullName",
+          "departmentName",
+          "positionName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
             "type": [
               "null",
               "string"
@@ -39240,6 +39731,15 @@
             }
           },
           "absentRates": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          },
+          "overtime": {
             "type": [
               "null",
               "object"
@@ -42733,7 +43233,7 @@
           "functions": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/LearningCoverageOptionDto"
             }
           },
           "categories": {
@@ -48379,6 +48879,72 @@
           }
         }
       },
+      "MilitaryQuotaDto": {
+        "required": [
+          "enterpriseId",
+          "enterpriseName",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "enterpriseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterpriseName": {
+            "type": "string"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotaRequest": {
+        "required": [
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotasDto": {
+        "required": [
+          "commonPercent",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "commonPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MilitaryQuotaDto"
+            }
+          }
+        }
+      },
       "MilitaryRecordCardDto": {
         "required": [
           "record",
@@ -48456,7 +49022,9 @@
           "removed",
           "steps",
           "taskId",
-          "taskStage"
+          "taskStage",
+          "deferred",
+          "deferredUntil"
         ],
         "type": "object",
         "properties": {
@@ -48539,6 +49107,16 @@
               "null",
               "string"
             ]
+          },
+          "deferred": {
+            "type": "boolean"
+          },
+          "deferredUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -48607,7 +49185,8 @@
           "changesLast7Days",
           "lastDeadlines",
           "lastDataCheck",
-          "total"
+          "total",
+          "deferred"
         ],
         "type": "object",
         "properties": {
@@ -48694,6 +49273,14 @@
             ]
           },
           "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "deferred": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -50644,7 +51231,8 @@
           "name",
           "category",
           "function",
-          "editable"
+          "editable",
+          "grade"
         ],
         "type": "object",
         "properties": {
@@ -50669,6 +51257,12 @@
           },
           "editable": {
             "type": "boolean"
+          },
+          "grade": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -50717,6 +51311,175 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "OvertimeImportReportDto": {
+        "required": [
+          "importId",
+          "dryRun",
+          "applied",
+          "periods",
+          "rows",
+          "people",
+          "existing",
+          "lost",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "existing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OvertimeRowErrorDto"
+            }
+          }
+        }
+      },
+      "OvertimeImportRunDto": {
+        "required": [
+          "id",
+          "startedAt",
+          "dryRun",
+          "applied",
+          "periods",
+          "rows",
+          "people",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OvertimeRowErrorDto"
+            }
+          }
+        }
+      },
+      "OvertimeRowErrorDto": {
+        "required": [
+          "row",
+          "extRef",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "row": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "extRef": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
           }
         }
       },
@@ -56356,6 +57119,7 @@
           "months",
           "courses",
           "learningMinutes",
+          "parts",
           "missing"
         ],
         "type": "object",
@@ -56404,11 +57168,226 @@
             ],
             "format": "int32"
           },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardPartDto"
+            }
+          },
           "missing": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RewardImportReportDto": {
+        "required": [
+          "importId",
+          "dryRun",
+          "applied",
+          "years",
+          "rows",
+          "people",
+          "existing",
+          "lost",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "existing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryRangeRowErrorDto"
+            }
+          }
+        }
+      },
+      "RewardImportRunDto": {
+        "required": [
+          "id",
+          "startedAt",
+          "dryRun",
+          "applied",
+          "years",
+          "rows",
+          "people",
+          "replaced",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "replaced": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryRangeRowErrorDto"
+            }
+          }
+        }
+      },
+      "RewardImportRunPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardImportRunDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RewardPartDto": {
+        "required": [
+          "article",
+          "name",
+          "amount"
+        ],
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -56699,7 +57678,9 @@
           "sickPercent",
           "vacantPercent",
           "burnoutMinSignals",
-          "minGroup"
+          "minGroup",
+          "overtimeHours",
+          "overtimePercent"
         ],
         "type": "object",
         "properties": {
@@ -56800,6 +57781,22 @@
             "format": "int32"
           },
           "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overtimeHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overtimePercent": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -56939,6 +57936,7 @@
           "source",
           "adapter",
           "dryRun",
+          "applied",
           "inserted",
           "replaced",
           "rejected",
@@ -56958,6 +57956,9 @@
             "type": "string"
           },
           "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
             "type": "boolean"
           },
           "inserted": {
@@ -57009,6 +58010,7 @@
           "finishedAt",
           "byUserId",
           "dryRun",
+          "applied",
           "inserted",
           "replaced",
           "rejected",
@@ -57045,6 +58047,9 @@
             "format": "uuid"
           },
           "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
             "type": "boolean"
           },
           "inserted": {

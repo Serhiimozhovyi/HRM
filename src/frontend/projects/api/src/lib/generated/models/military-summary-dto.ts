@@ -5,6 +5,7 @@ import { HrControlRunInfoDto } from '../models/hr-control-run-info-dto';
 import { MilitaryKindCountDto } from '../models/military-kind-count-dto';
 export interface MilitarySummaryDto {
   changesLast7Days: Array<MilitaryKindCountDto>;
+  deferred: (number | string);
   demobilized: (number | string);
   detailsChanged: (number | string);
   lastDataCheck: (null | HrControlRunInfoDto);

@@ -24,12 +24,13 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
     public DbSet<EmploymentMonth> EmploymentMonths => Set<EmploymentMonth>();
     public DbSet<VacancyMonth> VacancyMonths => Set<VacancyMonth>();
     public DbSet<MilitaryMonth> MilitaryMonths => Set<MilitaryMonth>();
+    public DbSet<MilitaryQuota> MilitaryQuotas => Set<MilitaryQuota>();
     public DbSet<MetricAlert> Alerts => Set<MetricAlert>();
 
     /// <summary>Частковий унікальний індекс: щонайбільше один незакритий алерт на (code, subject_key).</summary>
     public const string ActiveAlertIndex = "ux_metric_alert_active";
 
-    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is SnapshotRun or MetricAlert;
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is SnapshotRun or MetricAlert or MilitaryQuota;
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -94,11 +95,17 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
             b.Property(x => x.ActiveFte).HasPrecision(8, 2).HasDefaultValue(0m);
             b.Property(x => x.HeldFte).HasPrecision(8, 2).HasDefaultValue(0m);
         });
+        modelBuilder.Entity<MilitaryQuota>(b =>
+        {
+            b.ToTable("military_quota");
+            b.HasIndex(x => x.EnterpriseId).IsUnique();
+        });
         modelBuilder.Entity<EmploymentMonth>(b =>
         {
             b.ToTable("employment_month");
             b.HasKey(x => new { x.Month, x.EmploymentId });
             b.Property(x => x.Fte).HasPrecision(4, 2);
+            b.Property(x => x.OvertimeHours).HasPrecision(6, 2);
             b.Property(x => x.EmploymentType).HasMaxLength(32);
             b.Property(x => x.Segment).HasMaxLength(64);
             b.Property(x => x.Function).HasMaxLength(64);

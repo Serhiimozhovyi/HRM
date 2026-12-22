@@ -31,7 +31,7 @@ internal sealed class SnapshotWriter(ReportsDbContext db)
         }
         if (military is not null) await db.Database.ExecuteSqlAsync($"delete from reports.military_month where month = {month}", ct);
 
-        await Copy(connection, "COPY reports.employment_month (month, employment_id, staffing_unit_id, fte, employment_type, department_id, enterprise_id, position_id, segment, function, category, person_id, active_from, active_to, active_end, hired_on, tenure_start, left_on, exit_kind, exit_reason, absent_days, long_absence_end, late_mapped) FROM STDIN (FORMAT BINARY)",
+        await Copy(connection, "COPY reports.employment_month (month, employment_id, staffing_unit_id, fte, employment_type, department_id, enterprise_id, position_id, segment, function, category, person_id, active_from, active_to, active_end, hired_on, tenure_start, left_on, exit_kind, exit_reason, absent_days, long_absence_end, late_mapped, overtime_hours) FROM STDIN (FORMAT BINARY)",
             facts.Employments, async (w, r) =>
             {
                 await w.WriteAsync(r.Month, NpgsqlDbType.Date, ct);
@@ -57,6 +57,8 @@ internal sealed class SnapshotWriter(ReportsDbContext db)
                 await w.WriteAsync(r.AbsentDays, NpgsqlDbType.Integer, ct);
                 await w.WriteAsync(r.LongAbsenceEnd, NpgsqlDbType.Boolean, ct);
                 await w.WriteAsync(r.LateMapped, NpgsqlDbType.Boolean, ct);
+                if (r.OvertimeHours is { } hours) await w.WriteAsync(hours, NpgsqlDbType.Numeric, ct);
+                else await w.WriteNullAsync(ct);
             }, ct);
         await Copy(connection, "COPY reports.staffing_month (month, staffing_unit_id, department_id, position_id, rate, filled_fte, active_fte, held_fte) FROM STDIN (FORMAT BINARY)",
             facts.Staffing, async (w, r) =>
@@ -113,7 +115,7 @@ internal sealed class SnapshotWriter(ReportsDbContext db)
             }, ct);
         }
         if (military is not null)
-            await Copy(connection, "COPY reports.military_month (month, enterprise_id, liable, reserved, reserved_ending60, mobilized, demobilized_active) FROM STDIN (FORMAT BINARY)", military, async (w, r) =>
+            await Copy(connection, "COPY reports.military_month (month, enterprise_id, liable, reserved, reserved_ending60, mobilized, demobilized_active, deferred) FROM STDIN (FORMAT BINARY)", military, async (w, r) =>
             {
                 await w.WriteAsync(r.Month, NpgsqlDbType.Date, ct);
                 await w.WriteAsync(r.EnterpriseId, NpgsqlDbType.Uuid, ct);
@@ -122,6 +124,8 @@ internal sealed class SnapshotWriter(ReportsDbContext db)
                 await w.WriteAsync(r.ReservedEnding60, NpgsqlDbType.Integer, ct);
                 await w.WriteAsync(r.Mobilized, NpgsqlDbType.Integer, ct);
                 await w.WriteAsync(r.DemobilizedActive, NpgsqlDbType.Integer, ct);
+                if (r.Deferred is { } deferred) await w.WriteAsync(deferred, NpgsqlDbType.Integer, ct);
+                else await w.WriteNullAsync(ct);
             }, ct);
 
         if (db.Entry(run).State == EntityState.Detached) db.Runs.Add(run);

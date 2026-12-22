@@ -36,12 +36,12 @@ public static class RiskSignals
 /// <summary>Пороги ризиків (Settings, ADR-0006).</summary>
 public sealed record RiskThresholdsDto(
     int TurnoverPercent, int TurnoverRecentPercent, int TurnoverRecentMonths, int TurnoverMinExits, int UnderstaffedMonths, int StaffingMinPercent,
-    int BalanceDays, int BalancePercent, int SickLeaves, int SickPercent, int VacantPercent, int BurnoutMinSignals, int MinGroup);
+    int BalanceDays, int BalancePercent, int SickLeaves, int SickPercent, int VacantPercent, int BurnoutMinSignals, int MinGroup, int OvertimeHours, int OvertimePercent);
 
 /// <summary>Числа одного підрозділу; null — даних немає. Лише власні працівники й ставки, без підпорядкованих.</summary>
 public sealed record RiskFacts(
     decimal? AverageHeadcount, int Exits, int ExitsRecent, int StaffingMonths, int MonthsBelow, int Streak,
-    decimal PlannedRate, decimal FilledFte, int? StrainPeople, int FrequentSick, int BalanceKnown, int BalanceAbove);
+    decimal PlannedRate, decimal FilledFte, int? StrainPeople, int FrequentSick, int BalanceKnown, int BalanceAbove, int? OvertimePeople = null, int OvertimeAbove = 0);
 
 /// <summary>
 /// Правила HR-ризиків (БВ-7): чисті функції. Приховування — як у звітах: група менша за поріг або від 1 до «поріг − 1» людей з ознакою не показуються,
@@ -78,8 +78,8 @@ public static class RiskRules
         f.PlannedRate <= 0
             ? new RiskSignalDto(RiskSignals.VacancyLevel, RiskStates.NoData, null, t.VacantPercent, null, null)
             : Vacancy(Percent(Math.Max(0, f.PlannedRate - f.FilledFte), f.PlannedRate), f, t),
-        // Табеля з понаднормовими в HRM немає (Q-325): ознака завжди «без даних», а не нуль.
-        new RiskSignalDto(RiskSignals.Overtime, RiskStates.NoData, null, 0, null, null));
+        // Табеля немає або його вимкнено (Q-325): «без даних», а не нуль.
+        People(RiskSignals.Overtime, f.OvertimeAbove, f.OvertimePeople, t.OvertimePercent, t.MinGroup));
 
     private static RiskSignalDto Vacancy(decimal percent, RiskFacts f, RiskThresholdsDto t) =>
         new(RiskSignals.VacancyLevel, percent >= t.VacantPercent ? RiskStates.Fired : RiskStates.Ok, percent, t.VacantPercent, Math.Max(0, f.PlannedRate - f.FilledFte), f.PlannedRate);
@@ -98,8 +98,8 @@ public static class RiskRules
     {
         var fired = signals.Count(s => s.State == RiskStates.Fired);
         if (fired >= needed) return new RiskDto(kind, RiskStates.Fired, signals);
-        // Понаднормові не рахуються ніколи, тож на висновок не впливають: про них сказано окремою приміткою.
-        var open = signals.Where(s => s.Code != RiskSignals.Overtime).ToList();
+        // Без табеля понаднормові на висновок не впливають: про них сказано окремою приміткою.
+        var open = signals.Where(s => s.Code != RiskSignals.Overtime || s.State != RiskStates.NoData).ToList();
         var hidden = open.Count(s => s.State == RiskStates.Hidden);
         var missing = open.Count(s => s.State == RiskStates.NoData);
         if (fired + hidden + missing < needed) return new RiskDto(kind, RiskStates.Ok, signals);

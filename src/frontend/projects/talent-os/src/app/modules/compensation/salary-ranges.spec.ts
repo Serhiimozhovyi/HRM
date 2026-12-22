@@ -13,7 +13,7 @@ import { SalaryRangesPage } from './salary-ranges-page';
 const READ = 'comp.salary.read', IMPORT = 'comp.import', STATS = 'comp.salary.stats';
 const problem = (status: number, code: string, more: object = {}) => throwError(() => new HttpErrorResponse({ status, error: { code, title: `Сервер: ${code}`, ...more } }));
 const range = { id: 'r1', source: '1c', positionId: 'p1', positionName: 'Агроном', grade: null, enterpriseId: 'e1', enterpriseName: 'Тестове', validFrom: '2026-01-01', min: 20000, mid: null, max: 30000 };
-const report = (over = {}) => ({ importId: 'i1', source: '1c', adapter: 'file', dryRun: true, inserted: 5, replaced: 4, rejected: 0, lost: 0, errors: [], ...over });
+const report = (over: object = {}) => ({ importId: 'i1', source: '1c', adapter: 'file', dryRun: true, applied: 'dryRun' in over, inserted: 5, replaced: 4, rejected: 0, lost: 0, errors: [], ...over });
 
 describe('Вилки окладів', () => {
   const api = { listSalaryRanges: vi.fn(), importSalaryRanges: vi.fn(), listSalaryRangeImports: vi.fn(), getSalaryRangeImportTemplate: vi.fn(), getSalaryStats: vi.fn() };
@@ -70,8 +70,8 @@ describe('Вилки окладів', () => {
     expect((await mount([READ])).$('ranges-off')).not.toBeNull();
   });
 
-  it('завантаження: спершу перевірка, про пропуск рядків з помилками попереджаємо, потім запис того самого файлу', async () => {
-    api.importSalaryRanges.mockReturnValueOnce(of(report({ rejected: 1, errors: [{ row: 3, extRef: 'T-1', code: 'range_order' }] }))).mockReturnValue(of(report({ dryRun: false })));
+  it('завантаження: файл з помилкою рядка застосувати не можна; без помилок — запис того самого файлу після перевірки', async () => {
+    api.importSalaryRanges.mockReturnValueOnce(of(report({ rejected: 1, errors: [{ row: 3, extRef: 'T-1', code: 'range_order' }] }))).mockReturnValueOnce(of(report())).mockReturnValue(of(report({ dryRun: false })));
     const { $, click, file } = await mount([IMPORT]);
     await click('ranges-check');
     expect(api.importSalaryRanges).not.toHaveBeenCalled();
@@ -80,11 +80,13 @@ describe('Вилки окладів', () => {
     await click('ranges-check');
     expect(api.importSalaryRanges.mock.calls[0][0]).toEqual({ body: { file: f }, dryRun: true });
     expect($('ranges-row-error')!.textContent).toContain('зростати');
-    expect($('ranges-skip-note')).not.toBeNull();
-    await click('ranges-apply');
-    expect(api.importSalaryRanges.mock.calls[1][0]).toEqual({ body: { file: f } });
+    expect($('ranges-fix-note')).not.toBeNull();
     expect(disabled($('ranges-apply'))).toBe(true);
-    expect(api.listSalaryRangeImports).toHaveBeenCalledTimes(3);
+    await click('ranges-check');
+    await click('ranges-apply');
+    expect(api.importSalaryRanges.mock.calls[2][0]).toEqual({ body: { file: f } });
+    expect(disabled($('ranges-apply'))).toBe(true);
+    expect(api.listSalaryRangeImports).toHaveBeenCalledTimes(4);
   });
 
   it('файл без жодного придатного рядка застосувати не можна', async () => {
@@ -110,7 +112,7 @@ describe('Вилки окладів', () => {
 
   it('історія: перевірка без вигаданих нулів, помилки рядків — на кнопку', async () => {
     api.listSalaryRangeImports.mockReturnValue(of({ nextCursor: null, items: [{ id: 'h1', adapter: 'file', source: '1c', startedAt: '2026-12-20T08:00:00Z', finishedAt: '2026-12-20T08:00:01Z', byUserId: null,
-      dryRun: true, inserted: 0, replaced: 0, rejected: 1, errors: [{ row: 7, extRef: 'T-2', code: 'duplicate' }] }] }));
+      dryRun: true, applied: false, inserted: 0, replaced: 0, rejected: 1, errors: [{ row: 7, extRef: 'T-2', code: 'duplicate' }] }] }));
     const { $, click } = await mount([IMPORT]);
     expect($('ranges-history-row')!.children[2].textContent).toBe('—');
     await click('ranges-history-errors');

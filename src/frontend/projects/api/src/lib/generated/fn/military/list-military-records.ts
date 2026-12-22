@@ -14,6 +14,7 @@ export interface ListMilitaryRecords$Params {
   status?: string;
   service?: string;
   reserved?: boolean;
+  deferred?: boolean;
   dueWithin?: (number | string);
   departmentId?: string;
   cursor?: string;
@@ -27,6 +28,7 @@ export function listMilitaryRecords(http: HttpClient, rootUrl: string, params?: 
     rb.query('status', params.status, {});
     rb.query('service', params.service, {});
     rb.query('reserved', params.reserved, {});
+    rb.query('deferred', params.deferred, {});
     rb.query('dueWithin', params.dueWithin, {});
     rb.query('departmentId', params.departmentId, {});
     rb.query('cursor', params.cursor, {});

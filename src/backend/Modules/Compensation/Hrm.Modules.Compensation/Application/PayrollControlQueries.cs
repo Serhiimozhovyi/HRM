@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Compensation.Domain;
@@ -134,20 +133,15 @@ internal sealed class PayrollReader(CompensationDbContext db, IMetricFacts org, 
 /// Контроль ФОП (БВ-9): завантаження, журнал, місяці, дерево з відхиленнями. Область — лише «все» чи «підприємство» (як статистика окладів): керівникам
 /// підрозділів ФОП не показується до рішення (open-questions). Перегляд сум пише <c>audit.access_log</c> до відповіді (fail-closed).
 /// </summary>
-internal sealed partial class PayrollControlQueries(
+internal sealed class PayrollControlQueries(
     CompensationDbContext db, PayrollImporter importer, PayrollReader reader, CompAccess access, IMetricFacts org, IAccessLog accessLog, IConfiguration configuration, TimeProvider time)
 {
     public const string AccessEntity = "comp_payroll";
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9:_-]{0,63}$")]
-    private static partial Regex SourcePattern();
-
     public async Task<PayrollImportReportDto> Import(Stream file, string fileName, string? source, bool dryRun, bool confirmDeletes, CancellationToken ct)
     {
         var scope = await Scope(CompensationPermissionCodes.PayrollImport, ct);
-        source = string.IsNullOrWhiteSpace(source) ? CompSourceSettings.Source(configuration) : source.Trim();
-        if (!SourcePattern().IsMatch(source))
-            throw new AppException(CompErrors.BadSource, "Джерело — код джерела оргструктури (латиниця, цифри, «:», «-», «_», до 64 символів).", StatusCodes.Status400BadRequest);
+        source = CompSourceSettings.Resolve(configuration, source);
         return await importer.Apply(new FilePayrollSource(file, fileName, source, Kyiv.MonthOf(Kyiv.Today(time))),
             new PayrollApplyOptions(dryRun, confirmDeletes, access.Me, scope.All ? null : scope.Ids), ct);
     }

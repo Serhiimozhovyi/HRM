@@ -105,25 +105,32 @@ internal sealed class DeadlineJobs(
         return (ends.Count, opened, closed, failed);
     }
 
-    // ---- Строки бронювання ----
+    // ---- Строки бронювання й відстрочки ----
 
     private async Task<(int, int, int, int)> Reservations(DateOnly today, ControlConfig cfg, CancellationToken ct)
     {
         int found = 0, opened = 0, closed = 0, failed = 0;
         var high = today.AddDays(cfg.MaxThreshold);
         var low = today.AddDays(-ControlConfig.MilitaryWindowBack);
-        await foreach (var page in Pages(after => db.MilitaryRecords.AsNoTracking()
-                           .Where(r => r.Id.CompareTo(after) > 0 && r.Reserved && r.RemovedFromSourceAt == null && r.ReservedUntil != null && r.ReservedUntil <= high
-                                       && (r.ReservedUntil >= low || db.ControlTasks.Any(t => t.MilitaryRecordId == r.Id && t.Kind == ControlTaskKinds.Reservation && t.Status == ControlTaskStatuses.Open)))
-                           .OrderBy(r => r.Id).Select(r => new IdRef(r.Id, "")).Take(Batch).ToListAsync(ct), ct))
-            foreach (var row in page)
-            {
-                found++;
-                var (done, ok) = await Each(w => w.ProcessReservation(row.Id, today, cfg, ct), row.Id.ToString());
-                opened += done;
-                if (!ok) failed++;
-            }
-        // Закриття: запис більше не заброньований, знятий з джерела чи дата змінилась.
+        foreach (var term in MilitaryTerm.All)
+        {
+            var kind = term.TaskKind;
+            var due = term == MilitaryTerm.Reservation
+                ? db.MilitaryRecords.Where(r => r.Reserved && r.ReservedUntil != null).Select(r => new { r.Id, r.RemovedFromSourceAt, Until = r.ReservedUntil })
+                : db.MilitaryRecords.Where(r => r.Deferred && r.DeferredUntil != null).Select(r => new { r.Id, r.RemovedFromSourceAt, Until = r.DeferredUntil });
+            await foreach (var page in Pages(after => due.AsNoTracking()
+                               .Where(r => r.Id.CompareTo(after) > 0 && r.RemovedFromSourceAt == null && r.Until <= high
+                                           && (r.Until >= low || db.ControlTasks.Any(t => t.MilitaryRecordId == r.Id && t.Kind == kind && t.Status == ControlTaskStatuses.Open)))
+                               .OrderBy(r => r.Id).Select(r => new IdRef(r.Id, "", default)).Take(Batch).ToListAsync(ct), ct))
+                foreach (var row in page)
+                {
+                    found++;
+                    var (done, ok) = await Each(w => w.ProcessMilitaryTerm(term, row.Id, today, cfg, ct), row.Id.ToString());
+                    opened += done;
+                    if (!ok) failed++;
+                }
+        }
+        // Закриття: броні чи відстрочки більше немає, запис знятий з джерела чи дата змінилась.
         await foreach (var page in Pages(after => db.Deadlines.AsNoTracking()
                            .Where(d => d.Id.CompareTo(after) > 0 && d.Area == DeadlineAreas.Military && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired))
                            .OrderBy(d => d.Id).Select(d => new IdRef(d.Id, d.SourceRef)).Take(Batch).ToListAsync(ct), ct))
@@ -335,15 +342,15 @@ internal sealed class DeadlineWorker(
         return 1;
     }
 
-    // ---- Бронювання ----
+    // ---- Бронювання й відстрочка ----
 
-    public async Task<int> ProcessReservation(Guid recordId, DateOnly today, ControlConfig cfg, CancellationToken ct)
+    public async Task<int> ProcessMilitaryTerm(MilitaryTerm term, Guid recordId, DateOnly today, ControlConfig cfg, CancellationToken ct)
     {
         try
         {
             var record = await db.MilitaryRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Id == recordId, ct);
-            if (record is not { Reserved: true, ReservedUntil: { } until } || !record.IsLive) return 0;
-            var sourceRef = $"hradmin.military_record:{recordId}";
+            if (record is not { IsLive: true } || term.Until(record) is not { } until) return 0;
+            var sourceRef = term.RefOf(recordId);
             var changes = 0;
             var live = await db.Deadlines.Where(d => d.SourceRef == sourceRef && (d.Status == DeadlineStatuses.Active || d.Status == DeadlineStatuses.Expired)).ToListAsync(ct);
             var deadline = live.FirstOrDefault(d => d.DueOn == until);
@@ -355,7 +362,9 @@ internal sealed class DeadlineWorker(
             }
             var placement = (await facts.GetPlacements([record.PersonId], today, ct)).FirstOrDefault();
             var department = placement?.DepartmentId ?? record.DepartmentId;
-            var manager = await ReservationManager(record.PersonId, placement, ct);
+            // Про відстрочку керівника не повідомляємо: лише ролі військового обліку.
+            var reservation = term == MilitaryTerm.Reservation;
+            var manager = reservation ? await ReservationManager(record.PersonId, placement, ct) : null;
             if (deadline is null)
             {
                 if (await db.Deadlines.AnyAsync(d => d.SourceRef == sourceRef && d.DueOn == until, ct))
@@ -363,13 +372,13 @@ internal sealed class DeadlineWorker(
                     await db.SaveChangesAsync(ct);
                     return changes;
                 }
-                deadline = new Deadline(DeadlineAreas.Military, DeadlineKinds.Reservation, sourceRef, record.PersonId, placement?.EmploymentId, department, until, manager);
+                deadline = new Deadline(DeadlineAreas.Military, term.DeadlineKind, sourceRef, record.PersonId, placement?.EmploymentId, department, until, manager);
                 db.Deadlines.Add(deadline);
                 changes++;
             }
             else deadline.SetPlacement(department, manager);
-            var managerNotice = await toggles.IsEnabled(HrControlFeatureKeys.MilitaryManagerNotice, ct);
-            changes += await Advance(deadline, ControlTaskKinds.Reservation, HrControlPermissionCodes.MilitaryHandle, ControlAreas.Military, ControlTaskStages.Task, recordId,
+            var managerNotice = reservation && await toggles.IsEnabled(HrControlFeatureKeys.MilitaryManagerNotice, ct);
+            changes += await Advance(deadline, term.TaskKind, HrControlPermissionCodes.MilitaryHandle, ControlAreas.Military, reservation ? ControlTaskStages.Task : null, recordId,
                 cfg.Reservation, today, cfg, managerNotice, ct);
             await db.SaveChangesAsync(ct);
             return changes;
@@ -399,7 +408,7 @@ internal sealed class DeadlineWorker(
         if (d is null) return 0;
         var recordId = Guid.TryParse(d.SourceRef.AsSpan(d.SourceRef.IndexOf(':') + 1), out var id) ? id : Guid.Empty;
         var record = await db.MilitaryRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Id == recordId, ct);
-        if (record is { Reserved: true, ReservedUntil: { } until } && record.IsLive)
+        if (record is { IsLive: true } && MilitaryTerm.Of(d.SourceRef).Until(record) is { } until)
         {
             if (until == d.DueOn) return 0;
             // Нова дата поза вікном обробки: старий строк замінено, нова дата підхопиться, коли ввійде у вікно.
@@ -493,4 +502,19 @@ internal sealed class DeadlineWorker(
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) { db.ChangeTracker.Clear(); }
     }
+}
+
+/// <summary>Строк запису військового обліку з ланцюжком нагадувань: бронювання або відстрочка (Q-324). Ланцюжок спільний.</summary>
+internal sealed record MilitaryTerm(string DeadlineKind, string TaskKind, string RefPrefix)
+{
+    public static readonly MilitaryTerm Reservation = new(DeadlineKinds.Reservation, ControlTaskKinds.Reservation, "hradmin.military_record:");
+    public static readonly MilitaryTerm Deferral = new(DeadlineKinds.Deferral, ControlTaskKinds.Deferral, "hradmin.military_deferral:");
+    public static readonly IReadOnlyList<MilitaryTerm> All = [Reservation, Deferral];
+
+    public string RefOf(Guid recordId) => RefPrefix + recordId;
+
+    public static MilitaryTerm Of(string sourceRef) => sourceRef.StartsWith(Deferral.RefPrefix, StringComparison.Ordinal) ? Deferral : Reservation;
+
+    /// <summary>Дата закінчення; null — броні чи відстрочки немає або вона без строку.</summary>
+    public DateOnly? Until(MilitaryRecord r) => this == Reservation ? (r.Reserved ? r.ReservedUntil : null) : (r.Deferred ? r.DeferredUntil : null);
 }

@@ -81,11 +81,13 @@ internal sealed class TrainingTypes(DevelopmentDbContext db, IMetricFacts org, C
     public async Task<LearningTrainingTypeOptionsDto> Options(CancellationToken ct)
     {
         var positions = (await org.ListPositions(ct)).OrderBy(p => p.Name).ToList();
+        var functions = positions.FunctionNames();
         var enterprises = (await org.ListEnterprises(ct)).OrderBy(e => e.Name).ToList();
         return new LearningTrainingTypeOptionsDto(
             positions.Select(p => new LearningCoverageOptionDto(p.Id.ToString(), p.Name)).ToList(),
             positions.Select(p => p.Category).OfType<string>().Where(s => s.Length > 0).Distinct().Order().Select(s => new LearningCoverageOptionDto(s, s)).ToList(),
-            positions.Select(p => p.Function).OfType<string>().Where(s => s.Length > 0).Distinct().Order().Select(s => new LearningCoverageOptionDto(s, s)).ToList(),
+            positions.Select(p => p.Function).OfType<string>().Where(s => s.Length > 0).Distinct().Select(s => new LearningCoverageOptionDto(s, functions.GetValueOrDefault(s) ?? s))
+                .OrderBy(o => o.Label, StringComparer.CurrentCulture).ToList(),
             enterprises.Select(e => new LearningCoverageOptionDto(e.Id.ToString(), e.Name)).ToList());
     }
 

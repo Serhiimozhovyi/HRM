@@ -1,5 +1,6 @@
 using Hrm.Modules.Org.Application;
 using Hrm.Modules.Org.Application.Absences;
+using Hrm.Modules.Org.Application.Overtime;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Endpoints;
 using Hrm.Modules.Org.Infrastructure;
@@ -31,10 +32,14 @@ public sealed class OrgModule : ModuleBase
         "org.absence-sync", "—", "Синхронізація відсутностей джобою",
         "Вмикає джобу AbsenceSyncJob (кожні 2 години за Києвом), що забирає відсутності через порт IAbsenceSource. У Local і CI працює заглушка з вигаданими даними; на PredProd і Prod вимкнено до реального адаптера 1С (Q-11, Q-57).");
 
+    public static readonly FeatureDefinition OvertimeFeature = new(
+        OrgFeatureKeys.Overtime, "—", "Понаднормові з табеля",
+        "Дозволяє завантажувати файл табеля з годинами понад норму й показує їх лише узагальнено: у HR-метриках і як ознаку вигорання в ризиках керівника. Вимкнено — показників немає (Q-325).");
+
     public override string Name => "Org";
     public override string Schema => "org";
     public override Type DbContextType => typeof(OrgDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [ImportFeature, AbsenceImportFeature, AbsenceSyncFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ImportFeature, AbsenceImportFeature, AbsenceSyncFeature, OvertimeFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -59,6 +64,13 @@ public sealed class OrgModule : ModuleBase
         services.AddScoped<IAbsenceFacts>(sp => sp.GetRequiredService<MetricFacts>());
         // Оклади для знімка Compensation (ADR-0021): контракт дозволено лише Compensation (архітектурний тест).
         services.AddScoped<Contracts.Salary.ISalaryFacts, SalaryFacts>();
+        services.AddScoped<IOvertimeFacts, OvertimeFacts>();
+        services.AddScoped<OvertimeImports>();
+        services.AddScoped<IOvertimeJobs>(sp => sp.GetRequiredService<OvertimeImports>());
+        if (string.Equals(configuration["Org:Overtime:Adapter"]?.Trim(), OvertimeAdapters.Stub, StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<IOvertimeSource>(sp => new StubOvertimeSource(sp.GetRequiredService<OrgDbContext>(), configuration["Org:Overtime:Source"] is { Length: > 0 } source
+                ? source : throw new InvalidOperationException("Не задано Org:Overtime:Source (джерело трудових відносин для заглушки).")));
+        services.AddHostedService<OvertimeAdapterStartupCheck>();
         services.AddScoped<AbsenceBatchApplier>();
         services.AddScoped<IAbsenceJobs, AbsenceJobs>();
         // Заглушка реєструється лише за конфігурацією stub, а AbsenceAdapterStartupCheck не дає запуститися з нею поза Local/CI/Testing.
