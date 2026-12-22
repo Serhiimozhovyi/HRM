@@ -10,7 +10,9 @@ import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBa
 import { EventChange, EventChangeForm } from './event-change';
 import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
+import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
+import { DevelopmentNav } from './development-nav';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -22,6 +24,13 @@ export function monthGrid(year: number, month: number): (string | null)[][] {
   const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${year}-${pad(month)}-${pad(i + 1)}`)];
   while (cells.length % 7) cells.push(null);
   return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+}
+
+/** Тиждень (пн–нд), до якого належить день. */
+export function weekOf(day: string): string[] {
+  const t = Date.parse(`${day}T00:00:00Z`);
+  const monday = t - ((new Date(t).getUTCDay() + 6) % 7) * 86_400_000;
+  return Array.from({ length: 7 }, (_, i) => new Date(monday + i * 86_400_000).toISOString().slice(0, 10));
 }
 
 interface Draft {
@@ -36,41 +45,47 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
+  imports: [DevelopmentNav, UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
-      <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
-      @if (canBrief) { <a routerLink="/development/briefings" data-test="ev-briefings">{{ 'development.briefings.title' | transloco }}</a> }
-      @if (canReport) {
-        <a routerLink="/development/dashboard" data-test="ev-dashboard">{{ 'development.dashboard.title' | transloco }}</a>
-        <a routerLink="/development/reports" data-test="ev-reports">{{ 'development.reports.title' | transloco }}</a>
-      }
       @if (canManage) { <button uiButton variant="primary" type="button" (click)="create()" data-test="ev-create">{{ 'development.events.create' | transloco }}</button> }
     </ui-page-header>
+    <app-development-nav />
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.events.title' | transloco" [description]="'development.events.off' | transloco" data-test="ev-off" />
     } @else {
       <div class="bar">
-        <button uiButton variant="ghost" size="sm" type="button" (click)="shift(-1)" data-test="ev-prev" [attr.aria-label]="'development.events.prev' | transloco">‹</button>
-        <strong data-test="ev-month">{{ monthTitle() }}</strong>
-        <button uiButton variant="ghost" size="sm" type="button" (click)="shift(1)" data-test="ev-next" [attr.aria-label]="'development.events.next' | transloco">›</button>
+        <button uiButton variant="ghost" size="sm" type="button" (click)="shift(-1)" data-test="ev-prev" [attr.aria-label]="(week() ? 'development.events.prevWeek' : 'development.events.prev') | transloco">‹</button>
+        <strong data-test="ev-month" aria-live="polite">{{ periodTitle() }}</strong>
+        <button uiButton variant="ghost" size="sm" type="button" (click)="shift(1)" data-test="ev-next" [attr.aria-label]="(week() ? 'development.events.nextWeek' : 'development.events.next') | transloco">›</button>
+        <button uiButton size="sm" type="button" [disabled]="days().includes(today)" (click)="go(today)" data-test="ev-today">{{ 'development.events.today' | transloco }}</button>
+        <span class="grow"></span>
+        <div class="ui-seg" role="group" [attr.aria-label]="'development.events.view' | transloco">
+          <button type="button" [attr.aria-pressed]="!week()" (click)="setWeek(false)" data-test="ev-view-month">{{ 'development.events.month' | transloco }}</button>
+          <button type="button" [attr.aria-pressed]="week()" (click)="setWeek(true)" data-test="ev-view-week">{{ 'development.events.week' | transloco }}</button>
+        </div>
       </div>
       @if (loaded() && events().length === 0) {
-        <ui-empty-state icon="graduation" [title]="'development.events.empty.title' | transloco"
+        <ui-empty-state icon="graduation" [title]="(week() ? 'development.events.empty.titleWeek' : 'development.events.empty.title') | transloco"
                         [description]="(canManage ? 'development.events.empty.textManage' : 'development.events.empty.textRead') | transloco" data-test="ev-empty" />
       }
-      <table class="cal" [attr.aria-label]="'development.events.calendar' | transloco" data-test="ev-calendar">
+      <table class="cal" [class.week]="week()" [attr.aria-label]="'development.events.calendar' | transloco" data-test="ev-calendar">
         <thead><tr>@for (d of weekdays; track d) { <th scope="col">{{ ('development.events.wd.' + d) | transloco }}</th> }</tr></thead>
         <tbody>
-          @for (week of grid(); track $index) {
+          @for (row of grid(); track $index) {
             <tr>
-              @for (day of week; track $index) {
-                <td [class.out]="!day">
+              @for (day of row; track $index) {
+                <td [class.out]="!day" [class.today]="day === today">
                   @if (day) {
                     <div class="num">{{ +day.slice(8) }}</div>
                     @for (e of byDay().get(day) ?? []; track e.id) {
                       <button type="button" class="chip" [class.full]="e.freeSeats === 0" [class.cancelled]="e.status === 'cancelled'" (click)="open(e)" data-test="ev-chip">
-                        {{ time(e.startsAt) }} {{ e.title || e.courseTitle }} · {{ e.participantsCount }}/{{ e.capacity }}
+                        @if (week()) {
+                          <b>{{ time(e.startsAt) }}–{{ time(e.endsAt) }}</b>
+                          <span>{{ e.title || e.courseTitle }}</span>
+                          @if (e.location) { <span class="muted">{{ e.location }}</span> }
+                          <span class="muted">{{ 'development.events.seats' | transloco: { taken: e.participantsCount, total: e.capacity } }}</span>
+                        } @else { {{ time(e.startsAt) }} {{ e.title || e.courseTitle }} · {{ e.participantsCount }}/{{ e.capacity }} }
                       </button>
                     }
                   }
@@ -227,6 +242,13 @@ interface Draft {
     .cal { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .cal th { text-align: left; font-weight: 600; padding: 4px 6px; color: var(--ui-mute); }
     .cal td { vertical-align: top; height: 96px; border: 1px solid var(--ui-line); padding: 4px; }
+    .cal td.today { background: var(--ui-acc-2); }
+    .cal td.today .num { color: var(--ui-acc); font-weight: 700; }
+    .cal.week td { height: 320px; }
+    .cal.week .chip { white-space: normal; padding: 6px 8px; margin-top: 6px; background: var(--ui-bg); border: 1px solid var(--ui-line-2); }
+    .cal.week .chip > * { display: block; }
+    .cal.week .chip:hover { border-color: var(--ui-acc); }
+    .grow { flex: 1; }
     .cal td.out { background: var(--ui-bg-2); }
     .num { font-size: 12px; color: var(--ui-mute); }
     .chip { display: block; width: 100%; text-align: left; margin-top: 2px; padding: 2px 4px; border: 0; border-radius: 4px; background: var(--ui-acc-2); color: var(--ui-ink);
@@ -255,15 +277,20 @@ export class TrainingEvents {
 
   protected readonly canManage = this.auth.hasPermission(PERMISSIONS.learningEventsManage);
   protected readonly canEnroll = this.canManage || this.auth.hasPermission(PERMISSIONS.learningEventsFact);
-  protected readonly canReport = this.auth.hasPermission(PERMISSIONS.learningEventsReport);
-  protected readonly canBrief = this.auth.hasPermission(PERMISSIONS.learningBriefingRecord);
   protected readonly weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-  private readonly now = new Date();
-  protected readonly month = signal({ y: Number(kyivDay(this.now.toISOString()).slice(0, 4)), m: Number(kyivDay(this.now.toISOString()).slice(5, 7)) });
+  protected readonly today = kyivDay(new Date().toISOString());
+  /** Вигляд і день — в адресі: «Назад» і посилання відкривають той самий тиждень. */
+  private readonly ls = listState('training-events');
+  protected readonly week = computed(() => this.ls.v('view') === 'week');
+  /** День, навколо якого показано місяць або тиждень. */
+  protected readonly anchor = computed(() => (/^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(this.ls.v('day')) ? this.ls.v('day') : this.today));
+  protected readonly month = computed(() => ({ y: Number(this.anchor().slice(0, 4)), m: Number(this.anchor().slice(5, 7)) }));
   protected readonly events = signal<LearningEventDto[]>([]);
   protected readonly loaded = signal(false);
   protected readonly off = signal(false);
-  protected readonly grid = computed(() => monthGrid(this.month().y, this.month().m));
+  protected readonly grid = computed(() => (this.week() ? [weekOf(this.anchor())] : monthGrid(this.month().y, this.month().m)));
+  /** Показані дні за порядком. */
+  protected readonly days = computed(() => this.grid().flat().filter((d): d is string => !!d));
   protected readonly byDay = computed(() => {
     const map = new Map<string, LearningEventDto[]>();
     for (const e of this.events()) {
@@ -272,7 +299,8 @@ export class TrainingEvents {
     }
     return map;
   });
-  protected readonly monthTitle = computed(() =>
+  protected readonly periodTitle = computed(() => (this.week() ? `${this.iso(this.days()[0])} – ${this.iso(this.days()[6])}` : this.monthTitle()));
+  private readonly monthTitle = computed(() =>
     new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(this.month().y, this.month().m - 1, 15))));
 
   protected readonly courses = signal<LearningTrainingTypeDto[]>([]);
@@ -299,6 +327,7 @@ export class TrainingEvents {
   /** «Внести факт» — тому, кому дозволить сервер, з дня заходу. */
   protected readonly factOpen = computed(() => { const e = this.selected(); return !!e?.canRecordFact && kyivDay(e.startsAt) <= kyivDay(new Date().toISOString()); });
   private searchId = 0;
+  private loadId = 0;
 
   constructor() {
     this.load();
@@ -310,16 +339,25 @@ export class TrainingEvents {
 
   protected shift(delta: number): void {
     const { y, m } = this.month();
-    const n = m + delta;
-    this.month.set(n < 1 ? { y: y - 1, m: 12 } : n > 12 ? { y: y + 1, m: 1 } : { y, m: n });
+    this.go((this.week() ? new Date(Date.parse(`${this.anchor()}T00:00:00Z`) + delta * 7 * 86_400_000) : new Date(Date.UTC(y, m - 1 + delta, 1))).toISOString().slice(0, 10));
+  }
+
+  protected go(day: string): void {
+    void this.ls.set({ day: day === this.today ? '' : day });
+    this.load();
+  }
+
+  protected setWeek(on: boolean): void {
+    if (on === this.week()) return;
+    void this.ls.set({ view: on ? 'week' : '' });
     this.load();
   }
 
   private load(): void {
-    const { y, m } = this.month();
-    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    this.api.listTrainingEvents({ from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` }).subscribe({
-      next: (list) => { this.events.set(list.items); this.loaded.set(true); },
+    const days = this.days();
+    const id = ++this.loadId;
+    this.api.listTrainingEvents({ from: days[0], to: days[days.length - 1] }).subscribe({
+      next: (list) => { if (id !== this.loadId) return; this.events.set(list.items); this.loaded.set(true); },
       error: (e: unknown) => { this.loaded.set(true); if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); },
     });
   }
@@ -333,8 +371,8 @@ export class TrainingEvents {
 
   protected create(): void {
     this.loadCourses();
-    const { y, m } = this.month();
-    this.draft.set({ id: null, version: null, courseId: '', title: '', day: `${y}-${pad(m)}-01`, from: '09:00', to: '13:00', duration: '', location: '', link: '',
+    const days = this.days();
+    this.draft.set({ id: null, version: null, courseId: '', title: '', day: days.includes(this.today) ? this.today : days[0], from: '09:00', to: '13:00', duration: '', location: '', link: '',
       responsibleId: '', responsibleName: '', capacity: 20, enterpriseId: '', datesLocked: false });
   }
 

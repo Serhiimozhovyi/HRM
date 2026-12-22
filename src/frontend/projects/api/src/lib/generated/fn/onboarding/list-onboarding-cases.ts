@@ -18,6 +18,7 @@ export interface ListOnboardingCases$Params {
   cursor?: string;
   limit?: (number | string);
   applicationId?: string;
+  q?: string;
 }
 
 export function listOnboardingCases(http: HttpClient, rootUrl: string, params?: ListOnboardingCases$Params, context?: HttpContext): Observable<StrictHttpResponse<PageOfCaseListItemDto>> {
@@ -31,6 +32,7 @@ export function listOnboardingCases(http: HttpClient, rootUrl: string, params?: 
     rb.query('cursor', params.cursor, {});
     rb.query('limit', params.limit, {});
     rb.query('applicationId', params.applicationId, {});
+    rb.query('q', params.q, {});
   }
 
   return http.request(

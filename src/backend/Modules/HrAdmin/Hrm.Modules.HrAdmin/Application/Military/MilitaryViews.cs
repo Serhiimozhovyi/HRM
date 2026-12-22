@@ -44,7 +44,7 @@ internal sealed partial class MilitaryViews(
         // Плитки — агрегати без окремого запису: entity_id — нульовий UUID («список, без одного об'єкта»), область — у details.
         await accessLog.RecordMany("military_summary", [Guid.Empty], AccessActions.View, $"scope={(s.MilitaryRead.Unrestricted ? "all" : "departments")}", ct);
         return new MilitarySummaryDto(liable, reserved, total == 0 ? 0 : Math.Round(reserved * 100m / total, 1), soon, mobilized, demobilized, details, changes.OrderBy(c => c.Kind).ToList(),
-            await LastRun(CheckJobs.MilitaryDeadlines, ct), await LastRun(CheckJobs.DataCheckMilitary, ct));
+            await LastRun(CheckJobs.MilitaryDeadlines, ct), await LastRun(CheckJobs.DataCheckMilitary, ct), total);
     }
 
     public async Task<MilitaryRecordPage> Records(
