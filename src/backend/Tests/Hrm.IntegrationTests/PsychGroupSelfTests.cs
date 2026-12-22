@@ -70,6 +70,24 @@ public class PsychGroupSelfTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Calendar_file_of_a_group_is_neutral_and_only_for_a_confirmed_seat()
+    {
+        var (host, id) = await Announced(1);
+        var (_, e) = await _psych.NewEmployee();
+        var (_, queued) = await _psych.NewEmployee();
+        await Code(await e.Get($"{My}/{id}/calendar"), HttpStatusCode.NotFound);
+        await Ok(await Register(e, id), HttpStatusCode.Created);
+        await Ok(await Register(queued, id), HttpStatusCode.Created);
+
+        var ics = (await (await e.Get($"{My}/{id}/calendar")).Content.ReadAsStringAsync()).Replace("\r\n ", "");
+        ics.ShouldContain("SUMMARY:Зустріч\r\n");
+        ics.ShouldNotContain("сихолог", Case.Insensitive);
+        foreach (var hidden in new[] { Title, Description, Link, host.Name, id.ToString() }) ics.ShouldNotContain(hidden);
+        // Лист очікування — ще не місце.
+        await Code(await queued.Get($"{My}/{id}/calendar"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Audience_hides_foreign_events_and_details_are_shown_only_to_the_registered()
     {
         var org = await OrgData.Create(fx);

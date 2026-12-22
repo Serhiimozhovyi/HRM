@@ -30,9 +30,10 @@ public class ModuleGraphRules
         // Notifications (лист кандидату), Audit (журнал доступу).
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],
         // Psychology → Org (картка працівника, пошук), Access (видача ролей психологам), Notifications (сигнали без змісту).
-        // Ні Audit, ні Files, ні AiTasks, ні Calendar: власні журнали й жодних документів/агентів (ADR-0014).
+        // Ні Audit, ні AiTasks, ні Calendar: власні журнали й жодних агентів (ADR-0014).
         // → Recruiting (ADR-0024, зріз 2): лише Contracts — черга кандидатів psych_check (IPsychCheckDirectory); на Psychology не посилається ніхто.
-        ["Psychology"] = ["Org", "Access", "Notifications", "Recruiting"],
+        // → Files (ADR-0033, proposed): лише файли бібліотеки матеріалів (загальний зміст без персональних даних), тогл psych.materials.
+        ["Psychology"] = ["Org", "Access", "Notifications", "Recruiting", "Files"],
         // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
         // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
         // Сповіщення — лише через події: Onboarding не посилається на Notifications.

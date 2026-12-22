@@ -1,5 +1,6 @@
 using Hrm.Modules.Psychology.Domain;
 using Hrm.Modules.Psychology.Infrastructure;
+using Hrm.Platform.Calendar;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
@@ -145,6 +146,26 @@ public sealed class SelfBookingService(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Файл календаря власного чинного запису. Назва нейтральна, без психолога, місця й посилання: календарями часто діляться.
+    /// UID — HMAC першого запису ланцюжка перенесень: після перенесення той самий файл оновлює подію, а id запису не виходить з <c>psych</c>.
+    /// </summary>
+    public async Task<string> Calendar(Guid bookingId, CancellationToken ct)
+    {
+        var client = await ClientOfCaller(ct) ?? throw PsychErrors.NotFound();
+        var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId && b.ClientId == client.Id, ct) ?? throw PsychErrors.NotFound();
+        if (!booking.IsActive) throw new AppException("booking_not_active", "Запис уже не активний.", StatusCodes.Status409Conflict);
+        var endsAt = await db.Slots.AsNoTracking().Where(s => s.Id == booking.SlotId).Select(s => s.EndsAt).FirstAsync(ct);
+        var (root, from) = (booking.Id, booking.RescheduledFromId);
+        for (var i = 0; i < 50 && from is { } previous; i++)
+        {
+            root = previous;
+            from = await db.Bookings.AsNoTracking().Where(b => b.Id == previous && b.ClientId == client.Id).Select(b => b.RescheduledFromId).FirstOrDefaultAsync(ct);
+        }
+        await log.Write(PsychAccessLogger.ClientKind, AccessActions.Export, AccessEntityTypes.Booking, [booking.Id], ct);
+        return CareCalendar.Build(crypto, root, booking.StartsAt, endsAt, time.GetUtcNow());
+    }
+
     private Booking NewBooking(Slot slot, Client client, string format, string? request, Guid? from)
     {
         var id = Guid.CreateVersion7();
@@ -201,4 +222,16 @@ public sealed class SelfBookingService(
             crypto.UnprotectOrNull("booking", b.Id, "request", b.RequestProtected),
             b.IsActive && b.StartsAt - now >= TimeSpan.FromHours(limits.CancelMinHours), b.RescheduledFromId);
     }
+}
+
+/// <summary>Нейтральна подія календаря для запису чи заходу: лише час, без слів про психологію, назви, місця й посилання; позначена приватною.</summary>
+public static class CareCalendar
+{
+    public const string Title = "Зустріч";
+    public const string Details = "Подробиці у вашому кабінеті HRM.";
+    public const string FileName = "zustrich.ics";
+
+    public static string Build(PsychCrypto crypto, Guid id, DateTimeOffset startsAt, DateTimeOffset endsAt, DateTimeOffset now) =>
+        CalendarFile.Build(new CalendarEntry(crypto.NotifyKey(id, "calendar", PsychNotifier.ClientRecipient)["care:".Length..], startsAt, endsAt,
+            Title, Details, Private: true), "Calendar", now);
 }

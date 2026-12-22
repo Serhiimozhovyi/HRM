@@ -45,6 +45,14 @@ public static class BookingRules
 
     public static DateOnly KyivDate(DateTimeOffset moment) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, Kyiv).DateTime);
 
+    /// <summary>Момент часу для київської дати й часу доби.</summary>
+    public static DateTimeOffset KyivMoment(DateOnly day, TimeOnly at)
+    {
+        var local = day.ToDateTime(at);
+        if (Kyiv.IsInvalidTime(local)) local = local.AddHours(1);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, Kyiv), TimeSpan.Zero);
+    }
+
     public static string KyivDateText(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, Kyiv).ToString("dd.MM.yyyy");
 
     public static string KyivTimeText(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, Kyiv).ToString("HH:mm");

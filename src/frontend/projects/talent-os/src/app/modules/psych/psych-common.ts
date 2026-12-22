@@ -99,6 +99,9 @@ export function saveFile(body: unknown, name: string): void {
   URL.revokeObjectURL(url);
 }
 
+/** Файл календаря власного запису: назва файлу й події нейтральні, бо календарі часто спільні. */
+export const saveCalendar = (body: unknown): void => saveFile(body, 'zustrich.ics');
+
 /** Помилка запиту файлу приходить як Blob із ProblemDetails: дістає `title`, якщо він там є. */
 export async function fileProblem(e: HttpErrorResponse): Promise<string | undefined> {
   if (!(e.error instanceof Blob)) return (e.error as { title?: string } | null)?.title;

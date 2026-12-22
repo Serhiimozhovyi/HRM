@@ -23,6 +23,9 @@ const OTHERS_LIMIT = 8;
       @if (features.groupsOn()) {
         <a uiButton routerLink="/care/groups" data-test="to-groups">{{ 'care.nav.groups' | transloco }}</a>
       }
+      @if (features.materialsOn()) {
+        <a uiButton routerLink="/care/materials" data-test="to-materials">{{ 'care.nav.materials' | transloco }}</a>
+      }
       <a uiButton routerLink="/care/bookings" data-test="to-bookings">{{ 'care.nav.bookings' | transloco }}</a>
     </ui-page-header>
 

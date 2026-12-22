@@ -156,7 +156,7 @@ public sealed class Booking : Entity
     private Booking() { }
 
     /// <param name="request">Опис запиту (вже зашифрований із контекстом цього запису) — його задає <see cref="NewId"/>.</param>
-    public static Booking Create(Slot slot, Guid clientId, string format, Guid? rescheduledFrom, Guid id)
+    public static Booking Create(Slot slot, Guid clientId, string format, Guid? rescheduledFrom, Guid id, string by = "client")
     {
         var booking = new Booking
         {
@@ -164,7 +164,7 @@ public sealed class Booking : Entity
             RescheduledFromId = rescheduledFrom
         };
         booking.SetId(id);
-        if (rescheduledFrom is { } from) booking.Raise(new BookingRescheduled(id, from));
+        if (rescheduledFrom is { } from) booking.Raise(new BookingRescheduled(id, from, by));
         else booking.Raise(new BookingCreated(id));
         return booking;
     }
@@ -185,7 +185,15 @@ public sealed class Booking : Entity
         Raise(new BookingCancelled(Id, by));
     }
 
-    /// <summary>Скасування при перенесенні: сигнал «скасовано» для психолога лишається, працівнику повідомлення не потрібне.</summary>
+    /// <summary>Перенесення психологом: старий запис знімається без окремого повідомлення, працівник отримає одне — про новий час.</summary>
+    public void MoveAway(DateTimeOffset now)
+    {
+        if (!IsActive) throw new AppException("booking_not_active", "Запис уже не активний.", StatusCodes.Status409Conflict);
+        if (StartsAt <= now) throw new AppException("booking_started", "Час запису вже настав: перенести його не можна.", StatusCodes.Status409Conflict);
+        Status = BookingStatuses.CancelledByStaff;
+        CancelledAt = now;
+    }
+
     public void MarkNoShow()
     {
         if (!IsActive) throw new AppException("booking_not_active", "Запис уже не активний.", StatusCodes.Status409Conflict);

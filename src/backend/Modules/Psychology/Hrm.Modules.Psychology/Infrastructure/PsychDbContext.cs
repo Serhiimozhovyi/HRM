@@ -66,6 +66,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<GroupFeedbackQueueRow> GroupFeedbackQueue => Set<GroupFeedbackQueueRow>();
     public DbSet<GroupFeedbackBufferRow> GroupFeedbackBuffer => Set<GroupFeedbackBufferRow>();
     public DbSet<GroupFeedbackRow> GroupFeedback => Set<GroupFeedbackRow>();
+    public DbSet<Material> Materials => Set<Material>();
     public DbSet<PsychAccessLogEntry> AccessLog => Set<PsychAccessLogEntry>();
 
     public const string ClientCodeSequence = "client_code";
@@ -285,6 +286,21 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasOne<GroupEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.EventId);
             b.ToTable(t => t.HasCheckConstraint("ck_group_feedback_score", "score between 1 and 5"));
+        });
+        // Бібліотека матеріалів (БВ-16): загальний зміст без персональних даних.
+        modelBuilder.Entity<Material>(b =>
+        {
+            b.ToTable("material");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.TopicCode).HasMaxLength(50);
+            b.Property(x => x.Title).HasMaxLength(Material.MaxTitle);
+            b.Property(x => x.Summary).HasMaxLength(Material.MaxSummary);
+            b.Property(x => x.Body).HasColumnType("text");
+            b.Property(x => x.Link).HasMaxLength(Material.MaxLink);
+            b.Property(x => x.FileName).HasMaxLength(300);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.HasOne<Topic>().WithMany().HasForeignKey(x => x.TopicCode).HasPrincipalKey(t => t.Code).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.Status, x.PublishedAt });
         });
         modelBuilder.Entity<PsychAccessLogEntry>(b =>
         {

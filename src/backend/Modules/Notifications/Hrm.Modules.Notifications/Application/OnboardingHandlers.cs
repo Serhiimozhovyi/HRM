@@ -23,6 +23,7 @@ public static class OnboardingNoticeCodes
     public const string CheckpointMissed = "onboarding.checkpoint-missed";
     public const string DecisionDue = "onboarding.decision-due";
     public const string Decided = "onboarding.decided";
+    public const string WorkplaceDue = "onboarding.workplace-due";
     public const string CheckpointsBackfilled = "onboarding.checkpoints-backfilled";
 }
 
@@ -290,7 +291,8 @@ internal sealed class CheckpointDueHandler(NotificationsDbContext db, Onboarding
                 OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("day", day)), dedupe, ct);
             await notifier.Send(await notifier.Users([c.MentorUserId], ct), OnboardingNoticeCodes.CheckpointDue,
                 OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
-            await notifier.SendToNewcomer(c, OnboardingNoticeCodes.CheckpointDue, OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
+            if (!c.AutomationExcluded)
+                await notifier.SendToNewcomer(c, OnboardingNoticeCodes.CheckpointDue, OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -322,6 +324,24 @@ internal sealed class ProbationDecisionDueHandler(NotificationsDbContext db, Onb
             var recipients = await notifier.Users([c.ManagerUserId], ct);
             if (evt.DaysLeft <= 3) recipients.AddRange(await notifier.Role("hrbp", evt.DepartmentId, ct));
             await notifier.Send(recipients, OnboardingNoticeCodes.DecisionDue, model, dedupe, ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Скоро вихід новачка: керівнику справи (без керівника — кадровикам підрозділу) нагадування підготувати робоче місце.</summary>
+internal sealed class OnboardingWorkplaceDueHandler(NotificationsDbContext db, OnboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OnboardingWorkplaceDue>
+{
+    public async Task Handle(OnboardingWorkplaceDue evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
+        {
+            var recipients = await notifier.Users([c.ManagerUserId], ct);
+            if (recipients.Count == 0) recipients.AddRange(await notifier.Role("hr_admin", evt.DepartmentId, ct));
+            await notifier.Send(recipients, OnboardingNoticeCodes.WorkplaceDue,
+                OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("start_date", OnboardingNotifier.Date(evt.StartDate))),
+                $"{OnboardingNoticeCodes.WorkplaceDue}:{evt.CaseId}:{evt.StartDate:yyyy-MM-dd}", ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

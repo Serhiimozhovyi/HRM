@@ -195,6 +195,18 @@ public sealed class SelfGroupService(
         return ToDto(e, participant, enterprise, now, await settings.GroupsCancelMinHours(ct), await WaitlistOn(ct), null);
     }
 
+    /// <summary>Файл календаря заходу з підтвердженим місцем: та сама нейтральна подія, що й для консультації, без виду й назви заходу.</summary>
+    public async Task<string> Calendar(Guid id, CancellationToken ct)
+    {
+        var client = await ClientOfCaller(ct) ?? throw PsychErrors.NotFound();
+        var participant = await db.GroupParticipants.AsNoTracking().FirstOrDefaultAsync(p => p.EventId == id && p.ClientId == client.Id, ct);
+        if (participant is null || !HasPlace(participant)) throw PsychErrors.NotFound();
+        var e = await db.GroupEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
+        if (!e.IsOpen) throw new AppException("group_closed", "Захід проведено або скасовано.", StatusCodes.Status409Conflict);
+        await log.Write(PsychAccessLogger.ClientKind, AccessActions.Export, AccessEntityTypes.GroupEvent, [e.Id], ct);
+        return CareCalendar.Build(crypto, participant.Id, e.StartsAt, e.EndsAt, time.GetUtcNow());
+    }
+
     /// <summary>Опис і посилання — учасникові з підтвердженим місцем (не пропозиція й не черга).</summary>
     private static bool HasPlace(GroupParticipant p) => p.TakesSeat && p.Status != GroupParticipantStatuses.Offered;
 

@@ -3,9 +3,9 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ConsentDto, MyGroupDto, PsychologyService } from 'api';
-import { UiButton, UiDialog, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiDialog, UiEmptyState, UiIcon, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
-import { PSYCH_STYLES, isUnavailable, kyivHm, quiet } from '../psych/psych-common';
+import { PSYCH_STYLES, isUnavailable, kyivHm, quiet, saveCalendar } from '../psych/psych-common';
 import { PsychUnavailable } from '../psych/psych-unavailable';
 
 /**
@@ -15,7 +15,7 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
  */
 @Component({
   selector: 'app-care-groups',
-  imports: [TranslocoPipe, UiPageHeader, UiButton, UiStatusBadge, UiEmptyState, UiDialog, KyivDatePipe, RouterLink, PsychUnavailable],
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiStatusBadge, UiEmptyState, UiDialog, UiIcon, KyivDatePipe, RouterLink, PsychUnavailable],
   template: `
     <ui-page-header [title]="'care.groups.title' | transloco" [subtitle]="'care.groups.subtitle' | transloco">
       <a uiButton routerLink="/care" data-test="to-book">{{ 'care.bookings.book' | transloco }}</a>
@@ -57,6 +57,9 @@ import { PsychUnavailable } from '../psych/psych-unavailable';
             @if (g.myStatus) {
               <ui-status-badge [tone]="g.myStatus === 'registered' || g.myStatus === 'attended' ? 'ok' : 'neutral'" data-test="my-status">
                 {{ 'care.groups.my.' + g.myStatus | transloco }}</ui-status-badge>
+            }
+            @if (g.myStatus === 'registered' && g.status === 'announced') {
+              <button uiButton size="sm" type="button" (click)="calendar(g)" [attr.title]="'care.calendar.note' | transloco" data-test="ics"><ui-icon name="calendar" /> {{ 'care.calendar.add' | transloco }}</button>
             }
             @if (g.canAcceptOffer) {
               <button uiButton size="sm" variant="primary" type="button" (click)="accept(g)" data-test="accept-offer">{{ 'care.groups.accept' | transloco }}</button>
@@ -163,6 +166,10 @@ export class CareGroups implements OnInit {
       next: () => { this.toast.success(this.i18n.translate('care.groups.registered')); this.load(); },
       error: () => this.load(),
     });
+  }
+
+  protected calendar(g: MyGroupDto): void {
+    this.api.getMyPsychGroupCalendar({ id: g.id }).subscribe({ next: saveCalendar, error: () => this.load() });
   }
 
   protected cancel(g: MyGroupDto): void {

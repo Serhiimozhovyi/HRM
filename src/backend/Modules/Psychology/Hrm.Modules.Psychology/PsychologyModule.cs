@@ -42,6 +42,10 @@ public sealed class PsychologyModule : ModuleBase
         "psych.reminders", "—", "Нагадування про консультації",
         "Вмикає джобу psych-reminders: нагадування за день і за 2 години (лише дата, час і формат). Вимкнено — джоба нічого не робить.");
 
+    public static readonly FeatureDefinition StaffReminder = new(
+        "psych.staff-reminder", "—", "Нагадування психологу про консультації дня",
+        "Щоранку психолог отримує повідомлення з кількістю консультацій на сьогодні й часом першої, без імен і тем (час — psych.reminder.staff-time). Працює разом із psych.reminders. Вимкнено — повідомлення немає.");
+
     public static readonly FeatureDefinition Stats = new(
         "psych.stats", "—", "Агрегована статистика для HR",
         "Показує HR і керівництву агрегати по підприємствах (без імен; групи менше за поріг приховано). Вимкнено — ендпоінт відповідає 404.");
@@ -82,6 +86,10 @@ public sealed class PsychologyModule : ModuleBase
         "psych.groups.waitlist", "—", "Лист очікування на групові заходи",
         "Коли місць немає, працівник записується в лист очікування; звільнене місце пропонується першому в черзі з обмеженим часом на підтвердження (psych.groups.offer-hours), прострочена пропозиція переходить до наступного (ADR-0026). Вимкнено — нових записів у чергу немає (повний захід відповідає 409 group_full), а наявна черга дообслуговується: пропозиції й далі видаються й спливають.");
 
+    public static readonly FeatureDefinition Materials = new(
+        "psych.materials", "—", "Бібліотека матеріалів психологічної підтримки",
+        "Психологи публікують рекомендації, вправи й пам'ятки (текст, посилання, файл), працівники читають їх у розділі «Підтримка». Хто що читав, не фіксується. Файли зберігає спільне сховище файлів (ADR-0033). Вимкнено — ендпоінти й сторінки відповідають 404.");
+
     public static readonly FeatureDefinition Reports = new(
         "psych.reports", "—", "Звіти психологічної служби",
         "Шість звітів служби (консультації, психодіагностика, співбесіди, сеанси БСТ, тренінги й заходи, зведений): головному психологу — уся служба, психологу — власна діяльність, HR (разом з psych.stats) — агрегати підприємств. Без імен клієнтів і кандидатів, малі групи приховано, кожен перегляд — у журналі доступу. Вимкнено — ендпоінти звітів відповідають 404.");
@@ -89,7 +97,12 @@ public sealed class PsychologyModule : ModuleBase
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, StaffReminder, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports, Materials];
+
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new(PsychSettings.StaffDayTimeKey, "Психологічна підтримка: о котрій нагадувати психологу про консультації дня (Київ)", SettingValueType.Time, PsychSettings.DefaultStaffDayTime)
+    ];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -127,6 +140,9 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<GroupService>();
         services.AddScoped<GroupFeedbackService>();
         services.AddScoped<GroupWaitlist>();
+        services.AddScoped<MaterialService>();
+        // IFileAccessPolicy не реєструємо навмисно: спільний getFile для цих файлів відповідає 404 (він пише, хто завантажив).
+        services.AddSingleton(new Hrm.Modules.Files.Contracts.FileUploadRules(MaterialFileOwner.Module, MaterialFileOwner.Extensions, RequireScan: true));
         // Порт висновку для карти найму (ADR-0024): єдиний вихід даних карток кандидатів зі схеми psych.
         services.AddScoped<Hrm.Modules.Recruiting.Contracts.IPsychAssessmentStatusSource, PsychConclusionSource>();
         services.AddScoped<PsychNotifier>();

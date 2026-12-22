@@ -22,6 +22,8 @@ describe('PsychSchedule', () => {
   const create = vi.fn(() => of({ id: 'c9' }));
   const schedule = vi.fn(() => of({ staffId: 's1', items }));
   const readName = vi.fn();
+  const moveSlots = vi.fn(() => of([{ id: 'n1', startsAt: '2030-01-10T08:00:00Z', endsAt: '2030-01-10T08:50:00Z' }]));
+  const move = vi.fn((): unknown => of(undefined));
 
   async function setup() {
     [cancel, del, noShow, link, create, schedule].forEach((m) => m.mockClear());
@@ -29,7 +31,7 @@ describe('PsychSchedule', () => {
       providers: [provideTestI18n(), provideFakeAuth(['psych.workspace']), provideRouter([]),
         { provide: UiToastService, useValue: { success: vi.fn(), error: vi.fn() } },
         { provide: PsychologyService, useValue: { getPsychSchedule: schedule, listPsychTeam: () => of([{ id: 's1', name: 'Тестова Спеціалістка', kind: 'psychologist' }]),
-          cancelPsychBookingByStaff: cancel, deletePsychSlot: del, markPsychBookingNoShow: noShow, setPsychMeetingLink: link, createPsychConsultation: create, readPsychClientName: readName } }],
+          cancelPsychBookingByStaff: cancel, deletePsychSlot: del, markPsychBookingNoShow: noShow, setPsychMeetingLink: link, createPsychConsultation: create, readPsychClientName: readName, listPsychMoveSlots: moveSlots, movePsychBookingByStaff: move } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(PsychSchedule);
@@ -66,6 +68,28 @@ describe('PsychSchedule', () => {
     await click('[data-test="open-card"]');
     expect(create).toHaveBeenCalledWith({ body: expect.objectContaining({ bookingId: 'b1' }) });
     expect(navigate).toHaveBeenCalledWith(['/psych/consultations', 'c9']);
+  });
+
+  it('перенесення: вільний час спеціаліста, без вибору кнопка неактивна; зайнятий час — список перечитано, успіх — розклад оновлено', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(at(0, '08:00')) });
+    try {
+      const { el, click } = await setup();
+      await click('[data-test="slot"]', 0);
+      await click('[data-test="move-booking"]');
+      expect(moveSlots).toHaveBeenCalledWith({ id: 'b1' });
+      expect((el.querySelector('[data-test="move-save"]') as HTMLButtonElement).disabled).toBe(true);
+      expect(el.querySelector('[data-test="drawer"]')!.textContent).not.toContain('Тестовий Клієнт');
+      move.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'slot_taken' } })));
+      await click('[data-test="move-slot"]');
+      await click('[data-test="move-save"]');
+      expect(moveSlots).toHaveBeenCalledTimes(2);
+      schedule.mockClear();
+      await click('[data-test="move-slot"]');
+      await click('[data-test="move-save"]');
+      expect(move).toHaveBeenLastCalledWith({ id: 'b1', body: { slotId: 'n1' } });
+      expect(schedule).toHaveBeenCalled();
+      expect(el.querySelector('[data-test="drawer"]')).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('вільний слот видаляється після підтвердження; переходи тижнів перезапитують розклад', async () => {

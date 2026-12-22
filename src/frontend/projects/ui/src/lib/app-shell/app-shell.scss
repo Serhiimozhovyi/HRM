@@ -44,3 +44,12 @@ main { flex: 1; overflow: auto; padding: 20px 24px; outline: none; }
 main:focus-visible { box-shadow: none; }
 .progress { position: absolute; inset: 0 0 auto; height: 2px; z-index: 5; background: var(--ui-acc-solid); transform-origin: left; animation: ui-progress 1.6s 0.12s cubic-bezier(0.1, 0.7, 0.2, 1) both; }
 @keyframes ui-progress { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+
+/* Друк: лише вміст сторінки, без меню й верхньої смуги; прокрутка розгортається на всі аркуші. */
+@media print {
+  :host { min-width: 0; height: auto; }
+  .app, .app.rail { display: block; height: auto; background: none; }
+  .nav, .topbar, .skip, .progress, ui-toast-host { display: none; }
+  .panel { display: block; margin: 0; border: 0; overflow: visible; }
+  main { overflow: visible; padding: 0; }
+}

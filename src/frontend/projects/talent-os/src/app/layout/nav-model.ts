@@ -79,6 +79,8 @@ export class NavModel {
         // «Ваша загальна винагорода»: пункт є, лише коли її вже надіслано.
         it(this.rewards.hasOwn(), 'myRewards', 'wallet', '/me/rewards'),
         it(this.psych.selfBookingOn() && has(P.psychBookingSelf), 'care', 'heart', '/care'),
+        // Самозапис вимкнено, а бібліотека працює: той самий пункт веде одразу до матеріалів.
+        it(!this.psych.selfBookingOn() && this.psych.materialsOn() && has(P.psychBookingSelf), 'care', 'heart', '/care/materials'),
         it(off && this.offboarding.hasMyExit() && has(P.offboardingMyExit), 'myExit', 'door-open', '/my-exit'),
       ),
       g('recruiting',

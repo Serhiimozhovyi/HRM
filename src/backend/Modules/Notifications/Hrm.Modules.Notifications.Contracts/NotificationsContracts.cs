@@ -60,14 +60,17 @@ public static class CareTemplateCodes
     public const string StaffNewBooking = "care.staff-new-booking";
     public const string StaffBookingCancelled = "care.staff-booking-cancelled";
 
+    /// <summary>Ранкове нагадування психологу про консультації дня: дата, кількість і час першої.</summary>
+    public const string StaffDay = "care.staff-day";
+
     /// <summary>Запрошення в анонімне опитування після заходу психслужби: лише дата заходу, без виду й назви.</summary>
     public const string GroupFeedback = "care.group-feedback";
 
     /// <summary>Звільнене місце з листа очікування (психслужба, групові заходи): дата, час, формат і строк підтвердження.</summary>
     public const string SeatOffered = "care.seat-offered";
 
-    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат і строк підтвердження (<c>until</c>) — ні імен, ні тематики, ні опису.</summary>
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format", "until"];
+    /// <summary>Єдині змінні шаблонів <c>care.*</c>: дата, час, формат, строк підтвердження (<c>until</c>) і кількість (<c>count</c>) — ні імен, ні тематики, ні опису.</summary>
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["date", "time", "format", "until", "count"];
 }
 
 /// <summary>
