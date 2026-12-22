@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { IsActiveMatchOptions, RouterLink, RouterLinkActive } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS as P } from '../../core/permissions';
@@ -23,7 +23,7 @@ const PAGES: readonly { key: string; url: string; perms: readonly string[] }[] =
     @if (pages.length > 1) {
       <nav [attr.aria-label]="'development.nav.label' | transloco">
         @for (p of pages; track p.key) {
-          <a [routerLink]="p.url" routerLinkActive="on" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }" [attr.data-test]="'dev-nav-' + p.key">{{ 'development.nav.' + p.key | transloco }}</a>
+          <a [routerLink]="p.url" routerLinkActive="on" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="match" [attr.data-test]="'dev-nav-' + p.key">{{ 'development.nav.' + p.key | transloco }}</a>
         }
       </nav>
     }
@@ -38,5 +38,7 @@ const PAGES: readonly { key: string; url: string; perms: readonly string[] }[] =
 })
 export class DevelopmentNav {
   private readonly auth = inject(AuthService);
+  /** Фільтри й вигляд в адресі не знімають підсвічування вкладки. */
+  protected readonly match: IsActiveMatchOptions = { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
   protected readonly pages = PAGES.filter((p) => p.perms.some((x) => this.auth.hasPermission(x)));
 }

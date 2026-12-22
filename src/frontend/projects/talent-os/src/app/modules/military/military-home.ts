@@ -8,6 +8,7 @@ import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiI
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { listState } from '../../core/list-state';
+import { SearchField } from '../../core/search-field';
 import { PERMISSIONS } from '../../core/permissions';
 import { CONTROL_STYLES, daysTone, num, quiet, stepState, thresholdsOf } from '../hr-control/control-common';
 import { ControlTaskList } from '../hr-control/task-list';
@@ -24,7 +25,7 @@ const PAGE_SIZE = 25;
 @Component({
   selector: 'app-military-home',
   imports: [
-    UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiEmptyState, UiIcon, RouterLink, TranslocoPipe, KyivDatePipe, HasPermissionDirective,
+    UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiEmptyState, UiIcon, RouterLink, TranslocoPipe, KyivDatePipe, HasPermissionDirective, SearchField,
     ControlTaskList, ChangesList,
   ],
   template: `
@@ -62,10 +63,8 @@ const PAGE_SIZE = 25;
 
       @switch (tab()) {
         @case ('records') {
-          <form class="filters" (submit)="$event.preventDefault(); applyQuery()">
-            <ui-form-field #q [label]="'military.records.search' | transloco">
-              <input [id]="q.controlId" type="search" [value]="query" (input)="query = $any($event.target).value" data-test="filter-q" />
-            </ui-form-field>
+          <div class="filters">
+            <app-search-field [label]="'military.records.search' | transloco" [value]="query()" (searched)="applyQuery($event)" />
             <ui-form-field #st [label]="'military.records.status' | transloco">
               <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-registration">
                 <option value="">{{ 'military.records.any' | transloco }}</option>
@@ -93,8 +92,7 @@ const PAGE_SIZE = 25;
                 <option value="90" [selected]="dueWithin() === 90">{{ 'military.records.due90' | transloco }}</option>
               </select>
             </ui-form-field>
-            <button uiButton type="submit" data-test="filter-apply">{{ 'military.records.search' | transloco }}</button>
-          </form>
+          </div>
           <ui-data-table
             [caption]="'military.tabs.records' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
             [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="'military.records.empty' | transloco" [emptyDescription]="'military.records.emptyText' | transloco"
@@ -158,7 +156,7 @@ export class MilitaryHome implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   /** Пошук за ПІБ — лише в пам'яті вкладки, не в адресі. */
-  protected query = this.ls.text('q');
+  protected readonly query = signal(this.ls.text('q'));
   private filters: { q?: string; status?: string; service?: string; reserved?: boolean; dueWithin?: number } = {
     q: this.ls.text('q').trim() || undefined, status: this.ls.v('status') || undefined, service: this.ls.v('service') || undefined,
     reserved: this.ls.v('reserved') ? this.ls.v('reserved') === 'true' : undefined, dueWithin: Number(this.ls.v('due')) || undefined,
@@ -183,9 +181,10 @@ export class MilitaryHome implements OnInit {
     this.load(true);
   }
 
-  protected applyQuery(): void {
-    this.filters = { ...this.filters, q: this.query.trim() || undefined };
-    this.ls.setText('q', this.query.trim());
+  protected applyQuery(q: string): void {
+    this.query.set(q);
+    this.filters = { ...this.filters, q: q || undefined };
+    this.ls.setText('q', q);
     void this.ls.set({});
     this.load(true);
   }

@@ -20,8 +20,8 @@
           @if (!isClosed(group)) {
             @for (item of group.items; track item.link) {
               <div class="row">
-                <a class="item" [routerLink]="item.link" routerLinkActive="on" [routerLinkActiveOptions]="exactLinks().has(item.link) ? exactPath : prefixPath" #rla="routerLinkActive"
-                   [attr.aria-current]="rla.isActive ? 'page' : null" [attr.title]="collapsed() ? item.label : (item.hint ?? null)" [attr.aria-label]="collapsed() ? item.label : null">
+                <a class="item" [routerLink]="item.link" [class.on]="item.link === current()"
+                   [attr.aria-current]="item.link === current() ? 'page' : null" [attr.title]="collapsed() ? item.label : (item.hint ?? null)" [attr.aria-label]="collapsed() ? item.label : null">
                   <ui-icon [name]="item.icon" /><span class="lb">{{ item.label }}</span>
                   @if (item.badge) { <span class="cnt" data-test="nav-badge">{{ item.badge }}</span> }
                 </a>

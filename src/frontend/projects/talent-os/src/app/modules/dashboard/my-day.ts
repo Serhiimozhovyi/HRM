@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DevelopmentService, LearningMineDto, MyPlanDto, OnboardingService } from 'api';
+import { Observable, finalize } from 'rxjs';
 import { UiButton, UiStatusBadge } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
@@ -68,6 +69,12 @@ const byDue = (a: Todo, b: Todo) => (a.dueOn ?? '9999').localeCompare(b.dueOn ??
         }
       </section>
     }
+    @if (nothing()) {
+      <section class="card" data-test="my-day-empty">
+        <h2>{{ 'dashboard.my.emptyTitle' | transloco }}</h2>
+        <p>{{ 'dashboard.my.emptyText' | transloco }}</p>
+      </section>
+    }
   `,
   styles: `
     :host { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; align-items: start; }
@@ -83,7 +90,8 @@ const byDue = (a: Todo, b: Todo) => (a.dueOn ?? '9999').localeCompare(b.dueOn ??
     ul { list-style: none; margin: 8px 0 0; padding: 0; }
     li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--ui-line); font-size: 13px; }
     li:first-child { border-top: 0; }
-    li a { flex: 1; min-width: 0; color: var(--ui-ink); }
+    li a { flex: 1; min-width: 0; color: var(--ui-ink); text-decoration: none; }
+    li a:hover { text-decoration: underline; }
     .due { font: 12px var(--ui-mono); color: var(--ui-mute); }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -95,6 +103,11 @@ export class MyDay {
 
   protected readonly plan = signal<MyPlanDto | null>(null);
   protected readonly learning = signal<LearningMineDto | null>(null);
+  /** Головна працівника без інших блоків: коли показати нічого, сказати це словами, а не лишити сторінку порожньою. */
+  readonly alone = input(false);
+  /** Скільки відповідей ще чекаємо. */
+  private readonly waiting = signal(0);
+  protected readonly nothing = computed(() => this.alone() && this.waiting() === 0 && !this.plan() && !this.showLearning());
   protected readonly date = kyivDate;
   protected readonly time = kyivTime;
 
@@ -131,10 +144,15 @@ export class MyDay {
   constructor() {
     const auth = inject(AuthService);
     if (auth.hasPermission(PERMISSIONS.onboardingMyPlan)) {
-      this.onboarding.getMyOnboardingPlan({}, quiet()).subscribe({ next: (p) => { if (p.hasPlan && ACTIVE_CASE.includes(p.status ?? '')) this.plan.set(p); }, error: () => undefined });
+      this.track(this.onboarding.getMyOnboardingPlan({}, quiet())).subscribe({ next: (p) => { if (p.hasPlan && ACTIVE_CASE.includes(p.status ?? '')) this.plan.set(p); }, error: () => undefined });
     }
     if (auth.hasPermission(PERMISSIONS.learningSelf)) {
-      this.development.getMyLearning(undefined, quiet()).subscribe({ next: (l) => { if (l.linked) this.learning.set(l); }, error: () => undefined });
+      this.track(this.development.getMyLearning(undefined, quiet())).subscribe({ next: (l) => { if (l.linked) this.learning.set(l); }, error: () => undefined });
     }
+  }
+
+  private track<T>(call: Observable<T>): Observable<T> {
+    this.waiting.update((n) => n + 1);
+    return call.pipe(finalize(() => this.waiting.update((n) => n - 1)));
   }
 }

@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, input, output, viewChild } from '@angular/core';
-import { IsActiveMatchOptions, RouterLink, RouterLinkActive } from '@angular/router';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { UiIcon } from '../icon/icon';
 import type { UiIconName } from '../icon/icons';
 import { UiToastHost } from '../toast/toast';
@@ -22,10 +24,12 @@ export interface UiNavGroup {
   items: UiNavItem[];
 }
 
+const pathOf = (url: string): string => url.split(/[?#]/)[0] || '/';
+
 /** Оболонка: бічне меню з групами модулів (згортається до смужки іконок) і «вставна» панель вмісту. */
 @Component({
   selector: 'ui-app-shell',
-  imports: [RouterLink, RouterLinkActive, UiIcon, UiToastHost],
+  imports: [RouterLink, UiIcon, UiToastHost],
   templateUrl: './app-shell.html',
   styleUrl: './app-shell.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -62,10 +66,6 @@ export class UiAppShell {
   /** Прокручуваний вміст сторінки: оболонка застосунку пам'ятає його прокрутку. */
   readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
 
-  /** Точний збіг шляху без параметрів адреси: фільтри сторінки не знімають підсвічування пункту. */
-  protected readonly exactPath: IsActiveMatchOptions = { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
-  protected readonly prefixPath: IsActiveMatchOptions = { paths: 'subset', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
-
   /** Обране — першою групою, у порядку меню. */
   protected readonly view = computed<UiNavGroup[]>(() => {
     const pins = this.pinned();
@@ -73,13 +73,19 @@ export class UiAppShell {
     return items.length ? [{ key: '__pinned', label: this.pinnedLabel(), items }, ...this.groups()] : this.groups();
   });
 
+  private readonly router = inject(Router);
+  private readonly path = toSignal(
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => pathOf(e.urlAfterRedirects))), { initialValue: pathOf(this.router.url) });
+
   /**
-   * Пункт активний лише за точним збігом, якщо це «/» або в меню є вкладений маршрут
-   * (`/onboarding` і `/onboarding/tasks`): інакше підсвічуються обидва.
+   * Адреса пункту, до якого належить сторінка: найдовший збіг за сегментами. `/onboarding/tasks` — свій пункт, а не «Адаптація»;
+   * `/development/events` без власного пункту — «Розвиток». Фільтри в адресі не важать.
    */
-  protected readonly exactLinks = computed(() => {
-    const links = this.groups().flatMap((g) => g.items.map((i) => i.link));
-    return new Set(links.filter((l) => l === '/' || links.some((o) => o.startsWith(`${l}/`))));
+  protected readonly current = computed(() => {
+    const path = this.path();
+    return this.groups().flatMap((g) => g.items.map((i) => i.link))
+      .filter((l) => (l === '/' ? path === '/' : path === l || path.startsWith(`${l}/`)))
+      .reduce<string | null>((best, l) => (best && best.length >= l.length ? best : l), null);
   });
 
   protected isClosed(g: UiNavGroup): boolean { return !this.collapsed() && !!g.key && this.closedGroups().has(g.key); }

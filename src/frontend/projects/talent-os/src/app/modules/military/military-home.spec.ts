@@ -61,10 +61,9 @@ describe('MilitaryHome', () => {
     due.value = '30';
     due.dispatchEvent(new Event('change'));
     expect(api.listMilitaryRecords).toHaveBeenLastCalledWith(expect.objectContaining({ reserved: true, dueWithin: 30 }), expect.anything());
-    const q = el.querySelector('[data-test="filter-q"]') as HTMLInputElement;
+    const q = el.querySelector('[data-test="search"]') as HTMLInputElement;
     q.value = 'Виг';
-    q.dispatchEvent(new Event('input'));
-    (el.querySelector('[data-test="filter-apply"]') as HTMLButtonElement).click();
+    q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(api.listMilitaryRecords).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Виг' }), expect.anything());
   });
 

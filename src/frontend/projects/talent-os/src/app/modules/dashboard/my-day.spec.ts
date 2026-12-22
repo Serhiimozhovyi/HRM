@@ -11,12 +11,13 @@ const plan = (o: object = {}) => ({ hasPlan: true, status: 'probation', dayNumbe
 ], ...o });
 const learning = (o: object = {}) => ({ linked: true, nextEvent: null, mandatoryTypes: [], mandatory: [], recommended: [], programs: [], completed: [], ...o });
 
-async function mount(p: unknown, l: unknown, perms = ['onboarding.my-plan', 'development.learning.self']) {
+async function mount(p: unknown, l: unknown, perms = ['onboarding.my-plan', 'development.learning.self'], alone = false) {
   const getMyOnboardingPlan = vi.fn(() => (p instanceof Error ? throwError(() => p) : of(p)));
   const getMyLearning = vi.fn(() => (l instanceof Error ? throwError(() => l) : of(l)));
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
     { provide: OnboardingService, useValue: { getMyOnboardingPlan } }, { provide: DevelopmentService, useValue: { getMyLearning } }] });
   const f = TestBed.createComponent(MyDay);
+  f.componentRef.setInput('alone', alone);
   await f.whenStable();
   return { el: f.nativeElement as HTMLElement, getMyLearning };
 }
@@ -44,5 +45,12 @@ describe('MyDay', () => {
     TestBed.resetTestingModule();
     const b = await mount(plan(), learning(), ['onboarding.my-plan']);
     expect(b.getMyLearning).not.toHaveBeenCalled();
+  });
+
+  it('головна без інших блоків і без справ — пояснення, а не порожня сторінка', async () => {
+    const { el } = await mount({ hasPlan: false }, learning(), undefined, true);
+    expect(el.querySelector('[data-test="my-day-empty"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    expect((await mount(plan(), learning(), undefined, true)).el.querySelector('[data-test="my-day-empty"]')).toBeNull();
   });
 });

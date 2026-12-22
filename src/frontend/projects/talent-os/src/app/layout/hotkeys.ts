@@ -32,16 +32,49 @@ export class Hotkeys {
   start(destroy: DestroyRef): void {
     const on = (e: KeyboardEvent) => this.key(e);
     this.doc.addEventListener('keydown', on);
-    destroy.onDestroy(() => this.doc.removeEventListener('keydown', on));
+    destroy.onDestroy(() => { this.doc.removeEventListener('keydown', on); this.stopCatching?.(); });
   }
 
-  openPalette(createOnly = false): void { this.createOnly.set(createOnly); this.palette.set(true); }
+  openPalette(createOnly = false): void {
+    if (this.palette()) return;
+    this.createOnly.set(createOnly);
+    this.catchTyping();
+    this.palette.set(true);
+  }
+
+  /** Літери, набрані, доки вікно пошуку з'являлося; поле пошуку забирає їх, щойно отримає фокус. */
+  takeTyped(): string {
+    this.stopCatching?.();
+    const t = this.typed;
+    this.typed = '';
+    return t;
+  }
+
+  private typed = '';
+  private stopCatching: (() => void) | null = null;
+
+  /** Швидкий набір одразу після Ctrl+K не має піти в поле сторінки під вікном пошуку. */
+  private catchTyping(): void {
+    this.typed = '';
+    const on = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') { this.stopCatching?.(); this.palette.set(false); }
+      else if (e.key === 'Backspace') this.typed = this.typed.slice(0, -1);
+      else if (e.key.length === 1) this.typed += e.key;
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    this.stopCatching?.();
+    this.doc.addEventListener('keydown', on, true);
+    this.stopCatching = () => { this.doc.removeEventListener('keydown', on, true); this.stopCatching = null; };
+  }
 
   private key(e: KeyboardEvent): void {
     if (e.defaultPrevented) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
       e.preventDefault();
-      if (this.palette()) this.palette.set(false);
+      if (this.palette()) { this.stopCatching?.(); this.palette.set(false); }
       else if (!this.modalOpen()) this.openPalette();
       return;
     }

@@ -77,7 +77,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
       @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
         }
         @case ('myPlan') {
-          @if (showMyPlan() || has(perms.learningSelf)) { <app-my-day /> }
+          @if (showMyPlan() || has(perms.learningSelf)) { <app-my-day [alone]="primary() === 'employee' && !showTasks() && !features.hasMentees()" /> }
         }
       }
     }

@@ -86,7 +86,7 @@ import { OnboardingFeatures } from '../onboarding-features';
                 <h2>{{ 'onboarding.checkpoints.title' | transloco }}</h2>
                 @for (c of p.checkpoints; track c.id) {
                   <div class="cp">
-                    <div><strong>{{ 'onboarding.checkpoints.day' | transloco: { day: c.day } }}</strong> <span class="ui-mute">{{ c.title }}</span>
+                    <div><strong>{{ 'onboarding.checkpoints.day' | transloco: { day: c.day } }}</strong>&ngsp;<span class="ui-mute">{{ c.title }}</span>
                       <div class="ui-mono ui-mute small">{{ c.dueDate | kyivDate }}</div></div>
                     <ui-status-badge [tone]="cpTone(c)">{{ 'onboarding.checkpointStatus.' + c.status | transloco }}</ui-status-badge>
                   </div>

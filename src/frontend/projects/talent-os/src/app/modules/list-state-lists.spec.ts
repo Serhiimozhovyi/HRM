@@ -328,7 +328,7 @@ describe('Військовий облік: стан списку', () => {
     TestBed.inject(ListMemory).setText('military', 'q', 'Тест');
     const h = await openList('/military?due=60&reserved=true&status=registered', MilitaryHome);
     expect(api.listMilitaryRecords).toHaveBeenCalledWith(expect.objectContaining({ q: 'Тест', dueWithin: 60, reserved: true, status: 'registered' }), expect.anything());
-    expect((h.el.querySelector('[data-test="filter-q"]') as HTMLInputElement).value).toBe('Тест');
+    expect((h.el.querySelector('[data-test="search"]') as HTMLInputElement).value).toBe('Тест');
     expect((h.el.querySelector('[data-test="filter-due"]') as HTMLSelectElement).value).toBe('60');
     expect((h.el.querySelector('[data-test="filter-reserved"]') as HTMLSelectElement).value).toBe('true');
     select(h.el, '[data-test="filter-due"]', '30');

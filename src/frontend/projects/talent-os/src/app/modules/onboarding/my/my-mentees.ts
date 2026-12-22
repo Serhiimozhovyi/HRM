@@ -53,7 +53,7 @@ import { OnboardingFeatures } from '../onboarding-features';
             <div>
               <h3>{{ 'onboarding.checkpoints.title' | transloco }}</h3>
               @for (c of m.checkpoints; track c.id) {
-                <div class="line"><span class="grow"><strong>{{ 'onboarding.checkpoints.day' | transloco: { day: c.day } }}</strong> <span class="ui-mute">{{ c.title }} · <span class="ui-mono">{{ c.dueDate | kyivDate }}</span></span></span>
+                <div class="line"><span class="grow"><strong>{{ 'onboarding.checkpoints.day' | transloco: { day: c.day } }}</strong>&ngsp;<span class="ui-mute">{{ c.title }} · <span class="ui-mono">{{ c.dueDate | kyivDate }}</span></span></span>
                   <ui-status-badge [tone]="cpTone(c)">{{ 'onboarding.checkpointStatus.' + c.status | transloco }}</ui-status-badge>
                   @if (c.meetingWith === 'mentor' && !c.meetingHeldAt && c.status !== 'scheduled') {
                     <button uiButton size="sm" type="button" (click)="held(c)" data-test="mentee-held">{{ 'onboarding.checkpoints.markHeld' | transloco }}</button>

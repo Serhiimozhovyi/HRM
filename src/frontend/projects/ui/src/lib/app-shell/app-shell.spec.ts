@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { UiAppShell, UiNavGroup } from './app-shell';
 
 const groups: UiNavGroup[] = [
@@ -36,5 +36,22 @@ describe('UiAppShell', () => {
     el.querySelectorAll<HTMLButtonElement>('.pin')[1].click();
     expect(pin).toHaveBeenCalledWith('onb');
     expect(el.querySelector('[data-test=nav-badge]')?.textContent).toBe('3');
+  });
+
+  it('підсвічено один пункт — найближчий до адреси; сторінка без власного пункту належить розділу', async () => {
+    const nested: UiNavGroup[] = [{ key: 'g', label: 'Г', items: [
+      { label: 'Розвиток', icon: 'home', link: '/dev' }, { label: 'Оцінка', icon: 'home', link: '/dev/assess' }, { label: 'Головна', icon: 'home', link: '/' }] }];
+    TestBed.configureTestingModule({ providers: [provideRouter([{ path: '**', children: [] }])] });
+    const f = TestBed.createComponent(UiAppShell);
+    f.componentRef.setInput('groups', nested);
+    const on = async (url: string) => {
+      await TestBed.inject(Router).navigateByUrl(url);
+      await f.whenStable();
+      return [...(f.nativeElement as HTMLElement).querySelectorAll('a.item[aria-current=page] .lb')].map((x) => x.textContent);
+    };
+    expect(await on('/dev/events?view=week')).toEqual(['Розвиток']);
+    expect(await on('/dev/assess/5')).toEqual(['Оцінка']);
+    expect(await on('/')).toEqual(['Головна']);
+    expect(await on('/development')).toEqual([]);
   });
 });
