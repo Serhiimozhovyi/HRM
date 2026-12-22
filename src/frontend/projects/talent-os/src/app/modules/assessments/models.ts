@@ -56,7 +56,7 @@ const blank = (): Item => ({ category: '', title: '', description: '', indicator
             @if (c.description) { <p>{{ c.description }}</p> }
             @if (c.indicators.length) { <ul>@for (i of c.indicators; track $index) { <li>{{ i }}</li> }</ul> }</div>
         }
-        <div uiDrawerActions>
+        <div uiDrawerActions class="actions">
           @if (m.canManage) {
             @if (m.status === 'draft') {
               <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="step(m, 'activate')" data-test="cm-activate">{{ 'development.assessment.models.activate' | transloco }}</button>

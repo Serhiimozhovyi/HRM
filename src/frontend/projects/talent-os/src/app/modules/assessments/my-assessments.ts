@@ -63,7 +63,7 @@ import { ASSESSMENT_STYLES, statusOf } from './assessments-common';
         }
         <ui-form-field [label]="'development.assessment.comments.strengths' | transloco" [hint]="commentHint()" #fs><textarea [id]="fs.controlId" rows="3" maxlength="2000" [value]="strengths()" (input)="strengths.set($any($event.target).value)" data-test="my-strengths"></textarea></ui-form-field>
         <ui-form-field [label]="'development.assessment.comments.growth' | transloco" #fg><textarea [id]="fg.controlId" rows="3" maxlength="2000" [value]="growth()" (input)="growth.set($any($event.target).value)"></textarea></ui-form-field>
-        <div uiDrawerActions>
+        <div uiDrawerActions class="actions">
           @switch (step()) {
             @case ('submit') {
               <span class="mute">{{ 'development.assessment.my.confirm' | transloco }}</span>
@@ -95,6 +95,7 @@ import { ASSESSMENT_STYLES, statusOf } from './assessments-common';
   `,
   styles: `${ASSESSMENT_STYLES}
     h2 { font-size: 15px; font-weight: 600; margin: 16px 0 8px; }
+    .results li { display: flex; gap: 8px; align-items: baseline; }
     .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
     .q { border: 0; border-top: 1px solid var(--ui-line); margin: 0; padding: 12px 0 0; font-size: 13px; } .q legend { font-weight: 600; font-size: 14px; padding: 0; float: left; width: 100%; }
     .q > * { clear: both; } .q ul { margin: 4px 0 8px; padding-left: 18px; color: var(--ui-ink-2); }

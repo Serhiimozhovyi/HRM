@@ -95,7 +95,7 @@ interface Rater { person: AssessmentPersonDto; role: string; status: string; has
           }
         }
       }
-      <div uiDrawerActions>
+      <div uiDrawerActions class="actions">
         @if (editable()) { <button uiButton variant="primary" type="button" [disabled]="busy() || !changed_()" (click)="saveRaters()" data-test="su-raters-save">{{ 'development.assessment.raters.save' | transloco }}</button> }
         @if (canRemove()) {
           @if (!removing()) { <button uiButton type="button" (click)="removing.set(true)" data-test="su-remove">{{ 'development.assessment.removePerson' | transloco }}</button> }

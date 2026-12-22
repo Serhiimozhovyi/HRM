@@ -88,7 +88,7 @@ type Step = 'activate' | 'close' | 'cancel';
             </fieldset>
             @if (truncated()) { <p class="mute">{{ 'development.assessment.add.truncated' | transloco }}</p> }
           } @else if (searched()) { <p class="mute" data-test="as-add-none">{{ 'development.assessment.add.none' | transloco }}</p> }
-          <div uiDrawerActions><button uiButton variant="primary" type="button" [disabled]="busy() || picked().size === 0" (click)="add()" data-test="as-add-submit">{{ 'development.assessment.add.submit' | transloco: { n: picked().size } }}</button></div>
+          <div uiDrawerActions class="actions"><button uiButton variant="primary" type="button" [disabled]="busy() || picked().size === 0" (click)="add()" data-test="as-add-submit">{{ 'development.assessment.add.submit' | transloco: { n: picked().size } }}</button></div>
         </ui-drawer>
       }
       @if (confirm(); as c) {
