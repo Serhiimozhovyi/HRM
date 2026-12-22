@@ -217,6 +217,40 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
         return new BalanceCount(rows.Where(r => r.AnnualDaysLeft >= days).Select(r => r.PersonId).Distinct().Count(), rows.Min(r => r.AsOf));
     }
 
+    public async Task<IReadOnlyList<DepartmentStrain>> GetStrain(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly rangeFrom, DateOnly asOf, int frequentSickLeaves, decimal balanceDays, CancellationToken ct = default)
+    {
+        EnsureRange(rangeFrom, asOf);
+        var ids = departmentIds.ToList();
+        var staff = await (
+            from e in db.Employments.AsNoTracking()
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            where ids.Contains(s.DepartmentId) && e.StartDate <= asOf && (e.EndDate == null || e.EndDate >= asOf)
+            select new { e.Id, e.PersonId, s.DepartmentId }).ToListAsync(ct);
+        if (staff.Count == 0) return [];
+
+        var sick = (await (
+            from a in db.Absences.AsNoTracking()
+            join e in db.Employments on a.EmploymentId equals e.Id
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            where ids.Contains(s.DepartmentId) && !a.Planned && a.Kind == AbsenceKinds.SickLeave && a.StartDate <= asOf && a.EndDate >= rangeFrom
+            select new { a.PersonId, s.DepartmentId, a.StartDate, a.EndDate }).ToListAsync(ct)).ToLookup(a => (a.DepartmentId, a.PersonId), a => (a.StartDate, a.EndDate));
+        var balances = await (
+            from b in db.VacationBalances.AsNoTracking()
+            join e in db.Employments on b.Id equals e.Id
+            join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
+            where ids.Contains(s.DepartmentId)
+            select new { b.Id, b.AnnualDaysLeft }).ToDictionaryAsync(b => b.Id, b => b.AnnualDaysLeft, ct);
+
+        return staff.GroupBy(x => x.DepartmentId).Select(g =>
+        {
+            var people = g.GroupBy(x => x.PersonId).ToList();
+            var known = people.Select(p => p.Where(x => balances.ContainsKey(x.Id)).Select(x => (decimal?)balances[x.Id]).Max()).Where(b => b is not null).ToList();
+            return new DepartmentStrain(g.Key, people.Count, people.Count(p => AbsenceMetrics.Episodes(sick[(g.Key, p.Key)]) >= frequentSickLeaves),
+                known.Count, known.Count(b => b >= balanceDays));
+        }).ToList();
+    }
+
     private static void EnsureRange(DateOnly rangeFrom, DateOnly to)
     {
         if (to < rangeFrom || to.DayNumber - rangeFrom.DayNumber + 1 > MaxRangeDays)

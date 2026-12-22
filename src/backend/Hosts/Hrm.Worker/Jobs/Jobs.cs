@@ -199,7 +199,7 @@ public sealed class PsychOutboxJob(IFeatureToggles toggles, PsychAvailability av
     }
 }
 
-/// <summary>Кожні 5 хвилин: нагадування за день і за 2 години (один раз на запис і вид).</summary>
+/// <summary>Кожні 5 хвилин: нагадування за день і за 2 години (один раз на запис і вид) і ранкове нагадування психологам (один раз на день).</summary>
 public sealed class PsychRemindersJob(IFeatureToggles toggles, PsychAvailability availability, IServiceProvider services, ILogger<PsychRemindersJob> log)
     : PsychJobBase(toggles, availability, services, log)
 {
@@ -209,6 +209,9 @@ public sealed class PsychRemindersJob(IFeatureToggles toggles, PsychAvailability
         if (!await Ready("psych-reminders", ct, PsychologyModule.Reminders.Key)) return;
         var count = await Get<IPsychJobs>().RunReminders(ct);
         if (count > 0) log.LogInformation("Нагадувань поставлено: {Count}", count);
+        if (!await Toggles.IsEnabled(PsychologyModule.StaffReminder.Key, ct)) return;
+        var staff = await Get<IPsychJobs>().RunStaffDay(ct);
+        if (staff > 0) log.LogInformation("Нагадувань психологам про консультації дня: {Count}", staff);
     }
 }
 

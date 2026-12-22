@@ -43,6 +43,10 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Reserve, "—", "Кадровий резерв",
         "Зріз 2: ключові посади, номінації наступників з готовністю, наставник (запис для HR), перегляди готовності, автозакриття номінацій у development-daily і вхідна дія перегляду. Резервісту й наставнику нічого не надсилається. Вимкнено — ендпоінти /reserve 404, вхідних немає, автозакриття не працює; дані лишаються.");
 
+    public static readonly FeatureDefinition ReserveProposalsFeature = new(
+        DevelopmentFeatureKeys.ReserveProposals, "—", "Пропозиції навчання для резерву й наставників",
+        "Правила «людину внесено до кадрового резерву» і «людина стала наставником наступника» пропонують координатору курс або програму. Сам HRM нічого не призначає й людині не повідомляє. Потребує development.rules і development.reserve. Вимкнено — таких правил не створити, пропозицій немає, рішення лишаються.");
+
     public static readonly FeatureDefinition IdpFeature = new(
         DevelopmentFeatureKeys.Idp, "—", "Індивідуальні плани розвитку",
         "Зріз 2: ІПР працівника — цілі й дії (курс і програма через призначення, завдання, наставництво, проєкт), активація, ознайомлення працівника й повторне після змін, перегляди кожні 3 місяці з вхідною дією власнику, закриття з коментарем, «Мій план розвитку». Вимкнено — ендпоінти /idps і /me/idp 404, повідомлень і вхідних ІПР немає, development-daily ІПР не чіпає; дані лишаються.");
@@ -55,11 +59,22 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Assessment, "—", "Оцінка 360",
         "Зріз 4: моделі компетенцій, оціночні сесії, анкети оцінювачів (анонімні для колег і підлеглих), результати, висновок і показ працівнику. Потребує development. Вимкнено — ендпоінти 404, вхідних і повідомлень немає, збір не завершується автоматично; дані лишаються.");
 
+    public static readonly FeatureDefinition RatingFeature = new(
+        DevelopmentFeatureKeys.Rating, "—", "Оцінка навчання учасниками",
+        "Присутній на заході оцінює його від 1 до 5 і може додати коментар; один раз HRM про це нагадує. Координатор навчання бачить кількість оцінок, а середнє й коментарі лише коли оцінок достатньо, без імен. Потребує development.events. Вимкнено — оцінювання немає, зібране лишається.");
+
     public override string Name => "Development";
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature, AssessmentFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, ReserveProposalsFeature, IdpFeature, EventsFeature, AssessmentFeature, RatingFeature];
+
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new(DevelopmentSettings.RatingWindowDays, "Навчання: скільки днів після проведення можна оцінити захід", SettingValueType.Int, "30", 1, 180, Permission: SettingDefinition.HrPolicyPermission),
+        new(DevelopmentSettings.RatingReminderDays, "Навчання: через скільки днів після проведення нагадати оцінити захід", SettingValueType.Int, "1", 0, 30, Permission: SettingDefinition.HrPolicyPermission),
+        new(DevelopmentSettings.RatingMinCount, "Навчання: від скількох оцінок показувати середнє й коментарі", SettingValueType.Int, "3", 3, 50, Permission: SettingDefinition.HrPolicyPermission)
+    ];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -113,6 +128,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<ReserveHoldings>();
         services.AddScoped<ReserveViewers>();
         services.AddScoped<LearningReserve>();
+        services.AddScoped<ReserveProposals>();
         services.AddScoped<PlanProgress>();
         services.AddScoped<LearningPlans>();
         services.AddScoped<TrainingTypes>();
@@ -129,13 +145,16 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<TrainingEventWorker>();
         services.AddScoped<MyTrainingEvents>();
         services.AddScoped<TrainingFacts>();
+        services.AddScoped<TrainingRatings>();
         services.AddScoped<Briefings>();
         services.AddScoped<TrainingStats>();
         services.AddScoped<TrainingDashboard>();
         services.AddScoped<MandatoryTraining>();
         services.AddScoped<MonthlyReports>();
         services.AddScoped<ILearningOverview, LearningOverview>();
+        services.AddScoped<IReserveOverview, ReserveOverviewReader>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
+        services.AddScoped<Hrm.Modules.Compensation.Contracts.ILearningYearSource, LearningYears>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();
         services.AddScoped<IDevelopmentJobs, DevelopmentJobs>();
         services.AddScoped<IPendingActionSource, DevelopmentActionSource>();

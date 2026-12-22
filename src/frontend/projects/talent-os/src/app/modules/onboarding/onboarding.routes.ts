@@ -32,6 +32,7 @@ export const ONBOARDING_ROUTES: Routes = [
     path: 'access-matrix', canActivate: [permissionGuard(PERMISSIONS.onboardingTemplateRead)],
     loadComponent: () => import('./templates/access-matrix').then((m) => m.AccessMatrix),
   },
+  { path: ':id/print', loadComponent: () => import('./cases/case-print').then((m) => m.CasePrint) },
   { path: ':id', loadComponent: () => import('./cases/case-page').then((m) => m.CasePage) },
 ];
 

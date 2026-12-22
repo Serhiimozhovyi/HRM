@@ -25,7 +25,7 @@ describe('Меню: «Кадрові події»', () => {
         { provide: HrEventsFeatures, useValue: flag(on) }, { provide: OnboardingFeatures, useValue: flag(false) }, { provide: OffboardingFeatures, useValue: flag(false) },
         { provide: HrRequestsFeatures, useValue: flag(false) }, { provide: ControlFeatures, useValue: flag(false) },
         { provide: AssessmentFeatures, useValue: { moduleOn: () => assessments.on, hasOwn: () => assessments.own, load: () => Promise.resolve() } },
-        { provide: PsychFeatures, useValue: { selfBookingOn: () => false, workspaceOn: () => false, statsOn: () => false, load: () => Promise.resolve(), clear: () => undefined } },
+        { provide: PsychFeatures, useValue: { selfBookingOn: () => false, workspaceOn: () => false, statsOn: () => false, materialsOn: () => false, load: () => Promise.resolve(), clear: () => undefined } },
         { provide: ManagerScope, useValue: { off: () => true, load: () => Promise.resolve() } },
         { provide: ManagerInbox, useValue: { total: signal(0), off: signal(true), refresh: () => Promise.resolve() } },
         { provide: NotificationsStore, useValue: { items: signal([]), unreadCount: signal(0), start: () => undefined, markRead: () => undefined, markAllRead: () => undefined, refresh: () => undefined } },

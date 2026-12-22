@@ -83,6 +83,13 @@ public sealed record AbsenceReturn(Guid PersonId, string FullName, string Depart
 public sealed record BalanceCount(int People, DateOnly? AsOf);
 
 /// <summary>
+/// Навантаження підрозділу (різні особи, активні на день): <see cref="FrequentSick"/> — з кількістю окремих підтверджених лікарняних не меншою за поріг
+/// (продовження без перерви — один лікарняний); <see cref="BalanceKnown"/> — із завантаженим залишком відпустки, <see cref="BalanceAbove"/> — з них із
+/// залишком не менше порога. Без імен, дат і причин.
+/// </summary>
+public sealed record DepartmentStrain(Guid DepartmentId, int People, int FrequentSick, int BalanceKnown, int BalanceAbove);
+
+/// <summary>
 /// Читання відсутностей для кабінету керівника. Як <see cref="IOrgOverview"/>: прав не перевіряє, викликач передає вже перевірені
 /// <c>departmentIds</c>. Належність до області — за трудовими відносинами відсутності.
 /// </summary>
@@ -114,6 +121,13 @@ public interface IAbsenceOverview
     /// <summary>Виходи з підтверджених відсутностей тривалістю від <paramref name="minDays"/> днів, якщо день виходу в [from, to].</summary>
     Task<IReadOnlyList<AbsenceReturn>> ListReturns(
         IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, int minDays, CancellationToken ct = default);
+
+    /// <summary>
+    /// Лічильники навантаження за власними працівниками кожного підрозділу (без підпорядкованих): накопичена відпустка й часті лікарняні за
+    /// [<paramref name="from"/>, <paramref name="asOf"/>]. Лише кількості; малі групи приховує викликач. Підрозділ без працівників у відповіді відсутній.
+    /// </summary>
+    Task<IReadOnlyList<DepartmentStrain>> GetStrain(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly asOf, int frequentSickLeaves, decimal balanceDays, CancellationToken ct = default);
 
     /// <summary>Працівники з активними на <paramref name="asOf"/> трудовими відносинами й залишком щорічної відпустки не менше <paramref name="days"/>.</summary>
     Task<BalanceCount> CountBalanceAbove(IReadOnlyCollection<Guid> departmentIds, decimal days, DateOnly asOf, CancellationToken ct = default);

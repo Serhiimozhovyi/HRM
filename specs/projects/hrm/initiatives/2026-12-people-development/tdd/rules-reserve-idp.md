@@ -98,7 +98,7 @@ Development визначає звіркою власного знімка осн
 
 | Що | БВ | Чому й коли |
 |---|---|---|
-| Тригери `reserve` (включення в резерв) і `mentor` (призначення наставником) | БВ-4 | Призначення курсу «програма наступників» чи «майстерність наставника» надсилає лист і показує курс у «Моєму навчанні» — працівник дізнається про номінацію, а наставник — про резервіста. Повернемось після відповіді на Q-178 «чи знає резервіст». Значення `reserve`, `mentor` у `assignment_rule.trigger` зарезервовані |
+| Тригери `reserve` (включення в резерв) і `mentor` (призначення наставником) | БВ-4 | Призначення курсу «програма наступників» чи «майстерність наставника» надсилає лист і показує курс у «Моєму навчанні» — працівник дізнається про номінацію, а наставник — про резервіста. Повернемось після відповіді на Q-178 «чи знає резервіст». Уточнення 2026-12-22: такі правила є, але лише пропонують навчання координатору ([доповнення](#доповнення-2026-12-22-правила-для-резерву-й-наставників-бв-4)) |
 | Оціночні сесії: компетенції, 360, оцінка керівника | БВ-8 | Немає джерела й власника (Q-181). Окремий зріз |
 | Наставники адаптації (Onboarding) | БВ-4 | Наставник там — користувач, а не особа (Q-33), потрібне ребро Development → Onboarding. Q-179 |
 | Передача погоджених запитів HR `reserve` і `mentor` у Development | БВ-8 | Повторює механізм `training` зрізу 1. `nomination.source` має зарезервоване `hr_request`. Q-182 |
@@ -126,7 +126,7 @@ Notifications → Development уже є. Development підписується н
 | `program_course` | `program_id`, `course_id`, `position`, `kind` (`mandatory`, `recommended`), `due_days?` (1…730). PK `(program_id, course_id)`. До 30 рядків |
 | `program_enrolment` | `id`, `program_id`, `person_id`, `department_id` (знімок для області), `source` (`manual`, `rule`), `source_ref?` (id правила), `started_on`, `status` (`active`, `completed`, `cancelled`), `completed_on?`, `cancelled_at?`, `cancel_reason?` (`by_admin`, `employment_ended`), `by_user_id?`, `created_at`, `xmin`. Частковий унікальний `(program_id, person_id) where status = 'active'` |
 | `assignment` (зміна) | `program_enrolment_id?` (FK); нові `source`: `rule`, `program`, `idp`; нові `cancel_reason`: `program_cancelled`, `idp_removed` |
-| `assignment_rule` | `id`, `title` (≤ 200), `trigger` (`hire`, `transfer`, `manager`; `reserve`, `mentor` зарезервовані), `target` (`course`, `program`), `course_id?`, `program_id?`, `kind`, `due_days?`, `department_ids uuid[]`, `position_ids uuid[]`, `skip_if_completed` (`true`), `status` (`draft`, `active`, `paused`, `archived`), `first_activated_at?`, `activated_at?` (остання активація), `created_by_user_id`, `updated_at`, `xmin`. Check: рівно одне з `course_id`/`program_id` |
+| `assignment_rule` | `id`, `title` (≤ 200), `trigger` (`hire`, `transfer`, `manager`; `reserve`, `mentor` дають лише пропозицію), `target` (`course`, `program`), `course_id?`, `program_id?`, `kind`, `due_days?`, `department_ids uuid[]`, `position_ids uuid[]`, `skip_if_completed` (`true`), `status` (`draft`, `active`, `paused`, `archived`), `first_activated_at?`, `activated_at?` (остання активація), `created_by_user_id`, `updated_at`, `xmin`. Check: рівно одне з `course_id`/`program_id` |
 | `placement_seen` | `person_id` PK, `employment_id`, `department_id`, `position_id`, `is_manager`, `seen_at`. Індекс `(position_id, department_id)`. Лише id |
 | `trigger_run` | `id`, `reason` (`schedule`, `org_imported`), `started_at`, `finished_at?`, `status` (`running`, `finished`, `held`, `confirmed`, `discarded`, `failed`), `hires`, `transfers`, `managers`, `decided_by_user_id?`, `decided_at?`, `xmin`. Індекс `(status)` |
 | `trigger_event` | `id`, `run_id`, `trigger`, `source_ref` (унікальний), `person_id`, `employment_id`, `department_id`, `position_id`, `prev_position_id?`, `occurred_on`, `detected_at`, `processed_at?`. Індекс `(run_id, processed_at)` |
@@ -491,7 +491,7 @@ detected_at`. Прийоми за час вимкнення виявляться
 | `program_not_found`, `rule_not_found`, `trigger_run_not_found`, `key_position_not_found`, `nomination_not_found`, `idp_not_found`, `person_not_found`, `department_not_found` | 404 | чужа область і відсутній об'єкт — однаково |
 | `program_title_invalid`, `program_courses_invalid`, `due_days_invalid`, `people_required`, `people_too_many` | 422 | програми |
 | `program_archived`, `program_already_enrolled` (з `enrolmentId`) | 409 | запис на програму |
-| `rule_trigger_invalid` (зокрема `reserve`, `mentor`), `rule_target_invalid`, `rule_filter_invalid`, `rule_locked`, `rule_status_invalid` | 422 | правила |
+| `rule_trigger_invalid`, `rule_target_invalid`, `rule_filter_invalid`, `rule_locked`, `rule_status_invalid` | 422 | правила |
 | `trigger_run_decided` | 409 | повторне рішення щодо проходу |
 | `key_position_invalid`, `key_position_exists` (409, з `keyPositionId`) | 422/409 | ключові посади |
 | `reserve_successors_limit`, `reserve_person_invalid`, `reserve_mentor_invalid`, `readiness_invalid`, `justification_required` | 422 | номінації |
@@ -871,3 +871,33 @@ detected_at`. Прийоми за час вимкнення виявляться
 11. **Тести**: прибирання за власними id (призначення, записи, повідомлення й листи `development:idp:*`, події outbox), перевірки після
     `RunDaily` — за власними id, `WithToggle` — upsert з відновленням і відсутнього рядка.
 12. **Документи**: ретенція закритих і скасованих планів — у Q-183 і розділі «Ретенція»; перетин областей поля `idp` у резерві — відхилення 17.
+
+## Доповнення 2026-12-22: правила для резерву й наставників (БВ-4)
+
+**Рішення.** Тригери `reserve` (людину внесено до резерву) і `mentor` (людина стала наставником наступника) доступні в правилах, але
+самі нічого не призначають. HRM показує координатору пропозицію, а призначає людина. Автоматичний курс прийшов би листом
+і став би видимий у «Моєму навчанні», тобто розкрив би номінацію (Q-178).
+
+- **Звідки пропозиції.** Їх обчислюємо щоразу: активні правила × активні номінації. `reserve`: `nominated_at` не раніше активації
+  правила, навчання для наступника. `mentor`: `mentor_set_at` (або `nominated_at`) не раніше активації, навчання для наставника. Фільтри
+  підрозділів і посад беремо за місцем роботи того, кому призначаємо. Немає пропозиції, якщо навчання вже призначене, пройдене
+  (коли ввімкнено «не призначати тим, хто пройшов»), в архіві або людина не працює.
+- **Пауза правила.** Як і для інших тригерів, правило діє лише вперед: після відновлення старі пропозиції не повертаються.
+- **Що зберігаємо.** Лише рішення: `reserve_proposal_decision` (`rule_id`, `nomination_id`, `person_id`, `decision` `accepted`/`dismissed`, хто, коли).
+  Рядок зникає разом із номінацією, у `change_log` не потрапляє, посилання на призначення немає.
+- **Подій тригерів і `rule_application` немає.** Журнал правила бачать ролі з `development.rule.manage` без права на резерв.
+- **Хто бачить.** Той, хто веде резерв цієї ключової посади (`development.reserve.manage`) і може призначати навчання цій людині
+  (`development.assignment.manage`). Про себе не бачить ніхто, ні як про наступника, ні як про наставника. Нових прав немає. Список пише журнал
+  доступу до відповіді, без журналу 503.
+- **Погодження.** Звичайне ручне призначення або запис на програму від імені координатора, без згадки правила чи резерву. Рішення й
+  призначення зберігаються разом; повтор дає 409 `proposal_decided`. Екран нагадує, що сама назва курсу видна людині й не має видавати резерв.
+- **Вхідна дія** `development.reserve-proposal`: одна на всіх, лише кількість.
+- **Тогл** `development.reserve-proposals`, увімкнено міграцією; потребує `development.rules` і `development.reserve`.
+- **Екрани.** `/development/reserve?tab=proposals`; форма правила пояснює, що це лише пропозиція.
+- **Не входить.** Наставники адаптації (Q-179). Відкрите питання: Q-368.
+
+| Метод і шлях | `operationId` | Дозвіл |
+|---|---|---|
+| `GET /reserve/proposals` | `listReserveProposals` | `reserve.manage` (журнал) |
+| `POST /reserve/proposals/accept` `{ruleId, nominationId, personId}` | `acceptReserveProposal` | `reserve.manage` і область `assignment.manage` |
+| `POST /reserve/proposals/dismiss` `{ruleId, nominationId, personId}` | `dismissReserveProposal` | `reserve.manage` і область `assignment.manage` |

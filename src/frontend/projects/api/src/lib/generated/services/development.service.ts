@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { acceptReserveProposal } from '../fn/development/accept-reserve-proposal';
+import { AcceptReserveProposal$Params } from '../fn/development/accept-reserve-proposal';
 import { acknowledgeMyDevelopmentPlan } from '../fn/development/acknowledge-my-development-plan';
 import { AcknowledgeMyDevelopmentPlan$Params } from '../fn/development/acknowledge-my-development-plan';
 import { activateAssessmentSession } from '../fn/development/activate-assessment-session';
@@ -103,6 +105,8 @@ import { DevelopmentPlanDto } from '../models/development-plan-dto';
 import { DevelopmentPlanPageDto } from '../models/development-plan-page-dto';
 import { discardLearningTriggerRun } from '../fn/development/discard-learning-trigger-run';
 import { DiscardLearningTriggerRun$Params } from '../fn/development/discard-learning-trigger-run';
+import { dismissReserveProposal } from '../fn/development/dismiss-reserve-proposal';
+import { DismissReserveProposal$Params } from '../fn/development/dismiss-reserve-proposal';
 import { downloadMonthlyTrainingReport } from '../fn/development/download-monthly-training-report';
 import { DownloadMonthlyTrainingReport$Params } from '../fn/development/download-monthly-training-report';
 import { enrolLearningProgram } from '../fn/development/enrol-learning-program';
@@ -167,6 +171,8 @@ import { getTrainingEventFact } from '../fn/development/get-training-event-fact'
 import { GetTrainingEventFact$Params } from '../fn/development/get-training-event-fact';
 import { getTrainingEventFill } from '../fn/development/get-training-event-fill';
 import { GetTrainingEventFill$Params } from '../fn/development/get-training-event-fill';
+import { getTrainingEventRating } from '../fn/development/get-training-event-rating';
+import { GetTrainingEventRating$Params } from '../fn/development/get-training-event-rating';
 import { getTrainingType } from '../fn/development/get-training-type';
 import { GetTrainingType$Params } from '../fn/development/get-training-type';
 import { getTrainingTypeOptions } from '../fn/development/get-training-type-options';
@@ -193,6 +199,7 @@ import { LearningEventFillDto } from '../models/learning-event-fill-dto';
 import { LearningEventListDto } from '../models/learning-event-list-dto';
 import { LearningEventParticipantPageDto } from '../models/learning-event-participant-page-dto';
 import { LearningEventPersonHitDto } from '../models/learning-event-person-hit-dto';
+import { LearningEventRatingDto } from '../models/learning-event-rating-dto';
 import { LearningEventRescheduleDto } from '../models/learning-event-reschedule-dto';
 import { LearningExchangePageDto } from '../models/learning-exchange-page-dto';
 import { LearningImportReportDto } from '../models/learning-import-report-dto';
@@ -201,6 +208,7 @@ import { LearningMineDto } from '../models/learning-mine-dto';
 import { LearningMonthlyReportDto } from '../models/learning-monthly-report-dto';
 import { LearningMonthlyReportListDto } from '../models/learning-monthly-report-list-dto';
 import { LearningMyEventDto } from '../models/learning-my-event-dto';
+import { LearningMyRatingDto } from '../models/learning-my-rating-dto';
 import { LearningNeedCalcDto } from '../models/learning-need-calc-dto';
 import { LearningNeedCalcListDto } from '../models/learning-need-calc-list-dto';
 import { LearningNeedDto } from '../models/learning-need-dto';
@@ -213,6 +221,7 @@ import { LearningProgramEnrolmentDto } from '../models/learning-program-enrolmen
 import { LearningProgramEnrolmentPageDto } from '../models/learning-program-enrolment-page-dto';
 import { LearningProgramEnrolResultDto } from '../models/learning-program-enrol-result-dto';
 import { LearningProgramPageDto } from '../models/learning-program-page-dto';
+import { LearningRatingsDto } from '../models/learning-ratings-dto';
 import { LearningRecommendResultDto } from '../models/learning-recommend-result-dto';
 import { LearningRequestDto } from '../models/learning-request-dto';
 import { LearningRequestPageDto } from '../models/learning-request-page-dto';
@@ -276,6 +285,8 @@ import { listMonthlyTrainingReports } from '../fn/development/list-monthly-train
 import { ListMonthlyTrainingReports$Params } from '../fn/development/list-monthly-training-reports';
 import { listMyTrainingEvents } from '../fn/development/list-my-training-events';
 import { ListMyTrainingEvents$Params } from '../fn/development/list-my-training-events';
+import { listMyTrainingRatings } from '../fn/development/list-my-training-ratings';
+import { ListMyTrainingRatings$Params } from '../fn/development/list-my-training-ratings';
 import { listNeedCalcs } from '../fn/development/list-need-calcs';
 import { ListNeedCalcs$Params } from '../fn/development/list-need-calcs';
 import { listNeedPeople } from '../fn/development/list-need-people';
@@ -284,6 +295,8 @@ import { listReserveKeyPositions } from '../fn/development/list-reserve-key-posi
 import { ListReserveKeyPositions$Params } from '../fn/development/list-reserve-key-positions';
 import { listReserveNominations } from '../fn/development/list-reserve-nominations';
 import { ListReserveNominations$Params } from '../fn/development/list-reserve-nominations';
+import { listReserveProposals } from '../fn/development/list-reserve-proposals';
+import { ListReserveProposals$Params } from '../fn/development/list-reserve-proposals';
 import { listTeamAssessments } from '../fn/development/list-team-assessments';
 import { ListTeamAssessments$Params } from '../fn/development/list-team-assessments';
 import { listTrainingEventDepartments } from '../fn/development/list-training-event-departments';
@@ -294,6 +307,8 @@ import { listTrainingEventReschedules } from '../fn/development/list-training-ev
 import { ListTrainingEventReschedules$Params } from '../fn/development/list-training-event-reschedules';
 import { listTrainingEvents } from '../fn/development/list-training-events';
 import { ListTrainingEvents$Params } from '../fn/development/list-training-events';
+import { listTrainingRatings } from '../fn/development/list-training-ratings';
+import { ListTrainingRatings$Params } from '../fn/development/list-training-ratings';
 import { listTrainingTypes } from '../fn/development/list-training-types';
 import { ListTrainingTypes$Params } from '../fn/development/list-training-types';
 import { markLmsEnrolmentsDone } from '../fn/development/mark-lms-enrolments-done';
@@ -308,6 +323,8 @@ import { previewLearningBulk } from '../fn/development/preview-learning-bulk';
 import { PreviewLearningBulk$Params } from '../fn/development/preview-learning-bulk';
 import { pullLms } from '../fn/development/pull-lms';
 import { PullLms$Params } from '../fn/development/pull-lms';
+import { rateTrainingEvent } from '../fn/development/rate-training-event';
+import { RateTrainingEvent$Params } from '../fn/development/rate-training-event';
 import { recommendLearning } from '../fn/development/recommend-learning';
 import { RecommendLearning$Params } from '../fn/development/recommend-learning';
 import { recordBriefing } from '../fn/development/record-briefing';
@@ -334,6 +351,8 @@ import { ReserveKeyPositionDetailDto } from '../models/reserve-key-position-deta
 import { ReserveKeyPositionPageDto } from '../models/reserve-key-position-page-dto';
 import { ReserveNominationDto } from '../models/reserve-nomination-dto';
 import { ReserveNominationPageDto } from '../models/reserve-nomination-page-dto';
+import { ReserveProposalDecisionDto } from '../models/reserve-proposal-decision-dto';
+import { ReserveProposalListDto } from '../models/reserve-proposal-list-dto';
 import { ReserveSummaryDto } from '../models/reserve-summary-dto';
 import { restoreLearningCourse } from '../fn/development/restore-learning-course';
 import { RestoreLearningCourse$Params } from '../fn/development/restore-learning-course';
@@ -2185,6 +2204,130 @@ export class DevelopmentService extends BaseService {
     );
   }
 
+  /** Path part for operation `listMyTrainingRatings()` */
+  static readonly ListMyTrainingRatingsPath = '/api/v1/development/me/ratings';
+
+  /**
+   * Проведені заходи, де користувач був присутній і строк оцінювання ще не минув, з його власною оцінкою.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyTrainingRatings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyTrainingRatings$Response(params?: ListMyTrainingRatings$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LearningMyRatingDto>>> {
+    const obs = listMyTrainingRatings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Проведені заходи, де користувач був присутній і строк оцінювання ще не минув, з його власною оцінкою.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyTrainingRatings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyTrainingRatings(params?: ListMyTrainingRatings$Params, context?: HttpContext): Observable<Array<LearningMyRatingDto>> {
+    const resp = this.listMyTrainingRatings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LearningMyRatingDto>>): Array<LearningMyRatingDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `rateTrainingEvent()` */
+  static readonly RateTrainingEventPath = '/api/v1/development/me/ratings/{eventId}';
+
+  /**
+   * Оцінити захід або змінити свою оцінку: 1…5 і коментар до 1000 символів. Коди: event_not_found (404) — не був присутній, захід не проведено чи користувач за нього відповідає; rating_closed (409); stars_invalid, comment_too_long (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `rateTrainingEvent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rateTrainingEvent$Response(params: RateTrainingEvent$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningMyRatingDto>> {
+    const obs = rateTrainingEvent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Оцінити захід або змінити свою оцінку: 1…5 і коментар до 1000 символів. Коди: event_not_found (404) — не був присутній, захід не проведено чи користувач за нього відповідає; rating_closed (409); stars_invalid, comment_too_long (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `rateTrainingEvent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rateTrainingEvent(params: RateTrainingEvent$Params, context?: HttpContext): Observable<LearningMyRatingDto> {
+    const resp = this.rateTrainingEvent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningMyRatingDto>): LearningMyRatingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTrainingRatings()` */
+  static readonly ListTrainingRatingsPath = '/api/v1/development/ratings';
+
+  /**
+   * Оцінки за рік проведення за видами навчання й заходами області. average = null — оцінок замало. Код: year_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTrainingRatings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingRatings$Response(params?: ListTrainingRatings$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningRatingsDto>> {
+    const obs = listTrainingRatings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Оцінки за рік проведення за видами навчання й заходами області. average = null — оцінок замало. Код: year_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTrainingRatings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingRatings(params?: ListTrainingRatings$Params, context?: HttpContext): Observable<LearningRatingsDto> {
+    const resp = this.listTrainingRatings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningRatingsDto>): LearningRatingsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTrainingEventRating()` */
+  static readonly GetTrainingEventRatingPath = '/api/v1/development/events/{id}/rating';
+
+  /**
+   * Кількість оцінок заходу; від порога — середнє й коментарі без авторів і дат. Код: event_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTrainingEventRating()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingEventRating$Response(params: GetTrainingEventRating$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventRatingDto>> {
+    const obs = getTrainingEventRating(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Кількість оцінок заходу; від порога — середнє й коментарі без авторів і дат. Код: event_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTrainingEventRating$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingEventRating(params: GetTrainingEventRating$Params, context?: HttpContext): Observable<LearningEventRatingDto> {
+    const resp = this.getTrainingEventRating$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventRatingDto>): LearningEventRatingDto => r.body)
+    );
+  }
+
   /** Path part for operation `listLearningRequests()` */
   static readonly ListLearningRequestsPath = '/api/v1/development/requests';
 
@@ -2599,7 +2742,7 @@ export class DevelopmentService extends BaseService {
   static readonly CreateLearningRulePath = '/api/v1/development/rules';
 
   /**
-   * Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
+   * Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `createLearningRule()` instead.
@@ -2612,7 +2755,7 @@ export class DevelopmentService extends BaseService {
   }
 
   /**
-   * Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
+   * Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `createLearningRule$Response()` instead.
@@ -3274,6 +3417,99 @@ export class DevelopmentService extends BaseService {
     const resp = this.closeReserveNomination$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ReserveNominationDto>): ReserveNominationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listReserveProposals()` */
+  static readonly ListReserveProposalsPath = '/api/v1/development/reserve/proposals';
+
+  /**
+   * Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listReserveProposals()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listReserveProposals$Response(params?: ListReserveProposals$Params, context?: HttpContext): Observable<StrictHttpResponse<ReserveProposalListDto>> {
+    const obs = listReserveProposals(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listReserveProposals$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listReserveProposals(params?: ListReserveProposals$Params, context?: HttpContext): Observable<ReserveProposalListDto> {
+    const resp = this.listReserveProposals$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReserveProposalListDto>): ReserveProposalListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `acceptReserveProposal()` */
+  static readonly AcceptReserveProposalPath = '/api/v1/development/reserve/proposals/accept';
+
+  /**
+   * Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `acceptReserveProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptReserveProposal$Response(params: AcceptReserveProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<ReserveProposalDecisionDto>> {
+    const obs = acceptReserveProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `acceptReserveProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptReserveProposal(params: AcceptReserveProposal$Params, context?: HttpContext): Observable<ReserveProposalDecisionDto> {
+    const resp = this.acceptReserveProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReserveProposalDecisionDto>): ReserveProposalDecisionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `dismissReserveProposal()` */
+  static readonly DismissReserveProposalPath = '/api/v1/development/reserve/proposals/dismiss';
+
+  /**
+   * Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `dismissReserveProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  dismissReserveProposal$Response(params: DismissReserveProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<ReserveProposalDecisionDto>> {
+    const obs = dismissReserveProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `dismissReserveProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  dismissReserveProposal(params: DismissReserveProposal$Params, context?: HttpContext): Observable<ReserveProposalDecisionDto> {
+    const resp = this.dismissReserveProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReserveProposalDecisionDto>): ReserveProposalDecisionDto => r.body)
     );
   }
 

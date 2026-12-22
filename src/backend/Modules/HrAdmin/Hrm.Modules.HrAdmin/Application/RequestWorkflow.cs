@@ -38,6 +38,9 @@ internal sealed class RequestAvailability(IFeatureToggles toggles)
     public async Task<bool> HrEventsOn(CancellationToken ct) =>
         await toggles.IsEnabled(HrEventFeatureKeys.Module, ct) && await toggles.IsEnabled(HrEventFeatureKeys.Requests, ct);
 
+    /// <summary>Перевірка нового окладу C&amp;B перед погодженням переведення (БВ-2). Вимкнено — рішення не чекає на C&amp;B.</summary>
+    public Task<bool> PayReviewOn(CancellationToken ct) => toggles.IsEnabled(HrAdminFeatureKeys.PayReview, ct);
+
     public async Task<bool> OffboardingOn(CancellationToken ct) => await toggles.IsEnabled("onboarding", ct) && await toggles.IsEnabled("offboarding", ct);
 
     public async Task Ensure(RequestType type, CancellationToken ct)

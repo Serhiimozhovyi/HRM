@@ -150,3 +150,46 @@ describe('Номінація', () => {
     expect(arg(close)).toEqual({ id: 'n1', body: { comment: null, version: 5 } });
   });
 });
+
+describe('Кадровий резерв: пропозиції навчання', () => {
+  const proposal = { ruleId: 'r1', nominationId: 'n1', trigger: 'reserve', person, ruleTitle: 'Наступникам', target: 'course', targetTitle: 'Вигаданий курс', kind: 'mandatory', dueDays: 30,
+    keyPositionName: 'Головний агроном', keyPositionDepartmentName: 'Поле', since: '2026-12-10T08:00:00Z' };
+  const BOTH = [...MANAGE, 'development.assignment.manage'];
+  const ids = { body: { ruleId: 'r1', nominationId: 'n1', personId: 'p1' } };
+  const api = () => ({
+    getReserveSummary: () => of(summary), listReserveKeyPositions: vi.fn(() => of({ items: [key()], nextCursor: null })),
+    listReserveProposals: vi.fn(() => of({ items: [proposal], total: 1 })), acceptReserveProposal: vi.fn(() => of({ decision: 'accepted' }) as never), dismissReserveProposal: vi.fn(() => of({ decision: 'dismissed' })),
+  });
+
+  it('вкладка лише для тих, хто веде резерв і призначає навчання', async () => {
+    const t = await render(ReservePage, api(), MANAGE);
+    expect(t.q('tab-proposals')).toBeNull();
+  });
+
+  it('призначення лише після попередження; «не потрібно» нічого не призначає', async () => {
+    const a = api();
+    const t = await render(ReservePage, a, BOTH);
+    await t.click('tab-proposals');
+    expect(t.q('proposals')!.textContent).toContain('У резерві на посаду «Головний агроном», Поле');
+    await t.click('proposal-accept');
+    expect(a.acceptReserveProposal).not.toHaveBeenCalled();
+    expect(t.el.textContent).toContain('сама назва його не видає');
+    await t.click('proposal-yes');
+    expect(arg(a.acceptReserveProposal)).toEqual(ids);
+    expect(a.listReserveProposals).toHaveBeenCalledTimes(2);
+    await t.click('proposal-dismiss');
+    expect(arg(a.dismissReserveProposal)).toEqual(ids);
+    expect(a.acceptReserveProposal).toHaveBeenCalledTimes(1);
+  });
+
+  it('уже вирішено іншим: список оновлюється', async () => {
+    const a = api();
+    a.acceptReserveProposal.mockReturnValue(problem(409, 'proposal_decided') as never);
+    const t = await render(ReservePage, a, BOTH);
+    await t.click('tab-proposals');
+    await t.click('proposal-accept');
+    await t.click('proposal-yes');
+    expect(t.q('proposal-yes')).toBeNull();
+    expect(a.listReserveProposals).toHaveBeenCalledTimes(2);
+  });
+});

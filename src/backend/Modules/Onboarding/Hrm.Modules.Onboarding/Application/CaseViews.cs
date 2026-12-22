@@ -13,7 +13,7 @@ namespace Hrm.Modules.Onboarding.Application;
 /// <summary>Збирає картку справи, задачі й точки для DTO (імена виконавців — через Access).</summary>
 internal sealed class CaseViews(
     OnboardingDbContext db, IAccessDirectory access, CaseAccess caseAccess, ISettings settings, TimeProvider time,
-    IEnumerable<IQuestionnaireStatusSource> questionnaires, IEnumerable<Hrm.Modules.HrAdmin.Contracts.IHrEventLinks> hrEvents)
+    IFeatureToggles toggles, IEnumerable<IQuestionnaireStatusSource> questionnaires, IEnumerable<Hrm.Modules.HrAdmin.Contracts.IHrEventLinks> hrEvents)
 {
     public static bool IsOverdue(ChecklistTask t, DateOnly today) => t.Status == TaskStatuses.Open && t.DueDate is { } due && due < today;
 
@@ -67,6 +67,10 @@ internal sealed class CaseViews(
         var personalEmail = await caseAccess.InScope(c, OnboardingPermissions.CaseWrite, ct) ? c.PersonalEmail : null;
         var canManage = await caseAccess.CanManage(c, ct);
 
+        var exclusions = await AutomationExclusions.Enabled(toggles, ct);
+        var excluded = exclusions && c.IsActive
+            ? await db.AutomationExclusions.AsNoTracking().FirstOrDefaultAsync(x => x.CaseId == c.Id && x.ResumedAt == null, ct) : null;
+
         return new CaseCardDto(
             c.Id, c.Source, c.NewcomerName, personalEmail, c.WorkEmail, c.NewcomerUserId, c.PositionName, c.DepartmentId, c.DepartmentName,
             c.StartDate, c.FirstDayTime?.ToString("HH\\:mm"), c.WorkAddress, c.MeetBy, c.ProbationEndDate, c.Status, c.PaperMode,
@@ -76,7 +80,13 @@ internal sealed class CaseViews(
             c.WelcomeDataComplete, day, probationDays, counted.Count(t => t.Status == TaskStatuses.Done), counted.Count, c.CancelReason,
             await Steps(c, tasks, ct), tasks.Select(t => ToDto(t, today, users)).ToList(), await Checkpoints(c.Id, ct),
             decision, canFeedback, VersionOf(db, c), c.ManagerMissing, canManage, caseAccess.IsManager(c) || canManage,
-            await caseAccess.CanApprove(c, ct)) { HrEvent = await HrEventOf(hrEvents, c.HrEventId, ct) };
+            await caseAccess.CanApprove(c, ct)) 
+        {
+            HrEvent = await HrEventOf(hrEvents, c.HrEventId, ct),
+            AutomationExclusion = excluded is null ? null
+                : new AutomationExclusionDto(canManage || caseAccess.IsManager(c) ? excluded.Reason : null, excluded.ExcludedAt, c.PersonId is not null),
+            CanExcludeFromAutomation = exclusions && canManage && c.IsActive
+        };
     }
 
     /// <summary>Номер і стан кадрової події справи (HR Admin, <c>hr_event_id</c>); немає події чи HR Admin — null.</summary>

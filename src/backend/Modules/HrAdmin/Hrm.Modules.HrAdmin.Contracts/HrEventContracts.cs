@@ -24,6 +24,9 @@ public static class HrEventFeatureKeys
     /// Onboarding на <c>hr-events.*</c> («наказ оформлено», пункти кроків 4/5) і приглушення дублів у вхідних Onboarding.
     /// </summary>
     public const string Onboarding = "hr-events.onboarding";
+
+    /// <summary>Задача ІТ «змінити доступи» після наказу про переведення (БВ-2): сторінка, вхідна дія, стан у картці події.</summary>
+    public const string AccessChanges = "hr-events.access-changes";
 }
 
 public static class HrEventPermissionCodes

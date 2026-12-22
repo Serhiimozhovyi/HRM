@@ -20,8 +20,9 @@ public class ModuleGraphRules
         ["Org"] = [],
         ["Files"] = ["Audit"],
         // Notifications → HrAdmin: підписка на події запитів керівника до HR й IHrRequestNoticeDirectory.
+        // Notifications → Compensation (ADR-0034): лише подія compensation.reward-sent.
         // Notifications → Reports (PR 2 HR-метрик): події reports.alert-* і IMetricAlertDirectory (тексти без ПІБ і сум, дозвіл адресатів).
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports"],
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports", "Compensation"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         // → Processes (ADR-0016): кроки погодження оферу (IProcessEngine, IManualApprovals).
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit", "Processes"],
@@ -29,9 +30,10 @@ public class ModuleGraphRules
         // Notifications (лист кандидату), Audit (журнал доступу).
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],
         // Psychology → Org (картка працівника, пошук), Access (видача ролей психологам), Notifications (сигнали без змісту).
-        // Ні Audit, ні Files, ні AiTasks, ні Calendar: власні журнали й жодних документів/агентів (ADR-0014).
+        // Ні Audit, ні AiTasks, ні Calendar: власні журнали й жодних агентів (ADR-0014).
         // → Recruiting (ADR-0024, зріз 2): лише Contracts — черга кандидатів psych_check (IPsychCheckDirectory); на Psychology не посилається ніхто.
-        ["Psychology"] = ["Org", "Access", "Notifications", "Recruiting"],
+        // → Files (ADR-0035, proposed): лише файли бібліотеки матеріалів (загальний зміст без персональних даних), тогл psych.materials.
+        ["Psychology"] = ["Org", "Access", "Notifications", "Recruiting", "Files"],
         // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
         // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
         // Сповіщення — лише через події: Onboarding не посилається на Notifications.
@@ -40,10 +42,12 @@ public class ModuleGraphRules
         // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
         // користувачів), Audit (журнал доступу до календаря відсутностей, зріз 2). Вхідні дії — платформний порт IPendingActionSource, ребер
         // не додає. Лист графа: на нього ніхто не посилається.
-        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development"],
+        // → Reports: лише IDepartmentTrendReader (динаміка укомплектованості й плинності для HR-ризиків, БВ-7).
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development", "Reports"],
         // Development (ADR-0018) → Org (місця роботи, працівники, контакти), Access (користувачі, власники черги), Audit (журнал доступу),
         // HrAdmin (подія training-approved і IHrTrainingRequests). Сповіщення — лише через події: на Notifications не посилається.
-        ["Development"] = ["Org", "Access", "Audit", "HrAdmin"],
+        // → Compensation (ADR-0034): лише порт ILearningYearSource (курси й хвилини за рік).
+        ["Development"] = ["Org", "Access", "Audit", "HrAdmin", "Compensation"],
         // Veterans (SDR-0001) → Org (особа, підрозділ, звірка зайнятості), Access (користувачі, координатори), Audit (журнал доступу до ПІБ і карток).
         // Сповіщення — лише через події й IVeteranNoticeDirectory: на Notifications не посилається; Psychology, ManagerCabinet, Recruiting про нього не знають.
         // → HrAdmin (ADR-0020): лише IMilitaryServiceFeed (стрічка статусу служби), перевіряє Veterans_uses_only_the_military_service_feed_of_hr_admin.
@@ -53,13 +57,14 @@ public class ModuleGraphRules
         ["Processes"] = [],
         // HR Admin → Org (працівник, підрозділ, посада), Access (користувачі, кандидати на рішення), Files (вкладення), Processes (IProcessEngine),
         // Audit (журнал доступу). Onboarding і Notifications підписуються на його події: HR Admin про них не знає.
-        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"],
+        // → Compensation (ADR-0033): лише ISalaryCheck — коди перевірки нового окладу, без сум.
+        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit", "Compensation"],
         // Reports (ADR-0022, TDD hr-metrics-payroll): факти лише через Contracts — IMetricFacts/IAbsenceFacts (Org), IExitFacts (Onboarding),
         // IVacancyFacts (Recruiting), IMilitaryAggregates (HR Admin), журнал доступу (Audit); Access — адресати алертів (PR 2).
         // → Compensation (PR 2): лише ICompensationSignals (лічильники окладів нижче діапазону й відсоток перевищення ФОП, без сум) — Compensation_is_seen_by_reports_only_through_signals.
         ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin", "Compensation"],
         // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу), AiTasks (аналіз місячного
-        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилається лише Reports (сигнали).
+        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилаються Reports (сигнали) HR Admin (перевірка нового окладу, ADR-0035), Development (порт навчання) і Notifications (подія), ADR-0034.
         ["Compensation"] = ["Org", "Audit", "AiTasks"]
     };
 
@@ -131,7 +136,7 @@ public class ModuleGraphRules
     [Fact]
     public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access_audit()
     {
-        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting"]);
+        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting", "Reports"]);
     }
 
     [Fact]
@@ -217,7 +222,7 @@ public class ModuleGraphRules
         var hrAdmin = actual["HrAdmin"];
         foreach (var forbidden in new[] { "Onboarding", "ManagerCabinet", "Notifications", "Psychology", "AiTasks", "CandidatePortal", "Recruiting", "Development" })
             hrAdmin.ShouldNotContain(forbidden, $"HrAdmin посилається на {forbidden}");
-        hrAdmin.Order().ToList().ShouldBe(["Access", "Audit", "Files", "Org", "Processes"]);
+        hrAdmin.Order().ToList().ShouldBe(["Access", "Audit", "Compensation", "Files", "Org", "Processes"]);
     }
 
     [Fact]
@@ -327,7 +332,7 @@ public class ModuleGraphRules
     public void Development_knows_no_psychology_notifications_or_other_domain_modules()
     {
         var edges = Actual()["Development"];
-        edges.Order().ToList().ShouldBe(["Access", "Audit", "HrAdmin", "Org"], "ADR-0018: Development посилається лише на Org, Access, Audit, HrAdmin");
+        edges.Order().ToList().ShouldBe(["Access", "Audit", "Compensation", "HrAdmin", "Org"], "ADR-0018, ADR-0034: Development посилається лише на Org, Access, Audit, HrAdmin і порт Compensation");
         foreach (var forbidden in new[] { "Psychology", "AiTasks", "Onboarding", "Recruiting", "Processes", "ManagerCabinet", "Files", "CandidatePortal", "Notifications" })
             edges.ShouldNotContain(forbidden, $"Development посилається на {forbidden}");
         var assembly = Modules.All.Single(m => m.Name == "Development").Implementation;
@@ -345,7 +350,7 @@ public class ModuleGraphRules
             .ShouldBe(["development.assessment-due", "development.assessment-released", "development.assessment-requested", "development.assessments-purged",
                 "development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
                 "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.monthly-report-ready", "development.overdue",
-                "development.plans-purged", "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
+                "development.plans-purged", "development.program-assigned", "development.purged", "development.rating-requested", "development.request-received", "development.team-digest"]);
         var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version", "Month" };
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();

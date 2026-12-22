@@ -19,6 +19,8 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     public const string MaxActive = "psych.booking.max-active";
     public const string SlotDefaultMinutes = "psych.slot.default-minutes";
     public const string ReminderOffsets = "psych.reminder.offsets-minutes";
+    public const string StaffDayTimeKey = "psych.reminder.staff-time";
+    public const string DefaultStaffDayTime = "08:00";
     public const string StatsMinGroup = "psych.stats.min-group";
     public const string RetentionYears = "psych.retention.years";
     public const string RetentionNoticeDays = "psych.retention.notice-days";
@@ -110,6 +112,10 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
 
     /// <summary>Через скільки днів після початку запис, що лишився <c>booked</c> без картки, стає «не прийшов» (і далі йде під ретенцію).</summary>
     public async Task<int> AutoNoShowDays(CancellationToken ct) => Math.Clamp(await settings.Get(AutoNoShowDaysKey, 7, ct), 1, 90);
+
+    /// <summary>О котрій (Київ) психолог отримує нагадування про консультації дня; некоректне значення — 08:00.</summary>
+    public async Task<TimeOnly> StaffDayTime(CancellationToken ct) =>
+        TimeOnly.TryParseExact(await settings.Get(StaffDayTimeKey, DefaultStaffDayTime, ct), "HH:mm", out var at) ? at : new TimeOnly(8, 0);
 
     /// <summary>Зміщення нагадувань у хвилинах: перше — «за день» (<c>day</c>), друге — «за 2 години» (<c>2h</c>).</summary>
     public async Task<(int Day, int TwoHours)> Offsets(CancellationToken ct)

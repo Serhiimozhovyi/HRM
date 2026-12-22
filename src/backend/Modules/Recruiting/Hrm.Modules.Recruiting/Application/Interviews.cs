@@ -1,11 +1,11 @@
 using System.Globalization;
-using System.Text;
 using FluentValidation;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
+using Hrm.Platform.Calendar;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
@@ -357,43 +357,13 @@ internal sealed class InterviewCalendarHandler(RecruitingDbContext db, Visibilit
     }
 }
 
-/// <summary>Файл календаря (RFC 5545) для Outlook, Google Calendar чи Apple Calendar.</summary>
+/// <summary>Файл календаря співбесіди; формат — <see cref="CalendarFile"/>.</summary>
 public static class InterviewIcs
 {
-    public static string Build(InterviewDto i, int sequence, DateTimeOffset now)
-    {
-        var cancelled = i.Status == InterviewStatuses.Cancelled;
-        string[] lines =
-        [
-            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AgriChain HRM//Interviews//UK", "CALSCALE:GREGORIAN",
-            $"METHOD:{(cancelled ? "CANCEL" : "PUBLISH")}", "BEGIN:VEVENT",
-            $"UID:{i.Id}@hrm", $"SEQUENCE:{sequence}", $"DTSTAMP:{Utc(now)}", $"DTSTART:{Utc(i.StartsAt)}", $"DTEND:{Utc(i.EndsAt)}",
-            $"SUMMARY:{Escape($"Співбесіда: {i.CandidateName}, {i.VacancyTitle}")}",
-            .. i.Place is null ? Array.Empty<string>() : [$"LOCATION:{Escape(i.Place)}"],
-            $"DESCRIPTION:{Escape("Учасники: " + string.Join(", ", i.Participants.Select(p => p.Name)))}",
-            $"STATUS:{(cancelled ? "CANCELLED" : "CONFIRMED")}", "END:VEVENT", "END:VCALENDAR"
-        ];
-        return string.Concat(lines.Select(l => Fold(l) + "\r\n"));
-    }
-
-    private static string Utc(DateTimeOffset at) => at.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-
-    private static string Escape(string text) =>
-        text.Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,").Replace("\r\n", "\\n").Replace("\n", "\\n").Replace("\r", "\\n");
-
-    /// <summary>Рядок не довший за 75 байтів UTF-8; продовження починається з пробілу, символ не розривається.</summary>
-    private static string Fold(string line)
-    {
-        var result = new StringBuilder();
-        var bytes = 0;
-        foreach (var rune in line.EnumerateRunes())
-        {
-            if (bytes + rune.Utf8SequenceLength > 74) { result.Append("\r\n "); bytes = 1; }
-            result.Append(rune.ToString());
-            bytes += rune.Utf8SequenceLength;
-        }
-        return result.ToString();
-    }
+    public static string Build(InterviewDto i, int sequence, DateTimeOffset now) => CalendarFile.Build(new CalendarEntry(
+        i.Id.ToString(), i.StartsAt, i.EndsAt, $"Співбесіда: {i.CandidateName}, {i.VacancyTitle}",
+        "Учасники: " + string.Join(", ", i.Participants.Select(p => p.Name)), i.Place, sequence,
+        i.Status == InterviewStatuses.Cancelled), "Interviews", now);
 }
 
 /// <summary>Заявку закрито будь-яким шляхом (відмова, найм, закриття вакансії, масова дія): заплановані співбесіди знімаються, учасники дізнаються.</summary>

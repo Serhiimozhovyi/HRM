@@ -96,12 +96,13 @@ public class HrControlRules
     }
 
     [Fact]
-    public void Hr_admin_graph_edges_are_unchanged_and_the_roles_split_military_from_hr()
+    public void Hr_admin_graph_edges_are_known_and_the_roles_split_military_from_hr()
     {
         var hrAdmin = Modules.All.Single(m => m.Name == "HrAdmin").Implementation.GetReferencedAssemblies().Select(a => a.Name!)
             .Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal) && n.EndsWith(".Contracts", StringComparison.Ordinal))
             .Select(n => n["Hrm.Modules.".Length..^".Contracts".Length]).Where(n => n != "HrAdmin").Order().ToList();
-        hrAdmin.ShouldBe(["Access", "Audit", "Files", "Org", "Processes"]);
+        // Compensation — лише ISalaryCheck (ADR-0033).
+        hrAdmin.ShouldBe(["Access", "Audit", "Compensation", "Files", "Org", "Processes"]);
         foreach (var forbidden in new[] { "AiTasks", "Psychology", "Onboarding", "Notifications" })
             hrAdmin.ShouldNotContain(forbidden);
     }

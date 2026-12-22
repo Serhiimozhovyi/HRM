@@ -44,6 +44,10 @@ public static class HrEventSettings
     public const string RetentionDays = "hr-events.retention-days";
     public const int DefaultRetentionDays = 1095;
 
+    /// <summary>Скільки робочих днів має ІТ на зміну доступів після дати переведення (або реєстрації наказу, якщо вона пізніша).</summary>
+    public const string AccessDays = "hr-events.access-days";
+    public const int DefaultAccessDays = 1;
+
     /// <summary>Успішні опитування адаптера (<c>poll</c>, <c>ok</c>) — найчастіші рядки журналу обмінів — видаляються раніше: через 90 днів.</summary>
     public const int PollRetentionDays = 90;
 
@@ -70,7 +74,8 @@ public static class HrEventSettings
         [AdapterMaxAttempts] = DefaultAdapterMaxAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture),
         [AdapterWaitDays] = DefaultAdapterWaitDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
         [SyncLookbackDays] = DefaultSyncLookbackDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [RetentionDays] = DefaultRetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        [RetentionDays] = DefaultRetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [AccessDays] = DefaultAccessDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
     };
 
     /// <summary>JSON «крок → робочі дні»: невідомі кроки й значення поза 0..<see cref="MaxDays"/> ігноруються, бракує ключа — значення з коду.</summary>
@@ -114,6 +119,7 @@ public sealed record HrEventConfig(HrEventTerms Terms, IReadOnlyList<string> Doc
         var docnet = HrEventSettings.ParseKinds(await settings.Get(HrEventSettings.DocNetKinds, HrEventSettings.DefaultDocNetKinds, ct), HrEventCatalog.DefaultDocNetKinds);
         var confirm = HrEventSettings.ParseKinds(await settings.Get(HrEventSettings.ConfirmKinds, HrEventSettings.DefaultConfirmKinds, ct), HrEventCatalog.DefaultConfirmKinds);
         var batch = Math.Clamp(await settings.Get(HrEventSettings.BatchMax, HrEventSettings.DefaultBatchMax, ct), 1, 1000);
-        return new HrEventConfig(new HrEventTerms(sla, lead), docnet, confirm, batch);
+        var access = Math.Clamp(await settings.Get(HrEventSettings.AccessDays, HrEventSettings.DefaultAccessDays, ct), 0, HrEventSettings.MaxDays);
+        return new HrEventConfig(new HrEventTerms(sla, lead) { AccessDays = access }, docnet, confirm, batch);
     }
 }

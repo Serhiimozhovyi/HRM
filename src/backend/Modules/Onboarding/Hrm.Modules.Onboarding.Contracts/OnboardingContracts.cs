@@ -132,6 +132,13 @@ public sealed record OnboardingCheckpointsBackfilled(Guid CaseId, Guid Departmen
 [IntegrationEvent("onboarding.probation-decision-due")]
 public sealed record ProbationDecisionDue(Guid CaseId, Guid DepartmentId, int DaysLeft) : IIntegrationEvent;
 
+/// <summary>
+/// Скоро вихід новачка, а робоче місце ще не підготовлено: нагадування керівнику справи (без керівника — кадровикам підрозділу), один раз на
+/// дату виходу (<see cref="StartDate"/> — у ключі дедуплікації).
+/// </summary>
+[IntegrationEvent("onboarding.workplace-due")]
+public sealed record OnboardingWorkplaceDue(Guid CaseId, Guid DepartmentId, DateOnly StartDate) : IIntegrationEvent;
+
 [IntegrationEvent("onboarding.probation-decided")]
 public sealed record ProbationDecided(Guid CaseId, Guid DepartmentId, string Decision, DateOnly? NewEndDate) : IIntegrationEvent;
 
@@ -144,10 +151,13 @@ public sealed record OnboardingCasePurged(Guid CaseId, IReadOnlyList<Guid> TaskI
 
 // ---- Порти для Notifications (Onboarding не посилається на Notifications) ----
 
-/// <summary>Контакти справи для сповіщень: ПІБ і email не йдуть у подіях (SDR-0001).</summary>
+/// <summary>
+/// Контакти справи для сповіщень: ПІБ і email не йдуть у подіях (SDR-0001). <see cref="AutomationExcluded"/> — новачка виключено з автоматизації
+/// (БВ-7): автоматичних нагадувань йому не надсилають, решті учасників — надсилають.
+/// </summary>
 public sealed record NewcomerContact(
     Guid CaseId, Guid DepartmentId, string FullName, string? PersonalEmail, string PositionName, string DepartmentName,
-    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId);
+    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId, bool AutomationExcluded);
 
 /// <summary>Назва й строк задачі для тексту повідомлення (без коментарів і вкладень).</summary>
 public sealed record NewcomerTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);

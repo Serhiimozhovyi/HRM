@@ -23,6 +23,8 @@ internal static class CompensationEndpoints
             return await next(ctx);
         });
 
+        RewardEndpoints.Map(g);
+
         // Multipart без Idempotency-Key (ADR-0019 не дозволяє ключ на файлових ендпоінтах): повтор безпечний — повна заміна діапазонів джерела й dryRun.
         g.MapPost("/salary-ranges/imports", async (IFormFile? file, string? source, bool? dryRun, bool? confirmDeletes, CompensationQueries q, CancellationToken ct) =>
             {

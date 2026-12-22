@@ -16,13 +16,14 @@ const bookings = [
 
 describe('MyBookings', () => {
   const cancel = vi.fn(() => of(undefined));
+  const calendar = vi.fn(() => of(new Blob(['ics'])));
   const accept = vi.fn(() => of({}));
   async function setup(list: () => unknown = () => of(bookings), groups: () => unknown = () => of([])) {
     cancel.mockClear();
     TestBed.configureTestingModule({
       providers: [provideTestI18n(), provideFakeAuth(['psych.booking.self']), provideRouter([]),
         { provide: UiToastService, useValue: { success: vi.fn() } },
-        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel, listMyPsychGroups: groups, acceptMyPsychGroupOffer: accept, listMyPsychGroupFeedback: () => of([]) } }],
+        { provide: PsychologyService, useValue: { listMyPsychBookings: list, cancelMyPsychBooking: cancel, getMyPsychBookingCalendar: calendar, getMyPsychGroupCalendar: calendar, listMyPsychGroups: groups, acceptMyPsychGroupOffer: accept, listMyPsychGroupFeedback: () => of([]) } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(MyBookings);
@@ -39,6 +40,21 @@ describe('MyBookings', () => {
     expect(rows[1].querySelector('[data-test="cancel"]')).toBeNull();
     expect(rows[1].querySelector('[data-test="too-late"]')).not.toBeNull();
     expect(rows[2].querySelector('[data-test="cancel"]')).toBeNull();
+  });
+
+  it('«Додати в календар» — лише для чинного запису; файл має нейтральну назву', async () => {
+    const { el } = await setup();
+    const rows = el.querySelectorAll('[data-test="booking"]');
+    expect(rows[1].querySelector('[data-test="ics"]')).not.toBeNull();
+    expect(rows[2].querySelector('[data-test="ics"]')).toBeNull();
+    let name = '';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    (rows[0].querySelector('[data-test="ics"]') as HTMLElement).click();
+    expect(calendar).toHaveBeenCalledWith({ id: 'b1' });
+    expect(name).toBe('zustrich.ics');
+    click.mockRestore();
   });
 
   it('скасування — через підтвердження; перенесення веде на вибір слота з ?reschedule', async () => {

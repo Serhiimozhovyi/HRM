@@ -24,10 +24,10 @@ public class PsychologyRules
     {
         var psychology = Modules.All.Single(m => m.Name == "Psychology").Implementation;
         var modules = ReferencedHrm(psychology).Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal)).Where(n => n != psychology.GetName().Name).ToList();
-        // Psychology не бачить AiTasks, Audit, Files, реалізацію Recruiting і чужих реалізацій. Recruiting.Contracts — лише черга
-        // кандидатів psych_check (ADR-0024, зріз 2).
+        // Psychology не бачить AiTasks, Audit, реалізацію Recruiting і чужих реалізацій. Recruiting.Contracts — лише черга
+        // кандидатів psych_check (ADR-0024, зріз 2); Files.Contracts — лише файли бібліотеки матеріалів (ADR-0035).
         modules.Order().ToList().ShouldBe(
-            ["Hrm.Modules.Access.Contracts", "Hrm.Modules.Notifications.Contracts", "Hrm.Modules.Org.Contracts", "Hrm.Modules.Recruiting.Contracts"]);
+            ["Hrm.Modules.Access.Contracts", "Hrm.Modules.Files.Contracts", "Hrm.Modules.Notifications.Contracts", "Hrm.Modules.Org.Contracts", "Hrm.Modules.Recruiting.Contracts"]);
     }
 
     [Fact]
@@ -45,6 +45,26 @@ public class PsychologyRules
             "PsychConclusionInfo", "PsychConclusionStates", "PsychFinalPresence", "PsychHiringConclusion", "PsychTransitionVerdict", "RecruitingStages"]);
         used.ShouldContain("IPsychCheckDirectory");
         used.ShouldContain("IPsychAssessmentStatusSource");
+    }
+
+    [Fact]
+    public void Psychology_uses_files_only_for_the_materials_library()
+    {
+        // ADR-0035: сховище файлів бачить лише MaterialService; дані консультацій, карток і заходів у Files не потрапляють.
+        var psychology = typeof(PsychologyModule).Assembly;
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        psychology.GetTypes()
+            .Where(t => t.GetConstructors(all).SelectMany(c => c.GetParameters()).Any(p => p.ParameterType == typeof(Hrm.Modules.Files.Contracts.IFileStore)))
+            .Select(t => t.Name).ShouldBe(["MaterialService"]);
+        using var stream = File.OpenRead(psychology.Location);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        reader.TypeReferences.Select(h => reader.GetTypeReference(h))
+            .Where(t => reader.GetString(t.Namespace) == "Hrm.Modules.Files.Contracts")
+            .Select(t => reader.GetString(t.Name)).Distinct()
+            .ShouldBeSubsetOf(["FileContent", "FileOwner", "FileUploadRules", "IFileStore", "StoredFile"]);
+        // Спільний getFile пише в аудит, хто завантажив файл, тож політики для цих файлів немає (404).
+        psychology.GetTypes().Where(t => typeof(Hrm.Modules.Files.Contracts.IFileAccessPolicy).IsAssignableFrom(t)).ShouldBeEmpty();
     }
 
     [Fact]

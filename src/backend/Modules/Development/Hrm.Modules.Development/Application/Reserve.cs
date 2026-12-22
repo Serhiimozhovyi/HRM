@@ -213,6 +213,24 @@ internal sealed class LearningReserve(
             noms.Count(n => n.NextReviewOn < today));
     }
 
+    /// <summary>Огляд для кабінету керівника: ті самі правила видимості, лише кількості. null — дозволу резерву немає.</summary>
+    public async Task<ReserveOverview?> Overview(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct)
+    {
+        var v = await viewers.Current(ct);
+        if (!v.CanManage && !v.CanRead) return null;
+        var kps = await VisibleKeyPositions(v, departmentIds.ToList(), ct);
+        var noms = (await Successors(v, kps.Select(k => k.Id).ToList(), ct)).ToLookup(n => n.KeyPositionId);
+        var (depts, positions) = await Names(kps, ct);
+        var items = kps.Select(k =>
+        {
+            int Count(string readiness) => noms[k.Id].Count(n => n.Readiness == readiness);
+            return new ReservePositionOverview(k.Id, positions.GetValueOrDefault(k.PositionId) ?? "", k.DepartmentId, depts.GetValueOrDefault(k.DepartmentId) ?? "",
+                noms[k.Id].Count(), Count(ReserveReadiness.ReadyNow), Count(ReserveReadiness.OneYear), Count(ReserveReadiness.OverOneYear));
+        }).OrderBy(i => i.Successors > 0).ThenBy(i => i.DepartmentName, StringComparer.CurrentCulture).ThenBy(i => i.PositionName, StringComparer.CurrentCulture)
+            .ThenBy(i => i.KeyPositionId).ToList();
+        return new ReserveOverview(items.Count, items.Count(i => i.Successors > 0), items.Count(i => i.ReadyNow > 0), items);
+    }
+
     public async Task<ReserveKeyPositionPageDto> KeyPositions(Guid? departmentId, string? coverage, string? cursor, CancellationToken ct)
     {
         if (coverage is not null && !ReserveCoverage.All.Contains(coverage)) throw new AppException("validation", "coverage — none, not_ready або ready.");
@@ -654,4 +672,13 @@ internal sealed class LearningReserve(
 
     private Task<int> NoticeDays(CancellationToken ct) =>
         DevelopmentSettings.Bounded(settings, DevelopmentSettings.ReserveReviewNoticeDays, DevelopmentSettings.DefaultReserveReviewNoticeDays, 0, 90, logger, ct);
+}
+
+/// <summary><see cref="IReserveOverview"/> для кабінету керівника: тогли Development і правила видимості резерву.</summary>
+internal sealed class ReserveOverviewReader(LearningReserve reserve, IFeatureToggles toggles) : IReserveOverview
+{
+    public async Task<ReserveOverview?> ForCurrentUser(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default) =>
+        await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) && await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct)
+            ? await reserve.Overview(departmentIds, ct)
+            : null;
 }

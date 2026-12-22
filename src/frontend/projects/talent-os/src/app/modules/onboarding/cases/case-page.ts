@@ -15,6 +15,7 @@ import { CaseEditDialog } from '../dialogs/case-edit-dialog';
 import { ReasonDialog } from '../dialogs/reason-dialog';
 import { OnboardingFeatures } from '../onboarding-features';
 import { PersonPicker } from '../person-picker';
+import { CaseAutomation } from './case-automation';
 import { CaseHistory } from './case-history';
 import { CasePlan } from './case-plan';
 import { CaseProbation } from './case-probation';
@@ -28,7 +29,7 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
   selector: 'app-onboarding-case-page',
   imports: [
     RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, CaseEditDialog,
-    ReasonDialog, PersonPicker, CasePlan, CaseWelcome, CaseProbation, CaseHistory,
+    ReasonDialog, PersonPicker, CasePlan, CaseWelcome, CaseProbation, CaseHistory, CaseAutomation,
   ],
   template: `
     @if (notFound()) {
@@ -48,6 +49,7 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
         </div>
         <ui-status-badge [tone]="statusTone()" data-test="case-status">{{ 'onboarding.status.' + c.status | transloco }}</ui-status-badge>
         <span class="chip step" data-test="step-chip">{{ 'onboarding.case.stepOf' | transloco: { step: currentStep() } }}</span>
+        @if (c.status !== 'cancelled') { <a uiButton [routerLink]="['/onboarding', c.id, 'print']" data-test="case-print">{{ 'onboarding.print.open' | transloco }}</a> }
         <button *hasPermission="perms.onboardingCaseWrite" uiButton type="button" (click)="editing.set(true)" data-test="case-edit">{{ 'onboarding.case.edit' | transloco }}</button>
         @if (active() && c.status === 'preboarding' && c.canManage) {
           <button uiButton variant="danger" type="button" (click)="cancelling.set(true)" data-test="case-cancel">{{ 'onboarding.case.cancel' | transloco }}</button>
@@ -120,6 +122,8 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
           }
         </section>
       </div>
+
+      <app-case-automation [card]="c" (updated)="card.set($event)" (stale)="reload()" />
 
       <div class="tabs" role="tablist">
         @for (t of tabs(); track t) {

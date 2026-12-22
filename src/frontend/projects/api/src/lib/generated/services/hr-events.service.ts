@@ -10,10 +10,14 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { AccessChangeItemDto } from '../models/access-change-item-dto';
+import { AccessChangePage } from '../models/access-change-page';
 import { cancelHrEvent } from '../fn/hr-events/cancel-hr-event';
 import { CancelHrEvent$Params } from '../fn/hr-events/cancel-hr-event';
 import { claimHrEvent } from '../fn/hr-events/claim-hr-event';
 import { ClaimHrEvent$Params } from '../fn/hr-events/claim-hr-event';
+import { completeAccessChange } from '../fn/hr-events/complete-access-change';
+import { CompleteAccessChange$Params } from '../fn/hr-events/complete-access-change';
 import { completeHrEventStep } from '../fn/hr-events/complete-hr-event-step';
 import { CompleteHrEventStep$Params } from '../fn/hr-events/complete-hr-event-step';
 import { completeHrEventSteps } from '../fn/hr-events/complete-hr-event-steps';
@@ -34,6 +38,8 @@ import { HrEventExchangeDto } from '../models/hr-event-exchange-dto';
 import { HrEventPage } from '../models/hr-event-page';
 import { HrEventsSummaryDto } from '../models/hr-events-summary-dto';
 import { HrEventsSyncResultDto } from '../models/hr-events-sync-result-dto';
+import { listAccessChanges } from '../fn/hr-events/list-access-changes';
+import { ListAccessChanges$Params } from '../fn/hr-events/list-access-changes';
 import { listHrEventExchanges } from '../fn/hr-events/list-hr-event-exchanges';
 import { ListHrEventExchanges$Params } from '../fn/hr-events/list-hr-event-exchanges';
 import { listHrEvents } from '../fn/hr-events/list-hr-events';
@@ -51,6 +57,68 @@ import { SkipHrEventStep$Params } from '../fn/hr-events/skip-hr-event-step';
 export class HrEventsService extends BaseService {
   constructor(config: ApiConfiguration, http: HttpClient) {
     super(config, http);
+  }
+
+  /** Path part for operation `listAccessChanges()` */
+  static readonly ListAccessChangesPath = '/api/v1/access-changes';
+
+  /**
+   * Задачі ІТ «змінити доступи» після зареєстрованого наказу про переведення. status: open (за замовчуванням, від найближчого строку) або done. Область — підрозділ, з якого чи в який переводять.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listAccessChanges()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAccessChanges$Response(params?: ListAccessChanges$Params, context?: HttpContext): Observable<StrictHttpResponse<AccessChangePage>> {
+    const obs = listAccessChanges(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Задачі ІТ «змінити доступи» після зареєстрованого наказу про переведення. status: open (за замовчуванням, від найближчого строку) або done. Область — підрозділ, з якого чи в який переводять.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listAccessChanges$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAccessChanges(params?: ListAccessChanges$Params, context?: HttpContext): Observable<AccessChangePage> {
+    const resp = this.listAccessChanges$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AccessChangePage>): AccessChangePage => r.body)
+    );
+  }
+
+  /** Path part for operation `completeAccessChange()` */
+  static readonly CompleteAccessChangePath = '/api/v1/access-changes/{id}/done';
+
+  /**
+   * Позначити, що доступи змінено. 404 access_change_not_found; 409 access_change_closed, version_conflict; 422 validation (без version).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `completeAccessChange()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  completeAccessChange$Response(params: CompleteAccessChange$Params, context?: HttpContext): Observable<StrictHttpResponse<AccessChangeItemDto>> {
+    const obs = completeAccessChange(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Позначити, що доступи змінено. 404 access_change_not_found; 409 access_change_closed, version_conflict; 422 validation (без version).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `completeAccessChange$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  completeAccessChange(params: CompleteAccessChange$Params, context?: HttpContext): Observable<AccessChangeItemDto> {
+    const resp = this.completeAccessChange$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AccessChangeItemDto>): AccessChangeItemDto => r.body)
+    );
   }
 
   /** Path part for operation `getHrEventsSummary()` */

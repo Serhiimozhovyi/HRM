@@ -18,11 +18,17 @@ public static class DevelopmentFeatureKeys
     /// <summary>Зріз 2, PR 2: кадровий резерв — ключові посади, номінації наступників, перегляди готовності, вхідна дія перегляду. Подій і повідомлень немає.</summary>
     public const string Reserve = "development.reserve";
 
+    /// <summary>Правила для резерву й наставників: пропозиції навчання координатору (БВ-4). Потребує <c>development.rules</c> і <c>development.reserve</c>.</summary>
+    public const string ReserveProposals = "development.reserve-proposals";
+
     /// <summary>Зріз 2, PR 3: індивідуальні плани розвитку — плани, цілі й дії, ознайомлення працівника, перегляди, <c>/me/idp</c>, повідомлення й вхідні ІПР.</summary>
     public const string Idp = "development.idp";
 
     /// <summary>Зріз 3 (ТЗ 8): обов'язкове навчання — види й періодичність, потреба, заходи, нагадування, факт, інструктажі, звіт, дашборд. Потребує <c>development</c>.</summary>
     public const string Events = "development.events";
+
+    /// <summary>Оцінка проведених заходів учасниками (БВ-3).</summary>
+    public const string Rating = "development.rating";
 
     /// <summary>Зріз 4: моделі компетенцій, оціночні сесії й оцінка 360 (ADR-0029). Потребує <c>development</c>.</summary>
     public const string Assessment = "development.assessment";
@@ -140,6 +146,10 @@ public sealed record AssessmentsPurged(IReadOnlyList<Guid> SessionIds, IReadOnly
 [IntegrationEvent("development.event-reminder")]
 public sealed record TrainingEventReminder(Guid EventId, Guid PersonId, string Step, int Version) : IIntegrationEvent;
 
+/// <summary>Просять оцінити проведений захід (БВ-3): присутньому учаснику, один раз.</summary>
+[IntegrationEvent("development.rating-requested")]
+public sealed record TrainingRatingRequested(Guid EventId, Guid PersonId) : IIntegrationEvent;
+
 /// <summary>Захід перенесено: учасникам і відповідальному — нові дата й час.</summary>
 [IntegrationEvent("development.event-rescheduled")]
 public sealed record TrainingEventRescheduled(Guid EventId, int Version) : IIntegrationEvent;
@@ -238,6 +248,23 @@ public sealed record LearningTeamSummary(int Employees, int Assigned, int InProg
 public interface ILearningOverview
 {
     Task<LearningTeamSummary> GetTeamSummary(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
+}
+
+/// <summary>Ключова посада для кабінету керівника: скільки наступників і наскільки готові. Без імен наступників і наставників.</summary>
+public sealed record ReservePositionOverview(
+    Guid KeyPositionId, string PositionName, Guid DepartmentId, string DepartmentName, int Successors, int ReadyNow, int InOneYear, int Later);
+
+/// <summary><see cref="Items"/> — лише ключові посади, які поточний користувач і так бачить у резерві.</summary>
+public sealed record ReserveOverview(int KeyPositions, int Covered, int ReadyNow, IReadOnlyList<ReservePositionOverview> Items);
+
+/// <summary>
+/// Наступники на ключові посади для кабінету. На відміну від решти портів читання, видимість перевіряє сам Development (правила резерву залежать від
+/// особи: ніхто не бачить посаду, яку обіймає, і посаду, куди номінований сам). <c>null</c> — тогл або дозвіл резерву відсутній.
+/// </summary>
+public interface IReserveOverview
+{
+    /// <param name="departmentIds">Вибрані підрозділи кабінету: лише звужують область резерву користувача.</param>
+    Task<ReserveOverview?> ForCurrentUser(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
 }
 
 /// <summary>Службові операції Development для Worker.</summary>

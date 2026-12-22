@@ -82,11 +82,15 @@ public sealed class RecruitingModule : ModuleBase
         RecruitingFeatureKeys.Interviews, "—", "Співбесіди",
         "Вмикає планування співбесід: вільні слоти за зайнятістю учасників і відсутностями, перенесення, скасування, файл календаря, запрошення й нагадування (джоба recruiting-interviews). Листи кандидату — лише разом із recruiting.letters. Вимкнено — ендпоінти 404, нагадувань немає.");
 
+    public static readonly FeatureDefinition StageSettingsFeature = new(
+        "recruiting.stage-settings", "БВ-10", "Налаштування етапів воронки",
+        "Вмикає сторінку, де HR-адміністратор змінює назви, строки, листи й порядок етапів, додає власні етапи та вимикає зайві. Вимкнено — ендпоінти налаштування 404, збережені етапи діють далі.");
+
     public override string Name => "Recruiting";
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
 
     /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
     public override IReadOnlyList<SettingDefinition> Settings =>

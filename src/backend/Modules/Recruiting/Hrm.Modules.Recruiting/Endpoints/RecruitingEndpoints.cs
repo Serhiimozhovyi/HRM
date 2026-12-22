@@ -8,6 +8,7 @@ using Hrm.Platform.Domain;
 using Hrm.Platform.Idempotency;
 using Microsoft.AspNetCore.Mvc;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Modules;
 using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Recruiting.Endpoints;
@@ -60,6 +61,10 @@ public sealed record ShortlistRequest(bool Shortlisted);
 public sealed record StartQuestionsRequest(Guid? ApplicationId);
 public sealed record QuestionSetRequest(
     IReadOnlyList<QuestionItem>? Questions, IReadOnlyList<CriterionItem>? Criteria, Guid? AiTaskId, IReadOnlyList<QuestionDecisionItem>? Decisions);
+
+public sealed record StageRequest(string Name, int? SlaDays, bool HasLetter, bool NotifyManager, uint? Version = null);
+public sealed record StageOrderRequest(IReadOnlyList<string> Codes);
+public sealed record StageActiveRequest(bool IsActive, uint? Version = null);
 
 internal static class RecruitingEndpoints
 {
@@ -243,6 +248,42 @@ internal static class RecruitingEndpoints
 
         g.MapGet("/stages", (IDispatcher d, CancellationToken ct) => d.Query(new ListStagesQuery(), ct))
             .WithName("listStages").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        var stageSettings = RecruitingModule.StageSettingsFeature.Key;
+        g.MapGet("/stages/settings", (IDispatcher d, CancellationToken ct) => d.Query(new StageSettingsQuery(), ct))
+            .WithName("getStageSettings")
+            .WithDescription("Усі етапи воронки разом із вимкненими, з кількістю активних кандидатів і межами зміни (БВ-10). Етапи спільні для компанії: " +
+                             "потрібна область «вся компанія», інакше 403 stage_settings_forbidden.")
+            .RequireFeature(stageSettings).RequirePermission(SettingDefinition.HrPolicyPermission);
+
+        g.MapPost("/stages", (StageRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SaveStageCommand(null, body.Name, body.SlaDays, body.HasLetter, body.NotifyManager, null), ct))
+            .WithName("createStage")
+            .WithDescription("Додає власний етап перед офером; місце змінює PUT /stages/order. 409 stage_name_taken.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(stageSettings).RequirePermission(SettingDefinition.HrPolicyPermission);
+
+        g.MapPut("/stages/order", (StageOrderRequest body, IDispatcher d, CancellationToken ct) => d.Send(new OrderStagesCommand(body.Codes), ct))
+            .WithName("orderStages")
+            .WithDescription("Порядок усіх робочих етапів разом із вимкненими, без найму й відмови. 422 stage_order_invalid — порушено сталий порядок; " +
+                             "409 stage_list_changed — перелік етапів уже інший.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(stageSettings).RequirePermission(SettingDefinition.HrPolicyPermission);
+
+        g.MapPut("/stages/{code}", (string code, StageRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SaveStageCommand(code, body.Name, body.SlaDays, body.HasLetter, body.NotifyManager, body.Version), ct))
+            .WithName("updateStage")
+            .WithDescription("Назва, строк, лист кандидату й сповіщення керівника. Новий строк діє для кандидатів, які перейдуть на етап після зміни. " +
+                             "409 — етап змінив хтось інший або назва зайнята.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(stageSettings).RequirePermission(SettingDefinition.HrPolicyPermission);
+
+        g.MapPut("/stages/{code}/active", (string code, StageActiveRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SwitchStageCommand(code, body.IsActive, body.Version), ct))
+            .WithName("switchStage")
+            .WithDescription("Вмикає чи вимикає етап. 409 stage_required — етап потрібен системі; 409 stage_in_use — на етапі є активні кандидати.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(stageSettings).RequirePermission(SettingDefinition.HrPolicyPermission);
 
         g.MapGet("/analytics", (DateOnly? from, DateOnly? to, Guid? departmentId, Guid? vacancyId, Guid? recruiterId, IDispatcher d, CancellationToken ct) =>
                 d.Query(new RecruitingAnalyticsQuery(from, to, departmentId, vacancyId, recruiterId), ct))

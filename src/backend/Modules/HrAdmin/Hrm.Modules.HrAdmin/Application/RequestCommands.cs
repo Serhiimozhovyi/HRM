@@ -142,6 +142,7 @@ internal sealed class SubmitRequestHandler(
         r.SetContent(r.Payload, subject.DepartmentId, subject.DepartmentName, subject.PersonId, subject.EmploymentId,
             crypto.Protect(r.Id, "subject_name", subject.FullName), subject.PositionName, RequestForms.EffectiveDate(form));
         r.Submit(now, Kyiv.DueOn(now, type.SlaDays), subjectUser);
+        if (form is TransferForm { NewSalary: not null } && await availability.PayReviewOn(ct)) r.RequirePayReview();
         db.Events.Add(new HrRequestEvent(r.Id, RequestEventKinds.Submitted, HrRequestStatuses.Draft, HrRequestStatuses.Submitted, s.Me, now, new { dueOn = r.DueOn }));
         await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
 

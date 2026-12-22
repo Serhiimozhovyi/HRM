@@ -16,6 +16,9 @@ public static class CompensationFeatureKeys
 
     /// <summary>AI-аналіз місячного звіту ФОП (тип задачі <c>compensation.payroll-analysis</c>).</summary>
     public const string PayrollAi = "comp.payroll-ai";
+
+    /// <summary>«Ваша загальна винагорода» (БВ-10): перегляд і надсилання C&amp;B, сторінка працівника. Потребує <c>comp.salary</c>.</summary>
+    public const string Rewards = "comp.rewards";
 }
 
 public static class CompensationPermissionCodes

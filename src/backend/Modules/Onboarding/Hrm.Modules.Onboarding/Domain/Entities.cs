@@ -180,6 +180,9 @@ public sealed class OnboardingCase : Entity, ITaskCase
     /// <summary>Найвищий поріг «до кінця ВТ N днів», про який уже нагадано (сума з порогів Settings), по одному на поріг.</summary>
     public string DecisionRemindedDays { get; private set; } = "";
 
+    /// <summary>Дата виходу, про яку керівнику вже нагадано підготувати робоче місце; дату перенесли — нагадаємо ще раз.</summary>
+    public DateOnly? WorkplaceRemindedFor { get; private set; }
+
     private OnboardingCase() { }
 
     public static OnboardingCase Create(
@@ -356,6 +359,12 @@ public sealed class OnboardingCase : Entity, ITaskCase
         DecisionRemindedDays = string.Join(',', DecisionRemindedDays.Split(',', StringSplitOptions.RemoveEmptyEntries).Append(days.ToString()).Distinct());
 
     public void RaiseDecisionDue(int daysLeft) => Raise(new ProbationDecisionDue(Id, DepartmentId, daysLeft));
+
+    public void RaiseWorkplaceDue(DateOnly start)
+    {
+        WorkplaceRemindedFor = start;
+        Raise(new OnboardingWorkplaceDue(Id, DepartmentId, start));
+    }
 
     public void RaiseCheckpointsBackfilled(IReadOnlyList<int> days) => Raise(new OnboardingCheckpointsBackfilled(Id, DepartmentId, days));
 

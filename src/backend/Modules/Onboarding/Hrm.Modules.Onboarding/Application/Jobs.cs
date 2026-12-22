@@ -83,6 +83,8 @@ internal sealed partial class OnboardingJobs(
         var now = time.GetUtcNow();
         var before = await settings.Get(OnboardingSettings.RemindBeforeDays, OnboardingSettings.DefaultRemindBeforeDays, ct);
         var escalateAfter = await settings.Get(OnboardingSettings.EscalateAfterDays, OnboardingSettings.DefaultEscalateAfterDays, ct);
+        // Виключеному з автоматизації новачку (БВ-7) про його пункти не нагадуємо й не ескалюємо; пункти інших виконавців — як завжди.
+        var exclusions = await AutomationExclusions.Enabled(toggles, ct);
         var events = 0;
         var seen = new List<Guid>();
         while (true)
@@ -93,6 +95,7 @@ internal sealed partial class OnboardingJobs(
                                     && (c.Status == CaseStatuses.Preboarding || c.Status == CaseStatuses.Probation || c.Status == CaseStatuses.Extended)
                                     && ((t.RemindedAt == null && t.DueDate <= today.AddDays(before)) || t.OverdueNotifiedAt == null && t.DueDate < today
                                         || t.EscalatedAt == null && t.DueDate < today.AddDays(-escalateAfter))
+                                    && !(exclusions && t.AssigneeKind == AssigneeKinds.Newcomer && db.AutomationExclusions.Any(x => x.CaseId == c.Id && x.ResumedAt == null))
                               orderby t.Id
                               select new { Task = t, Case = c }).Take(Batch).ToListAsync(ct);
             if (rows.Count == 0) break;
@@ -126,10 +129,37 @@ internal sealed partial class OnboardingJobs(
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
         }
+        if (await toggles.IsEnabled(OnboardingModule.WorkplaceReminderFeature.Key, ct)) events += await RemindWorkplace(today, ct);
         if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) events += await RemindExitTasks(today, now, before, escalateAfter, ct);
         if (await toggles.IsEnabled(OnboardingModule.ProbationFeature.Key, ct)) events += await RemindDecisions(today, ct);
         if (events > 0) logger.LogInformation("Нагадувань адаптації: {Count}", events);
         return events;
+    }
+
+    /// <summary>
+    /// Керівнику за N днів до виходу (поріг Settings) — підготувати робоче місце; один раз на дату виходу. Якщо всі пункти «Робоче місце» вже
+    /// закрито, нагадувати нема про що.
+    /// </summary>
+    private async Task<int> RemindWorkplace(DateOnly today, CancellationToken ct)
+    {
+        var days = await settings.Get(OnboardingSettings.WorkplaceRemindDays, OnboardingSettings.DefaultWorkplaceRemindDays, ct);
+        if (days <= 0) return 0;
+        var horizon = today.AddDays(days);
+        var events = 0;
+        while (true)
+        {
+            var cases = await db.Cases.Where(c => c.Status == CaseStatuses.Preboarding && c.StartDate > today && c.StartDate <= horizon
+                    && (c.WorkplaceRemindedFor == null || c.WorkplaceRemindedFor != c.StartDate)
+                    && (!db.Tasks.Any(t => t.CaseId == c.Id && t.Category == Categories.Workplace)
+                        || db.Tasks.Any(t => t.CaseId == c.Id && t.Category == Categories.Workplace
+                            && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval))))
+                .OrderBy(c => c.Id).Take(Batch).ToListAsync(ct);
+            if (cases.Count == 0) return events;
+            foreach (var c in cases) c.RaiseWorkplaceDue(c.StartDate!.Value);
+            events += cases.Count;
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>Керівнику за 14 і 3 дні (пороги Settings) до кінця ВТ — по одному нагадуванню на поріг.</summary>
@@ -194,6 +224,7 @@ internal sealed partial class OnboardingJobs(
                     continue;
                 }
                 foreach (var task in tasks) task.WipeComment();
+                foreach (var x in await db.AutomationExclusions.Where(x => x.CaseId == c.Id).ToListAsync(ct)) x.Wipe();
                 var checkpointIds = await db.Checkpoints.Where(x => x.CaseId == c.Id).Select(x => x.Id).ToListAsync(ct);
                 // Подія забирає з Notifications листи й повідомлення справи (ПІБ у тексті): ключі містять id справи, задач і точок.
                 c.Purge(now, tasks.Select(t => t.Id).ToList(), checkpointIds);

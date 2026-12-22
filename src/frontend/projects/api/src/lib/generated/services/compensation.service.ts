@@ -31,28 +31,45 @@ import { importSalaryRanges } from '../fn/compensation/import-salary-ranges';
 import { ImportSalaryRanges$Params } from '../fn/compensation/import-salary-ranges';
 import { listBelowSalaryRange } from '../fn/compensation/list-below-salary-range';
 import { ListBelowSalaryRange$Params } from '../fn/compensation/list-below-salary-range';
+import { listMyRewards } from '../fn/compensation/list-my-rewards';
+import { ListMyRewards$Params } from '../fn/compensation/list-my-rewards';
 import { listPayrollImports } from '../fn/compensation/list-payroll-imports';
 import { ListPayrollImports$Params } from '../fn/compensation/list-payroll-imports';
 import { listPayrollMonths } from '../fn/compensation/list-payroll-months';
 import { ListPayrollMonths$Params } from '../fn/compensation/list-payroll-months';
 import { listPayrollReports } from '../fn/compensation/list-payroll-reports';
 import { ListPayrollReports$Params } from '../fn/compensation/list-payroll-reports';
+import { listRewards } from '../fn/compensation/list-rewards';
+import { ListRewards$Params } from '../fn/compensation/list-rewards';
 import { listSalaryRangeImports } from '../fn/compensation/list-salary-range-imports';
 import { ListSalaryRangeImports$Params } from '../fn/compensation/list-salary-range-imports';
 import { listSalaryRanges } from '../fn/compensation/list-salary-ranges';
 import { ListSalaryRanges$Params } from '../fn/compensation/list-salary-ranges';
+import { MyRewardDetailsDto } from '../models/my-reward-details-dto';
+import { MyRewardDto } from '../models/my-reward-dto';
+import { openMyReward } from '../fn/compensation/open-my-reward';
+import { OpenMyReward$Params } from '../fn/compensation/open-my-reward';
 import { PayrollControlDto } from '../models/payroll-control-dto';
 import { PayrollImportReportDto } from '../models/payroll-import-report-dto';
 import { PayrollImportRunPage } from '../models/payroll-import-run-page';
 import { PayrollMonthsDto } from '../models/payroll-months-dto';
 import { PayrollReportDto } from '../models/payroll-report-dto';
 import { PayrollReportListDto } from '../models/payroll-report-list-dto';
+import { previewReward } from '../fn/compensation/preview-reward';
+import { PreviewReward$Params } from '../fn/compensation/preview-reward';
 import { publishPayrollReport } from '../fn/compensation/publish-payroll-report';
 import { PublishPayrollReport$Params } from '../fn/compensation/publish-payroll-report';
+import { RewardPreviewDto } from '../models/reward-preview-dto';
+import { RewardRowPage } from '../models/reward-row-page';
 import { SalaryRangeImportReportDto } from '../models/salary-range-import-report-dto';
 import { SalaryRangeImportRunPage } from '../models/salary-range-import-run-page';
 import { SalaryRangePage } from '../models/salary-range-page';
 import { SalaryStatsResult } from '../models/salary-stats-result';
+import { searchRewards } from '../fn/compensation/search-rewards';
+import { SearchRewards$Params } from '../fn/compensation/search-rewards';
+import { sendRewards } from '../fn/compensation/send-rewards';
+import { SendRewards$Params } from '../fn/compensation/send-rewards';
+import { SendRewardsResult } from '../models/send-rewards-result';
 import { updatePayrollReportSummary } from '../fn/compensation/update-payroll-report-summary';
 import { UpdatePayrollReportSummary$Params } from '../fn/compensation/update-payroll-report-summary';
 
@@ -400,6 +417,192 @@ export class CompensationService extends BaseService {
     const resp = this.publishPayrollReport$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<PayrollReportDto>): PayrollReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listRewards()` */
+  static readonly ListRewardsPath = '/api/v1/compensation/rewards';
+
+  /**
+   * Працівники з окладом у знімках року: ПІБ, підрозділ, посада, коли надіслано й переглянуто. Сум немає. state: sent, unsent. Область — comp.salary.read; кожен показ — у журналі доступу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listRewards()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRewards$Response(params: ListRewards$Params, context?: HttpContext): Observable<StrictHttpResponse<RewardRowPage>> {
+    const obs = listRewards(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Працівники з окладом у знімках року: ПІБ, підрозділ, посада, коли надіслано й переглянуто. Сум немає. state: sent, unsent. Область — comp.salary.read; кожен показ — у журналі доступу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listRewards$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRewards(params: ListRewards$Params, context?: HttpContext): Observable<RewardRowPage> {
+    const resp = this.listRewards$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RewardRowPage>): RewardRowPage => r.body)
+    );
+  }
+
+  /** Path part for operation `searchRewards()` */
+  static readonly SearchRewardsPath = '/api/v1/compensation/rewards/search';
+
+  /**
+   * Те саме, що listRewards, за частиною ПІБ (від 2 символів, до 50 людей). ПІБ — у тілі, а не в адресі.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `searchRewards()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  searchRewards$Response(params: SearchRewards$Params, context?: HttpContext): Observable<StrictHttpResponse<RewardRowPage>> {
+    const obs = searchRewards(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Те саме, що listRewards, за частиною ПІБ (від 2 символів, до 50 людей). ПІБ — у тілі, а не в адресі.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `searchRewards$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  searchRewards(params: SearchRewards$Params, context?: HttpContext): Observable<RewardRowPage> {
+    const resp = this.searchRewards$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RewardRowPage>): RewardRowPage => r.body)
+    );
+  }
+
+  /** Path part for operation `previewReward()` */
+  static readonly PreviewRewardPath = '/api/v1/compensation/rewards/{employmentId}';
+
+  /**
+   * Що отримає працівник за нинішніми даними й що вже надіслано. Поза областю чи без окладу за рік — 404 reward_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `previewReward()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  previewReward$Response(params: PreviewReward$Params, context?: HttpContext): Observable<StrictHttpResponse<RewardPreviewDto>> {
+    const obs = previewReward(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Що отримає працівник за нинішніми даними й що вже надіслано. Поза областю чи без окладу за рік — 404 reward_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `previewReward$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  previewReward(params: PreviewReward$Params, context?: HttpContext): Observable<RewardPreviewDto> {
+    const resp = this.previewReward$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RewardPreviewDto>): RewardPreviewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `sendRewards()` */
+  static readonly SendRewardsPath = '/api/v1/compensation/rewards/send';
+
+  /**
+   * Надсилає повідомлення вибраним (до 200). Уже надіслане замінюється новими цифрами. Без окладу за рік — пропущено. Хоч один поза областю — 404 і не надіслано нікому. 409 reward_conflict — одночасне надсилання.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `sendRewards()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  sendRewards$Response(params: SendRewards$Params, context?: HttpContext): Observable<StrictHttpResponse<SendRewardsResult>> {
+    const obs = sendRewards(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Надсилає повідомлення вибраним (до 200). Уже надіслане замінюється новими цифрами. Без окладу за рік — пропущено. Хоч один поза областю — 404 і не надіслано нікому. 409 reward_conflict — одночасне надсилання.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `sendRewards$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  sendRewards(params: SendRewards$Params, context?: HttpContext): Observable<SendRewardsResult> {
+    const resp = this.sendRewards$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<SendRewardsResult>): SendRewardsResult => r.body)
+    );
+  }
+
+  /** Path part for operation `listMyRewards()` */
+  static readonly ListMyRewardsPath = '/api/v1/compensation/me/rewards';
+
+  /**
+   * Надіслані мені повідомлення про винагороду за роками, без сум. Без зв'язку з особою — порожньо.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyRewards()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyRewards$Response(params?: ListMyRewards$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<MyRewardDto>>> {
+    const obs = listMyRewards(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Надіслані мені повідомлення про винагороду за роками, без сум. Без зв'язку з особою — порожньо.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyRewards$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyRewards(params?: ListMyRewards$Params, context?: HttpContext): Observable<Array<MyRewardDto>> {
+    const resp = this.listMyRewards$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<MyRewardDto>>): Array<MyRewardDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `openMyReward()` */
+  static readonly OpenMyRewardPath = '/api/v1/compensation/me/rewards/{id}/open';
+
+  /**
+   * Моє повідомлення із сумами; перший перегляд запам'ятовується. Чуже — 404 reward_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `openMyReward()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  openMyReward$Response(params: OpenMyReward$Params, context?: HttpContext): Observable<StrictHttpResponse<MyRewardDetailsDto>> {
+    const obs = openMyReward(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Моє повідомлення із сумами; перший перегляд запам'ятовується. Чуже — 404 reward_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `openMyReward$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  openMyReward(params: OpenMyReward$Params, context?: HttpContext): Observable<MyRewardDetailsDto> {
+    const resp = this.openMyReward$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyRewardDetailsDto>): MyRewardDetailsDto => r.body)
     );
   }
 

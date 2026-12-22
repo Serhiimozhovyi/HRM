@@ -12,6 +12,7 @@ import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
 import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
+import { EventRating } from './event-rating';
 import { DevelopmentNav } from './development-nav';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -45,7 +46,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [DevelopmentNav, UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
+  imports: [DevelopmentNav, UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm, EventRating],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       @if (canManage) { <button uiButton variant="primary" type="button" (click)="create()" data-test="ev-create">{{ 'development.events.create' | transloco }}</button> }
@@ -173,6 +174,7 @@ interface Draft {
         }
         @if (factOpen()) { <p><a uiButton [variant]="e.status === 'done' ? 'secondary' : 'primary'" [routerLink]="['/development/events', e.id, 'fact']" data-test="ev-fact">{{ ('development.fact.' + (e.status === 'done' ? 'view' : 'title')) | transloco }}</a></p> }
         @if (change(); as mode) { <app-event-change [event]="e" [mode]="mode" (closed)="change.set(null)" (done)="changed($event)" (stale)="refreshCard(e.id)" /> }
+        @if (canManage && e.status === 'done') { <app-event-rating [eventId]="e.id" /> }
         @if (history().length) {
           <h3>{{ 'development.events.history' | transloco }}</h3>
           <ul class="history" data-test="ev-history">

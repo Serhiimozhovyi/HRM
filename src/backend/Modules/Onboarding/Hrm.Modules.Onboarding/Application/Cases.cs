@@ -158,9 +158,15 @@ internal sealed class GetHistoryHandler(OnboardingDbContext db, CaseAccess acces
         // записом у журнал доступу; іншим — лише факт «рішення ухвалено».
         var feedback = await access.CanSeeFeedback(c, ct);
         if (feedback && rows.Any(r => DecisionKinds.Contains(r.Kind))) await log.Record("onboarding_case", c.Id, AccessActions.FeedbackRead, ct);
+        // Причина виключення з автоматизації — вільний текст: лише кадровику й керівнику справи, з власної таблиці (момент той самий, що й у події).
+        var reasons = rows.Any(r => r.Kind == CaseEventKinds.AutomationExcluded) && (access.IsManager(c) || await access.CanManage(c, ct))
+            ? (await db.AutomationExclusions.AsNoTracking().Where(x => x.CaseId == c.Id).ToListAsync(ct)).ToDictionary(x => x.ExcludedAt, x => x.Reason) : [];
         return rows.Select(r => new HistoryItemDto(r.Id, r.Kind, r.ActorUserId,
             r.ActorUserId is { } a && users.TryGetValue(a, out var u) ? u.Name : null, r.At,
-            DecisionKinds.Contains(r.Kind) && !feedback ? CaseViews.ParseObject("{}") : CaseViews.ParseObject(r.DataJson))).ToList();
+            DecisionKinds.Contains(r.Kind) && !feedback ? CaseViews.ParseObject("{}")
+                : r.Kind == CaseEventKinds.AutomationExcluded && reasons.GetValueOrDefault(r.At) is { } reason
+                    ? System.Text.Json.JsonSerializer.SerializeToElement(new { reason })
+                    : CaseViews.ParseObject(r.DataJson))).ToList();
     }
 }
 
@@ -530,12 +536,16 @@ internal static class NewcomerLinkRules
 
 // ---- Джерела для Notifications ----
 
-internal sealed class NewcomerContactDirectory(OnboardingDbContext db) : INewcomerContactDirectory
+internal sealed class NewcomerContactDirectory(OnboardingDbContext db, IFeatureToggles toggles) : INewcomerContactDirectory
 {
-    public async Task<NewcomerContact?> Get(Guid caseId, CancellationToken ct = default) =>
-        await db.Cases.AsNoTracking().Where(c => c.Id == caseId)
+    public async Task<NewcomerContact?> Get(Guid caseId, CancellationToken ct = default)
+    {
+        var exclusions = await AutomationExclusions.Enabled(toggles, ct);
+        return await db.Cases.AsNoTracking().Where(c => c.Id == caseId)
             .Select(c => new NewcomerContact(c.Id, c.DepartmentId, c.NewcomerName, c.PersonalEmail, c.PositionName, c.DepartmentName,
-                c.NewcomerUserId, c.ManagerUserId, c.MentorUserId)).FirstOrDefaultAsync(ct);
+                c.NewcomerUserId, c.ManagerUserId, c.MentorUserId,
+                exclusions && db.AutomationExclusions.Any(x => x.CaseId == c.Id && x.ResumedAt == null))).FirstOrDefaultAsync(ct);
+    }
 
     public async Task<NewcomerTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default) =>
         await db.Tasks.AsNoTracking().Where(t => t.Id == taskId)

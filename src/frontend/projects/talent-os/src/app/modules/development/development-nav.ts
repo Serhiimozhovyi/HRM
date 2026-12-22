@@ -15,6 +15,7 @@ const PAGES: readonly Omit<SectionPage, 'label'>[] = [
   { key: 'admin', url: '', perms: MANAGE },
   { key: 'catalog', url: '/development/courses', perms: [P.learningCatalogRead], unless: MANAGE },
   { key: 'events', url: '/development/events', perms: [P.learningEventsRead] },
+  { key: 'ratings', url: '/development/ratings', perms: [P.learningEventsManage] },
   { key: 'briefings', url: '/development/briefings', perms: [P.learningBriefingRecord] },
   { key: 'needs', url: '/development/needs', perms: [P.learningEventsManage, P.learningEventsReport] },
   { key: 'types', url: '/development/training-types', perms: [P.learningCatalogManage] },

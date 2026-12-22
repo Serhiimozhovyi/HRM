@@ -66,6 +66,12 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0027](adr/0027-psych-feedback-vote-unlinkability.md) | Анонімне опитування: токен і голос в окремих транзакціях, черга-накопичувач і пакетне перемішане перенесення; id заходу не в шляху | proposed |
 | [0029](adr/0029-assessment-360-anonymity.md) | Оцінка 360: модель компетенцій — дані, а не код; оцінки колег і підлеглих лише групою від порога; відповідь окремо від факту «відповів», перемішування при закритті | proposed |
 | [0031](adr/0031-payroll-aggregates-and-hierarchical-suppression.md) | Контроль ФОП у Compensation: лише зведені нарахування з кількістю отримувачів, малі групи ховаються для всього дерева одразу, AI-аналіз — тип задачі Compensation | accepted |
+| [0028](adr/0028-questionnaire-field-level-security.md) | Анкета кандидата — поля лише для служби безпеки в розділах загального доступу (відомості про судимість) | accepted |
+| [0030](adr/0030-psych-candidate-single-card-strictest.md) | Одна картка кандидата з двома процедурами — назовні виходить один, найсуворіший із переданих висновків | accepted |
+| [0032](adr/0032-server-pdf-pdfpig.md) | PDF на сервері — PdfPig із вбудованим шрифтом для файлів, чий хеш пишеться в журнал | accepted |
+| [0033](adr/0033-salary-check-hradmin-to-compensation.md) | HR Admin питає Compensation про новий оклад — контракт ISalaryCheck віддає лише коди, без сум | accepted |
+| [0034](adr/0034-reward-statement-in-compensation.md) | «Ваша загальна винагорода» живе в Compensation, а навчання віддає Development через порт | accepted |
+| [0035](adr/0035-psych-materials-files.md) | Файли бібліотеки матеріалів психологічної підтримки зберігає модуль Files, і лише їх: виняток з ADR-0014, читання не журналюється | proposed |
 
 ## Рішення з безпеки (SDR)
 
