@@ -12,7 +12,8 @@ public sealed record HrMetricDefinitionDto(
     string Code, string Title, string Formula, IReadOnlyList<string> Components, IReadOnlyList<string> Cuts, IReadOnlyList<string> Filters,
     IReadOnlyList<string> Periods, bool Sensitive, bool Available);
 
-public sealed record HrMetricCatalogDto(IReadOnlyList<HrMetricDefinitionDto> Metrics, int MinGroup, int EarlyLeaveDays, IReadOnlyList<int> SensitiveDepths);
+public sealed record HrMetricCatalogDto(IReadOnlyList<HrMetricDefinitionDto> Metrics, int MinGroup, int EarlyLeaveDays, IReadOnlyList<int> SensitiveDepths,
+    int EarlyLeaveDaysLong, int StaffingMinPct, int MilitaryQuotaPct);
 
 /// <summary>Давність джерел останнього знімка: імпорт Org, імпорт відсутностей, кількість пізньої прив'язки відносин.</summary>
 public sealed record HrMetricSourcesDto(DateTimeOffset? OrgImportedAt, DateTimeOffset? AbsencesImportedAt, int LateMapped);
@@ -29,7 +30,11 @@ public sealed record HrMetricTotalDto(IReadOnlyDictionary<string, SuppressedValu
 /// </summary>
 public sealed record HrMetricValuesResult(
     string Metric, string Period, string Anchor, string Cut, string MonthStatus, DateTimeOffset? BuiltAt, IReadOnlyList<string> Approximate,
-    IReadOnlyList<HrMetricCellDto> Cells, HrMetricTotalDto Total);
+    IReadOnlyList<HrMetricCellDto> Cells, HrMetricTotalDto Total)
+{
+    /// <summary>Назви кодів причин у <c>exit_reasons</c>; для решти метрик — порожньо.</summary>
+    public IReadOnlyDictionary<string, string> ComponentLabels { get; init; } = new Dictionary<string, string>();
+}
 
 public sealed record HrMetricSeriesPointDto(string Month, string MonthStatus, IReadOnlyList<string> Approximate, IReadOnlyDictionary<string, SuppressedValueDto> Values);
 
@@ -45,7 +50,11 @@ public sealed record HrMetricSummaryDto(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, SuppressedValueDto>>? Workforce,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, SuppressedValueDto>>? Exits,
     IReadOnlyDictionary<string, SuppressedValueDto>? Absence,
-    IReadOnlyDictionary<string, SuppressedValueDto>? Military);
+    IReadOnlyDictionary<string, SuppressedValueDto>? Military)
+{
+    /// <summary>Ставки у тривалій відсутності (<c>reports.metrics.absence</c>); без дозволу — null.</summary>
+    public IReadOnlyDictionary<string, SuppressedValueDto>? AbsentRates { get; init; }
+}
 
 /// <summary>Значення виміру для фільтрів: підрозділ (з батьком і глибиною), підприємство, посада чи код виміру.</summary>
 public sealed record HrMetricDimensionValueDto(string Kind, string Key, string Label, string? ParentKey, int? Depth);

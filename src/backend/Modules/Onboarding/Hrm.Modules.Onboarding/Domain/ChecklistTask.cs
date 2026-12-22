@@ -54,6 +54,12 @@ public abstract class ChecklistTask : Entity
     public DateTimeOffset? DoneAt { get; protected set; }
     [Sensitive] public string? Comment { get; protected set; }
     public Guid? FileId { get; protected set; }
+
+    /// <summary>Документ особової справи (з пункту шаблону, лише категорія <c>hr_document</c>): потребує файлу або паперового оригіналу.</summary>
+    public bool DocumentRequired { get; protected set; }
+
+    /// <summary>Паперовий оригінал документа лежить у кадровій службі; файл не потрібен.</summary>
+    public bool PaperOriginal { get; protected set; }
     public DateTimeOffset? RemindedAt { get; protected set; }
     public DateTimeOffset? OverdueNotifiedAt { get; protected set; }
     public DateTimeOffset? EscalatedAt { get; protected set; }
@@ -68,8 +74,9 @@ public abstract class ChecklistTask : Entity
     protected void Initialize(
         ITaskCase c, Guid? itemId, string phase, string category, string title, string? description, string assigneeKind,
         string? assigneeRole, int? offsetDays, DateOnly? dueDate, bool dueManual, bool requiresApproval, int sortOrder, int? processStep,
-        DateOnly today)
+        DateOnly today, bool documentRequired)
     {
+        DocumentRequired = documentRequired && category == Categories.HrDocument;
         CaseId = c.Id;
         ItemId = itemId;
         Phase = phase;
@@ -250,6 +257,19 @@ public abstract class ChecklistTask : Entity
         if (Status == TaskStatuses.Cancelled && TaskStatuses.Unfinished.Contains(status)) Status = status;
     }
 
+    /// <summary>
+    /// Пункт-документ виконано людиною, а документа немає: ні файлу, ні паперового оригіналу. Системне закриття з кадрової події
+    /// (<see cref="DoneBy"/> порожній) документа не потребує: наказ лежить у події.
+    /// </summary>
+    public bool DocumentMissing => DocumentRequired && Status == TaskStatuses.Done && DoneBy is not null && FileId is null && !PaperOriginal;
+
+    /// <summary>Позначка «паперовий оригінал у кадровій службі»: лише для пункту-документа.</summary>
+    public void MarkPaperOriginal()
+    {
+        if (!DocumentRequired) throw new AppException("paper_original_not_applicable", "Паперовий оригінал позначають лише в пункті-документі.");
+        PaperOriginal = true;
+    }
+
     public void AttachFile(Guid fileId) => FileId = fileId;
 
     public void ClearFile() => FileId = null;
@@ -282,11 +302,11 @@ public sealed class CaseTask : ChecklistTask
     public static CaseTask Create(
         OnboardingCase onboardingCase, Guid? itemId, string phase, string category, string title, string? description,
         string assigneeKind, string? assigneeRole, int? offsetDays, DateOnly? dueDate, bool dueManual, bool requiresApproval,
-        int sortOrder, int? processStep, DateOnly today)
+        int sortOrder, int? processStep, DateOnly today, bool documentRequired = false)
     {
         var task = new CaseTask();
         task.Initialize(onboardingCase, itemId, phase, category, title, description, assigneeKind, assigneeRole, offsetDays, dueDate,
-            dueManual, requiresApproval, sortOrder, processStep, today);
+            dueManual, requiresApproval, sortOrder, processStep, today, documentRequired);
         return task;
     }
 
@@ -311,11 +331,11 @@ public sealed class ExitTask : ChecklistTask
     public static ExitTask Create(
         ExitCase exitCase, Guid? itemId, string phase, string category, string title, string? description, string assigneeKind,
         string? assigneeRole, int? offsetDays, DateOnly? dueDate, bool dueManual, bool requiresApproval, int sortOrder, int? processStep,
-        DateOnly today)
+        DateOnly today, bool documentRequired = false)
     {
         var task = new ExitTask();
         task.Initialize(exitCase, itemId, phase, category, title, description, assigneeKind, assigneeRole, offsetDays, dueDate,
-            dueManual, requiresApproval, sortOrder, processStep, today);
+            dueManual, requiresApproval, sortOrder, processStep, today, documentRequired);
         return task;
     }
 

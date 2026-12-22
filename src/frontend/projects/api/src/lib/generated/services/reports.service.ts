@@ -50,7 +50,7 @@ export class ReportsService extends BaseService {
   static readonly GetHrMetricCatalogPath = '/api/v1/reports/hr-metrics/catalog';
 
   /**
-   * Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікно ранньої плинності й глибини чутливих метрик.
+   * Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікна ранньої плинності, поріг укомплектованості, квота бронювання й глибини чутливих метрик.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `getHrMetricCatalog()` instead.
@@ -63,7 +63,7 @@ export class ReportsService extends BaseService {
   }
 
   /**
-   * Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікно ранньої плинності й глибини чутливих метрик.
+   * Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікна ранньої плинності, поріг укомплектованості, квота бронювання й глибини чутливих метрик.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `getHrMetricCatalog$Response()` instead.
@@ -81,7 +81,7 @@ export class ReportsService extends BaseService {
   static readonly GetHrMetricSummaryPath = '/api/v1/reports/hr-metrics/summary';
 
   /**
-   * Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).
+   * Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence й absentRates (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `getHrMetricSummary()` instead.
@@ -94,7 +94,7 @@ export class ReportsService extends BaseService {
   }
 
   /**
-   * Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).
+   * Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence й absentRates (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `getHrMetricSummary$Response()` instead.
@@ -112,7 +112,7 @@ export class ReportsService extends BaseService {
   static readonly GetHrMetricValuesPath = '/api/v1/reports/hr-metrics/values';
 
   /**
-   * Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).
+   * Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. componentLabels — назви кодів причин (exit_reasons). Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `getHrMetricValues()` instead.
@@ -125,7 +125,7 @@ export class ReportsService extends BaseService {
   }
 
   /**
-   * Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).
+   * Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. componentLabels — назви кодів причин (exit_reasons). Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `getHrMetricValues$Response()` instead.

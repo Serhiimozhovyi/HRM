@@ -11,6 +11,8 @@ export interface TaskDto {
   category: string;
   comment: (string | null);
   description: (string | null);
+  documentMissing?: boolean;
+  documentRequired?: boolean;
   doneAt: (string | null);
   doneBy: (string | null);
   doneByName: (string | null);
@@ -19,6 +21,7 @@ export interface TaskDto {
   id: string;
   manual: boolean;
   overdue: boolean;
+  paperOriginal?: boolean;
   phase: string;
   processStep: (number | string | null);
   requiresApproval: boolean;

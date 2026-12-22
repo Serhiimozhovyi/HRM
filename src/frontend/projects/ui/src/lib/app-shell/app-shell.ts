@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { IsActiveMatchOptions, RouterLink, RouterLinkActive } from '@angular/router';
 import { UiIcon } from '../icon/icon';
 import type { UiIconName } from '../icon/icons';
 import { UiToastHost } from '../toast/toast';
@@ -39,6 +39,9 @@ export class UiAppShell {
   readonly brandMark = input('Hr');
   readonly navLabel = input('Головне меню');
   readonly skipLabel = input('Перейти до вмісту');
+
+  /** Точний збіг шляху без параметрів адреси: фільтри сторінки не знімають підсвічування пункту. */
+  protected readonly exactPath: IsActiveMatchOptions = { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
 
   /**
    * Пункт активний лише за точним збігом, якщо це «/» або в меню є вкладений маршрут

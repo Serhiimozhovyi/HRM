@@ -9630,6 +9630,102 @@
         }
       }
     },
+    "/api/v1/onboarding/tasks/{id}/paper-original": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "markOnboardingPaperOriginal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/control": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Незавершені кроки, строки й документи справ прийому та звільнення.",
+        "description": "Рядки прийому — за onboarding.case.manage, рядки звільнення — за offboarding.case.manage і тоглом offboarding, у межах області дозволу. Види проблем (issue): overdue, approval, documents, settlement, archive; без issue — усі справи хоча б з однією проблемою. Власна справа користувача не показується. Причин звільнення, рекомендацій, коментарів і відповідей анкет у відповіді немає.",
+        "operationId": "listCaseControl",
+        "parameters": [
+          {
+            "name": "process",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseControlDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding/tasks": {
       "get": {
         "tags": [
@@ -10626,7 +10722,56 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/ExitAckRequest"
+                    "$ref": "#/components/schemas/ExitSettlementAckRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/archive-ack": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "summary": "Документи справи передано в особову справу.",
+        "description": "Статус separated або closed, інакше 409 exit_not_separated; бракує документів — 409 exit_documents_missing; повтор — 409 exit_archive_acked.",
+        "operationId": "ackExitArchive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExitArchiveAckRequest"
                   }
                 ]
               }
@@ -19692,7 +19837,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікно ранньої плинності й глибини чутливих метрик.",
+        "description": "Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікна ранньої плинності, поріг укомплектованості, квота бронювання й глибини чутливих метрик.",
         "operationId": "getHrMetricCatalog",
         "responses": {
           "200": {
@@ -19713,7 +19858,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).",
+        "description": "Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence й absentRates (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).",
         "operationId": "getHrMetricSummary",
         "parameters": [
           {
@@ -19796,7 +19941,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).",
+        "description": "Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. componentLabels — назви кодів причин (exit_reasons). Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).",
         "operationId": "getHrMetricValues",
         "parameters": [
           {
@@ -24826,6 +24971,31 @@
           }
         }
       },
+      "CaseControlDto": {
+        "required": [
+          "counts",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ControlCountsDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CaseListItemDto": {
         "required": [
           "id",
@@ -25397,6 +25567,12 @@
               "null",
               "string"
             ]
+          },
+          "paperOriginal": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -25749,6 +25925,212 @@
             "type": "string"
           },
           "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ControlCountsDto": {
+        "required": [
+          "all",
+          "overdue",
+          "approval",
+          "documents",
+          "settlement",
+          "archive"
+        ],
+        "type": "object",
+        "properties": {
+          "all": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approval": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "settlement": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "archive": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ControlRowDto": {
+        "required": [
+          "process",
+          "caseId",
+          "personName",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "anchorDate",
+          "status",
+          "overdue",
+          "approvals",
+          "documentsMissing",
+          "settlement",
+          "archive",
+          "step"
+        ],
+        "type": "object",
+        "properties": {
+          "process": {
+            "type": "string"
+          },
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "anchorDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvals": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentsMissing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "settlement": {
+            "type": "boolean"
+          },
+          "archive": {
+            "type": "boolean"
+          },
+          "step": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ControlStepDto"
+              }
+            ]
+          }
+        }
+      },
+      "ControlStepDto": {
+        "required": [
+          "taskId",
+          "title",
+          "category",
+          "status",
+          "dueDate",
+          "overdue",
+          "assigneeKind",
+          "assigneeRole",
+          "assigneeName"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "assigneeKind": {
+            "type": "string"
+          },
+          "assigneeRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assigneeName": {
             "type": [
               "null",
               "string"
@@ -27865,6 +28247,20 @@
           }
         }
       },
+      "ExitArchiveAckRequest": {
+        "required": [
+          "reference"
+        ],
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ExitCardDto": {
         "required": [
           "id",
@@ -28146,6 +28542,52 @@
                 "$ref": "#/components/schemas/OnboardingHrEventDto"
               }
             ]
+          },
+          "settledOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "settlementRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "settlementAckByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "archiveAckAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "archiveAckByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "archiveRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentsMissing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "orderAckFromHrEventNumber": {
             "type": [
@@ -28694,6 +29136,34 @@
           },
           "suppressed": {
             "type": "boolean"
+          }
+        }
+      },
+      "ExitSettlementAckRequest": {
+        "required": [
+          "fileId"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "settledOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -31841,7 +32311,10 @@
           "metrics",
           "minGroup",
           "earlyLeaveDays",
-          "sensitiveDepths"
+          "sensitiveDepths",
+          "earlyLeaveDaysLong",
+          "staffingMinPct",
+          "militaryQuotaPct"
         ],
         "type": "object",
         "properties": {
@@ -31877,6 +32350,30 @@
               ],
               "format": "int32"
             }
+          },
+          "earlyLeaveDaysLong": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "staffingMinPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "militaryQuotaPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -32160,6 +32657,15 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/SuppressedValueDto"
             }
+          },
+          "absentRates": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
           }
         }
       },
@@ -32227,6 +32733,12 @@
           },
           "total": {
             "$ref": "#/components/schemas/HrMetricTotalDto"
+          },
+          "componentLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -44305,6 +44817,12 @@
           "process": {
             "type": "string"
           },
+          "documentRequired": {
+            "type": "boolean"
+          },
+          "documentMissing": {
+            "type": "boolean"
+          },
           "lastDay": {
             "type": [
               "null",
@@ -48026,6 +48544,15 @@
           },
           "manual": {
             "type": "boolean"
+          },
+          "documentRequired": {
+            "type": "boolean"
+          },
+          "paperOriginal": {
+            "type": "boolean"
+          },
+          "documentMissing": {
+            "type": "boolean"
           }
         }
       },
@@ -48346,7 +48873,8 @@
           "offsetDays",
           "requiresApproval",
           "sortOrder",
-          "processStep"
+          "processStep",
+          "documentRequired"
         ],
         "type": "object",
         "properties": {
@@ -48406,6 +48934,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "documentRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -48467,6 +48998,10 @@
               "string"
             ],
             "format": "int32"
+          },
+          "documentRequired": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

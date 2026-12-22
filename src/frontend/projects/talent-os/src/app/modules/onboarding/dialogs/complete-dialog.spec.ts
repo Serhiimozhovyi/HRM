@@ -63,4 +63,18 @@ describe('CompleteDialog', () => {
     expect(upload).toHaveBeenCalledWith({ id: 't1', body: { file } });
     expect(complete).toHaveBeenCalledWith({ id: 't1', body: { comment: null, fileId: 'f1', workEmail: null } });
   });
+
+  it('пункт-документ: паперовий оригінал можна позначити, але не у власній справі', async () => {
+    const { fixture, el } = open('hr_document');
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="complete-paper"]')).toBeNull();
+    fixture.componentRef.setInput('documentRequired', true);
+    await fixture.whenStable();
+    (el.querySelector('[data-test="complete-paper"]') as HTMLInputElement).click();
+    click(el);
+    expect(complete).toHaveBeenCalledWith({ id: 't1', body: { comment: null, fileId: null, workEmail: null, paperOriginal: true } });
+    fixture.componentRef.setInput('ownCase', true);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="complete-paper"]')).toBeNull();
+  });
 });

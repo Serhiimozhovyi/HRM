@@ -13,7 +13,7 @@ const MANAGER = ['offboarding.case.read', 'onboarding.plan.edit', 'onboarding.ta
 describe('ExitPage', () => {
   const api = {
     getExitCase: vi.fn(), getExitReference: () => of(exitReference()), getExitHistory: () => of([{ id: 'h1', kind: 'created', at: '2026-12-10T10:00:00Z', actorName: 'Кадровик', actorUserId: null, data: {} }]),
-    confirmExitByManager: vi.fn(), ackExitOrder: vi.fn(), ackExitSettlement: vi.fn(), closeExitCase: vi.fn(), cancelExitCase: vi.fn(), setExitReason: vi.fn(),
+    confirmExitByManager: vi.fn(), ackExitOrder: vi.fn(), ackExitSettlement: vi.fn(), ackExitArchive: vi.fn(), closeExitCase: vi.fn(), cancelExitCase: vi.fn(), setExitReason: vi.fn(),
     updateExitCase: vi.fn(), getExitInterviews: vi.fn(), getExitForm: vi.fn(), submitExitInterview: vi.fn(),
   };
   const onboarding = { skipOnboardingTask: vi.fn(() => of({})), approveOnboardingTask: vi.fn(() => of({})), rejectOnboardingTask: vi.fn(), completeOnboardingTask: vi.fn(), uploadOnboardingTaskFile: vi.fn(), editOnboardingTask: vi.fn(), searchOnboardingPeople: () => of([]) };
@@ -226,5 +226,52 @@ describe('ExitPage', () => {
     click(document, '[data-test="interview-submit"]');
     await fixture.whenStable();
     expect(api.submitExitInterview).toHaveBeenCalledWith({ id: 'e1', body: { formCode: 'exit-manager', answers: { expected: true }, comment: null, mode: null, declined: false } });
+  });
+
+  it('розрахунок підтверджують із датою й номером відомості', async () => {
+    const { fixture, el } = await setup(() => of(exitCard({ status: 'separated', canManage: true })), HR);
+    api.ackExitSettlement.mockReset().mockReturnValue(of(exitCard({ status: 'separated', canManage: true, settlementAckAt: '2026-12-31T08:00:00Z', settlementAckByName: 'Кадровик Тест', settledOn: '2026-12-30', settlementRef: 'В-7' })));
+    click(el, '[data-test="settlement-ack"]');
+    await fixture.whenStable();
+    const date = document.querySelector('[data-test="ack-settled-on"] input') as HTMLInputElement;
+    date.value = '2026-12-30'; date.dispatchEvent(new Event('input'));
+    const ref = document.querySelector('[data-test="ack-reference"]') as HTMLInputElement;
+    ref.value = ' В-7 '; ref.dispatchEvent(new Event('input'));
+    click(document, '[data-test="ack-confirm"]');
+    await fixture.whenStable();
+    expect(api.ackExitSettlement).toHaveBeenCalledWith({ id: 'e1', body: { fileId: null, settledOn: '2026-12-30', reference: 'В-7' } });
+    const text = el.querySelector('[data-test="act-settlement"]')?.textContent;
+    expect(text).toContain('Кадровик Тест');
+    expect(text).toContain('В-7');
+    expect(text).toContain('без звірки з 1С');
+  });
+
+  it('особова справа: до останнього дня й без документів передати не можна, у закритій справі — можна', async () => {
+    const before = await setup(() => of(exitCard({ canManage: true })), HR);
+    expect(before.el.querySelector('[data-test="archive-ack"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const missing = await setup(() => of(exitCard({ status: 'separated', canManage: true, documentsMissing: 2 })), HR);
+    expect((missing.el.querySelector('[data-test="archive-ack"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(missing.el.querySelector('[data-test="act-archive"]')?.textContent).toContain('Бракує документів: 2');
+    TestBed.resetTestingModule();
+    api.ackExitArchive.mockReset().mockReturnValue(of(exitCard({ status: 'closed', canManage: true, archiveAckAt: '2026-12-31T08:00:00Z', archiveRef: 'ОС-15' })));
+    const closed = await setup(() => of(exitCard({ status: 'closed', canManage: true, documentsMissing: 0 })), HR);
+    click(closed.el, '[data-test="archive-ack"]');
+    await closed.fixture.whenStable();
+    click(document, '[data-test="ack-confirm"]');
+    await closed.fixture.whenStable();
+    expect(api.ackExitArchive).toHaveBeenCalledWith({ id: 'e1', body: { reference: null } });
+    expect(closed.el.querySelector('[data-test="act-archive"]')?.textContent).toContain('ОС-15');
+  });
+
+  it('виконаний пункт без документа: позначка й «Додати документ» лише кадровику', async () => {
+    const tasks = [exitTask({ status: 'done', documentRequired: true, documentMissing: true })];
+    const hr = await setup(() => of(exitCard({ status: 'closed', canManage: true, tasks })), HR);
+    expect(hr.el.querySelector('[data-test="task-document-missing"]')).not.toBeNull();
+    expect(hr.el.querySelector('[data-test="task-document-add"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const manager = await setup(() => of(exitCard({ status: 'closed', tasks })), MANAGER);
+    expect(manager.el.querySelector('[data-test="task-document-missing"]')).not.toBeNull();
+    expect(manager.el.querySelector('[data-test="task-document-add"]')).toBeNull();
   });
 });

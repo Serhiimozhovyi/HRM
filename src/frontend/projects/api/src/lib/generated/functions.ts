@@ -81,6 +81,10 @@ export type { CompleteOnboardingTask$Params as CompleteOnboardingTask$Params } f
 export { completeOnboardingTask as completeOnboardingTask } from './fn/onboarding/complete-onboarding-task';
 export type { UploadOnboardingTaskFile$Params as UploadOnboardingTaskFile$Params } from './fn/onboarding/upload-onboarding-task-file';
 export { uploadOnboardingTaskFile as uploadOnboardingTaskFile } from './fn/onboarding/upload-onboarding-task-file';
+export type { MarkOnboardingPaperOriginal$Params as MarkOnboardingPaperOriginal$Params } from './fn/onboarding/mark-onboarding-paper-original';
+export { markOnboardingPaperOriginal as markOnboardingPaperOriginal } from './fn/onboarding/mark-onboarding-paper-original';
+export type { ListCaseControl$Params as ListCaseControl$Params } from './fn/onboarding/list-case-control';
+export { listCaseControl as listCaseControl } from './fn/onboarding/list-case-control';
 export type { ListOnboardingTasks$Params as ListOnboardingTasks$Params } from './fn/onboarding/list-onboarding-tasks';
 export { listOnboardingTasks as listOnboardingTasks } from './fn/onboarding/list-onboarding-tasks';
 export type { GetOnboardingCheckpoints$Params as GetOnboardingCheckpoints$Params } from './fn/onboarding/get-onboarding-checkpoints';
@@ -553,6 +557,8 @@ export type { AckExitOrder$Params as AckExitOrder$Params } from './fn/offboardin
 export { ackExitOrder as ackExitOrder } from './fn/offboarding/ack-exit-order';
 export type { AckExitSettlement$Params as AckExitSettlement$Params } from './fn/offboarding/ack-exit-settlement';
 export { ackExitSettlement as ackExitSettlement } from './fn/offboarding/ack-exit-settlement';
+export type { AckExitArchive$Params as AckExitArchive$Params } from './fn/offboarding/ack-exit-archive';
+export { ackExitArchive as ackExitArchive } from './fn/offboarding/ack-exit-archive';
 export type { CloseExitCase$Params as CloseExitCase$Params } from './fn/offboarding/close-exit-case';
 export { closeExitCase as closeExitCase } from './fn/offboarding/close-exit-case';
 export type { CancelExitCase$Params as CancelExitCase$Params } from './fn/offboarding/cancel-exit-case';

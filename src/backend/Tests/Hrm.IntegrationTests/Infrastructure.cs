@@ -103,7 +103,8 @@ public sealed class CapturedLog : Serilog.Core.ILogEventSink
 public sealed class HrmFixture : IAsyncLifetime
 {
     private readonly string _filesRoot = Path.Combine(Path.GetTempPath(), $"hrm-test-files-{Guid.NewGuid():N}");
-    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
+    /// <summary>Базу ділять усі хости й контексти набору: типових 100 з'єднань під кінець повного прогону бракує (53300), і випадковий запит падає з 500.</summary>
+    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").WithCommand("-c", "max_connections=300").Build();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public WebApplicationFactory<publichost::Program> PublicFactory { get; private set; } = null!;
     public FakeEmailTransport Email { get; } = new();

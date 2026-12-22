@@ -4,5 +4,6 @@
 export interface CompleteTaskRequest {
   comment: (string | null);
   fileId: (string | null);
+  paperOriginal?: (boolean | null);
   workEmail: (string | null);
 }

@@ -27,9 +27,13 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         <ui-form-field #cm [label]="'onboarding.complete.comment' | transloco">
           <textarea [id]="cm.controlId" formControlName="comment" rows="3" maxlength="2000" data-test="complete-comment"></textarea>
         </ui-form-field>
-        <ui-form-field #fl [label]="'onboarding.complete.file' | transloco" [hint]="'onboarding.complete.fileHint' | transloco">
+        <ui-form-field #fl [label]="'onboarding.complete.file' | transloco" [hint]="(documentRequired() ? 'onboarding.document.hint' : 'onboarding.complete.fileHint') | transloco">
           <input [id]="fl.controlId" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" (change)="file.set($any($event.target).files?.[0] ?? null)" data-test="complete-file" />
         </ui-form-field>
+        @if (documentRequired() && !ownCase()) {
+          <label class="check"><input type="checkbox" [checked]="paper()" (change)="paper.set($any($event.target).checked)" data-test="complete-paper" />
+            {{ 'onboarding.document.paper' | transloco }}</label>
+        }
       </form>
       <ng-container uiDialogActions>
         <button uiButton variant="ghost" type="button" (click)="closed.emit()">{{ 'app.cancel' | transloco }}</button>
@@ -37,7 +41,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       </ng-container>
     </ui-dialog>
   `,
-  styles: `form { display: flex; flex-direction: column; gap: 12px; }`,
+  styles: `form { display: flex; flex-direction: column; gap: 12px; } .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CompleteDialog {
@@ -45,6 +49,10 @@ export class CompleteDialog {
   readonly title = input.required<string>();
   readonly category = input('other');
   readonly workEmail = input<string | null>(null);
+  /** Документ особової справи: без файлу й паперового оригіналу пункт закриється, але справа потрапить у «Контроль справ». */
+  readonly documentRequired = input<boolean | undefined>(false);
+  /** Власна справа (новачок, звільнений): паперовий оригінал засвідчує кадрова служба, а не сам працівник. */
+  readonly ownCase = input(false);
 
   readonly done = output<TaskDto>();
   readonly closed = output<void>();
@@ -53,6 +61,7 @@ export class CompleteDialog {
   private readonly i18n = inject(TranslocoService);
   protected readonly busy = signal(false);
   protected readonly file = signal<File | null>(null);
+  protected readonly paper = signal(false);
   protected readonly form = new FormGroup({
     comment: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(2000)] }),
     workEmail: new FormControl('', { nonNullable: true }),
@@ -74,7 +83,8 @@ export class CompleteDialog {
     const id = this.taskId();
     const f = this.file();
     const complete = (fileId: string | null) => this.api.completeOnboardingTask({
-      id, body: { comment: trimOrNull(this.form.controls.comment.value), fileId, workEmail: needsEmail ? email : null },
+      id, body: { comment: trimOrNull(this.form.controls.comment.value), fileId, workEmail: needsEmail ? email : null,
+        ...(this.documentRequired() && this.paper() ? { paperOriginal: true } : {}) },
     });
     const call = f
       ? this.api.uploadOnboardingTaskFile({ id, body: { file: f } }).pipe(switchMap((t) => complete(t.fileId ?? null)))

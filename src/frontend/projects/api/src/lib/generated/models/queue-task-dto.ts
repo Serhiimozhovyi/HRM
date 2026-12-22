@@ -8,6 +8,8 @@ export interface QueueTaskDto {
   comment: (string | null);
   departmentName: string;
   description: (string | null);
+  documentMissing?: boolean;
+  documentRequired?: boolean;
   dueDate: (string | null);
   fileId: (string | null);
   lastDay?: (string | null);
