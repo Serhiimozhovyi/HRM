@@ -26,8 +26,8 @@ describe('SlotDialog', () => {
     const { fixture, el } = setup('pattern');
     (el.querySelector('[data-test="weekday-1"]') as HTMLInputElement).click(); // зняти пн
     (el.querySelector('[data-test="weekday-2"]') as HTMLInputElement).click(); // додати вт
-    type(el, '[data-test="pattern-from"]', '2026-12-15');
-    type(el, '[data-test="pattern-to"]', '2027-01-31');
+    type(el, '[data-test="pattern-from"] input', '2026-12-15');
+    type(el, '[data-test="pattern-to"] input', '2027-01-31');
     type(el, '[data-test="pattern-times"]', '09:00-13:00, 14:00');
     type(el, '[data-test="pattern-duration"]', '45');
     fixture.detectChanges();
@@ -37,7 +37,7 @@ describe('SlotDialog', () => {
 
   it('разовий слот: час у Києві перетворюється на момент UTC; кінець раніше початку блокує збереження', async () => {
     const { fixture, el } = setup('slot');
-    type(el, '[data-test="slot-date"]', '2026-12-15');
+    type(el, '[data-test="slot-date"] input', '2026-12-15');
     type(el, '[data-test="slot-start"]', '10:00');
     type(el, '[data-test="slot-end"]', '09:00');
     fixture.detectChanges();

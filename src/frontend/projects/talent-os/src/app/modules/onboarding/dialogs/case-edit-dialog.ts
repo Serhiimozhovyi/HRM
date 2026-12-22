@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, sign
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { CaseCardDto, OnboardingService } from 'api';
-import { UiButton, UiDialog, UiFormField } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiDateInput } from 'ui';
 import { num, shortTime, trimOrNull } from '../common';
 import { PersonPicker } from '../person-picker';
 
@@ -13,14 +13,14 @@ import { PersonPicker } from '../person-picker';
  */
 @Component({
   selector: 'app-case-edit-dialog',
-  imports: [ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField, PersonPicker],
+  imports: [UiDateInput, ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField, PersonPicker],
   template: `
     <ui-dialog [title]="'onboarding.edit.title' | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <form id="case-edit" [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <div class="two">
           <ui-form-field #sd [label]="'onboarding.edit.startDate' | transloco"
                          [hint]="card().status === 'preboarding' ? '' : ('onboarding.edit.startLocked' | transloco)">
-            <input [id]="sd.controlId" type="date" formControlName="startDate" data-test="edit-start" />
+            <ui-date-input [inputId]="sd.controlId" formControlName="startDate" data-test="edit-start" />
           </ui-form-field>
           <ui-form-field #ft [label]="'onboarding.edit.time' | transloco">
             <input [id]="ft.controlId" type="time" formControlName="firstDayTime" data-test="edit-time" />
@@ -34,7 +34,7 @@ import { PersonPicker } from '../person-picker';
         </ui-form-field>
         <ui-form-field #pe [label]="'onboarding.edit.probationEnd' | transloco"
                        [hint]="(card().status === 'preboarding' ? 'onboarding.edit.probationEndHint' : 'onboarding.edit.probationEndLocked') | transloco">
-          <input [id]="pe.controlId" type="date" formControlName="probationEndDate" data-test="edit-end" />
+          <ui-date-input [inputId]="pe.controlId" formControlName="probationEndDate" data-test="edit-end" />
         </ui-form-field>
         @if (card().canManage) {
           <ui-form-field #em [label]="'onboarding.edit.personalEmail' | transloco" [error]="emailInvalid() ? ('onboarding.edit.personalEmailInvalid' | transloco) : ''">

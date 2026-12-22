@@ -6,7 +6,7 @@ import {
   DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
-import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 
@@ -56,7 +56,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge],
+  imports: [UiDateInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
@@ -111,7 +111,7 @@ interface Draft {
           </ui-form-field>
           <div class="row">
             <ui-form-field [label]="'development.events.f.day' | transloco" [required]="true" #fd>
-              <input [id]="fd.controlId" type="date" [value]="d.day" (input)="patch({ day: $any($event.target).value })" data-test="ev-f-day" />
+              <ui-date-input [inputId]="fd.controlId" [value]="d.day" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
               <input [id]="ff.controlId" type="time" [value]="d.from" (input)="patch({ from: $any($event.target).value })" />

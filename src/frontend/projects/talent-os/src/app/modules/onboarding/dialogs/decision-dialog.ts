@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { OnboardingService } from 'api';
-import { UiButton, UiDialog, UiFormField } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiDateInput } from 'ui';
+import { KyivDatePipe, kyivDate } from '../../../core/format/format.pipes';
 import { trimOrNull } from '../common';
 
 /** `YYYY-MM-DD` + N днів (UTC-арифметика над календарною датою, без часових поясів). */
@@ -18,7 +19,7 @@ export function addDays(date: string, days: number): string {
  */
 @Component({
   selector: 'app-decision-dialog',
-  imports: [TranslocoPipe, UiDialog, UiButton, UiFormField],
+  imports: [UiDateInput, KyivDatePipe, TranslocoPipe, UiDialog, UiButton, UiFormField],
   template: `
     <ui-dialog [title]="'onboarding.decision.dialog.' + decision() | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <form id="decision-form" class="stack" (submit)="$event.preventDefault(); submit()" novalidate>
@@ -30,8 +31,8 @@ export function addDays(date: string, days: number): string {
           </ui-form-field>
         @if (decision() === 'extended') {
           <ui-form-field #ne [label]="'onboarding.decision.newEnd' | transloco" [required]="true"
-                         [hint]="'onboarding.decision.newEndHint' | transloco: { max: maxDate() }" [error]="endError()">
-            <input [id]="ne.controlId" type="date" [min]="minDate()" [max]="maxDate()" (input)="newEnd.set($any($event.target).value)" data-test="decision-new-end" />
+                         [hint]="'onboarding.decision.newEndHint' | transloco: { max: maxDate() | kyivDate }" [error]="endError()">
+            <ui-date-input [inputId]="ne.controlId" [min]="minDate()" [max]="maxDate()" (valueChange)="newEnd.set($event)" data-test="decision-new-end" />
           </ui-form-field>
         }
         <ui-form-field #cm [label]="'onboarding.decision.comment' | transloco">
@@ -78,7 +79,7 @@ export class DecisionDialog {
     const v = this.newEnd();
     if (!v) return this.i18n.translate('app.required');
     if ((this.minDate() && v < this.minDate()) || (this.maxDate() && v > this.maxDate())) {
-      return this.i18n.translate('onboarding.decision.newEndInvalid', { min: this.minDate(), max: this.maxDate() });
+      return this.i18n.translate('onboarding.decision.newEndInvalid', { min: kyivDate(this.minDate()), max: kyivDate(this.maxDate()) });
     }
     return '';
   };

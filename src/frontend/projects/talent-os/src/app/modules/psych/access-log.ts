@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AccessLogDto, PsychologyService } from 'api';
-import { UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader } from 'ui';
+import { UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader, UiDateInput } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { kyivInstant, addDays, PSYCH_STYLES, isUnavailable } from './psych-common';
 import { PsychUnavailable } from './psych-unavailable';
@@ -9,15 +9,15 @@ import { PsychUnavailable } from './psych-unavailable';
 /** Журнал доступу: свої картки (головний — увесь журнал). Лише перегляд; без імен, лише вид дії, тип, причина й час. */
 @Component({
   selector: 'app-access-log',
-  imports: [TranslocoPipe, UiPageHeader, UiDataTable, UiCell, UiFormField, KyivDatePipe, PsychUnavailable],
+  imports: [UiDateInput, TranslocoPipe, UiPageHeader, UiDataTable, UiCell, UiFormField, KyivDatePipe, PsychUnavailable],
   template: `
     <ui-page-header [title]="'psych.log.title' | transloco" [subtitle]="'psych.log.subtitle' | transloco" />
     @if (unavailable()) {
       <app-psych-unavailable />
     } @else {
       <div class="filters">
-        <ui-form-field #a [label]="'psych.filter.from' | transloco"><input [id]="a.controlId" type="date" (change)="set('from', $any($event.target).value)" data-test="log-from" /></ui-form-field>
-        <ui-form-field #b [label]="'psych.filter.to' | transloco"><input [id]="b.controlId" type="date" (change)="set('to', $any($event.target).value)" data-test="log-to" /></ui-form-field>
+        <ui-form-field #a [label]="'psych.filter.from' | transloco"><ui-date-input [inputId]="a.controlId" (valueChange)="set('from', $event)" data-test="log-from" /></ui-form-field>
+        <ui-form-field #b [label]="'psych.filter.to' | transloco"><ui-date-input [inputId]="b.controlId" (valueChange)="set('to', $event)" data-test="log-to" /></ui-form-field>
       </div>
       <ui-data-table [columns]="columns" [rows]="rows()" [caption]="'psych.log.title' | transloco" [emptyTitle]="'psych.log.empty' | transloco">
         <ng-template uiCell="occurredAt" let-r>{{ r.occurredAt | kyivDate: true }}</ng-template>

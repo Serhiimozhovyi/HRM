@@ -1,0 +1,40 @@
+:host { display: block; min-width: 140px; }
+.box { position: relative; }
+input {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--ui-line-2);
+  border-radius: 7px;
+  font: 400 13px var(--ui-sans);
+  color: var(--ui-ink);
+  background: var(--ui-bg);
+  font-variant-numeric: tabular-nums;
+  padding: 0 34px 0 10px !important; // відступ під кнопку календаря; ui-form-field задає свій
+}
+input::placeholder { color: var(--ui-mute); }
+:host(.ng-invalid.ng-touched) input, input[aria-invalid='true'] { border-color: var(--ui-bad); }
+.cal {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  width: 28px; height: 28px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: none; color: var(--ui-mute); cursor: pointer;
+}
+.cal:hover:not(:disabled) { background: var(--ui-bg-3); color: var(--ui-ink); }
+.cal:disabled { opacity: .5; cursor: not-allowed; }
+.err { display: block; margin-top: 4px; font-size: 12px; color: var(--ui-bad); }
+
+.pop { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); box-shadow: var(--ui-shadow-pop); padding: 10px; }
+.head { display: flex; gap: 4px; align-items: center; margin-bottom: 6px; }
+.head select { flex: 1; min-width: 0; height: 28px; border: 1px solid transparent; border-radius: 6px; background: var(--ui-bg); font: 500 13px var(--ui-sans); color: var(--ui-ink); }
+.head select:hover { border-color: var(--ui-line-2); }
+.nav { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ui-mute); cursor: pointer; }
+.nav:hover { background: var(--ui-bg-3); color: var(--ui-ink); }
+table { border-collapse: collapse; }
+th { height: 24px; font: 500 11px var(--ui-sans); color: var(--ui-mute); text-align: center; }
+td { padding: 0; }
+.day { width: 32px; height: 32px; border: 1px solid transparent; border-radius: 6px; background: none; font: 400 13px var(--ui-sans); color: var(--ui-ink); cursor: pointer; }
+.day:hover { background: var(--ui-bg-3); }
+.day.other { color: var(--ui-mute); }
+.day.today { border-color: var(--ui-acc); }
+.day.sel { background: var(--ui-acc); color: #fff; }
+.day[aria-disabled='true'] { opacity: .4; cursor: not-allowed; }
+:is(.day, .nav, .cal, .head select):focus-visible { outline: none; box-shadow: var(--ui-focus); }
