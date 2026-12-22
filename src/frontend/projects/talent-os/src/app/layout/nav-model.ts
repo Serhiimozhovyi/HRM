@@ -104,7 +104,7 @@ export class NavModel {
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
-        it(has(P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview), 'veterans', 'medal', '/veterans'),
+        it(has(P.veteransCaseRead, P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview, P.veteransMonitoringManage), 'veterans', 'medal', '/veterans'),
       ),
       g('analytics',
         it(has(P.candidateRead), 'recruitingAnalytics', 'chart', '/recruiting/analytics'),

@@ -154,7 +154,9 @@ export const routes: Routes = [
       },
       {
         path: 'veterans',
-        canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle, PERMISSIONS.veteransPostReview)],
+        // Кожна сторінка розділу має ще й власну перевірку (справи, матеріали, моніторинг).
+        canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseRead, PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle,
+          PERMISSIONS.veteransPostReview, PERMISSIONS.veteransMonitoringManage)],
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
       },
       {
