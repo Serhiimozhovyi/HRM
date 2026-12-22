@@ -175,6 +175,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.Note).HasMaxLength(2000);
             b.Property(x => x.Status).HasMaxLength(16);
             b.Property(x => x.CancelReason).HasMaxLength(500);
+            b.Property(x => x.CalendarEventId).HasMaxLength(500);
+            b.Property(x => x.CalendarStatus).HasMaxLength(16);
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
             b.HasIndex(x => x.ApplicationId);
             b.HasIndex(x => x.StartsAt).HasFilter("status = 'planned'").HasDatabaseName("ix_interview_planned");

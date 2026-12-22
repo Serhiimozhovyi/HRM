@@ -72,6 +72,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0033](adr/0033-salary-check-hradmin-to-compensation.md) | HR Admin питає Compensation про новий оклад — контракт ISalaryCheck віддає лише коди, без сум | accepted |
 | [0034](adr/0034-reward-statement-in-compensation.md) | «Ваша загальна винагорода» живе в Compensation, а навчання віддає Development через порт | accepted |
 | [0035](adr/0035-psych-materials-files.md) | Файли бібліотеки матеріалів психологічної підтримки зберігає модуль Files, і лише їх: виняток з ADR-0014, читання не журналюється | proposed |
+| [0036](adr/0036-outlook-calendar-port.md) | Співбесіди в Outlook: порт календаря, одна службова скринька, сповіщення після відповіді календаря; до доступу — заглушка | accepted |
 
 ## Рішення з безпеки (SDR)
 

@@ -58,7 +58,8 @@ const DAYS = 7;
               </div>
             </div>
           } @empty { <p class="ui-mute">{{ (loading() ? 'app.loading' : 'interviews.noSlots') | transloco }}</p> }
-          <p class="ui-mute note">{{ 'interviews.slotsHint' | transloco }}</p>
+          <p class="ui-mute note" data-test="slots-hint">{{ slotsHint() | transloco }}</p>
+          @if (unknownCalendars(); as names) { <p class="ui-mute note" data-test="calendar-unknown">{{ 'interviews.calendarUnknown' | transloco: { names } }}</p> }
           @if (submitted() && !slot()) { <p class="error" role="alert">{{ 'interviews.needSlot' | transloco }}</p> }
         </fieldset>
 
@@ -69,7 +70,7 @@ const DAYS = 7;
         </ui-form-field>
         @if (form.controls.format.value !== 'phone') {
           <ui-form-field #pl [label]="'interviews.place.' + form.controls.format.value | transloco" [required]="form.controls.format.value === 'office'"
-            [hint]="form.controls.format.value === 'online' ? ('interviews.placeHint' | transloco) : ''"
+            [hint]="form.controls.format.value === 'online' ? ((options()?.calendarOn ? 'interviews.placeHintOutlook' : 'interviews.placeHint') | transloco) : ''"
             [error]="submitted() && placeMissing() ? ('interviews.needPlace' | transloco) : ''">
             <input [id]="pl.controlId" type="text" maxlength="500" formControlName="place" data-test="place" />
           </ui-form-field>
@@ -153,6 +154,11 @@ export class InterviewDialog implements OnInit {
   protected readonly shown = computed(() =>
     (this.options()?.people ?? []).filter((p) => this.allPeople() || p.suggested || this.chosen().has(p.userId)));
   protected readonly hiddenPeople = computed(() => (this.options()?.people.length ?? 0) - this.shown().length);
+  protected readonly slotsHint = computed(() => {
+    const o = this.options();
+    return !o?.calendarOn ? 'interviews.slotsHint' : o.calendarUnavailable ? 'interviews.slotsHintOutlookDown' : 'interviews.slotsHintOutlook';
+  });
+  protected readonly unknownCalendars = computed(() => (this.options()?.calendarUnknown ?? []).join(', '));
   protected readonly letterProblem = computed(() => {
     const o = this.options();
     return !o ? null : !o.candidateHasEmail ? 'interviews.noEmail' : !o.lettersEnabled ? 'interviews.lettersOff' : null;

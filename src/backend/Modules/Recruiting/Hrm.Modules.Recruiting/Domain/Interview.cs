@@ -28,6 +28,14 @@ public static class InterviewStatuses
     public static readonly IReadOnlyList<string> All = [Planned, Done, NoShow, Cancelled];
 }
 
+/// <summary>Стан співбесіди в Outlook; порожньо — календар для неї не вмикали.</summary>
+public static class InterviewCalendarStatuses
+{
+    public const string Pending = "pending";
+    public const string Synced = "synced";
+    public const string Failed = "failed";
+}
+
 /// <summary>Співбесіда за заявкою кандидата (БВ-14). Оцінки й рішення лишаються в карті найму; тут — лише час, місце, учасники й підсумок «відбулась».</summary>
 public sealed class Interview : Entity
 {
@@ -55,23 +63,27 @@ public sealed class Interview : Entity
     public bool NotifyCandidate { get; private set; }
     public DateTimeOffset? RemindedAt { get; private set; }
 
+    /// <summary>Id зустрічі в календарі Outlook і стан останньої передачі (<see cref="InterviewCalendarStatuses"/>).</summary>
+    public string? CalendarEventId { get; private set; }
+    public string? CalendarStatus { get; private set; }
+
     private Interview() { }
 
-    public static Interview Plan(Guid applicationId, InterviewTerms terms, Guid? organizer)
+    public static Interview Plan(Guid applicationId, InterviewTerms terms, Guid? organizer, bool viaCalendar = false)
     {
         var interview = new Interview { ApplicationId = applicationId, OrganizerUserId = organizer };
         interview.Set(terms);
-        interview.Raise(new InterviewChanged(interview.Id, applicationId, InterviewChanges.Scheduled, 0, []));
+        interview.Announce(InterviewChanges.Scheduled, [], viaCalendar);
         return interview;
     }
 
-    public void Move(InterviewTerms terms, IReadOnlyList<Guid> removedParticipants)
+    public void Move(InterviewTerms terms, IReadOnlyList<Guid> removedParticipants, bool viaCalendar = false)
     {
         EnsurePlanned();
         Set(terms);
         Sequence++;
         RemindedAt = null;
-        Raise(new InterviewChanged(Id, ApplicationId, InterviewChanges.Moved, Sequence, removedParticipants));
+        Announce(InterviewChanges.Moved, removedParticipants, viaCalendar);
     }
 
     public void Cancel(string? reason)
@@ -80,7 +92,8 @@ public sealed class Interview : Entity
         Status = InterviewStatuses.Cancelled;
         CancelReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         Sequence++;
-        Raise(new InterviewChanged(Id, ApplicationId, InterviewChanges.Cancelled, Sequence, []));
+        // Зустріч уже є або саме створюється: її треба прибрати, навіть якщо тогл відтоді вимкнули.
+        Announce(InterviewChanges.Cancelled, [], CalendarEventId is not null || CalendarStatus == InterviewCalendarStatuses.Pending);
     }
 
     /// <summary>Заявку закрито: співбесіда вже не потрібна. Кандидат отримує лист про рішення, тож окремого скасування не шлемо.</summary>
@@ -102,6 +115,34 @@ public sealed class Interview : Entity
         if (Status != InterviewStatuses.Planned || RemindedAt is not null) return;
         RemindedAt = now;
         Raise(new InterviewReminder(Id, ApplicationId, Sequence));
+    }
+
+    /// <summary>Календар прийняв зміну; посилання на онлайн-зустріч стає місцем, якщо рекрутер не вказав свого.</summary>
+    public void CalendarDone(string? eventId, string? joinUrl, string change, IReadOnlyList<Guid> removed)
+    {
+        CalendarStatus = InterviewCalendarStatuses.Synced;
+        CalendarEventId = eventId;
+        if (Format == InterviewFormats.Online) Place ??= joinUrl;
+        Raise(new InterviewChanged(Id, ApplicationId, change, Sequence, removed));
+    }
+
+    /// <summary>Календар не прийняв зміну: людей однаково сповіщаємо, а рекрутер бачить позначку й може зберегти співбесіду ще раз.</summary>
+    public void CalendarFailed(string change, IReadOnlyList<Guid> removed)
+    {
+        CalendarStatus = InterviewCalendarStatuses.Failed;
+        Raise(new InterviewChanged(Id, ApplicationId, change, Sequence, removed));
+    }
+
+    /// <summary>З календарем сповіщення чекає на нього: спершу зустріч з посиланням, потім листи.</summary>
+    private void Announce(string change, IReadOnlyList<Guid> removed, bool viaCalendar)
+    {
+        if (!viaCalendar)
+        {
+            Raise(new InterviewChanged(Id, ApplicationId, change, Sequence, removed));
+            return;
+        }
+        CalendarStatus = InterviewCalendarStatuses.Pending;
+        Raise(new InterviewCalendarRequested(Id, change, Sequence, removed));
     }
 
     private void Set(InterviewTerms t)

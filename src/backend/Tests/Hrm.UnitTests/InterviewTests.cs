@@ -2,6 +2,7 @@ using Hrm.Modules.Recruiting.Application;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Platform.Domain;
+using Microsoft.Extensions.Configuration;
 using Shouldly;
 
 namespace Hrm.UnitTests;
@@ -73,5 +74,36 @@ public class InterviewTests
         unfolded.ShouldContain("Кандидат\\; тест");
         ics.Split("\r\n").ShouldAllBe(l => System.Text.Encoding.UTF8.GetByteCount(l) <= 75);
         unfolded.ShouldContain(new string('Ж', 80));
+    }
+
+    [Fact]
+    public void With_a_calendar_people_are_told_only_after_it_answers_and_the_link_becomes_the_place()
+    {
+        var i = Interview.Plan(Guid.NewGuid(), Terms() with { Place = null }, null, viaCalendar: true);
+        i.IntegrationEvents.OfType<InterviewChanged>().ShouldBeEmpty();
+        i.IntegrationEvents.OfType<InterviewCalendarRequested>().Single().Change.ShouldBe(InterviewChanges.Scheduled);
+        i.CalendarDone("E-1", "https://teams.example.com/1", InterviewChanges.Scheduled, []);
+        i.Place.ShouldBe("https://teams.example.com/1");
+        i.IntegrationEvents.OfType<InterviewChanged>().Single().Change.ShouldBe(InterviewChanges.Scheduled);
+
+        // Власне посилання рекрутера календар не замінює; скасування йде в календар, навіть якщо тогл уже вимкнено.
+        i.Move(Terms(48), []);
+        i.CalendarDone("E-1", "https://teams.example.com/2", InterviewChanges.Moved, []);
+        i.Place.ShouldBe("https://meet.example.test/1");
+        i.Cancel(null);
+        i.IntegrationEvents.OfType<InterviewCalendarRequested>().Last().Change.ShouldBe(InterviewChanges.Cancelled);
+    }
+
+    [Theory]
+    [InlineData("", "", "Prod", true)]
+    [InlineData("stub", "true", "Local", true)]
+    [InlineData("stub", "", "Local", false)]
+    [InlineData("stub", "true", "Astarta_Prod", false)]
+    [InlineData("outlook", "true", "Local", false)]
+    public void Fake_calendar_is_only_for_test_environments(string adapter, string allow, string environment, bool ok)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { [InterviewCalendarAdapters.AdapterKey] = adapter, [InterviewCalendarAdapters.AllowStubKey] = allow }).Build();
+        (InterviewCalendarAdapters.Error(configuration, environment) is null).ShouldBe(ok);
     }
 }

@@ -3,6 +3,7 @@ using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Endpoints;
 using Hrm.Modules.Recruiting.Infrastructure;
+using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
@@ -82,6 +83,10 @@ public sealed class RecruitingModule : ModuleBase
         RecruitingFeatureKeys.Interviews, "—", "Співбесіди",
         "Вмикає планування співбесід: вільні слоти за зайнятістю учасників і відсутностями, перенесення, скасування, файл календаря, запрошення й нагадування (джоба recruiting-interviews). Листи кандидату — лише разом із recruiting.letters. Вимкнено — ендпоінти 404, нагадувань немає.");
 
+    public static readonly FeatureDefinition OutlookFeature = new(
+        RecruitingFeatureKeys.Outlook, "БВ-14", "Співбесіди в Outlook",
+        "Вільні слоти враховують зайнятість учасників в Outlook, а призначена співбесіда стає зустріччю в календарі з посиланням Teams. Потребує recruiting.interviews і підключеного адаптера (Recruiting:Calendar:Adapter). Вимкнено — зайнятість лише з HRM, посилання вставляють вручну.");
+
     public static readonly FeatureDefinition StageSettingsFeature = new(
         "recruiting.stage-settings", "БВ-10", "Налаштування етапів воронки",
         "Вмикає сторінку, де HR-адміністратор змінює назви, строки, листи й порядок етапів, додає власні етапи та вимикає зайві. Вимкнено — ендпоінти налаштування 404, збережені етапи діють далі.");
@@ -90,7 +95,7 @@ public sealed class RecruitingModule : ModuleBase
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, OutlookFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
 
     /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
     public override IReadOnlyList<SettingDefinition> Settings =>
@@ -157,6 +162,13 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<IOfferLetterDirectory, Application.OfferLetterDirectory>();
         services.AddScoped<IAcceptedOfferDirectory, Application.AcceptedOfferDirectory>();
         services.AddScoped<Application.InterviewPlanner>();
+        // Календар (ADR-0036): один адаптер з конфігурації; InterviewCalendarStartupCheck не дає хосту стартувати із забороненим чи нереалізованим.
+        if (Application.InterviewCalendarAdapters.Configured(configuration) == Application.InterviewCalendarAdapters.Stub)
+            services.AddSingleton<Application.ICalendarProvider, Application.StubCalendarProvider>();
+        else services.AddSingleton<Application.ICalendarProvider, Application.ManualCalendarProvider>();
+        services.AddScoped<Application.InterviewCalendar>();
+        services.AddScoped<IFeatureGuard, Application.InterviewCalendarGuard>();
+        services.AddHostedService<Application.InterviewCalendarStartupCheck>();
         services.AddScoped<IInterviewNoticeDirectory, Application.InterviewNoticeDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();

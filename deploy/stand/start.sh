@@ -41,7 +41,7 @@ wait_app() {
   done
 }
 
-if [[ "$MODE" == "--stop" ]]; then stop_agent; $DC --profile tunnel --profile named down; exit 0; fi
+if [[ "$MODE" == "--stop" ]]; then stop_agent; $DC --profile tunnel --profile named --profile antivirus down; exit 0; fi
 if [[ "$MODE" == "--autostart" ]]; then
   if [[ "${2:-}" == "off" ]]; then
     launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true; rm -f "$PLIST"; echo "Автозапуск вимкнено"; exit 0

@@ -4,6 +4,9 @@
 import { InterviewInviteeDto } from '../models/interview-invitee-dto';
 import { InterviewSlotDto } from '../models/interview-slot-dto';
 export interface InterviewOptionsDto {
+  calendarOn: boolean;
+  calendarUnavailable: boolean;
+  calendarUnknown: Array<string>;
   candidateHasEmail: boolean;
   lettersEnabled: boolean;
   people: Array<InterviewInviteeDto>;

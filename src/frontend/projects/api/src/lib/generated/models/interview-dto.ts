@@ -4,6 +4,7 @@
 import { InterviewPersonDto } from '../models/interview-person-dto';
 export interface InterviewDto {
   applicationId: string;
+  calendarStatus?: (string | null);
   canManage: boolean;
   cancelReason: (string | null);
   candidateName: string;
