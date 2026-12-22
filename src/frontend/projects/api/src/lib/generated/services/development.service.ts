@@ -12,13 +12,21 @@ import { StrictHttpResponse } from '../strict-http-response';
 
 import { acknowledgeMyDevelopmentPlan } from '../fn/development/acknowledge-my-development-plan';
 import { AcknowledgeMyDevelopmentPlan$Params } from '../fn/development/acknowledge-my-development-plan';
+import { activateAssessmentSession } from '../fn/development/activate-assessment-session';
+import { ActivateAssessmentSession$Params } from '../fn/development/activate-assessment-session';
+import { activateCompetencyModel } from '../fn/development/activate-competency-model';
+import { ActivateCompetencyModel$Params } from '../fn/development/activate-competency-model';
 import { activateDevelopmentPlan } from '../fn/development/activate-development-plan';
 import { ActivateDevelopmentPlan$Params } from '../fn/development/activate-development-plan';
 import { activateLearningRule } from '../fn/development/activate-learning-rule';
 import { ActivateLearningRule$Params } from '../fn/development/activate-learning-rule';
+import { addAssessmentSubjects } from '../fn/development/add-assessment-subjects';
+import { AddAssessmentSubjects$Params } from '../fn/development/add-assessment-subjects';
 import { addTrainingEventParticipants } from '../fn/development/add-training-event-participants';
 import { AddTrainingEventParticipants$Params } from '../fn/development/add-training-event-participants';
 import { AnonymousTypeOfint } from '../models/anonymous-type-ofint';
+import { archiveCompetencyModel } from '../fn/development/archive-competency-model';
+import { ArchiveCompetencyModel$Params } from '../fn/development/archive-competency-model';
 import { archiveLearningCourse } from '../fn/development/archive-learning-course';
 import { ArchiveLearningCourse$Params } from '../fn/development/archive-learning-course';
 import { archiveLearningProgram } from '../fn/development/archive-learning-program';
@@ -27,8 +35,18 @@ import { archiveLearningRule } from '../fn/development/archive-learning-rule';
 import { ArchiveLearningRule$Params } from '../fn/development/archive-learning-rule';
 import { archiveReserveKeyPosition } from '../fn/development/archive-reserve-key-position';
 import { ArchiveReserveKeyPosition$Params } from '../fn/development/archive-reserve-key-position';
+import { AssessmentCardDto } from '../models/assessment-card-dto';
+import { AssessmentDepartmentListDto } from '../models/assessment-department-list-dto';
+import { AssessmentPeopleDto } from '../models/assessment-people-dto';
+import { AssessmentRaterOptionsDto } from '../models/assessment-rater-options-dto';
+import { AssessmentSessionDto } from '../models/assessment-session-dto';
+import { AssessmentSessionListDto } from '../models/assessment-session-list-dto';
+import { AssessmentTeamCardDto } from '../models/assessment-team-card-dto';
+import { AssessmentTeamPageDto } from '../models/assessment-team-page-dto';
 import { assignLearningRequest } from '../fn/development/assign-learning-request';
 import { AssignLearningRequest$Params } from '../fn/development/assign-learning-request';
+import { cancelAssessmentSession } from '../fn/development/cancel-assessment-session';
+import { CancelAssessmentSession$Params } from '../fn/development/cancel-assessment-session';
 import { cancelDevelopmentPlan } from '../fn/development/cancel-development-plan';
 import { CancelDevelopmentPlan$Params } from '../fn/development/cancel-development-plan';
 import { cancelLearningAssignment } from '../fn/development/cancel-learning-assignment';
@@ -39,16 +57,26 @@ import { cancelLearningRecommendation } from '../fn/development/cancel-learning-
 import { CancelLearningRecommendation$Params } from '../fn/development/cancel-learning-recommendation';
 import { cancelTrainingEvent } from '../fn/development/cancel-training-event';
 import { CancelTrainingEvent$Params } from '../fn/development/cancel-training-event';
+import { closeAssessmentSession } from '../fn/development/close-assessment-session';
+import { CloseAssessmentSession$Params } from '../fn/development/close-assessment-session';
 import { closeDevelopmentPlan } from '../fn/development/close-development-plan';
 import { CloseDevelopmentPlan$Params } from '../fn/development/close-development-plan';
 import { closeReserveNomination } from '../fn/development/close-reserve-nomination';
 import { CloseReserveNomination$Params } from '../fn/development/close-reserve-nomination';
+import { CompetencyModelDto } from '../models/competency-model-dto';
+import { CompetencyModelListDto } from '../models/competency-model-list-dto';
 import { completeDevelopmentAction } from '../fn/development/complete-development-action';
 import { CompleteDevelopmentAction$Params } from '../fn/development/complete-development-action';
 import { completeLearningAssignment } from '../fn/development/complete-learning-assignment';
 import { CompleteLearningAssignment$Params } from '../fn/development/complete-learning-assignment';
 import { confirmLearningTriggerRun } from '../fn/development/confirm-learning-trigger-run';
 import { ConfirmLearningTriggerRun$Params } from '../fn/development/confirm-learning-trigger-run';
+import { copyCompetencyModel } from '../fn/development/copy-competency-model';
+import { CopyCompetencyModel$Params } from '../fn/development/copy-competency-model';
+import { createAssessmentSession } from '../fn/development/create-assessment-session';
+import { CreateAssessmentSession$Params } from '../fn/development/create-assessment-session';
+import { createCompetencyModel } from '../fn/development/create-competency-model';
+import { CreateCompetencyModel$Params } from '../fn/development/create-competency-model';
 import { createDevelopmentPlan } from '../fn/development/create-development-plan';
 import { CreateDevelopmentPlan$Params } from '../fn/development/create-development-plan';
 import { createLearningAssignment } from '../fn/development/create-learning-assignment';
@@ -67,6 +95,8 @@ import { createReserveNomination } from '../fn/development/create-reserve-nomina
 import { CreateReserveNomination$Params } from '../fn/development/create-reserve-nomination';
 import { createTrainingEvent } from '../fn/development/create-training-event';
 import { CreateTrainingEvent$Params } from '../fn/development/create-training-event';
+import { declineMyAssessment } from '../fn/development/decline-my-assessment';
+import { DeclineMyAssessment$Params } from '../fn/development/decline-my-assessment';
 import { deleteBriefing } from '../fn/development/delete-briefing';
 import { DeleteBriefing$Params } from '../fn/development/delete-briefing';
 import { DevelopmentPlanDto } from '../models/development-plan-dto';
@@ -81,8 +111,14 @@ import { exportLearningAssignments } from '../fn/development/export-learning-ass
 import { ExportLearningAssignments$Params } from '../fn/development/export-learning-assignments';
 import { exportLmsPendingEnrolments } from '../fn/development/export-lms-pending-enrolments';
 import { ExportLmsPendingEnrolments$Params } from '../fn/development/export-lms-pending-enrolments';
+import { getAssessmentSession } from '../fn/development/get-assessment-session';
+import { GetAssessmentSession$Params } from '../fn/development/get-assessment-session';
+import { getAssessmentSubject } from '../fn/development/get-assessment-subject';
+import { GetAssessmentSubject$Params } from '../fn/development/get-assessment-subject';
 import { getBriefingOptions } from '../fn/development/get-briefing-options';
 import { GetBriefingOptions$Params } from '../fn/development/get-briefing-options';
+import { getCompetencyModel } from '../fn/development/get-competency-model';
+import { GetCompetencyModel$Params } from '../fn/development/get-competency-model';
 import { getDevelopmentPlan } from '../fn/development/get-development-plan';
 import { GetDevelopmentPlan$Params } from '../fn/development/get-development-plan';
 import { getLearningPerson } from '../fn/development/get-learning-person';
@@ -97,6 +133,12 @@ import { getLearningTeamSummary } from '../fn/development/get-learning-team-summ
 import { GetLearningTeamSummary$Params } from '../fn/development/get-learning-team-summary';
 import { getLmsStatus } from '../fn/development/get-lms-status';
 import { GetLmsStatus$Params } from '../fn/development/get-lms-status';
+import { getMyAssessmentForm } from '../fn/development/get-my-assessment-form';
+import { GetMyAssessmentForm$Params } from '../fn/development/get-my-assessment-form';
+import { getMyAssessmentResult } from '../fn/development/get-my-assessment-result';
+import { GetMyAssessmentResult$Params } from '../fn/development/get-my-assessment-result';
+import { getMyAssessments } from '../fn/development/get-my-assessments';
+import { GetMyAssessments$Params } from '../fn/development/get-my-assessments';
 import { getMyDevelopmentPlan } from '../fn/development/get-my-development-plan';
 import { GetMyDevelopmentPlan$Params } from '../fn/development/get-my-development-plan';
 import { getMyLearning } from '../fn/development/get-my-learning';
@@ -111,6 +153,8 @@ import { getReserveNomination } from '../fn/development/get-reserve-nomination';
 import { GetReserveNomination$Params } from '../fn/development/get-reserve-nomination';
 import { getReserveSummary } from '../fn/development/get-reserve-summary';
 import { GetReserveSummary$Params } from '../fn/development/get-reserve-summary';
+import { getTeamAssessment } from '../fn/development/get-team-assessment';
+import { GetTeamAssessment$Params } from '../fn/development/get-team-assessment';
 import { getTeamMandatoryTraining } from '../fn/development/get-team-mandatory-training';
 import { GetTeamMandatoryTraining$Params } from '../fn/development/get-team-mandatory-training';
 import { getTrainingCalendar } from '../fn/development/get-training-calendar';
@@ -184,12 +228,22 @@ import { LearningTrainingTypePageDto } from '../models/learning-training-type-pa
 import { LearningTriggerEventPageDto } from '../models/learning-trigger-event-page-dto';
 import { LearningTriggerRunDto } from '../models/learning-trigger-run-dto';
 import { LearningTriggerRunPageDto } from '../models/learning-trigger-run-page-dto';
+import { listAssessmentDepartments } from '../fn/development/list-assessment-departments';
+import { ListAssessmentDepartments$Params } from '../fn/development/list-assessment-departments';
+import { listAssessmentPeople } from '../fn/development/list-assessment-people';
+import { ListAssessmentPeople$Params } from '../fn/development/list-assessment-people';
+import { listAssessmentRaterOptions } from '../fn/development/list-assessment-rater-options';
+import { ListAssessmentRaterOptions$Params } from '../fn/development/list-assessment-rater-options';
+import { listAssessmentSessions } from '../fn/development/list-assessment-sessions';
+import { ListAssessmentSessions$Params } from '../fn/development/list-assessment-sessions';
 import { listBriefingCandidates } from '../fn/development/list-briefing-candidates';
 import { ListBriefingCandidates$Params } from '../fn/development/list-briefing-candidates';
 import { listBriefingPeople } from '../fn/development/list-briefing-people';
 import { ListBriefingPeople$Params } from '../fn/development/list-briefing-people';
 import { listBriefings } from '../fn/development/list-briefings';
 import { ListBriefings$Params } from '../fn/development/list-briefings';
+import { listCompetencyModels } from '../fn/development/list-competency-models';
+import { ListCompetencyModels$Params } from '../fn/development/list-competency-models';
 import { listDevelopmentPlans } from '../fn/development/list-development-plans';
 import { ListDevelopmentPlans$Params } from '../fn/development/list-development-plans';
 import { listLearningAssignments } from '../fn/development/list-learning-assignments';
@@ -230,6 +284,8 @@ import { listReserveKeyPositions } from '../fn/development/list-reserve-key-posi
 import { ListReserveKeyPositions$Params } from '../fn/development/list-reserve-key-positions';
 import { listReserveNominations } from '../fn/development/list-reserve-nominations';
 import { ListReserveNominations$Params } from '../fn/development/list-reserve-nominations';
+import { listTeamAssessments } from '../fn/development/list-team-assessments';
+import { ListTeamAssessments$Params } from '../fn/development/list-team-assessments';
 import { listTrainingEventDepartments } from '../fn/development/list-training-event-departments';
 import { ListTrainingEventDepartments$Params } from '../fn/development/list-training-event-departments';
 import { listTrainingEventParticipants } from '../fn/development/list-training-event-participants';
@@ -242,6 +298,9 @@ import { listTrainingTypes } from '../fn/development/list-training-types';
 import { ListTrainingTypes$Params } from '../fn/development/list-training-types';
 import { markLmsEnrolmentsDone } from '../fn/development/mark-lms-enrolments-done';
 import { MarkLmsEnrolmentsDone$Params } from '../fn/development/mark-lms-enrolments-done';
+import { MyAssessmentFormDto } from '../models/my-assessment-form-dto';
+import { MyAssessmentResultDto } from '../models/my-assessment-result-dto';
+import { MyAssessmentsDto } from '../models/my-assessments-dto';
 import { MyDevelopmentPlansDto } from '../models/my-development-plans-dto';
 import { pauseLearningRule } from '../fn/development/pause-learning-rule';
 import { PauseLearningRule$Params } from '../fn/development/pause-learning-rule';
@@ -259,6 +318,10 @@ import { recordTrainingEventFact } from '../fn/development/record-training-event
 import { RecordTrainingEventFact$Params } from '../fn/development/record-training-event-fact';
 import { regenerateMonthlyTrainingReport } from '../fn/development/regenerate-monthly-training-report';
 import { RegenerateMonthlyTrainingReport$Params } from '../fn/development/regenerate-monthly-training-report';
+import { releaseAssessmentResult } from '../fn/development/release-assessment-result';
+import { ReleaseAssessmentResult$Params } from '../fn/development/release-assessment-result';
+import { removeAssessmentSubject } from '../fn/development/remove-assessment-subject';
+import { RemoveAssessmentSubject$Params } from '../fn/development/remove-assessment-subject';
 import { removeTrainingEventParticipant } from '../fn/development/remove-training-event-participant';
 import { RemoveTrainingEventParticipant$Params } from '../fn/development/remove-training-event-participant';
 import { reopenDevelopmentAction } from '../fn/development/reopen-development-action';
@@ -286,12 +349,22 @@ import { searchTrainingEventPeople } from '../fn/development/search-training-eve
 import { SearchTrainingEventPeople$Params } from '../fn/development/search-training-event-people';
 import { searchTrainingFactPeople } from '../fn/development/search-training-fact-people';
 import { SearchTrainingFactPeople$Params } from '../fn/development/search-training-fact-people';
+import { setAssessmentConclusion } from '../fn/development/set-assessment-conclusion';
+import { SetAssessmentConclusion$Params } from '../fn/development/set-assessment-conclusion';
+import { setAssessmentRaters } from '../fn/development/set-assessment-raters';
+import { SetAssessmentRaters$Params } from '../fn/development/set-assessment-raters';
 import { setLearningAssignmentDue } from '../fn/development/set-learning-assignment-due';
 import { SetLearningAssignmentDue$Params } from '../fn/development/set-learning-assignment-due';
 import { setReserveNominationMentor } from '../fn/development/set-reserve-nomination-mentor';
 import { SetReserveNominationMentor$Params } from '../fn/development/set-reserve-nomination-mentor';
 import { startMyLearning } from '../fn/development/start-my-learning';
 import { StartMyLearning$Params } from '../fn/development/start-my-learning';
+import { submitMyAssessment } from '../fn/development/submit-my-assessment';
+import { SubmitMyAssessment$Params } from '../fn/development/submit-my-assessment';
+import { updateAssessmentSession } from '../fn/development/update-assessment-session';
+import { UpdateAssessmentSession$Params } from '../fn/development/update-assessment-session';
+import { updateCompetencyModel } from '../fn/development/update-competency-model';
+import { UpdateCompetencyModel$Params } from '../fn/development/update-competency-model';
 import { updateDevelopmentPlan } from '../fn/development/update-development-plan';
 import { UpdateDevelopmentPlan$Params } from '../fn/development/update-development-plan';
 import { updateLearningCourse } from '../fn/development/update-learning-course';
@@ -3573,6 +3646,932 @@ export class DevelopmentService extends BaseService {
     const resp = this.acknowledgeMyDevelopmentPlan$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<MyDevelopmentPlansDto>): MyDevelopmentPlansDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listCompetencyModels()` */
+  static readonly ListCompetencyModelsPath = '/api/v1/development/assessments/models';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listCompetencyModels()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCompetencyModels$Response(params?: ListCompetencyModels$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelListDto>> {
+    const obs = listCompetencyModels(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listCompetencyModels$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCompetencyModels(params?: ListCompetencyModels$Params, context?: HttpContext): Observable<CompetencyModelListDto> {
+    const resp = this.listCompetencyModels$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelListDto>): CompetencyModelListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `createCompetencyModel()` */
+  static readonly CreateCompetencyModelPath = '/api/v1/development/assessments/models';
+
+  /**
+   * Чернетка моделі; лише область «все» (403). Коди: title_invalid, model_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createCompetencyModel()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createCompetencyModel$Response(params: CreateCompetencyModel$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelDto>> {
+    const obs = createCompetencyModel(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чернетка моделі; лише область «все» (403). Коди: title_invalid, model_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createCompetencyModel$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createCompetencyModel(params: CreateCompetencyModel$Params, context?: HttpContext): Observable<CompetencyModelDto> {
+    const resp = this.createCompetencyModel$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelDto>): CompetencyModelDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getCompetencyModel()` */
+  static readonly GetCompetencyModelPath = '/api/v1/development/assessments/models/{id}';
+
+  /**
+   * Коди: model_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getCompetencyModel()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCompetencyModel$Response(params: GetCompetencyModel$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelDto>> {
+    const obs = getCompetencyModel(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коди: model_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getCompetencyModel$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getCompetencyModel(params: GetCompetencyModel$Params, context?: HttpContext): Observable<CompetencyModelDto> {
+    const resp = this.getCompetencyModel$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelDto>): CompetencyModelDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateCompetencyModel()` */
+  static readonly UpdateCompetencyModelPath = '/api/v1/development/assessments/models/{id}';
+
+  /**
+   * Уся модель одним PUT, лише чернетка. Коди: model_not_found (404), title_invalid, model_invalid (422), model_locked (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateCompetencyModel()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateCompetencyModel$Response(params: UpdateCompetencyModel$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelDto>> {
+    const obs = updateCompetencyModel(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Уся модель одним PUT, лише чернетка. Коди: model_not_found (404), title_invalid, model_invalid (422), model_locked (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateCompetencyModel$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateCompetencyModel(params: UpdateCompetencyModel$Params, context?: HttpContext): Observable<CompetencyModelDto> {
+    const resp = this.updateCompetencyModel$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelDto>): CompetencyModelDto => r.body)
+    );
+  }
+
+  /** Path part for operation `activateCompetencyModel()` */
+  static readonly ActivateCompetencyModelPath = '/api/v1/development/assessments/models/{id}/activate';
+
+  /**
+   * Чернетка → чинна. Коди: model_not_found (404), model_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `activateCompetencyModel()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  activateCompetencyModel$Response(params: ActivateCompetencyModel$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelDto>> {
+    const obs = activateCompetencyModel(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чернетка → чинна. Коди: model_not_found (404), model_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `activateCompetencyModel$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  activateCompetencyModel(params: ActivateCompetencyModel$Params, context?: HttpContext): Observable<CompetencyModelDto> {
+    const resp = this.activateCompetencyModel$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelDto>): CompetencyModelDto => r.body)
+    );
+  }
+
+  /** Path part for operation `archiveCompetencyModel()` */
+  static readonly ArchiveCompetencyModelPath = '/api/v1/development/assessments/models/{id}/archive';
+
+  /**
+   * Нові сесії модель не обирають, наявні її зберігають. Коди: model_not_found (404), model_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `archiveCompetencyModel()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  archiveCompetencyModel$Response(params: ArchiveCompetencyModel$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelDto>> {
+    const obs = archiveCompetencyModel(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Нові сесії модель не обирають, наявні її зберігають. Коди: model_not_found (404), model_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `archiveCompetencyModel$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  archiveCompetencyModel(params: ArchiveCompetencyModel$Params, context?: HttpContext): Observable<CompetencyModelDto> {
+    const resp = this.archiveCompetencyModel$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelDto>): CompetencyModelDto => r.body)
+    );
+  }
+
+  /** Path part for operation `copyCompetencyModel()` */
+  static readonly CopyCompetencyModelPath = '/api/v1/development/assessments/models/{id}/copy';
+
+  /**
+   * Нова чернетка з тим самим змістом. Коди: model_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `copyCompetencyModel()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  copyCompetencyModel$Response(params: CopyCompetencyModel$Params, context?: HttpContext): Observable<StrictHttpResponse<CompetencyModelDto>> {
+    const obs = copyCompetencyModel(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Нова чернетка з тим самим змістом. Коди: model_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `copyCompetencyModel$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  copyCompetencyModel(params: CopyCompetencyModel$Params, context?: HttpContext): Observable<CompetencyModelDto> {
+    const resp = this.copyCompetencyModel$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CompetencyModelDto>): CompetencyModelDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listAssessmentSessions()` */
+  static readonly ListAssessmentSessionsPath = '/api/v1/development/assessments/sessions';
+
+  /**
+   * Власні сесії й ті, де є працівники області. Коди: validation (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listAssessmentSessions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentSessions$Response(params?: ListAssessmentSessions$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionListDto>> {
+    const obs = listAssessmentSessions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Власні сесії й ті, де є працівники області. Коди: validation (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listAssessmentSessions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentSessions(params?: ListAssessmentSessions$Params, context?: HttpContext): Observable<AssessmentSessionListDto> {
+    const resp = this.listAssessmentSessions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionListDto>): AssessmentSessionListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `createAssessmentSession()` */
+  static readonly CreateAssessmentSessionPath = '/api/v1/development/assessments/sessions';
+
+  /**
+   * Коди: title_invalid, assessment_roles_invalid, assessment_dates_invalid, model_not_active (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createAssessmentSession()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createAssessmentSession$Response(params: CreateAssessmentSession$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = createAssessmentSession(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коди: title_invalid, assessment_roles_invalid, assessment_dates_invalid, model_not_active (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createAssessmentSession$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createAssessmentSession(params: CreateAssessmentSession$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.createAssessmentSession$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getAssessmentSession()` */
+  static readonly GetAssessmentSessionPath = '/api/v1/development/assessments/sessions/{id}';
+
+  /**
+   * Лише оцінювані області, без самого користувача. Коди: assessment_session_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getAssessmentSession()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAssessmentSession$Response(params: GetAssessmentSession$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = getAssessmentSession(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Лише оцінювані області, без самого користувача. Коди: assessment_session_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getAssessmentSession$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAssessmentSession(params: GetAssessmentSession$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.getAssessmentSession$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateAssessmentSession()` */
+  static readonly UpdateAssessmentSessionPath = '/api/v1/development/assessments/sessions/{id}';
+
+  /**
+   * Автор або область «все» (інакше 403). Після запуску — лише назва й дата. Коди: assessment_session_not_found (404); title_invalid, assessment_roles_invalid, assessment_dates_invalid, model_not_active (422); assessment_locked, assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateAssessmentSession()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateAssessmentSession$Response(params: UpdateAssessmentSession$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = updateAssessmentSession(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Автор або область «все» (інакше 403). Після запуску — лише назва й дата. Коди: assessment_session_not_found (404); title_invalid, assessment_roles_invalid, assessment_dates_invalid, model_not_active (422); assessment_locked, assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateAssessmentSession$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateAssessmentSession(params: UpdateAssessmentSession$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.updateAssessmentSession$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listAssessmentDepartments()` */
+  static readonly ListAssessmentDepartmentsPath = '/api/v1/development/assessments/departments';
+
+  /**
+   * Підрозділи області для вибору людей.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listAssessmentDepartments()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentDepartments$Response(params?: ListAssessmentDepartments$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentDepartmentListDto>> {
+    const obs = listAssessmentDepartments(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Підрозділи області для вибору людей.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listAssessmentDepartments$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentDepartments(params?: ListAssessmentDepartments$Params, context?: HttpContext): Observable<AssessmentDepartmentListDto> {
+    const resp = this.listAssessmentDepartments$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentDepartmentListDto>): AssessmentDepartmentListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listAssessmentPeople()` */
+  static readonly ListAssessmentPeoplePath = '/api/v1/development/assessments/people';
+
+  /**
+   * Працівники області без самого користувача, до 100: підрозділ з підлеглими або пошук від 3 літер. Коди: validation (422), department_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listAssessmentPeople()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentPeople$Response(params?: ListAssessmentPeople$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentPeopleDto>> {
+    const obs = listAssessmentPeople(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Працівники області без самого користувача, до 100: підрозділ з підлеглими або пошук від 3 літер. Коди: validation (422), department_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listAssessmentPeople$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentPeople(params?: ListAssessmentPeople$Params, context?: HttpContext): Observable<AssessmentPeopleDto> {
+    const resp = this.listAssessmentPeople$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentPeopleDto>): AssessmentPeopleDto => r.body)
+    );
+  }
+
+  /** Path part for operation `addAssessmentSubjects()` */
+  static readonly AddAssessmentSubjectsPath = '/api/v1/development/assessments/sessions/{id}/subjects';
+
+  /**
+   * Працівники області (не сам користувач); самооцінка й керівник додаються одразу. Коди: assessment_session_not_found, person_not_found (404); validation, assessment_too_many (422); assessment_status_invalid (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addAssessmentSubjects()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addAssessmentSubjects$Response(params: AddAssessmentSubjects$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = addAssessmentSubjects(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Працівники області (не сам користувач); самооцінка й керівник додаються одразу. Коди: assessment_session_not_found, person_not_found (404); validation, assessment_too_many (422); assessment_status_invalid (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addAssessmentSubjects$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addAssessmentSubjects(params: AddAssessmentSubjects$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.addAssessmentSubjects$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `activateAssessmentSession()` */
+  static readonly ActivateAssessmentSessionPath = '/api/v1/development/assessments/sessions/{id}/activate';
+
+  /**
+   * Запуск збору й запрошення оцінювачам. Коди: assessment_empty, assessment_raters_missing (з subjects), assessment_dates_invalid (422); assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `activateAssessmentSession()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  activateAssessmentSession$Response(params: ActivateAssessmentSession$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = activateAssessmentSession(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Запуск збору й запрошення оцінювачам. Коди: assessment_empty, assessment_raters_missing (з subjects), assessment_dates_invalid (422); assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `activateAssessmentSession$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  activateAssessmentSession(params: ActivateAssessmentSession$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.activateAssessmentSession$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `closeAssessmentSession()` */
+  static readonly CloseAssessmentSessionPath = '/api/v1/development/assessments/sessions/{id}/close';
+
+  /**
+   * Завершення збору й підрахунок результатів. Коди: assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `closeAssessmentSession()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  closeAssessmentSession$Response(params: CloseAssessmentSession$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = closeAssessmentSession(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Завершення збору й підрахунок результатів. Коди: assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `closeAssessmentSession$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  closeAssessmentSession(params: CloseAssessmentSession$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.closeAssessmentSession$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelAssessmentSession()` */
+  static readonly CancelAssessmentSessionPath = '/api/v1/development/assessments/sessions/{id}/cancel';
+
+  /**
+   * Скасування: зібрані відповіді видаляються. Коди: assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelAssessmentSession()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelAssessmentSession$Response(params: CancelAssessmentSession$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = cancelAssessmentSession(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Скасування: зібрані відповіді видаляються. Коди: assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelAssessmentSession$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelAssessmentSession(params: CancelAssessmentSession$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.cancelAssessmentSession$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getAssessmentSubject()` */
+  static readonly GetAssessmentSubjectPath = '/api/v1/development/assessments/subjects/{id}';
+
+  /**
+   * Оцінювачі, хто відповів; після завершення — результат, коментарі, висновок. Коди: assessment_not_found (404), access_log_unavailable (503). Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getAssessmentSubject()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAssessmentSubject$Response(params: GetAssessmentSubject$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentCardDto>> {
+    const obs = getAssessmentSubject(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Оцінювачі, хто відповів; після завершення — результат, коментарі, висновок. Коди: assessment_not_found (404), access_log_unavailable (503). Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getAssessmentSubject$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAssessmentSubject(params: GetAssessmentSubject$Params, context?: HttpContext): Observable<AssessmentCardDto> {
+    const resp = this.getAssessmentSubject$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentCardDto>): AssessmentCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listAssessmentRaterOptions()` */
+  static readonly ListAssessmentRaterOptionsPath = '/api/v1/development/assessments/subjects/{id}/rater-options';
+
+  /**
+   * Без q — керівник, підлеглі й колеги підрозділу з підказаною роллю; з q — пошук працівників області. Коди: assessment_not_found (404). Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listAssessmentRaterOptions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentRaterOptions$Response(params: ListAssessmentRaterOptions$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentRaterOptionsDto>> {
+    const obs = listAssessmentRaterOptions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Без q — керівник, підлеглі й колеги підрозділу з підказаною роллю; з q — пошук працівників області. Коди: assessment_not_found (404). Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listAssessmentRaterOptions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssessmentRaterOptions(params: ListAssessmentRaterOptions$Params, context?: HttpContext): Observable<AssessmentRaterOptionsDto> {
+    const resp = this.listAssessmentRaterOptions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentRaterOptionsDto>): AssessmentRaterOptionsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setAssessmentRaters()` */
+  static readonly SetAssessmentRatersPath = '/api/v1/development/assessments/subjects/{id}/raters';
+
+  /**
+   * Увесь перелік. Коди: assessment_not_found, person_not_found (404); assessment_raters_invalid (422); assessment_rater_locked (уже відповів чи відмовився), assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setAssessmentRaters()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setAssessmentRaters$Response(params: SetAssessmentRaters$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentCardDto>> {
+    const obs = setAssessmentRaters(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Увесь перелік. Коди: assessment_not_found, person_not_found (404); assessment_raters_invalid (422); assessment_rater_locked (уже відповів чи відмовився), assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setAssessmentRaters$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setAssessmentRaters(params: SetAssessmentRaters$Params, context?: HttpContext): Observable<AssessmentCardDto> {
+    const resp = this.setAssessmentRaters$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentCardDto>): AssessmentCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `removeAssessmentSubject()` */
+  static readonly RemoveAssessmentSubjectPath = '/api/v1/development/assessments/subjects/{id}/remove';
+
+  /**
+   * Прибрати людину до завершення сесії разом із зібраними відповідями. Коди: assessment_not_found (404), assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `removeAssessmentSubject()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  removeAssessmentSubject$Response(params: RemoveAssessmentSubject$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentSessionDto>> {
+    const obs = removeAssessmentSubject(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Прибрати людину до завершення сесії разом із зібраними відповідями. Коди: assessment_not_found (404), assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `removeAssessmentSubject$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  removeAssessmentSubject(params: RemoveAssessmentSubject$Params, context?: HttpContext): Observable<AssessmentSessionDto> {
+    const resp = this.removeAssessmentSubject$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentSessionDto>): AssessmentSessionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setAssessmentConclusion()` */
+  static readonly SetAssessmentConclusionPath = '/api/v1/development/assessments/subjects/{id}/conclusion';
+
+  /**
+   * Висновок HR (шифр) після завершення. Коди: assessment_not_found (404), conclusion_invalid (422), assessment_status_invalid, assessment_released (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setAssessmentConclusion()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setAssessmentConclusion$Response(params: SetAssessmentConclusion$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentCardDto>> {
+    const obs = setAssessmentConclusion(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Висновок HR (шифр) після завершення. Коди: assessment_not_found (404), conclusion_invalid (422), assessment_status_invalid, assessment_released (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setAssessmentConclusion$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setAssessmentConclusion(params: SetAssessmentConclusion$Params, context?: HttpContext): Observable<AssessmentCardDto> {
+    const resp = this.setAssessmentConclusion$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentCardDto>): AssessmentCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `releaseAssessmentResult()` */
+  static readonly ReleaseAssessmentResultPath = '/api/v1/development/assessments/subjects/{id}/release';
+
+  /**
+   * Відкрити результат працівнику з повідомленням. Коди: assessment_not_found (404), conclusion_required (422), assessment_status_invalid, assessment_released (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `releaseAssessmentResult()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  releaseAssessmentResult$Response(params: ReleaseAssessmentResult$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentCardDto>> {
+    const obs = releaseAssessmentResult(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Відкрити результат працівнику з повідомленням. Коди: assessment_not_found (404), conclusion_required (422), assessment_status_invalid, assessment_released (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `releaseAssessmentResult$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  releaseAssessmentResult(params: ReleaseAssessmentResult$Params, context?: HttpContext): Observable<AssessmentCardDto> {
+    const resp = this.releaseAssessmentResult$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentCardDto>): AssessmentCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTeamAssessments()` */
+  static readonly ListTeamAssessmentsPath = '/api/v1/development/assessments/team';
+
+  /**
+   * Результати завершених сесій працівників області без себе; без зв'язку з особою — порожньо. Коди: department_not_found (404), access_log_unavailable (503).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTeamAssessments()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTeamAssessments$Response(params?: ListTeamAssessments$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentTeamPageDto>> {
+    const obs = listTeamAssessments(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Результати завершених сесій працівників області без себе; без зв'язку з особою — порожньо. Коди: department_not_found (404), access_log_unavailable (503).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTeamAssessments$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTeamAssessments(params?: ListTeamAssessments$Params, context?: HttpContext): Observable<AssessmentTeamPageDto> {
+    const resp = this.listTeamAssessments$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentTeamPageDto>): AssessmentTeamPageDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTeamAssessment()` */
+  static readonly GetTeamAssessmentPath = '/api/v1/development/assessments/team/{id}';
+
+  /**
+   * Оцінки за групами й висновок, без коментарів і переліку оцінювачів. Коди: assessment_not_found (404), access_log_unavailable (503). Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTeamAssessment()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTeamAssessment$Response(params: GetTeamAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<AssessmentTeamCardDto>> {
+    const obs = getTeamAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Оцінки за групами й висновок, без коментарів і переліку оцінювачів. Коди: assessment_not_found (404), access_log_unavailable (503). Чужа область, власне оцінювання й відсутнє — однаковий 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTeamAssessment$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTeamAssessment(params: GetTeamAssessment$Params, context?: HttpContext): Observable<AssessmentTeamCardDto> {
+    const resp = this.getTeamAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AssessmentTeamCardDto>): AssessmentTeamCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyAssessments()` */
+  static readonly GetMyAssessmentsPath = '/api/v1/development/me/assessments';
+
+  /**
+   * Анкети активних сесій і відкриті мені результати. Без зв'язку з особою — linked = false.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyAssessments()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyAssessments$Response(params?: GetMyAssessments$Params, context?: HttpContext): Observable<StrictHttpResponse<MyAssessmentsDto>> {
+    const obs = getMyAssessments(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Анкети активних сесій і відкриті мені результати. Без зв'язку з особою — linked = false.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyAssessments$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyAssessments(params?: GetMyAssessments$Params, context?: HttpContext): Observable<MyAssessmentsDto> {
+    const resp = this.getMyAssessments$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyAssessmentsDto>): MyAssessmentsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyAssessmentForm()` */
+  static readonly GetMyAssessmentFormPath = '/api/v1/development/me/assessments/tasks/{taskId}';
+
+  /**
+   * Коди: assessment_not_found (404), assessment_closed (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyAssessmentForm()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyAssessmentForm$Response(params: GetMyAssessmentForm$Params, context?: HttpContext): Observable<StrictHttpResponse<MyAssessmentFormDto>> {
+    const obs = getMyAssessmentForm(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коди: assessment_not_found (404), assessment_closed (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyAssessmentForm$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyAssessmentForm(params: GetMyAssessmentForm$Params, context?: HttpContext): Observable<MyAssessmentFormDto> {
+    const resp = this.getMyAssessmentForm$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyAssessmentFormDto>): MyAssessmentFormDto => r.body)
+    );
+  }
+
+  /** Path part for operation `submitMyAssessment()` */
+  static readonly SubmitMyAssessmentPath = '/api/v1/development/me/assessments/answers';
+
+  /**
+   * Одна відповідь на анкету, змінити її не можна. Коди: assessment_not_found (404); assessment_scores_incomplete, assessment_score_invalid, assessment_comment_invalid (422); assessment_answered, assessment_closed, concurrency (409); assessment_not_saved (503, можна повторити).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `submitMyAssessment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  submitMyAssessment$Response(params: SubmitMyAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = submitMyAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Одна відповідь на анкету, змінити її не можна. Коди: assessment_not_found (404); assessment_scores_incomplete, assessment_score_invalid, assessment_comment_invalid (422); assessment_answered, assessment_closed, concurrency (409); assessment_not_saved (503, можна повторити).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `submitMyAssessment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  submitMyAssessment(params: SubmitMyAssessment$Params, context?: HttpContext): Observable<void> {
+    const resp = this.submitMyAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `declineMyAssessment()` */
+  static readonly DeclineMyAssessmentPath = '/api/v1/development/me/assessments/decline';
+
+  /**
+   * Відмова: «не працюю з цією людиною». Коди: assessment_not_found (404), assessment_self_decline (422), assessment_answered, assessment_closed (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `declineMyAssessment()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  declineMyAssessment$Response(params: DeclineMyAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = declineMyAssessment(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Відмова: «не працюю з цією людиною». Коди: assessment_not_found (404), assessment_self_decline (422), assessment_answered, assessment_closed (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `declineMyAssessment$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  declineMyAssessment(params: DeclineMyAssessment$Params, context?: HttpContext): Observable<void> {
+    const resp = this.declineMyAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyAssessmentResult()` */
+  static readonly GetMyAssessmentResultPath = '/api/v1/development/me/assessments/results/{id}';
+
+  /**
+   * Лише відкритий HR результат. Коди: assessment_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyAssessmentResult()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyAssessmentResult$Response(params: GetMyAssessmentResult$Params, context?: HttpContext): Observable<StrictHttpResponse<MyAssessmentResultDto>> {
+    const obs = getMyAssessmentResult(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Лише відкритий HR результат. Коди: assessment_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyAssessmentResult$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyAssessmentResult(params: GetMyAssessmentResult$Params, context?: HttpContext): Observable<MyAssessmentResultDto> {
+    const resp = this.getMyAssessmentResult$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyAssessmentResultDto>): MyAssessmentResultDto => r.body)
     );
   }
 

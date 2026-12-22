@@ -7,18 +7,24 @@ export interface OfferDto {
   conditions: (string | null);
   createdAt: string;
   createdBy: (string | null);
+  decidedAt: (string | null);
+  declineReason: (string | null);
   departmentId: string;
   id: string;
+  letterNumber: (number | string);
   positionName: string;
   probationMonths: (number | string | null);
   respondBy: (string | null);
+  respondedAt: (string | null);
   rowVersion: (number | string);
   salaryAmount: (number | string | null);
   salaryCurrency: string;
   salaryFilled: boolean;
   salaryVisible: boolean;
+  sentAt: (string | null);
   startDate: (string | null);
   status: string;
+  submittedAt: (string | null);
   updatedAt: (string | null);
   version: (number | string);
 }

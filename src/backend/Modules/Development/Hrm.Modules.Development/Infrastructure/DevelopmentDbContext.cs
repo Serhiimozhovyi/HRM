@@ -43,6 +43,13 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<MonthlyReport> MonthlyReports => Set<MonthlyReport>();
     public DbSet<MonthlyReportFile> MonthlyReportFiles => Set<MonthlyReportFile>();
     public DbSet<MonthlyReportChange> MonthlyReportChanges => Set<MonthlyReportChange>();
+    public DbSet<CompetencyModel> CompetencyModels => Set<CompetencyModel>();
+    public DbSet<Competency> Competencies => Set<Competency>();
+    public DbSet<AssessmentSession> AssessmentSessions => Set<AssessmentSession>();
+    public DbSet<AssessmentSubject> AssessmentSubjects => Set<AssessmentSubject>();
+    public DbSet<AssessmentRater> AssessmentRaters => Set<AssessmentRater>();
+    public DbSet<AssessmentAnswerQueueRow> AssessmentAnswerQueue => Set<AssessmentAnswerQueueRow>();
+    public DbSet<AssessmentAnswerRow> AssessmentAnswers => Set<AssessmentAnswerRow>();
 
     /// <summary>
     /// Не пишуться в <c>audit.change_log</c>: події тригерів — службові рядки з id (до десятків тисяч за прохід); кадровий резерв (ключові посади, номінації,
@@ -55,9 +62,11 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     /// ІПР (план, цілі, дії, перегляди; PR 3) — так само: <c>idp.nomination_id</c> зв'язує особу з резервом, а сам факт плану й власника — кадрова оцінка, яку
     /// мають бачити лише ролі <c>development.idp.manage</c> в області (без власного плану). Слід змін ІПР — <c>created_by</c>/<c>updated_by</c>, поля плану
     /// (<c>owner_user_id</c>, <c>activated_at</c>, <c>closed_by_user_id</c>/<c>closed_at</c>), <c>done_by_user_id</c> дій і рядки <c>idp_review</c>; видаляється ретенцією ІПР.
+    /// Оціночні сесії (ADR-0029): кого й хто оцінює, результат — кадрова оцінка; відповіді колег анонімні, тож ні оцінювач, ні відповідь у журнал змін не йдуть.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (NeedRow or NeedPerson or EventReminder or TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview);
+        entry.Entity is not (NeedRow or NeedPerson or EventReminder or TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview
+            or AssessmentSubject or AssessmentRater or AssessmentAnswerQueueRow or AssessmentAnswerRow);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -65,6 +74,7 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
+        modelBuilder.ConfigureAssessments();
         modelBuilder.Entity<Course>(b =>
         {
             b.ToTable("course");

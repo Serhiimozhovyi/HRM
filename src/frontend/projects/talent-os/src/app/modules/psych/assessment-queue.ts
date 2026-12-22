@@ -54,10 +54,14 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
                   <td>
                     @for (a of q.assessments; track $index) {
                       @if (a.id) { <a [routerLink]="['/psych/assessments', a.id]" [attr.data-row]="a.id" (click)="ls.opened(a.id)" class="ui-mono">{{ code(a.code) }}</a> } @else { <span class="ui-mono">{{ code(a.code) }}</span> }
-                      <span class="ui-mute small">({{ 'psych.assessments.status.' + a.status | transloco }})</span>
+                      @for (p of a.procedures; track p.activityType) {
+                        <span class="ui-mute small" data-test="queue-procedure">{{ 'psych.assessments.activity.' + p.activityType | transloco }} ({{ 'psych.assessments.status.' + p.status | transloco }})</span>
+                      }
                     } @empty { <span class="ui-mute">{{ 'psych.assessments.queue.noCard' | transloco }}</span> }
                   </td>
-                  <td><button uiButton size="sm" type="button" (click)="startCreate(q)" data-test="queue-create">{{ 'psych.assessments.queue.create' | transloco }}</button></td>
+                  <td>@if (free(q).length) {
+                    <button uiButton size="sm" type="button" (click)="startCreate(q)" data-test="queue-create">{{ (q.assessments.length ? 'psych.assessments.queue.add' : 'psych.assessments.queue.create') | transloco }}</button>
+                  }</td>
                 </tr>
               }
             </tbody>
@@ -83,7 +87,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
                 <tr data-test="list-row">
                   <td><a [routerLink]="['/psych/assessments', a.id]" [attr.data-row]="a.id" (click)="ls.opened(a.id)" class="ui-mono">{{ code(a.code) }}</a>
                     @if (a.isMine) { <span class="chip">{{ 'psych.assessments.list.mine' | transloco }}</span> }</td>
-                  <td>{{ 'psych.assessments.activity.' + a.activityType | transloco }}</td>
+                  <td>@for (p of a.procedures; track p.activityType) { {{ $first ? '' : ', ' }}{{ 'psych.assessments.activity.' + p.activityType | transloco }} }</td>
                   <td>{{ a.heldOn | kyivDate }}</td>
                   <td>@if (a.conclusion) { <ui-status-badge [tone]="tone(a.conclusion)">{{ 'psych.assessments.conclusion.' + a.conclusion | transloco }}</ui-status-badge> } @else { — }</td>
                   <td>{{ 'psych.assessments.status.' + a.status | transloco }}</td>
@@ -99,7 +103,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
       <ui-dialog [title]="'psych.assessments.create.title' | transloco: { app: app.queueCode }" [closeLabel]="'app.close' | transloco" (closed)="creating.set(null)">
         <form id="create-form" class="stack" [formGroup]="createForm" (ngSubmit)="create(app.applicationId)" novalidate>
           <fieldset><legend>{{ 'psych.assessments.create.activity' | transloco }}</legend>
-            @for (t of activities; track t) {
+            @for (t of free(app); track t) {
               <label class="check"><input type="radio" formControlName="activityType" [value]="t" [attr.data-test]="'activity-' + t" /> {{ 'psych.assessments.activity.' + t | transloco }}</label>
             }
           </fieldset>
@@ -146,11 +150,14 @@ export class AssessmentQueue implements OnInit {
   protected readonly off = signal(false);
   protected readonly creating = signal<PsychAssessmentQueueItemDto | null>(null);
   protected readonly busy = signal(false);
-  protected readonly activities = ACTIVITY_TYPES;
   protected readonly consents = CONSENT_SOURCES;
   protected readonly today = kyivToday();
   protected readonly n = num;
   protected readonly code = assessmentCode;
+  /** Види процедур, яких у картці заявки ще немає. */
+  protected free(q: PsychAssessmentQueueItemDto): string[] {
+    return ACTIVITY_TYPES.filter((t) => !q.assessments.some((a) => a.procedures.some((p) => p.activityType === t)));
+  }
   protected tone(c: string) { return CONCLUSION_TONE[c] ?? 'neutral'; }
 
   protected readonly createForm = new FormGroup({
@@ -177,7 +184,7 @@ export class AssessmentQueue implements OnInit {
   private loadedOne(): void { if (--this.pending === 0) this.ls.restoreFocus(); }
 
   protected startCreate(item: PsychAssessmentQueueItemDto): void {
-    this.createForm.reset({ activityType: 'diagnostics', heldOn: kyivToday(), consent: 'psychologist_written' });
+    this.createForm.reset({ activityType: this.free(item)[0], heldOn: kyivToday(), consent: 'psychologist_written' });
     this.creating.set(item);
   }
 

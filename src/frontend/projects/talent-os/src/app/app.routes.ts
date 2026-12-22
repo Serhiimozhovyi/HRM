@@ -42,6 +42,12 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
       },
       {
+        // Погоджувач оферу (C&B, HRBP) не має права на картку кандидата — окрема сторінка лише з умовами й кроками.
+        path: 'recruiting/offers/:applicationId',
+        canActivate: [permissionGuard(PERMISSIONS.offerRead)],
+        loadComponent: () => import('./modules/recruiting/applications/offer-page').then((m) => m.OfferPage),
+      },
+      {
         path: 'onboarding',
         canActivate: [anyPermissionGuard(PERMISSIONS.onboardingCaseRead, PERMISSIONS.onboardingTaskExecute, PERMISSIONS.onboardingTemplateRead)],
         loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.ONBOARDING_ROUTES),
@@ -105,6 +111,16 @@ export const routes: Routes = [
         path: 'psych',
         canActivate: [permissionGuard(PERMISSIONS.psychWorkspace)],
         loadChildren: () => import('./modules/psych/psych.routes').then((m) => m.PSYCH_ROUTES),
+      },
+      {
+        // Окремо від `development`: керівник має лише результати оцінювань, без черг навчання.
+        path: 'development/assessments',
+        loadChildren: () => import('./modules/assessments/assessments.routes').then((m) => m.ASSESSMENT_ROUTES),
+      },
+      {
+        // Свої анкети й результати — кожному, хто ввійшов.
+        path: 'me/assessments',
+        loadComponent: () => import('./modules/assessments/my-assessments').then((m) => m.MyAssessments),
       },
       {
         // Відповідальним за захід може бути будь-хто, без ролі навчання: чужий захід сервер не віддає (404).

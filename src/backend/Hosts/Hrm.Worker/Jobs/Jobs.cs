@@ -82,6 +82,18 @@ public sealed class RecruitingSlaJob(IFeatureToggles toggles, IRecruitingJobs jo
     }
 }
 
+/// <summary>Щодня: надіслані офери без відповіді після строку → «Строк минув», рекрутер і керівник отримують сповіщення.</summary>
+public sealed class RecruitingOffersJob(IFeatureToggles toggles, IRecruitingJobs jobs, ILogger<RecruitingOffersJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(RecruitingModule.CandidatesFeature.Key, ct) || !await toggles.IsEnabled(RecruitingModule.OfferFeature.Key, ct)) return;
+        var count = await jobs.ExpireOffers(ct);
+        if (count > 0) log.LogInformation("Оферів без відповіді у строк: {Count}", count);
+    }
+}
+
 /// <summary>Щодня: події про вакансії, відкриті довше за пороги Settings (один раз на поріг); рекрутери й HRBP області.</summary>
 public sealed class VacancyAgeJob(IFeatureToggles toggles, IRecruitingJobs jobs, ILogger<VacancyAgeJob> log)
 {

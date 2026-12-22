@@ -141,14 +141,17 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         counts["myDrafts"]!.GetValue<int>().ShouldBe(1);
         counts["finalizedThisMonth"]!.GetValue<int>().ShouldBe(0);
 
-        // Друга картка того самого виду (навіть від іншого психолога) — 409 з id наявної; співбесіда — окрема картка.
+        // Друга процедура того самого виду (навіть від іншого психолога) — 409 з id картки; співбесіда додається до тієї самої картки.
         var other = await _psych.NewPsychologist();
         var duplicate = await Create(other.Client, applicants[0].Application);
         await Fails(duplicate, HttpStatusCode.Conflict, "assessment_exists");
         JsonNode.Parse(await duplicate.Content.ReadAsStringAsync())!["assessmentId"]!.GetValue<Guid>().ShouldBe(draftId);
         var interview = await CreateOk(other.Client, applicants[0].Application, "interview");
-        interview["activityType"]!.GetValue<string>().ShouldBe("interview");
+        interview["id"]!.GetValue<Guid>().ShouldBe(draftId);
+        interview["procedures"]!.AsArray().Select(x => x!["activityType"]!.GetValue<string>()).ShouldBe(["diagnostics", "interview"]);
         (await LogRows("create", draftId, p.User.Id)).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from psych.access_log l join psych.assessment_procedure p on p.id = any(l.entity_ids) where l.action = 'create' and l.user_id = '{other.User.Id}' and p.assessment_id = '{draftId}' and p.activity_type = 'interview'"))
+            .ShouldBe(1);
     }
 
     // ---- F-701: черга психслужби без ПІБ кандидата й рекрутера ----
@@ -307,7 +310,8 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
                      ("comment_protected", CommentText), ("adaptation_notes_protected", NotesText)
                  })
         {
-            var raw = await fx.Sql<string>($"select {column} from psych.assessment where id = '{id}'");
+            var table = column is "comment_protected" or "adaptation_notes_protected" ? "assessment_procedure" : "assessment";
+            var raw = await fx.Sql<string>($"select {column} from psych.{table} where id = '{id}'");
             raw.ShouldNotBeNullOrEmpty();
             raw.ShouldNotContain(plain);
             raw.ShouldStartWith("v");
@@ -462,6 +466,138 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         (await p.Client.Delete($"{B}/{draft}?version={V(changed)}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await fx.Sql<int>($"select count(*)::int from psych.assessment where id = '{draft}'")).ShouldBe(0);
         (await LogRows("delete", draft, p.User.Id)).ShouldBe(1);
+    }
+
+    // ---- Дві процедури однієї картки (БВ-18, Q-313) ----
+
+    [Fact]
+    public async Task Two_procedures_share_a_card_but_each_psychologist_edits_and_reads_only_their_own()
+    {
+        var (_, applicants) = await AtPsychCheck(1);
+        var first = await _psych.NewPsychologist();
+        var second = await _psych.NewPsychologist();
+        var card = await CreateOk(first.Client, applicants[0].Application);
+        var id = card["id"]!.GetValue<Guid>();
+        await Ok(await first.Client.Put($"{B}/{id}/comment", new { comment = CommentText, version = V(card) }));
+
+        // Чужу картку не розширити напряму (404), лише через заявку з черги.
+        const string amendReason = "Вигадана причина зміни діагностики";
+        var body = new { activityType = "interview", heldOn = Yesterday, consent = new { source = "psychologist_oral" }, version = V(card) };
+        await Fails(await second.Client.Post($"{B}/{id}/procedures", body), HttpStatusCode.NotFound, "not_found");
+        card = await CreateOk(second.Client, applicants[0].Application, "interview");
+        card["isMine"]!.GetValue<bool>().ShouldBeTrue();
+        card["status"]!.GetValue<string>().ShouldBe("draft");
+
+        // Без виду процедури дія неоднозначна; чужа процедура — 404, коментар колеги не читається й не змінюється.
+        await Fails(await second.Client.Put($"{B}/{id}", new { conclusion = "recommended", version = V(card) }), HttpStatusCode.UnprocessableEntity, "procedure_required");
+        await Fails(await second.Client.Put($"{B}/{id}", new { conclusion = "recommended", procedure = "diagnostics", version = V(card) }), HttpStatusCode.NotFound, "not_found");
+        await Fails(await second.Client.Put($"{B}/{id}/comment", new { comment = "чуже", procedure = "diagnostics", version = V(card) }), HttpStatusCode.NotFound, "not_found");
+        await Fails(await second.Client.Post($"{B}/{id}/comment/read", new { procedure = "diagnostics", reason = "Хочу прочитати коментар колеги" }), HttpStatusCode.NotFound, "not_found");
+        await Fails(await second.Client.Post($"{B}/{id}/finalize", new { procedure = "diagnostics", version = V(card) }), HttpStatusCode.NotFound, "not_found");
+        await Fails(await second.Client.Delete($"{B}/{id}?version={V(card)}&procedure=diagnostics"), HttpStatusCode.NotFound, "not_found");
+        await Fails(await second.Client.Put($"{B}/{id}", new { activityType = "diagnostics", procedure = "interview", version = V(card) }), HttpStatusCode.Conflict, "assessment_exists");
+        (await Ok(await first.Client.Post($"{B}/{id}/comment/read", new { procedure = "diagnostics" })))["comment"]!.GetValue<string>().ShouldBe(CommentText);
+
+        // Зміна самого лише коментаря підвищує версію всієї картки: стара версія в колеги — 409.
+        var stale = V(card);
+        await Ok(await second.Client.Put($"{B}/{id}/comment", new { comment = NotesText, procedure = "interview", version = stale }));
+        await Fails(await first.Client.Put($"{B}/{id}", new { conclusion = "recommended", procedure = "diagnostics", version = stale }), HttpStatusCode.Conflict, "concurrency");
+
+        card = await Ok(await first.Client.Get($"{B}/{id}"));
+        card = await Ok(await first.Client.Put($"{B}/{id}", new { conclusion = "conditional", procedure = "diagnostics", version = V(card) }));
+        card = await Ok(await first.Client.Post($"{B}/{id}/finalize", new { procedure = "diagnostics", version = V(card) }));
+        card["status"]!.GetValue<string>().ShouldBe("final");
+        // Передана діагностика не закриває чернетку співбесіди: її автор працює далі й може прибрати.
+        card = await Ok(await second.Client.Put($"{B}/{id}", new { conclusion = "not_recommended", procedure = "interview", version = V(card) }));
+        card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+        card["revision"]!.GetValue<int>().ShouldBe(1);
+        (await Ok(await second.Client.Get($"{B}?status=draft&staffId={card["procedures"]!.AsArray()[1]!["staffId"]!.GetValue<Guid>()}")))["items"]!.AsArray().Count.ShouldBe(1);
+        (await second.Client.Delete($"{B}/{id}?version={V(card)}&procedure=interview")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        card = await Ok(await first.Client.Get($"{B}/{id}"));
+        card["procedures"]!.AsArray().Count.ShouldBe(1);
+        card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+        await Ok(await first.Client.Post($"{B}/{id}/amend", new { conclusion = "recommended", reason = amendReason, version = V(card) }));
+        // Після видалення своєї процедури психолог знову не бачить ПІБ кандидата.
+        (await Ok(await second.Client.Get($"{B}/{id}")))["candidate"].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_access_log_names_the_procedure_and_hides_the_colleagues_reasons()
+    {
+        var (_, applicants) = await AtPsychCheck(1);
+        var first = await _psych.NewPsychologist();
+        var second = await _psych.NewPsychologist();
+        var lead = await _psych.Lead();
+        var card = await CreateOk(first.Client, applicants[0].Application);
+        var id = card["id"]!.GetValue<Guid>();
+        card = await Ok(await first.Client.Put($"{B}/{id}/comment", new { comment = CommentText, version = V(card) }));
+        card = await CreateOk(second.Client, applicants[0].Application, "interview");
+        await Ok(await second.Client.Put($"{B}/{id}/comment", new { comment = NotesText, procedure = "interview", version = V(card) }));
+        const string aboutFirst = "Вигадана причина про діагностику", aboutSecond = "Вигадана причина про співбесіду";
+        await Ok(await lead.Post($"{B}/{id}/comment/read", new { procedure = "diagnostics", reason = aboutFirst }));
+        await Ok(await lead.Post($"{B}/{id}/comment/read", new { procedure = "interview", reason = aboutSecond }));
+
+        async Task<List<string?>> Reasons(ApiClient client) =>
+            (await Ok(await client.Get($"{PsychHarness.Base}/access-log?entityId={id}&entityType=assessment"))).AsArray()
+                .Where(x => x!["action"]!.GetValue<string>() == "view_notes").Select(x => x!["reason"]?.GetValue<string>()).ToList();
+        (await Reasons(lead)).ShouldBe([aboutFirst, aboutSecond], ignoreOrder: true);
+        (await Reasons(first.Client)).ShouldBe([aboutFirst]);
+        (await Reasons(second.Client)).ShouldBe([aboutSecond]);
+        // Дії над самою карткою (перегляд) видно обом.
+        await Ok(await lead.Get($"{B}/{id}"));
+        foreach (var client in new[] { first.Client, second.Client })
+            (await Ok(await client.Get($"{PsychHarness.Base}/access-log?entityId={id}&entityType=assessment"))).AsArray()
+                .ShouldContain(x => x!["action"]!.GetValue<string>() == "view");
+        // Після передачі діагностики перелік «чернетки першого» не показує картку через чернетку колеги.
+        var procedures = (await Ok(await first.Client.Get($"{B}/{id}")))["procedures"]!.AsArray();
+        card = await Ok(await first.Client.Get($"{B}/{id}"));
+        card = await Ok(await first.Client.Put($"{B}/{id}", new { conclusion = "recommended", procedure = "diagnostics", version = V(card) }));
+        await Ok(await first.Client.Post($"{B}/{id}/finalize", new { procedure = "diagnostics", version = V(card) }));
+        (await Ok(await first.Client.Get($"{B}?status=draft&staffId={procedures[0]!["staffId"]!.GetValue<Guid>()}")))["items"]!.AsArray().Count.ShouldBe(0);
+        // Записи про видалену процедуру лишаються в журналі картки.
+        card = await Ok(await second.Client.Get($"{B}/{id}"));
+        (await second.Client.Delete($"{B}/{id}?version={V(card)}&procedure=interview")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Reasons(lead)).ShouldBe([aboutFirst, aboutSecond], ignoreOrder: true);
+        (await Reasons(first.Client)).ShouldBe([aboutFirst]);
+    }
+
+    [Fact]
+    public async Task Parallel_creation_for_one_application_ends_with_one_card()
+    {
+        var (_, applicants) = await AtPsychCheck(1);
+        var first = await _psych.NewPsychologist();
+        var second = await _psych.NewPsychologist();
+        await first.Client.EnsureAntiforgery();
+        await second.Client.EnsureAntiforgery();
+        var responses = await Task.WhenAll(Create(first.Client, applicants[0].Application), Create(second.Client, applicants[0].Application, "interview"));
+        foreach (var response in responses) response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var ids = new List<Guid>();
+        foreach (var response in responses) ids.Add(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>());
+        ids.Distinct().Count().ShouldBe(1);
+        (await Ok(await first.Client.Get($"{B}/{ids[0]}")))["procedures"]!.AsArray().Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task The_author_adds_the_second_procedure_and_retention_drops_only_its_abandoned_draft()
+    {
+        var (_, applicants) = await AtPsychCheck(1);
+        var p = await _psych.NewPsychologist();
+        var card = await CreateOk(p.Client, applicants[0].Application);
+        var id = card["id"]!.GetValue<Guid>();
+        card = await Ok(await p.Client.Put($"{B}/{id}", new { conclusion = "recommended", version = V(card) }));
+        card = await Ok(await p.Client.Post($"{B}/{id}/finalize", new { version = V(card) }));
+        await Fails(await p.Client.Post($"{B}/{id}/procedures", new { activityType = "interview", heldOn = Yesterday, version = V(card) }),
+            HttpStatusCode.UnprocessableEntity, "consent_required");
+        card = await Ok(await p.Client.Post($"{B}/{id}/procedures",
+            new { activityType = "interview", heldOn = Yesterday, consent = new { source = "psychologist_oral" }, version = V(card) }));
+        card["procedures"]!.AsArray()[1]!["consent"]!["source"]!.GetValue<string>().ShouldBe("psychologist_oral");
+        card["status"]!.GetValue<string>().ShouldBe("final");
+
+        await fx.Exec($"update psych.assessment_procedure set created_at = now() - interval '120 days', updated_at = null where assessment_id = '{id}' and activity_type = 'interview'");
+        (await _psych.Jobs(j => j.RunRetention(CancellationToken.None))).AssessmentDrafts.ShouldBeGreaterThanOrEqualTo(1);
+        card = await Ok(await p.Client.Get($"{B}/{id}"));
+        card["procedures"]!.AsArray().Single()!["activityType"]!.GetValue<string>().ShouldBe("diagnostics");
+        card["conclusion"]!.GetValue<string>().ShouldBe("recommended");
     }
 
     [Fact]
@@ -672,7 +808,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
     [Fact]
     public async Task Retention_purges_old_cards_and_abandoned_drafts_and_warns_the_lead_in_advance()
     {
-        var (_, applicants) = await AtPsychCheck(4);
+        var (_, applicants) = await AtPsychCheck(5);
         var p = await _psych.NewPsychologist();
         var lead = await _psych.Lead();
         async Task<Guid> Final(Guid application)
@@ -687,11 +823,13 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var warning = await Final(applicants[1].Application);
         var abandoned = (await CreateOk(p.Client, applicants[2].Application))["id"]!.GetValue<Guid>();
         var freshDraft = (await CreateOk(p.Client, applicants[3].Application))["id"]!.GetValue<Guid>();
+        // Дві покинуті чернетки за один прогін: друга не лишається після першої.
+        var abandonedToo = (await CreateOk(p.Client, applicants[4].Application))["id"]!.GetValue<Guid>();
         // Дати за Києвом, як рахує джоба (current_date БД — за UTC і біля опівночі дає інший день).
         await fx.Exec($"""
             update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(-1):yyyy-MM-dd}' where id = '{old}';
             update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(10):yyyy-MM-dd}' where id = '{warning}';
-            update psych.assessment set created_at = now() - interval '120 days', updated_at = now() - interval '91 days' where id = '{abandoned}';
+            update psych.assessment_procedure set created_at = now() - interval '120 days', updated_at = now() - interval '91 days' where id in ('{abandoned}', '{abandonedToo}');
             """);
 
         var pending = (await Ok(await lead.Get($"{PsychHarness.Base}/retention/pending"))).AsArray();
@@ -703,7 +841,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var result = await _psych.Jobs(j => j.RunRetention(CancellationToken.None));
         result.Assessments.ShouldBeGreaterThanOrEqualTo(1);
         result.AssessmentDrafts.ShouldBeGreaterThanOrEqualTo(1);
-        foreach (var (id, exists) in new[] { (old, 0), (abandoned, 0), (warning, 1), (freshDraft, 1) })
+        foreach (var (id, exists) in new[] { (old, 0), (abandoned, 0), (abandonedToo, 0), (warning, 1), (freshDraft, 1) })
             (await fx.Sql<int>($"select count(*)::int from psych.assessment where id = '{id}'")).ShouldBe(exists, id.ToString());
         (await fx.Sql<int>($"select count(*)::int from psych.access_log where action = 'purge' and entity_type = 'assessment' and '{old}' = any(entity_ids) and '{abandoned}' = any(entity_ids)"))
             .ShouldBe(1);

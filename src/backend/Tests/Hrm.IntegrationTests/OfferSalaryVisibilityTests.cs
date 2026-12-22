@@ -10,16 +10,19 @@ namespace Hrm.IntegrationTests;
 /// Сума не потрапляє в audit.change_log і outbox. Усі дані вигадані.
 /// </summary>
 [Collection("hrm")]
-public class OfferSalaryVisibilityTests(HrmFixture fx)
+public class OfferSalaryVisibilityTests(HrmFixture fx) : IAsyncLifetime
 {
     private const string Api = "/api/v1/recruiting";
+
+    // Тогл за замовчуванням вимкнено в прогоні (Infrastructure.EnableAllToggles): він забороняє «Прийнятий» без оферу в чужих сценаріях.
+    public async ValueTask InitializeAsync() => await fx.Exec("update settings.feature_toggle set enabled = true where key = 'recruiting.offer'");
+    public async ValueTask DisposeAsync() => await fx.Exec("update settings.feature_toggle set enabled = false where key = 'recruiting.offer'");
     private const decimal Salary = 45137m;
 
     private static string Offer(Guid application) => $"{Api}/applications/{application}/offer";
 
     private async Task<(Slice1Scenario S, Guid Application)> Arrange()
     {
-        await fx.Exec("update settings.feature_toggle set enabled = true where key = 'recruiting.offer'");
         var s = await Slice1Scenario.Create(fx);
         var vacancy = await s.OpenVacancy();
         var candidate = await s.NewCandidate(s.RecruiterEast, $"Оферний{s.Tag} Кандидат");

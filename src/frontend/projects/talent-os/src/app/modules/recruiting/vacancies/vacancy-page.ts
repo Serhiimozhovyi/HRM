@@ -18,6 +18,7 @@ import { AI_TYPES, AiAvailability } from '../../../core/ai/ai-availability.servi
 import { InterviewQuestions } from '../ai/interview-questions';
 import { ShortlistPanel } from '../ai/shortlist-panel';
 import { Board, MoveRequest, ShortlistRequest, visibleCards } from './board';
+import { OfferRules } from './offer-rules';
 import { ApplicationPeek } from '../applications/application-peek';
 import { SCORE_THRESHOLDS } from '../ai-score';
 
@@ -31,7 +32,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
   selector: 'app-vacancy-page',
   imports: [UiDateInput, 
     ReactiveFormsModule, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiIcon, UiStatusBadge,
-    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions, ApplicationPeek,
+    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions, ApplicationPeek, OfferRules,
   ],
   template: `
     @if (detail(); as d) {
@@ -47,6 +48,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
           </button>
         }
       </ui-page-header>
+      <app-offer-rules *hasPermission="perms.offerRead" [vacancyId]="id()" />
 
       <div class="tabs" role="tablist">
         <button role="tab" type="button" [attr.aria-selected]="tab() === 'board'" (click)="setTab('board')">

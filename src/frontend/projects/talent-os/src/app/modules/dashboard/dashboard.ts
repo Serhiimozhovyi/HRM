@@ -148,8 +148,9 @@ export class Dashboard {
   constructor() { void this.hrRequests.load(); }
   protected readonly hrDecisionsQueue = this.sources.hrDecisions();
   protected readonly myRequestsQueue = this.sources.myHrRequests();
-  /** Рішення по запитах до HR з панелі (F-601): за правом вирішувати чи виконувати; керівник бачить їх у «Чекає мого рішення». */
-  protected readonly showHrDecisions = computed(() => this.hrRequests.moduleOn() && !this.showCabinet() && HANDLER_PERMISSIONS.some((p) => this.auth.hasPermission(p)));
+  /** Рішення по запитах до HR з панелі (F-601) і погодження оферів (C&B, HRBP): за правом вирішувати чи виконувати; керівник бачить їх у «Чекає мого рішення». */
+  protected readonly showHrDecisions = computed(() => !this.showCabinet() && ((this.hrRequests.moduleOn() && HANDLER_PERMISSIONS.some((p) => this.auth.hasPermission(p)))
+    || this.auth.hasPermission(PERMISSIONS.offerApproveSalary) || this.auth.hasPermission(PERMISSIONS.offerApproveHrbp)));
   /** «Мої запити» ініціатора (F-602): за правом створювати запити. */
   /** Є хоч одна спеціалізована черга (вона ж основна робота для такого користувача). */
   protected readonly showSpecialized = computed(() => this.showHrDecisions() || this.showLearning() || this.showVeterans() || this.showPsych() || this.showMilitary() || this.showCnb() || this.showCnbAdvert() || this.showSecurity());

@@ -13,6 +13,7 @@ export interface PsychConclusionItemDto {
   responsibilityBy: (string | null);
   responsibilityByName: (string | null);
   responsibilityCurrent: boolean;
+  responsibilityRequired: boolean;
   responsibilityRevision: (number | string | null);
   revision: (number | string);
 }

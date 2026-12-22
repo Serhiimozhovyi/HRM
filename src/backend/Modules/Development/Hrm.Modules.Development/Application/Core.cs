@@ -71,6 +71,14 @@ public static class DevelopmentSettings
     public const string IdpMaxActionsPerGoal = "development.idp.max-actions-per-goal";
     public const int DefaultIdpMaxActionsPerGoal = 10;
 
+    // ---- Зріз 4: оціночні сесії ----
+    public const string AssessmentMinGroup = "development.assessment.min-group";
+    public const int DefaultAssessmentMinGroup = Domain.AssessmentLimits.MinGroupFloor;
+    public const string AssessmentRemindDays = "development.assessment.remind-days";
+    public const int DefaultAssessmentRemindDays = 3;
+    public const string AssessmentRetentionYears = "development.assessment.retention-years";
+    public const int DefaultAssessmentRetentionYears = 3;
+
     /// <summary>Закриті номінації з переглядами зберігаються 3 роки після закриття (припущення, Q-183).</summary>
     public const int ClosedNominationRetentionYears = 3;
 
@@ -127,6 +135,16 @@ internal sealed class LearningCrypto(IFieldProtector protector)
 
     public string Idp(string table, Guid id, string field, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, IdpContext(table, id, field));
 
+    public static string AnswerContext(string table, Guid id) => $"develop.{table}:{id}:payload";
+
+    public string ProtectAnswer(string table, Guid id, string json) => protector.Protect(json, AnswerContext(table, id));
+    public string Answer(string table, Guid id, string value) => protector.Unprotect(value, AnswerContext(table, id));
+
+    public static string ConclusionContext(Guid id) => $"develop.assessment_subject:{id}:conclusion";
+
+    public string ProtectConclusion(Guid id, string text) => protector.Protect(text.Trim(), ConclusionContext(id));
+    public string Conclusion(Guid id, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, ConclusionContext(id));
+
     public string AssignmentNote(Assignment a) => string.IsNullOrEmpty(a.Note) ? "" : protector.Unprotect(a.Note, AssignmentContext(a.Id));
     public string CompletionNote(Completion c) => string.IsNullOrEmpty(c.Note) ? "" : protector.Unprotect(c.Note, CompletionContext(c.Id));
 }
@@ -146,6 +164,10 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user, IEmplo
     public static NotFoundException KeyPositionNotFound() => new("key_position_not_found", "Ключову посаду не знайдено.");
     public static NotFoundException NominationNotFound() => new("nomination_not_found", "Номінацію не знайдено.");
     public static NotFoundException IdpNotFound() => new("idp_not_found", "План розвитку не знайдено.");
+
+    public static NotFoundException ModelNotFound() => new("model_not_found", "Модель компетенцій не знайдено.");
+    public static NotFoundException SessionNotFound() => new("assessment_session_not_found", "Оціночну сесію не знайдено.");
+    public static NotFoundException AssessmentNotFound() => new("assessment_not_found", "Оцінювання не знайдено.");
 
     public Guid Me => user.UserId ?? throw new ForbiddenException();
     public Guid? Employee => user.EmployeeId;
@@ -174,6 +196,8 @@ internal sealed class LearningAccess(IDataScope scope, ICurrentUser user, IEmplo
     public Task<DepartmentScope> EventsRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsRead, ct);
     public Task<DepartmentScope> EventsFact(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsFact, ct);
     public Task<DepartmentScope> EventsReport(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.EventsReport, ct);
+    public Task<DepartmentScope> AssessmentManage(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.AssessmentManage, ct);
+    public Task<DepartmentScope> AssessmentRead(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.AssessmentRead, ct);
     public Task<DepartmentScope> Idp(CancellationToken ct) => scope.DepartmentIds(DevelopmentPermissionCodes.IdpManage, ct);
 
     /// <summary>Проходи виявлення й рішення щодо них — лише область «все» (як імпорт LMS): інакше 403.</summary>

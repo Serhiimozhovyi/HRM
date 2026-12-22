@@ -11,6 +11,7 @@ import { CONTROL_PERMISSIONS } from '../modules/hr-control/control-common';
 import { RealtimeService } from '../core/realtime/realtime.service';
 import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
+import { AssessmentFeatures } from '../modules/assessments/assessments-common';
 import { ControlFeatures } from '../modules/hr-control/control-features';
 import { HrEventsFeatures } from '../modules/hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
@@ -50,6 +51,7 @@ export class Shell {
   private readonly hrRequests = inject(HrRequestsFeatures);
   private readonly hrEvents = inject(HrEventsFeatures);
   private readonly control = inject(ControlFeatures);
+  private readonly assessments = inject(AssessmentFeatures);
   protected readonly psych = inject(PsychFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
@@ -63,6 +65,7 @@ export class Shell {
     void this.hrRequests.load();
     void this.hrEvents.load();
     void this.control.load();
+    void this.assessments.load();
     void this.psych.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
     // Лічильник «Вхідні» оновлюється при зміні маршруту, без опитування.
@@ -88,6 +91,8 @@ export class Shell {
       g('work', [
         { label: t('nav.items.home'), icon: 'home', link: '/' },
         this.inbox.off() ? off('bell', 'inbox') : { label: t('nav.items.inbox'), icon: 'bell', link: '/manager/inbox', badge: this.inbox.total() },
+        // Свої анкети оцінки 360 чи відкритий результат: пункт є, лише коли є що показати.
+        ...(this.assessments.hasOwn() ? [{ label: t('nav.items.myAssessments'), icon: 'clipboard-list' as const, link: '/me/assessments' }] : []),
       ]),
       g('recruiting', [
         ...slice('file-text', 'requisitions', '/recruiting/requisitions', PERMISSIONS.requisitionRead),
@@ -127,6 +132,10 @@ export class Shell {
         ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: this.developmentLink() }] : [off('graduation', 'development')]),
         ...slice('graduation', 'myLearning', '/me/learning', PERMISSIONS.learningSelf),
+        ...(this.assessments.moduleOn() ? [
+          ...slice('star', 'assessments', '/development/assessments', PERMISSIONS.assessmentManage),
+          ...slice('star', 'teamAssessments', '/development/assessments/team', PERMISSIONS.assessmentRead),
+        ] : []),
         // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
         ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),
