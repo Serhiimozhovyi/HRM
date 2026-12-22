@@ -3,6 +3,7 @@ using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
 using Microsoft.EntityFrameworkCore;
@@ -82,16 +83,17 @@ internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory ac
 }
 
 /// <summary>Створення призначень (одиничне, масове, команда, запит HR): одне місце для дедлайну, запису в LMS і кроку нагадування «призначено».</summary>
-internal sealed class AssignmentFactory(DevelopmentDbContext db, LearningCrypto crypto, IFeatureToggles toggles, ISettings settings, TimeProvider time)
+internal sealed class AssignmentFactory(
+    DevelopmentDbContext db, LearningCrypto crypto, IFeatureToggles toggles, ISettings settings, IMessengerReach messenger, TimeProvider time)
 {
-    public sealed record Context(bool RemindersOn, int DefaultDueDays, DateOnly Today, DateTimeOffset Now);
+    public sealed record Context(bool RemindersOn, int DefaultDueDays, DateOnly Today, DateTimeOffset Now, IReadOnlySet<Guid> Linked);
 
     public async Task<Context> Begin(CancellationToken ct) =>
         new(await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct), await settings.Get(DevelopmentSettings.DefaultDueDays, DevelopmentSettings.DefaultDefaultDueDays, ct),
-            Kyiv.Today(time), time.GetUtcNow());
+            Kyiv.Today(time), time.GetUtcNow(), await messenger.LinkedPersons(null, ct));
 
     /// <summary>
-    /// Додає призначення й крок «призначено» (без збереження). Подія <c>development.assigned</c> — лише з увімкненими нагадуваннями й обліковим записом.
+    /// Додає призначення й крок «призначено» (без збереження). Подія <c>development.assigned</c> — лише з увімкненими нагадуваннями й обліковим записом або прив'язаним Telegram.
     /// Курс запису на програму (<paramref name="programEnrolmentId"/>): крок «призначено» зі статусом <c>program</c> без події — лист один на запис.
     /// </summary>
     public Assignment Add(Context cx, Course course, Guid personId, PersonPlacement placement, Guid? userId, bool hasLearnerKey, string kind, string source, string? sourceRef,
@@ -104,7 +106,7 @@ internal sealed class AssignmentFactory(DevelopmentDbContext db, LearningCrypto 
             crypto.ProtectAssignmentNote(id, note), programEnrolmentId);
         db.Assignments.Add(a);
         var status = programEnrolmentId is not null ? ReminderStatuses.Program
-            : userId is null ? ReminderStatuses.SkippedNoUser : !cx.RemindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
+            : userId is null && !cx.Linked.Contains(personId) ? ReminderStatuses.SkippedNoUser : !cx.RemindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
         db.ReminderSteps.Add(new ReminderStep(id, ReminderSteps.Assigned, status, cx.Now));
         if (status == ReminderStatuses.Sent) a.RaiseAssigned();
         return a;

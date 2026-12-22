@@ -144,7 +144,11 @@ public sealed record AssessmentsPurged(IReadOnlyList<Guid> SessionIds, IReadOnly
 
 /// <summary>Крок нагадування про захід (<c>d7</c>, <c>d1</c>, <c>h1</c>) учаснику або відповідальному. <paramref name="Version"/> — кількість перенесень на момент кроку.</summary>
 [IntegrationEvent("development.event-reminder")]
-public sealed record TrainingEventReminder(Guid EventId, Guid PersonId, string Step, int Version) : IIntegrationEvent;
+public sealed record TrainingEventReminder(Guid EventId, Guid PersonId, string Step, int Version) : IIntegrationEvent
+{
+    /// <summary>Кроки, які йдуть і в месенджер (ADR-0040): за день і за годину.</summary>
+    public static readonly IReadOnlyList<string> MessengerSteps = ["d1", "h1"];
+}
 
 /// <summary>Просять оцінити проведений захід (БВ-3): присутньому учаснику, один раз.</summary>
 [IntegrationEvent("development.rating-requested")]
@@ -172,6 +176,9 @@ public sealed record LearningNotice(Guid AssignmentId, Guid? UserId, string Cour
 {
     /// <summary>Призначення ще активне (<c>assigned</c>, <c>in_progress</c>): лише тоді нагадування має сенс. Скасоване чи пройдене до доставки події — без листа.</summary>
     public bool IsActive => Status is "assigned" or "in_progress";
+
+    /// <summary>Особа Org: адресат месенджера, коли облікового запису немає (ADR-0040).</summary>
+    public Guid? PersonId { get; init; }
 }
 
 /// <summary>Кількості для листа керівнику: лише числа, без ПІБ.</summary>

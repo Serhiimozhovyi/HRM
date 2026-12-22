@@ -225,20 +225,28 @@ internal sealed class OnboardingCasePurgedHandler(NotificationsDbContext db) : I
         {
             db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith("onboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
             db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith("onboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
+            db.TelegramOutbox.RemoveRange(await db.TelegramOutbox.Where(e => e.DedupeKey.StartsWith("onboarding.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
         }
         await db.SaveChangesAsync(ct);
     }
 }
 
-internal sealed class OnboardingTaskDueSoonHandler(NotificationsDbContext db, OnboardingNotifier notifier, INewcomerContactDirectory contacts, IRealtimePublisher realtime)
-    : IIntegrationEventHandler<OnboardingTaskDueSoon>
+/// <summary>Строк пункту наближається. Новачку ще й Telegram, якщо чат підключено: лише дата, раз на день строку, без назви пункту.</summary>
+internal sealed class OnboardingTaskDueSoonHandler(
+    NotificationsDbContext db, OnboardingNotifier notifier, TelegramNotifier telegram, INewcomerContactDirectory contacts, IRealtimePublisher realtime) : IIntegrationEventHandler<OnboardingTaskDueSoon>
 {
     public async Task Handle(OnboardingTaskDueSoon evt, CancellationToken ct)
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c && await contacts.GetTask(evt.TaskId, ct) is { } task)
+        {
             await notifier.SendToAssignee(c, evt.AssigneeKind, evt.AssigneeRole, evt.AssigneeUserId, OnboardingNoticeCodes.TaskDueSoon,
                 OnboardingNotifier.Model(c, OnboardingNotifier.AssigneeLink(evt.CaseId, evt.AssigneeKind), ("task", task.Title), ("due_date", OnboardingNotifier.Date(evt.DueDate))),
                 $"{OnboardingNoticeCodes.TaskDueSoon}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct);
+            if (evt.AssigneeKind == AssigneeKinds.Newcomer && !c.AutomationExcluded)
+                await telegram.Stage(new TelegramRecipient(c.NewcomerUserId, c.PersonId), TelegramTemplateCodes.PlanReminder,
+                    new Dictionary<string, string> { ["date"] = OnboardingNotifier.Date(evt.DueDate) }, $"{TelegramTemplateCodes.PlanReminder}:{evt.CaseId}:{evt.DueDate:yyyy-MM-dd}",
+                    TelegramTime.EndOf(evt.DueDate), ct);
+        }
         await InboxSaver.Save(db, realtime, ct);
     }
 }

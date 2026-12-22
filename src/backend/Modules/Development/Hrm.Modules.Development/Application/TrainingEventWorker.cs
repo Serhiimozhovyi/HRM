@@ -1,6 +1,7 @@
 using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Features;
 using Hrm.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace Hrm.Modules.Development.Application;
 /// Зріз 3 (ТЗ 8), PR 4: обробка одного заходу джобою <c>development-events</c> (власний scope) і рядки <c>event_reminder</c> для повідомлень про перенесення
 /// й скасування. Унікальний ключ «захід × особа × крок × версія» робить повтор безпечним.
 /// </summary>
-internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeople people, IFeatureToggles toggles, TimeProvider time)
+internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeople people, IMessengerReach messenger, IFeatureToggles toggles, TimeProvider time)
 {
     public const string ReminderSteps = "development.events.reminder-steps";
 
@@ -44,11 +45,15 @@ internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeopl
             return true;
         }
         var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
+        var linked = await messenger.LinkedPersons(due.Select(d => d.Person).ToList(), ct);
         foreach (var (person, (send, skipped)) in due)
         {
             foreach (var step in skipped) db.EventReminders.Add(new EventReminder(id, person, step, version, ReminderStatuses.SkippedLate, now));
             if (send is null) continue;
             var status = Status(person, users, dismissed, remindersOn);
+            // Без облікового запису, але з Telegram (ADR-0040): нагадуємо за день і за годину; решту кроків і змін повідомляє відповідальний.
+            if (status == ReminderStatuses.SkippedNoUser && linked.Contains(person) && TrainingEventReminder.MessengerSteps.Contains(send))
+                status = remindersOn ? ReminderStatuses.Sent : ReminderStatuses.SkippedToggle;
             db.EventReminders.Add(new EventReminder(id, person, send, version, status, now));
             if (status == ReminderStatuses.Sent) db.Publish(new TrainingEventReminder(id, person, send, version), time);
         }

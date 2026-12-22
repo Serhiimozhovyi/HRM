@@ -12,6 +12,7 @@
     <PackageReference Include="NSubstitute" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Modules/Notifications/Hrm.Modules.Notifications/Hrm.Modules.Notifications.csproj" />
     <ProjectReference Include="../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
     <ProjectReference Include="../../Modules/AiTasks/Hrm.Modules.AiTasks/Hrm.Modules.AiTasks.csproj" />
     <ProjectReference Include="../../Modules/Recruiting/Hrm.Modules.Recruiting/Hrm.Modules.Recruiting.csproj" />

@@ -22,7 +22,8 @@ public class ModuleGraphRules
         // Notifications → HrAdmin: підписка на події запитів керівника до HR й IHrRequestNoticeDirectory.
         // Notifications → Compensation (ADR-0034): лише подія compensation.reward-sent.
         // Notifications → Reports (PR 2 HR-метрик): події reports.alert-* і IMetricAlertDirectory (тексти без ПІБ і сум, дозвіл адресатів).
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports", "Compensation"],
+        // Notifications → Org, Audit (ADR-0040): коди Telegram людям без облікового запису — пошук, місце роботи в області, журнал доступу.
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports", "Compensation", "Org", "Audit"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         // → Processes (ADR-0016): кроки погодження оферу (IProcessEngine, IManualApprovals).
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit", "Processes"],

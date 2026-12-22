@@ -72,29 +72,41 @@ internal sealed class DevelopmentNotifier(OnboardingNotifier notifier, ILearning
     public static string Date(DateOnly? d) => OnboardingNotifier.Date(d);
 }
 
-internal sealed class LearningAssignedHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<LearningAssigned>
+internal sealed class LearningAssignedHandler(
+    NotificationsDbContext db, DevelopmentNotifier notifier, TelegramNotifier telegram, IRealtimePublisher realtime, TimeProvider time) : IIntegrationEventHandler<LearningAssigned>
 {
     public async Task Handle(LearningAssigned evt, CancellationToken ct)
     {
-        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user, IsActive: true } n)
-            await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.Assigned,
-                new Dictionary<string, string> { ["course"] = n.CourseTitle, ["date"] = DevelopmentNotifier.Date(n.DueOn), ["link"] = "/me/learning" },
-                $"development:{n.AssignmentId}:assigned", ct);
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { IsActive: true } n)
+        {
+            var key = $"development:{n.AssignmentId}:assigned";
+            if (n.UserId is { } user)
+                await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.Assigned,
+                    new Dictionary<string, string> { ["course"] = n.CourseTitle, ["date"] = DevelopmentNotifier.Date(n.DueOn), ["link"] = "/me/learning" }, key, ct);
+            var model = new Dictionary<string, string> { ["course"] = Domain.TelegramRules.Course(n.CourseTitle) };
+            if (n.DueOn is { } due) model["date"] = DevelopmentNotifier.Date(due);
+            await telegram.Stage(new TelegramRecipient(n.UserId, n.PersonId), DevelopmentTemplateCodes.Assigned, model, key, time.GetUtcNow().AddDays(3), ct);
+        }
         await InboxSaver.Save(db, realtime, ct);
     }
 }
 
-internal sealed class LearningDueSoonHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime, TimeProvider time) : IIntegrationEventHandler<LearningDueSoon>
+internal sealed class LearningDueSoonHandler(
+    NotificationsDbContext db, DevelopmentNotifier notifier, TelegramNotifier telegram, IRealtimePublisher realtime, TimeProvider time) : IIntegrationEventHandler<LearningDueSoon>
 {
     public async Task Handle(LearningDueSoon evt, CancellationToken ct)
     {
-        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { UserId: { } user, IsActive: true } n)
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Reminders) && await notifier.Notice(evt.AssignmentId, ct) is { IsActive: true } n)
         {
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
             var days = n.DueOn is { } due ? Math.Max(0, due.DayNumber - today.DayNumber) : 0;
-            await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.DueSoon,
-                new Dictionary<string, string> { ["course"] = n.CourseTitle, ["date"] = DevelopmentNotifier.Date(n.DueOn), ["days"] = days.ToString(), ["link"] = "/me/learning" },
-                $"development:{n.AssignmentId}:due-soon", ct);
+            var key = $"development:{n.AssignmentId}:due-soon";
+            if (n.UserId is { } user)
+                await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.DueSoon,
+                    new Dictionary<string, string> { ["course"] = n.CourseTitle, ["date"] = DevelopmentNotifier.Date(n.DueOn), ["days"] = days.ToString(), ["link"] = "/me/learning" }, key, ct);
+            if (n.DueOn is { } dueOn)
+                await telegram.Stage(new TelegramRecipient(n.UserId, n.PersonId), DevelopmentTemplateCodes.DueSoon,
+                    new Dictionary<string, string> { ["course"] = Domain.TelegramRules.Course(n.CourseTitle), ["date"] = DevelopmentNotifier.Date(dueOn) }, key, TelegramTime.EndOf(dueOn), ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -225,6 +237,7 @@ internal sealed class LearningPurgedHandler(NotificationsDbContext db) : IIntegr
     public async Task Handle(LearningPurged evt, CancellationToken ct)
     {
         var keys = evt.AssignmentIds.SelectMany(id => new[] { $"development:{id}:assigned", $"development:{id}:due-soon", $"development:{id}:overdue" }).ToList();
+        db.TelegramOutbox.RemoveRange(await db.TelegramOutbox.Where(e => keys.Contains(e.DedupeKey)).ToListAsync(ct));
         db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => keys.Contains(e.DedupeKey)).ToListAsync(ct));
         db.InboxItems.RemoveRange(await db.InboxItems.Where(e => keys.Contains(e.DedupeKey)).ToListAsync(ct));
         await db.SaveChangesAsync(ct);
@@ -233,14 +246,14 @@ internal sealed class LearningPurgedHandler(NotificationsDbContext db) : IIntegr
 
 /// <summary>
 /// Нагадування про захід (ТЗ 8, БВ-14): учаснику — коли й де; відповідальному — ще кількість учасників і скільки з них без облікового запису (ПІБ — лише в HRM).
-/// Захід перенесли, скасували чи він почався до доставки події — не надсилається.
+/// У Telegram — лише кроки за день і за годину, без місця (вільний текст) і без кількостей. Захід перенесли, скасували чи він почався до доставки події — не надсилається.
 /// </summary>
-internal sealed class TrainingEventReminderHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingEventReminder>
+internal sealed class TrainingEventReminderHandler(NotificationsDbContext db, DevelopmentNotifier notifier, TelegramNotifier telegram, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingEventReminder>
 {
     public async Task Handle(TrainingEventReminder evt, CancellationToken ct)
     {
         if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events, DevelopmentFeatureKeys.Reminders)
-            && await notifier.TrainingRecipient(evt.EventId, evt.PersonId, ct) is { UserId: { } user } r && r.Event.Status == "planned" && r.Event.Version == evt.Version)
+            && await notifier.TrainingRecipient(evt.EventId, evt.PersonId, ct) is { } r && r.Event.Status == "planned" && r.Event.Version == evt.Version)
         {
             var model = DevelopmentNotifier.EventModel(r.Event, r.Lead ? DevelopmentNotifier.LeadLink(evt.EventId) : "/me/learning");
             if (r.Lead)
@@ -248,8 +261,12 @@ internal sealed class TrainingEventReminderHandler(NotificationsDbContext db, De
                 model["count"] = r.Event.Participants.ToString();
                 model["no_account"] = r.Event.WithoutAccount.ToString();
             }
-            await notifier.Send(await notifier.Users([user], ct), r.Lead ? DevelopmentTemplateCodes.EventReminderLead : DevelopmentTemplateCodes.EventReminder, model,
-                $"development:event:{evt.EventId}:{evt.PersonId}:{evt.Step}:{evt.Version}", ct);
+            var key = $"development:event:{evt.EventId}:{evt.PersonId}:{evt.Step}:{evt.Version}";
+            if (r.UserId is { } user)
+                await notifier.Send(await notifier.Users([user], ct), r.Lead ? DevelopmentTemplateCodes.EventReminderLead : DevelopmentTemplateCodes.EventReminder, model, key, ct);
+            if (TrainingEventReminder.MessengerSteps.Contains(evt.Step))
+                await telegram.Stage(new TelegramRecipient(r.UserId, evt.PersonId), DevelopmentTemplateCodes.EventReminder,
+                    new Dictionary<string, string> { ["course"] = Domain.TelegramRules.Course(r.Event.CourseTitle), ["date"] = model["date"], ["time"] = model["time"] }, key, r.Event.StartsAt, ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

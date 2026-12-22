@@ -13,6 +13,7 @@ public static class Channels
 {
     public const string InApp = "inapp";
     public const string Email = "email";
+    public const string Telegram = "telegram";
 }
 
 public sealed class Template : Entity

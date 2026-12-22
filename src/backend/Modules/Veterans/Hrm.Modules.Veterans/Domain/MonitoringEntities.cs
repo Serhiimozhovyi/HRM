@@ -281,6 +281,9 @@ public sealed class Publication : Entity
 
     private Publication() { }
 
+    /// <summary>Публікацію в Telegram людина може позначити сама: ручну — коли очікує, публікацію бота — після збою.</summary>
+    public bool CanMarkDone => Channel == PostChannels.Telegram && Status is PublicationStatuses.Pending or PublicationStatuses.Failed;
+
     public Publication(Guid postId, string channel, string adapter, string status)
     {
         PostId = postId;

@@ -3,6 +3,7 @@ using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.Org.Contracts;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Features;
 using Hrm.Platform.Security;
 using Hrm.Platform.Work;
@@ -335,7 +336,8 @@ internal sealed class DevelopmentActionSource(
 }
 
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
-internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, LearningPeople people, TimeProvider time) : ILearningNoticeDirectory
+internal sealed class LearningNoticeDirectory(
+    DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, LearningPeople people, IMessengerReach messenger, TimeProvider time) : ILearningNoticeDirectory
 {
     public async Task<AssessmentInvitationNotice?> AssessmentInvitation(Guid sessionId, Guid userId, CancellationToken ct = default)
     {
@@ -370,9 +372,11 @@ internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmployme
         var lead = n.Event.ResponsiblePersonId == personId;
         if (!lead && !persons.Contains(personId)) return null;
         var (users, dismissed) = await people.Reach(lead ? [.. persons, personId] : [personId], ct);
+        // Хто прив'язав Telegram, того HRM нагадає сама: відповідальному лишаються решта (ADR-0040, Q-296).
+        var linked = lead ? await messenger.LinkedPersons(persons, ct) : new HashSet<Guid>();
         Guid? user = users.TryGetValue(personId, out var u) ? u : null;
         return lead
-            ? new TrainingEventRecipient(Notice(n.Event, n.Title, persons.Count, persons.Count(p => !users.ContainsKey(p) && !dismissed.Contains(p))), user, true)
+            ? new TrainingEventRecipient(Notice(n.Event, n.Title, persons.Count, persons.Count(p => !users.ContainsKey(p) && !dismissed.Contains(p) && !linked.Contains(p))), user, true)
             : new TrainingEventRecipient(Notice(n.Event, n.Title, 0, 0), user, false);
     }
 
@@ -413,7 +417,7 @@ internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmployme
         var row = await db.Assignments.AsNoTracking().Where(a => a.Id == assignmentId).Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c.Title }).FirstOrDefaultAsync(ct);
         if (row is null) return null;
         var dept = (await facts.GetDepartmentNames([row.a.DepartmentId], ct)).GetValueOrDefault(row.a.DepartmentId) ?? "";
-        return new LearningNotice(row.a.Id, row.a.UserId, row.Title, row.a.DueOn, row.a.Kind, row.a.Status, dept);
+        return new LearningNotice(row.a.Id, row.a.UserId, row.Title, row.a.DueOn, row.a.Kind, row.a.Status, dept) { PersonId = row.a.PersonId };
     }
 
     public async Task<LearningTeamDigestInfo?> TeamDigest(Guid userId, CancellationToken ct = default)

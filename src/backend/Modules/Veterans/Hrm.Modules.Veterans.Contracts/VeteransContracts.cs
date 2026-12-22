@@ -28,7 +28,7 @@ public static class VeteransFeatureKeys
     /// <summary>Розсилка погоджених дописів email і в застосунку учасникам реєстру (через Notifications). Потребує й <c>veterans.support</c>.</summary>
     public const string Distribution = "veterans.distribution";
 
-    /// <summary>Адаптер Telegram-бота. Бота не погоджено (Q-126): поза Local і Testing тогл не вмикається, а там працює лише заглушка <c>stub</c>.</summary>
+    /// <summary>Публікація погоджених дописів ботом у канал (ADR-0040). Без підключеного адаптера й каналу тогл не вмикається (Q-126); вимкнено — публікують вручну.</summary>
     public const string TelegramBot = "veterans.telegram-bot";
 }
 
@@ -87,7 +87,7 @@ public sealed record VeteranDraftsReady(Guid RunId, int DraftCount) : IIntegrati
 [IntegrationEvent("veterans.monitoring-failed")]
 public sealed record VeteranMonitoringFailed(Guid RunId) : IIntegrationEvent;
 
-/// <summary>Погоджений допис поставлено на розсилку в канал (<c>email</c> чи <c>inapp</c>): Notifications бере зміст і одержувачів через <see cref="IVeteranPostDelivery"/>.</summary>
+/// <summary>Погоджений допис поставлено на розсилку (<c>email</c>, <c>inapp</c>) чи публікацію ботом у канал (<c>telegram</c>): Notifications бере зміст і одержувачів через <see cref="IVeteranPostDelivery"/>.</summary>
 [IntegrationEvent("veterans.publication-queued")]
 public sealed record VeteranPublicationQueued(Guid PublicationId, string Channel) : IIntegrationEvent;
 
@@ -144,6 +144,9 @@ public interface IVeteranPostDelivery
 
     /// <summary>Розсилку поставлено в чергу Notifications: публікація <c>done</c> з кількістю одержувачів (допис <c>published</c>, коли все виконано). Ідемпотентно.</summary>
     Task MarkQueued(Guid publicationId, int recipientsCount, CancellationToken ct = default);
+
+    /// <summary>Бот опублікував допис у каналі: публікація <c>done</c> з посиланням, якщо воно є. Ідемпотентно; позначену вручну не змінює.</summary>
+    Task MarkPublished(Guid publicationId, string? externalUrl, CancellationToken ct = default);
 
     /// <summary>Розсилку не виконано (<paramref name="reason"/> — код без ПД): публікація <c>failed</c>, допис лишається <c>approved</c>. Ідемпотентно.</summary>
     Task MarkFailed(Guid publicationId, string reason, CancellationToken ct = default);

@@ -157,7 +157,11 @@ public sealed record OnboardingCasePurged(Guid CaseId, IReadOnlyList<Guid> TaskI
 /// </summary>
 public sealed record NewcomerContact(
     Guid CaseId, Guid DepartmentId, string FullName, string? PersonalEmail, string PositionName, string DepartmentName,
-    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId, bool AutomationExcluded);
+    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId, bool AutomationExcluded)
+{
+    /// <summary>Особа Org, коли новачка вже зв'язано: адресат месенджера без облікового запису (ADR-0040).</summary>
+    public Guid? PersonId { get; init; }
+}
 
 /// <summary>Назва й строк задачі для тексту повідомлення (без коментарів і вкладень).</summary>
 public sealed record NewcomerTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);

@@ -722,6 +722,224 @@
         }
       }
     },
+    "/api/v1/notifications/telegram/me": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Мій Telegram: чи працює канал, чи підключено чат. Id чату не повертається.",
+        "operationId": "getMyTelegram",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramStatusDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "disconnectMyTelegram",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/me/code": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Одноразовий код прив'язки (15 хвилин; показується один раз, попередній скасовується). Коди: 404 feature_disabled, 422 telegram_consent_required.",
+        "operationId": "issueMyTelegramCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramCodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/people": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Люди в області: пошук за ПІБ (від 3 символів) або, без пошуку, ті, кого підключено за кодом чи кому видано чинний код. Показ — у журналі доступу.",
+        "operationId": "listTelegramPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelegramPersonDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/people/{personId}/code": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Код для папірця людині без облікового запису (72 години). Коди: 404 person_not_found (чужа область), 422 telegram_has_account, telegram_consent_required.",
+        "operationId": "issueTelegramCode",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramCodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/people/{personId}": {
+      "delete": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "disconnectTelegramPerson",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/test": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Повідомлення заглушки (останні 100). Без адаптера stub — 404.",
+        "operationId": "listTelegramTestMessages",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelegramTestMessageDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Повідомлення боту «від імені чату» (лише заглушка): код прив'язки, /stop. Одразу обробляється й відправляється черга.",
+        "operationId": "sendTelegramTestMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelegramTestMessageDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding/cases/{id}/welcome-letter": {
       "get": {
         "tags": [
@@ -41596,7 +41814,8 @@
           "departmentName",
           "positionName",
           "hasAccount",
-          "working"
+          "working",
+          "hasTelegram"
         ],
         "type": "object",
         "properties": {
@@ -41623,6 +41842,9 @@
             "type": "boolean"
           },
           "working": {
+            "type": "boolean"
+          },
+          "hasTelegram": {
             "type": "boolean"
           }
         }
@@ -56359,6 +56581,175 @@
           },
           "kind": {
             "type": "string"
+          }
+        }
+      },
+      "TelegramCodeDto": {
+        "required": [
+          "code",
+          "expiresAt",
+          "link"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TelegramConsentRequest": {
+        "required": [
+          "consent"
+        ],
+        "type": "object",
+        "properties": {
+          "consent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TelegramPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "hasAccount",
+          "connected",
+          "canDisconnect",
+          "codeExpiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasAccount": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "canDisconnect": {
+            "type": "boolean"
+          },
+          "codeExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramStatusDto": {
+        "required": [
+          "enabled",
+          "connected",
+          "connectedAt",
+          "codeExpiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "codeExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramTestMessageDto": {
+        "required": [
+          "id",
+          "inbound",
+          "chatId",
+          "text",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "inbound": {
+            "type": "boolean"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramTestRequest": {
+        "required": [
+          "chatId",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
