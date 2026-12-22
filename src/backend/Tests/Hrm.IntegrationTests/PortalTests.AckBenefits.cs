@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Hrm.Platform.Security;
 
 namespace Hrm.IntegrationTests;
 
