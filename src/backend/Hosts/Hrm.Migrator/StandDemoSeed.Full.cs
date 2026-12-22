@@ -358,7 +358,8 @@ internal static partial class StandDemoSeed
             var held = today.AddDays(-daysAgo);
             var startsAt = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(held.ToDateTime(new TimeOnly(11, 0)), Kyiv), TimeSpan.Zero);
             var consultation = new Consultation(null, client.Id, staff.Id, held, startsAt, Formats.InPerson, VisitTypes.Primary, category, null);
-            consultation.UpdateMeta(held, startsAt, Formats.InPerson, VisitTypes.Primary, category, null, null, 50);
+            consultation.UpdateMeta(held, startsAt, Formats.InPerson, VisitTypes.Primary, category, null, 50);
+            consultation.SetTopics(category == ClientCategories.Veteran ? ["veteran_adaptation", "stress"] : ["stress"]);
             // Вигаданий зміст картки — тим самим захищеним шляхом, що й у застосунку (шифр із контекстом картки й поля).
             consultation.SetNotes(crypto.Protect("consultation", consultation.Id, "notes",
                 $"Вигадані нотатки психолога (демо стенду): запит — адаптація до навантаження; висновок — {(final ? "рекомендовано повторну зустріч через 2 тижні" : "чернетка, уточнити після зустрічі")}."));

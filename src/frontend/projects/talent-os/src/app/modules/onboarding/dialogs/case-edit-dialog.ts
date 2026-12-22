@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, sign
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { CaseCardDto, OnboardingService } from 'api';
-import { UiButton, UiDialog, UiFormField, UiDateInput } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiDateInput, UiTimeInput } from 'ui';
 import { num, shortTime, trimOrNull } from '../common';
 import { PersonPicker } from '../person-picker';
 
@@ -13,7 +13,7 @@ import { PersonPicker } from '../person-picker';
  */
 @Component({
   selector: 'app-case-edit-dialog',
-  imports: [UiDateInput, ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField, PersonPicker],
+  imports: [UiDateInput, UiTimeInput, ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField, PersonPicker],
   template: `
     <ui-dialog [title]="'onboarding.edit.title' | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <form id="case-edit" [formGroup]="form" (ngSubmit)="submit()" novalidate>
@@ -23,7 +23,7 @@ import { PersonPicker } from '../person-picker';
             <ui-date-input [inputId]="sd.controlId" formControlName="startDate" data-test="edit-start" />
           </ui-form-field>
           <ui-form-field #ft [label]="'onboarding.edit.time' | transloco">
-            <input [id]="ft.controlId" type="time" formControlName="firstDayTime" data-test="edit-time" />
+            <ui-time-input [inputId]="ft.controlId" formControlName="firstDayTime" data-test="edit-time" />
           </ui-form-field>
         </div>
         <ui-form-field #wa [label]="'onboarding.edit.address' | transloco">

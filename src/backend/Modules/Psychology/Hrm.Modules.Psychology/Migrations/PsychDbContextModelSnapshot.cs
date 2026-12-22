@@ -520,6 +520,26 @@ namespace Hrm.Modules.Psychology.Migrations
                     b.ToTable("consultation", "psych");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.ConsultationTopic", b =>
+                {
+                    b.Property<Guid>("ConsultationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consultation_id");
+
+                    b.Property<string>("TopicCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("topic_code");
+
+                    b.HasKey("ConsultationId", "TopicCode")
+                        .HasName("pk_consultation_topic");
+
+                    b.HasIndex("TopicCode")
+                        .HasDatabaseName("ix_consultation_topic_topic_code");
+
+                    b.ToTable("consultation_topic", "psych");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1196,6 +1216,9 @@ namespace Hrm.Modules.Psychology.Migrations
                     b.HasKey("Id")
                         .HasName("pk_topic");
 
+                    b.HasAlternateKey("Code")
+                        .HasName("ak_topics_code");
+
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("ix_topic_code");
@@ -1396,6 +1419,24 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasConstraintName("fk_consultation_staff_staff_id");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.ConsultationTopic", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Consultation", null)
+                        .WithMany("Topics")
+                        .HasForeignKey("ConsultationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_consultation_topic_consultation_consultation_id");
+
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Topic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicCode")
+                        .HasPrincipalKey("Code")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consultation_topic_topics_topic_code");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.GroupEvent", b =>
                 {
                     b.HasOne("Hrm.Modules.Psychology.Domain.Staff", null)
@@ -1490,6 +1531,11 @@ namespace Hrm.Modules.Psychology.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_slot_staff_staff_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Consultation", b =>
+                {
+                    b.Navigation("Topics");
                 });
 #pragma warning restore 612, 618
         }

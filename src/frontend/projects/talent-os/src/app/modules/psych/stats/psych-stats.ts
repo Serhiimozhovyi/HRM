@@ -55,6 +55,7 @@ import { GROUP_KINDS } from '../psych-groups';
                 </div>
                 @if (e.topics?.length) {
                   <h3>{{ 'psych.stats.topics' | transloco }}</h3>
+                  <p class="ui-mute small" data-test="topics-note">{{ 'psych.stats.topicsNote' | transloco }}</p>
                   <ul class="list">
                     @for (t of e.topics; track t.code) { <li><span class="grow">{{ t.title }}</span><strong>{{ pct(t.share) }}</strong></li> }
                   </ul>

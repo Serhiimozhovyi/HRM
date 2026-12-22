@@ -120,6 +120,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         var parents = new Dictionary<Department, string?>();
         // Сегмент підприємства (необов'язкова колонка segment, TDD HR-метрик): одне значення на підприємство у файлі; інше значення — помилка рядка.
         var segments = new Dictionary<Enterprise, string?>();
+        // Кластер (необов'язкова колонка cluster, Q-291) — за тим самим правилом; порожній ручного значення HR не стирає.
+        var clusters = new Dictionary<Enterprise, string?>();
         foreach (var row in XlsxSheets.Rows(wb, "departments", ["ext_ref", "name"]))
         {
             var extRef = row["ext_ref"];
@@ -142,6 +144,18 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
                 {
                     _errors.Add(new ImportError("departments", row.RowNumber,
                         $"Підрозділ {extRef}: сегмент «{segment}» відрізняється від сегмента підприємства «{known}» в іншому рядку.") { Code = SegmentConflict });
+                    failed++;
+                }
+            }
+
+            if (row.Has("cluster"))
+            {
+                var cluster = row["cluster"].Trim() is { Length: > 0 } c ? c[..Math.Min(c.Length, 100)] : null;
+                if (!clusters.TryGetValue(enterprise, out var known) || known is null) clusters[enterprise] = cluster ?? known;
+                else if (cluster is not null && cluster != known)
+                {
+                    _errors.Add(new ImportError("departments", row.RowNumber,
+                        $"Підрозділ {extRef}: кластер «{cluster}» відрізняється від кластера підприємства «{known}» в іншому рядку.") { Code = ClusterConflict });
                     failed++;
                 }
             }
@@ -174,6 +188,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             department.Update(department.EnterpriseId, department.Name, parent.Id);
         }
         foreach (var (enterprise, segment) in segments) enterprise.SetSegment(segment);
+        foreach (var (enterprise, cluster) in clusters) enterprise.ImportCluster(cluster);
         RecalculatePaths(departments.Values);
         _sheets.Add(new SheetReport("departments", created, updated, failed));
         await db.SaveChangesAsync(ct);
@@ -410,6 +425,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
 
     /// <summary>Код помилки рядка: різні сегменти одного підприємства у файлі.</summary>
     public const string SegmentConflict = "segment_conflict";
+    public const string ClusterConflict = "cluster_conflict";
 
     /// <summary>Код виміру метрик (сегмент, функція, тип зайнятості, підстава): нижній регістр, до 32 символів; порожньо — null.</summary>
     private static string? MetricCode(string text)

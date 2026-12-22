@@ -7,6 +7,7 @@ export interface UpdateConsultationRequest {
   format: (string | null);
   startsAt: (string | null);
   topicCode: (string | null);
+  topicCodes?: (Array<string> | null);
   version: (number | string);
   veteranStage: (string | null);
   visitType: (string | null);

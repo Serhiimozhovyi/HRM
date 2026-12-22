@@ -34,6 +34,16 @@ internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory ac
         return result;
     }
 
+    /// <summary>Пошук за ПІБ в області за тим самим основним місцем, за яким людину потім записують: сумісника з чужого підрозділу в результаті немає.</summary>
+    public async Task<IReadOnlyList<LearningEventPersonHitDto>> Search(string? q, IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct)
+    {
+        if (q is null || q.Trim().Length < 3) return [];
+        var hits = await directory.SearchInDepartments(q.Trim(), departmentIds, Kyiv.Today(time), 20, ct);
+        var placements = await Placements(hits.Select(h => h.PersonId), ct);
+        return hits.Where(h => placements.GetValueOrDefault(h.PersonId)?.DepartmentId is { } d && (departmentIds is null || departmentIds.Contains(d)))
+            .Select(h => new LearningEventPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+    }
+
     /// <summary>
     /// Кого HRM може сповістити: <c>Users</c> — люди, що працюють і мають активний обліковий запис; <c>Dismissed</c> — без чинних відносин (їх не сповіщаємо й не
     /// просимо попередити). Решта — ті, кого попереджає відповідальний (Q-296). Одне правило для джоби, повідомлень і сторінки відповідального.
