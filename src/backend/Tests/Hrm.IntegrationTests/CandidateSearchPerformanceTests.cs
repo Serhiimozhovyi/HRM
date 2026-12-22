@@ -44,8 +44,8 @@ public class CandidateSearchPerformanceTests(HrmFixture fx, ITestOutputHelper ou
         (string, object)[] common = [("marker", marker)];
         // 40 заявок і вакансій у 4 підрозділах (по 10).
         await Run(c, """
-            insert into recruit.requisition (id, status, staffing_unit_id, department_id, position_name, department_name, headcount, fields, created_at, created_by)
-            select md5(@marker::text || ':req:' || n)::uuid, 'Approved', gen_random_uuid(), (@departments)[(n % 4) + 1], 'Тестова посада ' || n, 'Підрозділ ' || (n % 4), 5, '{}'::jsonb, now(), @marker
+            insert into recruit.requisition (id, status, staffing_unit_id, department_id, position_name, department_name, headcount, fields, version, submit_count, created_at, created_by)
+            select md5(@marker::text || ':req:' || n)::uuid, 'Approved', gen_random_uuid(), (@departments)[(n % 4) + 1], 'Тестова посада ' || n, 'Підрозділ ' || (n % 4), 5, '{}'::jsonb, 1, 1, now(), @marker
             from generate_series(0, 39) n
             """, ("marker", marker), ("departments", departments));
         await Run(c, """

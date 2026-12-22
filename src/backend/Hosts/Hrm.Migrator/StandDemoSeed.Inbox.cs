@@ -180,6 +180,11 @@ internal static partial class StandDemoSeed
                 null, "Демо-спеціаліст", manager, templateId.Value, lastDay, lastDay.AddDays(-14), categories[i]);
             db.ExitCases.Add(c);
             await db.SaveChangesAsync(ct);
+            if (i % 2 == 0)
+            {
+                c.AckOrder(manager, now);
+                c.AckSettlement(manager, now);
+            }
             c.Separate(0);
             if (i % 2 == 0) c.Close(now);
             await db.SaveChangesAsync(ct);
@@ -214,6 +219,11 @@ internal static partial class StandDemoSeed
             c.SetReason(ExitReasonCategories.Voluntary, reason, null, "Вигаданий коментар (демо стенду).");
             db.ExitCases.Add(c);
             await db.SaveChangesAsync(ct);
+            if (i % 2 == 0)
+            {
+                c.AckOrder(manager, now);
+                c.AckSettlement(manager, now);
+            }
             c.Separate(0);
             if (i % 2 == 0) c.Close(now);
             await db.SaveChangesAsync(ct);
