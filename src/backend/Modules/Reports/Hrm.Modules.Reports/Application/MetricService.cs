@@ -272,7 +272,7 @@ internal sealed class MetricService(
 
     // ---------------- Розрахунок ----------------
 
-    private async Task<Computed> Compute(MetricDef def, Period p, string cut, MetricFilters f, Ctx ctx, CancellationToken ct, bool kinds = true)
+    private async Task<Computed> Compute(MetricDef def, Period p, string cut, MetricFilters f, Ctx ctx, CancellationToken ct, bool kinds = true, bool forHiding = false)
     {
         if (!MetricCatalog.AllCuts.Contains(cut)) throw new AppException(HrMetricErrors.CutInvalid, "Невідомий розріз.", StatusCodes.Status400BadRequest);
         var notAllowedFilter = FilterNames(f).Any(n => !def.Filters.Contains(n));
@@ -316,7 +316,8 @@ internal sealed class MetricService(
                 catch (AppException ex) when (ex.Code == HrMetricErrors.FilterNotAllowed) { withKinds = false; }
             }
             deptCells ??= ChildCells(f.DepartmentId, departments, scope);
-            if (deptCells.Count > ctx.Config.MaxCells) throw TooMany(ctx.Config.MaxCells);
+            // Обмеження стосується розміру відповіді; розріз для звірки прихованого назовні не йде.
+            if (!forHiding && deptCells.Count > ctx.Config.MaxCells) throw TooMany(ctx.Config.MaxCells);
         }
         if (def.Sensitive && f.DepartmentId is { } sd && departments.TryGetValue(sd, out var filterDept) && !depths.Contains(filterDept.Depth)) throw FilterError();
 
@@ -533,7 +534,7 @@ internal sealed class MetricService(
             if (!departments.TryGetValue(id, out var dept)) return;
             var parent = departments.Values.Where(d => d.Id != id && scope.Allows(d.Id) && depths.Contains(d.Depth) && dept.Path.StartsWith(d.Path, StringComparison.Ordinal))
                 .MaxBy(d => d.Depth);
-            var above = await Compute(def, p, "department", new MetricFilters(DepartmentId: parent?.Id), ctx, ct, kinds);
+            var above = await Compute(def, p, "department", new MetricFilters(DepartmentId: parent?.Id), ctx, ct, kinds, forHiding: true);
             if (above.Cells.FirstOrDefault(c => c.Key == id.ToString()) is not { } same) return;
             foreach (var comp in same.Values.Where(v => v.Value.Suppressed).Select(v => v.Key))
                 foreach (var row in values.Values.Append(total))

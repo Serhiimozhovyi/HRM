@@ -681,6 +681,13 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         var match = await hr.GetJson($"{Api}/summary?departmentId={t.A.Id}&enterpriseId={t.A.EnterpriseId}");
         match["exits"].ShouldNotBeNull();
         match["absence"].ShouldNotBeNull();
+
+        // Фільтр підрозділу звіряється з розрізом рівня вище; ліміт клітинок стосується лише відповіді, тож багато підрозділів огляду не ламають.
+        await Set("reports.max-cells", "1");
+        var crowded = await hr.GetJson($"{Api}/summary?departmentId={t.A.Id}");
+        crowded["exits"]!.ToJsonString().ShouldBe((await hr.GetJson($"{Api}/summary?departmentId={t.A.Id}&enterpriseId={t.A.EnterpriseId}"))["exits"]!.ToJsonString());
+        (await hr.Get($"{Api}/values?metric=headcount&cut=department")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await Set("reports.max-cells", "300");
     }
 
     /// <summary>M4: паралельні запити ручної перебудови — рівно один прийнято (частковий унікальний індекс building), решта 409.</summary>
