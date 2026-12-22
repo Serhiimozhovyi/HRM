@@ -3,36 +3,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import {
-  DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
+  DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventRescheduleDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
 import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
+import { EventChange, EventChangeForm } from './event-change';
+import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 
-const ZONE = 'Europe/Kyiv';
 const pad = (n: number) => String(n).padStart(2, '0');
-
-/** Дата `YYYY-MM-DD` моменту за Києвом. */
-export function kyivDay(iso: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
-}
-
-/** Час `HH:mm` моменту за Києвом. */
-export function kyivTime(iso: string): string {
-  return new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
-}
-
-/** Київський локальний час → ISO (UTC) з урахуванням літнього часу. */
-export function kyivIso(day: string, time: string): string {
-  const [y, m, d] = day.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  const guess = Date.UTC(y, m - 1, d, hh, mm);
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
-    .formatToParts(new Date(guess)).reduce<Record<string, number>>((a, p) => (p.type === 'literal' ? a : { ...a, [p.type]: Number(p.value) }), {});
-  const shown = Date.UTC(parts['year'], parts['month'] - 1, parts['day'], parts['hour'], parts['minute']);
-  return new Date(guess - (shown - guess)).toISOString();
-}
 
 /** Тижні місяця (пн–нд) з датами `YYYY-MM-DD`; дні сусідніх місяців — null. */
 export function monthGrid(year: number, month: number): (string | null)[][] {
@@ -46,7 +26,7 @@ export function monthGrid(year: number, month: number): (string | null)[][] {
 
 interface Draft {
   id: string | null; version: number | string | null; courseId: string; title: string; day: string; from: string; to: string; duration: string;
-  location: string; link: string; responsibleId: string; responsibleName: string; capacity: number; enterpriseId: string;
+  location: string; link: string; responsibleId: string; responsibleName: string; capacity: number; enterpriseId: string; datesLocked: boolean;
 }
 
 /**
@@ -56,7 +36,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge],
+  imports: [UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
@@ -84,7 +64,7 @@ interface Draft {
                   @if (day) {
                     <div class="num">{{ +day.slice(8) }}</div>
                     @for (e of byDay().get(day) ?? []; track e.id) {
-                      <button type="button" class="chip" [class.full]="e.freeSeats === 0" (click)="open(e)" data-test="ev-chip">
+                      <button type="button" class="chip" [class.full]="e.freeSeats === 0" [class.cancelled]="e.status === 'cancelled'" (click)="open(e)" data-test="ev-chip">
                         {{ time(e.startsAt) }} {{ e.title || e.courseTitle }} · {{ e.participantsCount }}/{{ e.capacity }}
                       </button>
                     }
@@ -109,15 +89,16 @@ interface Draft {
           <ui-form-field [label]="'development.events.f.title' | transloco" #ft>
             <input [id]="ft.controlId" maxlength="300" [value]="d.title" (input)="patch({ title: $any($event.target).value })" />
           </ui-form-field>
+          @if (d.datesLocked) { <p class="muted" data-test="ev-dates-locked">{{ 'development.events.datesLocked' | transloco }}</p> }
           <div class="row">
             <ui-form-field [label]="'development.events.f.day' | transloco" [required]="true" #fd>
-              <ui-date-input [inputId]="fd.controlId" [value]="d.day" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
+              <ui-date-input [inputId]="fd.controlId" [value]="d.day" [disabled]="d.datesLocked" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
-              <ui-time-input [inputId]="ff.controlId" [value]="d.from" (valueChange)="patch({ from: $event })" />
+              <ui-time-input [inputId]="ff.controlId" [value]="d.from" [disabled]="d.datesLocked" (valueChange)="patch({ from: $event })" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.to' | transloco" #fto>
-              <ui-time-input [inputId]="fto.controlId" [value]="d.to" (valueChange)="patch({ to: $event })" />
+              <ui-time-input [inputId]="fto.controlId" [value]="d.to" [disabled]="d.datesLocked" (valueChange)="patch({ to: $event })" />
             </ui-form-field>
           </div>
           <div class="row">
@@ -154,9 +135,30 @@ interface Draft {
           <dt>{{ 'development.events.f.responsible' | transloco }}</dt><dd>{{ e.responsibleName }}</dd>
           @if (e.location) { <dt>{{ 'development.events.f.location' | transloco }}</dt><dd>{{ e.location }}</dd> }
           @if (e.onlineLinkText) { <dt>{{ 'development.events.f.link' | transloco }}</dt><dd>{{ e.onlineLinkText }}</dd> }
-          <dt>{{ 'development.events.status' | transloco }}</dt><dd><ui-status-badge>{{ ('development.events.st.' + e.status) | transloco }}</ui-status-badge></dd>
+          <dt>{{ 'development.events.status' | transloco }}</dt><dd><ui-status-badge>{{ ('development.events.st.' + e.status) | transloco }}</ui-status-badge>
+            @if (+e.rescheduleCount > 0) { <span class="muted" data-test="ev-moved">{{ 'development.events.moved' | transloco: { n: e.rescheduleCount } }}</span> }</dd>
+          @if (e.cancelReason) { <dt>{{ 'development.events.change.reason' | transloco }}</dt><dd data-test="ev-cancel-reason">{{ e.cancelReason }}</dd> }
         </dl>
-        @if (canManage && e.status === 'planned') { <button uiButton variant="ghost" size="sm" type="button" (click)="edit(e)" data-test="ev-edit">{{ 'development.events.edit' | transloco }}</button> }
+        @if (e.manageable && !change()) {
+          <div class="actions">
+            @if (e.status === 'planned') {
+              <button uiButton variant="ghost" size="sm" type="button" (click)="edit(e)" data-test="ev-edit">{{ 'development.events.edit' | transloco }}</button>
+              <button uiButton variant="ghost" size="sm" type="button" (click)="change.set('reschedule')" data-test="ev-reschedule">{{ 'development.events.change.reschedule' | transloco }}</button>
+            }
+            @if (e.status === 'planned' || e.status === 'in_progress') {
+              <button uiButton variant="ghost" size="sm" type="button" (click)="change.set('cancel')" data-test="ev-cancel">{{ 'development.events.change.cancel' | transloco }}</button>
+            }
+          </div>
+        }
+        @if (change(); as mode) { <app-event-change [event]="e" [mode]="mode" (closed)="change.set(null)" (done)="changed($event)" (stale)="refreshCard(e.id)" /> }
+        @if (history().length) {
+          <h3>{{ 'development.events.history' | transloco }}</h3>
+          <ul class="history" data-test="ev-history">
+            @for (h of history(); track h.at) {
+              <li>{{ day(h.oldStartsAt) }} {{ time(h.oldStartsAt) }} → {{ day(h.newStartsAt) }} {{ time(h.newStartsAt) }}@if (h.reason) { · {{ h.reason }} }</li>
+            }
+          </ul>
+        }
 
         @if (fill(); as f) {
           <h3>{{ 'development.events.fill.title' | transloco }}</h3>
@@ -222,6 +224,8 @@ interface Draft {
     .num { font-size: 12px; color: var(--text-muted, #5b6470); }
     .chip { display: block; width: 100%; text-align: left; margin-top: 2px; padding: 2px 4px; border: 0; border-radius: 4px; background: var(--accent-soft, #e6f0ff);
       font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip.cancelled { text-decoration: line-through; color: var(--text-muted, #5b6470); }
+    .history { margin: 0; padding-left: 18px; }
     .chip.full { background: var(--surface-muted, #eceef1); }
     .form { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
     .row { display: flex; gap: var(--space-3, 12px); }
@@ -281,13 +285,15 @@ export class TrainingEvents {
   protected readonly hitsFor = signal<'responsible' | 'participant' | null>(null);
   protected readonly adding = signal(false);
   protected readonly needCalc = signal<LearningNeedCalcDto | null>(null);
+  protected readonly change = signal<EventChange | null>(null);
+  protected readonly history = signal<LearningEventRescheduleDto[]>([]);
   private searchId = 0;
 
   constructor() {
     this.load();
   }
 
-  protected day(iso: string): string { const d = kyivDay(iso); return `${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}`; }
+  protected day(iso: string): string { return kyivDate(iso); }
   protected time(iso: string): string { return kyivTime(iso); }
 
   protected shift(delta: number): void {
@@ -317,14 +323,14 @@ export class TrainingEvents {
     this.loadCourses();
     const { y, m } = this.month();
     this.draft.set({ id: null, version: null, courseId: '', title: '', day: `${y}-${pad(m)}-01`, from: '09:00', to: '13:00', duration: '', location: '', link: '',
-      responsibleId: '', responsibleName: '', capacity: 20, enterpriseId: '' });
+      responsibleId: '', responsibleName: '', capacity: 20, enterpriseId: '', datesLocked: false });
   }
 
   protected edit(e: LearningEventDto): void {
     this.loadCourses();
     this.draft.set({ id: e.id, version: e.version, courseId: e.courseId, title: e.title ?? '', day: kyivDay(e.startsAt), from: kyivTime(e.startsAt), to: kyivTime(e.endsAt),
       duration: String(e.durationHours), location: e.location ?? '', link: e.onlineLinkText ?? '', responsibleId: e.responsiblePersonId, responsibleName: e.responsibleName,
-      capacity: Number(e.capacity), enterpriseId: e.enterpriseId ?? '' });
+      capacity: Number(e.capacity), enterpriseId: e.enterpriseId ?? '', datesLocked: e.datesLocked });
   }
 
   protected patch(p: Partial<Draft>): void { const d = this.draft(); if (d) this.draft.set({ ...d, ...p }); }
@@ -366,6 +372,8 @@ export class TrainingEvents {
 
   protected open(e: LearningEventDto): void {
     this.selected.set(e);
+    this.change.set(null);
+    this.history.set([]);
     this.picked.set(new Set());
     this.persons.set([]);
     this.refreshCard(e.id);
@@ -380,7 +388,16 @@ export class TrainingEvents {
 
   protected close(): void { this.selected.set(null); this.fill.set(null); this.participants.set([]); }
 
-  private refreshCard(id: string): void {
+  /** Перенесено або скасовано: картка й календар — з сервера. */
+  protected changed(e: LearningEventDto): void {
+    this.change.set(null);
+    this.selected.set(e);
+    this.refreshCard(e.id);
+    this.load();
+  }
+
+  protected refreshCard(id: string): void {
+    if (Number(this.selected()?.rescheduleCount ?? 0) > 0) this.api.listTrainingEventReschedules({ id }).subscribe({ next: (h) => { if (this.selected()?.id === id) this.history.set(h); } });
     this.api.getTrainingEventFill({ id }).subscribe({ next: (f) => this.fill.set(f) });
     this.api.listTrainingEventParticipants({ id, limit: 200 }).subscribe({ next: (p) => this.participants.set(p.items) });
     this.api.getTrainingEvent({ id }).subscribe({ next: (e) => { if (this.selected()?.id === id) this.selected.set(e); } });
