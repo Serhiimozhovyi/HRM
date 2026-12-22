@@ -12,6 +12,8 @@ import { StrictHttpResponse } from '../strict-http-response';
 
 import { AbsenceImportReport } from '../models/absence-import-report';
 import { DepartmentDto } from '../models/department-dto';
+import { getOrgDimensions } from '../fn/org/get-org-dimensions';
+import { GetOrgDimensions$Params } from '../fn/org/get-org-dimensions';
 import { importAbsences } from '../fn/org/import-absences';
 import { ImportAbsences$Params } from '../fn/org/import-absences';
 import { importOrg } from '../fn/org/import-org';
@@ -21,6 +23,11 @@ import { listDepartments } from '../fn/org/list-departments';
 import { ListDepartments$Params } from '../fn/org/list-departments';
 import { listStaffingUnits } from '../fn/org/list-staffing-units';
 import { ListStaffingUnits$Params } from '../fn/org/list-staffing-units';
+import { OrgDimensionsDto } from '../models/org-dimensions-dto';
+import { setEnterpriseCluster } from '../fn/org/set-enterprise-cluster';
+import { SetEnterpriseCluster$Params } from '../fn/org/set-enterprise-cluster';
+import { setPositionCategory } from '../fn/org/set-position-category';
+import { SetPositionCategory$Params } from '../fn/org/set-position-category';
 import { StaffingUnitDto } from '../models/staffing-unit-dto';
 
 @Injectable({ providedIn: 'root' })
@@ -80,6 +87,99 @@ export class OrgService extends BaseService {
     const resp = this.listStaffingUnits$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<StaffingUnitDto>>): Array<StaffingUnitDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getOrgDimensions()` */
+  static readonly GetOrgDimensionsPath = '/api/v1/org/dimensions';
+
+  /**
+   * Підприємства з кластером і посади з категорією (q — частина назви, missing — лише без категорії, до 200). Лише область «все», інакше 403.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getOrgDimensions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOrgDimensions$Response(params?: GetOrgDimensions$Params, context?: HttpContext): Observable<StrictHttpResponse<OrgDimensionsDto>> {
+    const obs = getOrgDimensions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Підприємства з кластером і посади з категорією (q — частина назви, missing — лише без категорії, до 200). Лише область «все», інакше 403.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getOrgDimensions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOrgDimensions(params?: GetOrgDimensions$Params, context?: HttpContext): Observable<OrgDimensionsDto> {
+    const resp = this.getOrgDimensions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OrgDimensionsDto>): OrgDimensionsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setEnterpriseCluster()` */
+  static readonly SetEnterpriseClusterPath = '/api/v1/org/dimensions/clusters';
+
+  /**
+   * Коди: enterprise_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setEnterpriseCluster()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setEnterpriseCluster$Response(params: SetEnterpriseCluster$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = setEnterpriseCluster(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коди: enterprise_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setEnterpriseCluster$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setEnterpriseCluster(params: SetEnterpriseCluster$Params, context?: HttpContext): Observable<void> {
+    const resp = this.setEnterpriseCluster$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `setPositionCategory()` */
+  static readonly SetPositionCategoryPath = '/api/v1/org/dimensions/categories';
+
+  /**
+   * Коди: position_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setPositionCategory()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setPositionCategory$Response(params: SetPositionCategory$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = setPositionCategory(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Коди: position_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setPositionCategory$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setPositionCategory(params: SetPositionCategory$Params, context?: HttpContext): Observable<void> {
+    const resp = this.setPositionCategory$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
     );
   }
 

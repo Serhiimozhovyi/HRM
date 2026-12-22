@@ -312,6 +312,15 @@ public sealed class ProgramEnrolment : Entity
         CompletedOn = on;
     }
 
+    /// <summary>Факт заходу виправлено, і обов'язкові курси вже не всі пройдено: завершений запис знову активний.</summary>
+    public bool Reopen()
+    {
+        if (Status != EnrolmentStatuses.Completed) return false;
+        Status = EnrolmentStatuses.Active;
+        CompletedOn = null;
+        return true;
+    }
+
     public void Cancel(DateTimeOffset now, string reason, Guid? by)
     {
         if (!IsActive) throw new AppException("enrolment_status_invalid", "Запис уже завершено чи скасовано.", 409);

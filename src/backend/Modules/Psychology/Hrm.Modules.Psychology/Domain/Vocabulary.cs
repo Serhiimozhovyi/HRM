@@ -98,6 +98,9 @@ public static class AccessActions
 
     /// <summary>Прийняття відповідальності керівника за «умовно рекомендовано» (порт Recruiting, PR 2). 21 символ: <c>action varchar(32)</c>.</summary>
     public const string AcceptResponsibility = "accept_responsibility";
+
+    /// <summary>Дії над процедурою картки кандидата: <c>entity_ids</c> — перший id процедури, далі id картки.</summary>
+    public static readonly IReadOnlyList<string> OfProcedure = [ViewNotes, Create, Update, Finalize, Amend, Delete];
 }
 
 /// <summary>Типи сутностей журналу доступу <c>psych.access_log.entity_type</c>.</summary>
@@ -146,6 +149,9 @@ public static class AssessmentConclusions
 
     /// <summary>Для «умовно» й «не рекомендовано» коментар психолога обов'язковий до передачі.</summary>
     public static bool RequiresComment(string value) => value is Conditional or NotRecommended;
+
+    /// <summary>Суворість для висновку картки з кількома процедурами (Q-313): «не рекомендовано» &gt; «умовно» &gt; «рекомендовано».</summary>
+    public static int Severity(string? value) => value switch { NotRecommended => 3, Conditional => 2, Recommended => 1, _ => 0 };
 }
 
 /// <summary>Вид активності картки кандидата.</summary>

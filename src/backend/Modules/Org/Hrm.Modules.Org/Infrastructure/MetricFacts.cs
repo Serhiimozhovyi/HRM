@@ -45,7 +45,7 @@ internal sealed class MetricFacts(OrgDbContext db) : IMetricFacts, IAbsenceFacts
         await db.Positions.AsNoTracking().Select(p => new MetricPosition(p.Id, p.Name, p.Category, p.Function)).ToListAsync(ct);
 
     public async Task<IReadOnlyList<MetricEnterprise>> ListEnterprises(CancellationToken ct = default) =>
-        await db.Enterprises.AsNoTracking().Select(e => new MetricEnterprise(e.Id, e.Name, e.Segment)).ToListAsync(ct);
+        await db.Enterprises.AsNoTracking().Select(e => new MetricEnterprise(e.Id, e.Name, e.Segment, e.Cluster)).ToListAsync(ct);
 
     private sealed record AbsenceRow(Guid EmploymentId, DateOnly Month, int AbsentDays, bool LongAtMonthEnd);
 

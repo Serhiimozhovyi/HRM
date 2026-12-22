@@ -115,6 +115,8 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<TrainingEvents>();
         services.AddScoped<TrainingEventWorker>();
         services.AddScoped<MyTrainingEvents>();
+        services.AddScoped<TrainingFacts>();
+        services.AddScoped<Briefings>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();

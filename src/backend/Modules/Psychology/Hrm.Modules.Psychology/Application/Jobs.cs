@@ -416,37 +416,44 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
     }
 
     /// <summary>
-    /// Покинуті чернетки карток кандидатів. Психолог може саме цієї миті змінити, передати чи видалити чернетку, тож кожна видаляється
-    /// окремо з перевіркою <c>xmin</c>: конфлікт означає, що картку змінено чи вже видалено, — її пропускаємо, і джоба не падає без
+    /// Покинуті чернетки процедур кандидатів: строк рахується від останньої зміни самої процедури. Картка видаляється разом з останньою
+    /// процедурою; передані висновки й свіжі чернетки колег лишаються. Психолог може саме цієї миті змінити, передати чи видалити чернетку, тож
+    /// кожна читається наново й видаляється окремо з перевіркою <c>xmin</c>: конфлікт означає, що вона вже не покинута, і джоба не падає без
     /// підсумкового рядка purge. Видалення через відстеження EF: проходить інтерцептор і потрапляє в psych.change_log.
     /// </summary>
     private async Task<int> PurgeDrafts(DateTimeOffset before, List<Guid> ids, CancellationToken ct)
     {
+        var stale = await db.AssessmentProcedures.AsNoTracking()
+            .Where(p => p.Status == AssessmentStatuses.Draft && (p.UpdatedAt ?? p.CreatedAt) < before)
+            .OrderBy(p => p.Id).Select(p => new { p.Id, p.AssessmentId }).ToListAsync(ct);
         var total = 0;
-        var after = Guid.Empty;
-        while (true)
+        foreach (var row in stale)
         {
-            var batch = await db.Assessments
-                .Where(a => a.Status == AssessmentStatuses.Draft && (a.UpdatedAt ?? a.CreatedAt) < before && a.Id.CompareTo(after) > 0)
-                .OrderBy(a => a.Id).Take(500).ToListAsync(ct);
-            if (batch.Count == 0) return total;
-            after = batch[^1].Id;
-            foreach (var card in batch)
+            db.ChangeTracker.Clear();
+            var card = await db.Assessments.FirstOrDefaultAsync(a => a.Id == row.AssessmentId, ct);
+            var procedure = card?.Procedures.FirstOrDefault(p => p.Id == row.Id);
+            if (card is null || procedure is null || procedure.IsFinal || (procedure.UpdatedAt ?? procedure.CreatedAt) >= before) continue;
+            if (card.Procedures.Count == 1) db.Assessments.Remove(card);
+            else
             {
-                db.Assessments.Remove(card);
-                try
-                {
-                    await db.SaveChangesAsync(ct);
-                    ids.Add(card.Id);
-                    total++;
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    // Паралельна зміна, передача чи видалення між вибіркою й записом: картка вже не покинута чернетка.
-                }
-                db.ChangeTracker.Clear();
+                card.RemoveProcedure(procedure);
+                db.AssessmentProcedures.Remove(procedure);
+                db.Entry(card).Property(a => a.Status).IsModified = true;
+            }
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                ids.Add(row.Id);
+                if (row.AssessmentId != row.Id) ids.Add(row.AssessmentId);
+                total++;
+            }
+            catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation })
+            {
+                // Паралельна зміна, передача чи видалення між вибіркою й записом: це вже не покинута чернетка.
             }
         }
+        db.ChangeTracker.Clear();
+        return total;
     }
 
     /// <summary>Доставлені події psych.outbox_message і рядки psych.inbox_message зберігаються 30 днів (у payload — id записів).</summary>
@@ -556,21 +563,36 @@ public sealed class PsychReadService(
         {
             // Психолог бачить записи про власні консультації й власні картки кандидатів.
             var consultations = await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
-            var cards = await db.Assessments.AsNoTracking().Where(a => a.StaffId == me.Id).Select(a => a.Id).ToListAsync(ct);
+            // Дії над процедурою — лише власною: причини перегляду чи зміни процедури колеги в спільній картці не видно.
+            var own = await db.AssessmentProcedures.AsNoTracking().Where(p => p.StaffId == me.Id).Select(p => new { p.Id, p.AssessmentId }).ToListAsync(ct);
+            var procedures = own.Select(p => p.Id).ToList();
+            // Процедура, що була окремою карткою до об'єднання (міграція AssessmentProcedures), зберегла її id: рядки тієї картки — за ним.
+            var cards = procedures.Concat(own.Select(p => p.AssessmentId)).Distinct().ToList();
             query = query.Where(a => (a.EntityType == AccessEntityTypes.Consultation && a.EntityIds.Any(id => consultations.Contains(id)))
-                                     || (a.EntityType == AccessEntityTypes.Assessment && a.EntityIds.Any(id => cards.Contains(id))));
+                                     || (a.EntityType == AccessEntityTypes.Assessment
+                                         && (AccessActions.OfProcedure.Contains(a.Action)
+                                             ? procedures.Contains(a.EntityIds[0])
+                                             : a.EntityIds.Any(id => cards.Contains(id)))));
             mineIds = [.. consultations, .. cards];
         }
         if (from is { } f) query = query.Where(a => a.OccurredAt >= f);
         if (to is { } t) query = query.Where(a => a.OccurredAt < t);
-        if (entityId is { } e) query = query.Where(a => a.EntityIds.Contains(e));
+        if (entityId is { } e)
+        {
+            // Картка кандидата: і її власні рядки, і рядки процедур, що були окремими картками до об'єднання.
+            var ids = await db.AssessmentProcedures.AsNoTracking().Where(p => p.AssessmentId == e).Select(p => p.Id).ToListAsync(ct);
+            ids.Add(e);
+            query = query.Where(a => a.EntityIds.Any(id => ids.Contains(id)));
+        }
         if (entityType is not null) query = query.Where(a => a.EntityType == entityType);
         var rows = await query.OrderByDescending(a => a.OccurredAt).Take(300).ToListAsync(ct);
         // Ім'я зовнішнього читача висновку (рекрутер, керівник): психолог бачить, хто дивився висновок.
         var external = rows.Where(a => a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is not null).Select(a => a.UserId!.Value).Distinct().ToList();
         var names = external.Count == 0 ? [] : (await access.GetUsers(external, ct)).ToDictionary(u => u.UserId, u => u.Name);
         return rows.Select(a => new AccessLogDto(a.Id, a.UserId, a.StaffKind, a.Action, a.EntityType,
-            mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt,
+            // Дія над процедурою — один об'єкт: другий id (картки) потрібен лише для пошуку.
+            a.EntityType == AccessEntityTypes.Assessment && AccessActions.OfProcedure.Contains(a.Action) ? a.EntityIds[..1]
+                : mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt,
             a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is { } u ? names.GetValueOrDefault(u) : null)).ToList();
     }
 }
