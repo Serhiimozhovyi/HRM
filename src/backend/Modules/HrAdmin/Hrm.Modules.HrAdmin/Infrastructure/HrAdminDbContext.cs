@@ -23,6 +23,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     public DbSet<ControlTask> ControlTasks => Set<ControlTask>();
     public DbSet<ControlTaskEvent> ControlTaskEvents => Set<ControlTaskEvent>();
     public DbSet<CheckRun> CheckRuns => Set<CheckRun>();
+    public DbSet<PersonalDataReminder> PersonalDataReminders => Set<PersonalDataReminder>();
     public DbSet<HrEvent> HrEvents => Set<HrEvent>();
     public DbSet<HrEventStep> HrEventSteps => Set<HrEventStep>();
     public DbSet<HrEventLog> HrEventLogs => Set<HrEventLog>();
@@ -34,7 +35,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity switch
     {
-        MilitaryChange or DeadlineStep or ControlTaskEvent or CheckRun or HrEventLog or HrEventExchange => false,
+        MilitaryChange or DeadlineStep or ControlTaskEvent or CheckRun or PersonalDataReminder or HrEventLog or HrEventExchange => false,
         MilitaryImport => false,
         Deadline d => !d.IsMilitary,
         ControlTask t => !t.IsMilitary,
@@ -207,6 +208,12 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.Property(x => x.Job).HasMaxLength(24);
             b.Property(x => x.ErrorCode).HasMaxLength(32);
             b.HasIndex(x => new { x.Job, x.StartedAt });
+        });
+        modelBuilder.Entity<PersonalDataReminder>(b =>
+        {
+            b.ToTable("personal_data_reminder");
+            b.HasIndex(x => new { x.PersonId, x.DueOn }).IsUnique();
+            b.HasIndex(x => x.DueOn);
         });
     }
 

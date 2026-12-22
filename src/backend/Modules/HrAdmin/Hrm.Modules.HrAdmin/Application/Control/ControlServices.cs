@@ -15,6 +15,7 @@ internal sealed class RetentionJobs(
 {
     private const int Batch = 200;
     private const int EventChunk = 500;
+    private const int ReminderRetentionDays = 400;
 
     public async Task<int> Run(CancellationToken ct)
     {
@@ -24,6 +25,18 @@ internal sealed class RetentionJobs(
         var taskIds = new List<Guid>();
         var deadlineIds = new List<Guid>();
         var removed = 0;
+
+        // Позначки нагадувань про облікові дані потрібні лише до наступної річниці.
+        var reminderCutoff = today.AddDays(-ReminderRetentionDays);
+        while (true)
+        {
+            db.ChangeTracker.Clear();
+            var old = await db.PersonalDataReminders.Where(r => r.DueOn < reminderCutoff).OrderBy(r => r.Id).Take(Batch).ToListAsync(ct);
+            if (old.Count == 0) break;
+            db.PersonalDataReminders.RemoveRange(old);
+            await db.SaveChangesAsync(ct);
+            removed += old.Count;
+        }
 
         // Задачі, закриті понад task-retention-days тому.
         var taskCutoff = now.AddDays(-await settings.Get(HrControlSettings.TaskRetentionDays, HrControlSettings.DefaultTaskRetentionDays, ct));
@@ -189,7 +202,7 @@ internal sealed class HrControlJobs(DeadlineJobs deadlines, DataCheckJobs dataCh
 /// Дані кроку й задачі для Notifications (id, коди, дати; без ПІБ, статусу й реквізитів). Військовий облік без юридичного дозволу
 /// (<see cref="MilitaryGate"/>) — як вимкнений: даних для повідомлень немає.
 /// </summary>
-internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentFacts facts, IAccessDirectory directory, MilitaryGate military, TimeProvider time)
+internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentFacts facts, IAccessDirectory directory, IEmployeeDirectory people, MilitaryGate military, TimeProvider time)
     : IHrControlNoticeDirectory
 {
     public async Task<HrControlStepNotice?> GetStep(Guid deadlineId, int threshold, CancellationToken ct = default)
@@ -207,6 +220,18 @@ internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentF
                 ? $"/hr-control/notices/{d.Id}"
                 : d.IsMilitary ? $"/military/tasks/{taskId}" : $"/hr-control/tasks/{taskId}";
         return new HrControlStepNotice(d.Id, d.Area, d.Kind, DeadlineKinds.Name(d.Kind), name, d.DueOn, DeadlinePlanner.DaysLeft(Kyiv.Today(time), d.DueOn), recipients, links);
+    }
+
+    public async Task<PersonalDataReminderRecipient?> GetPersonalDataReminder(Guid reminderId, CancellationToken ct = default)
+    {
+        var personId = await db.PersonalDataReminders.AsNoTracking().Where(r => r.Id == reminderId).Select(r => (Guid?)r.PersonId).FirstOrDefaultAsync(ct);
+        if (personId is not { } person) return null;
+        // Між подією й доставкою людину могли звільнити.
+        if ((await facts.GetPlacements([person], Kyiv.Today(time), ct)).FirstOrDefault() is not { Active: true }) return null;
+        if (await directory.FindUserByEmployee(person, ct) is { } user && (await directory.GetActiveUsers([user], ct)).Count > 0)
+            return new PersonalDataReminderRecipient(user, null);
+        var email = (await people.GetContacts([person], ct)).FirstOrDefault()?.Email;
+        return string.IsNullOrWhiteSpace(email) ? null : new PersonalDataReminderRecipient(null, email);
     }
 
     public async Task<HrControlTaskNotice?> GetTask(Guid taskId, CancellationToken ct = default)

@@ -252,7 +252,7 @@ public class ModuleGraphRules
         var names = Modules.All.Single(m => m.Name == "HrAdmin").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList();
-        names.ShouldBe(["hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-events.closed", "hr-events.mismatch", "hr-events.opened", "hr-events.order-registered", "hr-events.order-signed", "hr-events.purged", "hr-events.step-overdue", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
+        names.ShouldBe(["hr-control.personal-data-reminder", "hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-events.closed", "hr-events.mismatch", "hr-events.opened", "hr-events.order-registered", "hr-events.order-signed", "hr-events.purged", "hr-events.step-overdue", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
             "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted", "hr-requests.training-approved"]);
         Modules.All.Single(m => m.Name == "Processes").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
