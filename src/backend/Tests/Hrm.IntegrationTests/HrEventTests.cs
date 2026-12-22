@@ -157,6 +157,28 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
         await fx.Drain();
     }
 
+    [Fact]
+    public async Task Subject_of_the_event_neither_sees_nor_creates_it()
+    {
+        var s = await Build();
+        await using var _ = s;
+        var card = await Create(s.Hr, Transfer(s, s.P1, s.E1, Today().AddDays(20)));
+        var self = await fx.CreateUser("hr_admin", ScopeKind.Subtree, s.Dept.Id);
+        await fx.Exec($"update access.\"user\" set employee_id = '{s.P1.Id}' where id = '{self.Id}'");
+        var client = fx.ClientFor(self);
+        (await client.Get($"{Api}/{Id(card)}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await client.GetJson($"{Api}?limit=100"))["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ShouldNotContain(Id(card));
+        var own = await PostCreate(client, Transfer(s, s.P1, s.E1, Today().AddDays(90)), Guid.NewGuid().ToString("N"));
+        own.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await own.Code()).ShouldBe("hr_event_self");
+        // Події про інших видно, як і раніше.
+        var other = await Create(s.Hr, Transfer(s, s.P2, s.E2, Today().AddDays(20)));
+        (await client.Get($"{Api}/{Id(other)}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        var notice = await scope.ServiceProvider.GetRequiredService<IHrEventNoticeDirectory>().Get(Id(card));
+        notice!.Handlers.ShouldNotContain(self.Id);
+    }
+
     // 1
     [Fact]
     public async Task Manual_hr_event_requires_idempotency_key_and_replays_same_response()

@@ -35,10 +35,16 @@ internal sealed class HrEventAccess(HrAdminDbContext db, IDataScope scope, ICurr
 
     public IQueryable<HrEvent> Visible(DepartmentScope s)
     {
-        if (s.Unrestricted) return db.HrEvents;
+        // Подію про себе кадровик не бачить і не веде, як і запит про себе (Q-80).
+        var self = user.EmployeeId;
+        var events = self is { } person ? db.HrEvents.Where(e => e.PersonId != person) : db.HrEvents;
+        if (s.Unrestricted) return events;
         var ids = s.DepartmentIds.ToList();
-        return db.HrEvents.Where(e => ids.Contains(e.DepartmentId) || (e.TargetDepartmentId != null && ids.Contains(e.TargetDepartmentId.Value)));
+        return events.Where(e => ids.Contains(e.DepartmentId) || (e.TargetDepartmentId != null && ids.Contains(e.TargetDepartmentId.Value)));
     }
+
+    /// <summary>Подія про самого користувача (його обліковий запис прив'язано до цієї особи).</summary>
+    public bool IsSelf(Guid? personId) => personId is { } p && user.EmployeeId == p;
 
     public static bool Allows(DepartmentScope s, HrEvent e) =>
         s.Allows(e.DepartmentId) || (e.TargetDepartmentId is { } target && s.Allows(target));

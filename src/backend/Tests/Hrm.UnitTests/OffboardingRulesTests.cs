@@ -140,6 +140,12 @@ public class OffboardingRulesTests
         c.Reopen().ShouldBeTrue();
         c.Status.ShouldBe(ExitStatuses.InProgress);
         c.Separate(0);
+        // Наказ → розрахунок → закриття (БВ-12).
+        Should.Throw<AppException>(() => c.Close(DateTimeOffset.UtcNow)).Code.ShouldBe("exit_order_missing");
+        c.SetReason(ExitReasonCategories.Voluntary, "pay", null, "Вигадано");
+        c.AckOrder(Guid.NewGuid(), DateTimeOffset.UtcNow);
+        Should.Throw<AppException>(() => c.Close(DateTimeOffset.UtcNow)).Code.ShouldBe("exit_settlement_missing");
+        c.AckSettlement(Guid.NewGuid(), DateTimeOffset.UtcNow);
         c.Close(DateTimeOffset.UtcNow);
         c.Status.ShouldBe(ExitStatuses.Closed);
         Should.Throw<AppException>(() => c.AckSettlement(Guid.NewGuid(), DateTimeOffset.UtcNow)).Code.ShouldBe("case_closed");

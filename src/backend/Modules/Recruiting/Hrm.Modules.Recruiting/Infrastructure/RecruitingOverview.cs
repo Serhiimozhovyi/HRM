@@ -13,15 +13,15 @@ internal sealed class RecruitingOverview(RecruitingDbContext db, ISettings setti
     internal const string FinalistFromStage = "manager_interview";
 
     public async Task<IReadOnlyList<VacancyOverview>> ListVacancies(
-        IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, Guid? managerPersonId = null, CancellationToken ct = default)
     {
         var ids = departmentIds.ToList();
         var now = time.GetUtcNow();
         var vacancies = from v in db.Vacancies.AsNoTracking()
                         join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
                         where v.Status == VacancyStatus.Open && ids.Contains(v.DepartmentId)
-                        select new { v.Id, v.Title, v.DepartmentId, v.DepartmentName, v.Openings, v.HiredCount, v.OpenedAt, Author = r.CreatedBy };
-        if (requestedBy is { } me) vacancies = vacancies.Where(v => v.Author == me);
+                        select new { v.Id, v.Title, v.DepartmentId, v.DepartmentName, v.Openings, v.HiredCount, v.OpenedAt, Author = r.CreatedBy, r.ManagerPersonId };
+        if (requestedBy is { } me) vacancies = vacancies.Where(v => v.Author == me || (managerPersonId != null && v.ManagerPersonId == managerPersonId));
         var rows = await vacancies.OrderBy(v => v.OpenedAt).ThenBy(v => v.Id).ToListAsync(ct);
         if (rows.Count == 0) return [];
 
@@ -48,7 +48,7 @@ internal sealed class RecruitingOverview(RecruitingDbContext db, ISettings setti
             return new VacancyOverview(v.Id, v.Title, v.DepartmentId, v.DepartmentName, v.Openings, v.HiredCount, v.OpenedAt, v.Author,
                 funnel, own.Sum(a => a.Count),
                 own.Where(a => a.Status == ApplicationStatus.Active && finalCodes.Contains(a.StageCode)).Sum(a => a.Count),
-                own.Sum(a => a.Overdue));
+                own.Sum(a => a.Overdue), v.ManagerPersonId);
         }).ToList();
     }
 

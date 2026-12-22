@@ -14,6 +14,17 @@ namespace Hrm.Modules.Recruiting.Endpoints;
 
 public sealed record CreateRequisitionRequest(Guid StaffingUnitId, int Headcount, JsonElement? Fields);
 public sealed record DecisionRequest(string? Comment);
+public sealed record EditRequisitionRequest(int Version, int Headcount, JsonElement? Fields);
+public sealed record RequisitionTemplateRequest(string Name, JsonElement? Fields, bool IsActive = true);
+
+public sealed record InterviewRequest(
+    string Kind, string Format, string? Place, string? Note, DateTimeOffset StartsAt, DateTimeOffset EndsAt, IReadOnlyList<Guid>? ParticipantIds,
+    bool NotifyCandidate = true, bool IgnoreConflicts = false)
+{
+    internal InterviewInput Input() => new(Kind, Format, Place, Note, StartsAt, EndsAt, ParticipantIds ?? [], NotifyCandidate, IgnoreConflicts);
+}
+public sealed record CancelInterviewRequest(string? Reason);
+public sealed record CompleteInterviewRequest(bool Attended);
 
 public sealed record CreateCandidateRequest(
     string FullName, string? Email, IReadOnlyList<string>? Phones, string? City, string SourceCode, DateOnly ConsentGivenOn);
@@ -101,6 +112,50 @@ internal static class RecruitingEndpoints
             .RequireFeature(feature)
             .RequirePermission(RecruitingPermissions.RequisitionApprove);
 
+        g.MapPut("/requisitions/{id:guid}", (Guid id, EditRequisitionRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new EditRequisitionCommand(id, body.Version, body.Headcount, body.Fields), ct))
+            .WithName("editRequisition")
+            .WithDescription("Змінити чернетку або повернуту заявку (БВ-2). version — версія, яку бачив користувач: 409 requisition_version_conflict, якщо зміст уже змінили.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionCreate);
+
+        g.MapPost("/requisitions/{id:guid}/return", (Guid id, DecisionRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ReturnRequisitionCommand(id, body.Comment ?? ""), ct))
+            .WithName("returnRequisition")
+            .WithDescription("Повернути подану заявку на доопрацювання з обов'язковим коментарем; автор змінює її й подає повторно.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapGet("/requisitions/{id:guid}/versions", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new RequisitionVersionsQuery(id), ct))
+            .WithName("listRequisitionVersions")
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionRead);
+
+        g.MapGet("/requisition-templates", (bool? includeInactive, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListRequisitionTemplatesQuery(includeInactive ?? false), ct))
+            .WithName("listRequisitionTemplates")
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionCreate);
+
+        g.MapPost("/requisition-templates", async (RequisitionTemplateRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new SaveRequisitionTemplateCommand(null, body.Name, body.Fields, body.IsActive), ct);
+                return TypedResults.Created($"/api/v1/recruiting/requisition-templates/{result.Id}", result);
+            })
+            .WithName("createRequisitionTemplate")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapPut("/requisition-templates/{id:guid}", (Guid id, RequisitionTemplateRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SaveRequisitionTemplateCommand(id, body.Name, body.Fields, body.IsActive), ct))
+            .WithName("updateRequisitionTemplate")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
         g.MapGet("/requisitions/advert-salary-queue", (IDispatcher d, CancellationToken ct) => d.Query(new AdvertSalaryQueueQuery(), ct))
             .WithName("getAdvertSalaryQueue")
             .WithDescription(
@@ -130,6 +185,53 @@ internal static class RecruitingEndpoints
 
         MapCandidates(g);
         MapAi(g);
+        MapInterviews(g);
+    }
+
+    private static void MapInterviews(RouteGroupBuilder root)
+    {
+        var g = root.MapGroup("").RequireFeature(RecruitingModule.CandidatesFeature.Key).RequireFeature(RecruitingModule.InterviewsFeature.Key);
+
+        g.MapGet("/interviews", (DateOnly? from, DateOnly? to, bool? mine, string? status, Guid? applicationId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListInterviewsQuery(from, to, mine ?? false, status, applicationId), ct))
+            .WithName("listInterviews")
+            .WithDescription("Співбесіди видимих заявок за датами (Київ), до 500; mine — де користувач учасник або організатор.")
+            .RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/applications/{id:guid}/interview-options",
+                (Guid id, DateOnly? from, int? days, int? minutes, Guid[]? participantIds, Guid? except, IDispatcher d, CancellationToken ct) =>
+                    d.Query(new InterviewOptionsQuery(id, from, days ?? 7, minutes ?? 60, participantIds is { Length: > 0 } ? participantIds : null, except), ct))
+            .WithName("getInterviewOptions")
+            .WithDescription("Кого можна запросити й вільні слоти: робочі години буднів без інших співбесід учасників і кандидата та без днів відсутності. except — співбесіда, яку переносять.")
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/applications/{id:guid}/interviews", async (Guid id, InterviewRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new PlanInterviewCommand(id, body.Input()), ct);
+                return TypedResults.Created($"/api/v1/recruiting/interviews/{result.Id}", result);
+            })
+            .WithName("planInterview")
+            .WithDescription("Призначити співбесіду. 409 interview_conflict — хтось зайнятий чи відсутній; повторити з ignoreConflicts, якщо це свідоме рішення.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPut("/interviews/{id:guid}", (Guid id, InterviewRequest body, IDispatcher d, CancellationToken ct) => d.Send(new MoveInterviewCommand(id, body.Input()), ct))
+            .WithName("moveInterview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/interviews/{id:guid}/cancel", (Guid id, CancelInterviewRequest body, IDispatcher d, CancellationToken ct) => d.Send(new CancelInterviewCommand(id, body.Reason), ct))
+            .WithName("cancelInterview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/interviews/{id:guid}/complete", (Guid id, CompleteInterviewRequest body, IDispatcher d, CancellationToken ct) => d.Send(new CompleteInterviewCommand(id, body.Attended), ct))
+            .WithName("completeInterview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapGet("/interviews/{id:guid}/calendar", async (Guid id, IDispatcher d, CancellationToken ct) =>
+                TypedResults.File(System.Text.Encoding.UTF8.GetBytes(await d.Query(new InterviewCalendarQuery(id), ct)), "text/calendar; charset=utf-8", "interview.ics"))
+            .WithName("getInterviewCalendar")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .RequirePermission(RecruitingPermissions.CandidateRead);
     }
 
     private static void MapCandidates(RouteGroupBuilder g)
@@ -140,6 +242,14 @@ internal static class RecruitingEndpoints
 
         g.MapGet("/stages", (IDispatcher d, CancellationToken ct) => d.Query(new ListStagesQuery(), ct))
             .WithName("listStages").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/analytics", (DateOnly? from, DateOnly? to, Guid? departmentId, Guid? vacancyId, Guid? recruiterId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new RecruitingAnalyticsQuery(from, to, departmentId, vacancyId, recruiterId), ct))
+            .WithName("getRecruitingAnalytics")
+            .WithDescription("Аналітика підбору за період (Київ, включно; без дат — останні 90 днів): підсумок, воронка з конверсією й тривалістю етапів, джерела, " +
+                             "активність рекрутерів, вакансії з рішеннями керівника. Лише видимі користувачу найми, без ПІБ кандидатів.")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
         g.MapGet("/sources", (IDispatcher d, CancellationToken ct) => d.Query(new ListSourcesQuery(), ct))
             .WithName("listSources").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);

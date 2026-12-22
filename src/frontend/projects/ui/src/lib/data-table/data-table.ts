@@ -93,4 +93,7 @@ export class UiDataTable<T extends object = Record<string, unknown>> {
   protected value(row: T, key: string): unknown {
     return (row as Record<string, unknown>)[key];
   }
+
+  /** Окремий метод, а не вираз у шаблоні: вираз зі значенням `false` скасовує клік, і прапорці в клітинках не перемикаються. */
+  protected activate(row: T): void { if (this.clickable()) this.rowActivate.emit(row); }
 }

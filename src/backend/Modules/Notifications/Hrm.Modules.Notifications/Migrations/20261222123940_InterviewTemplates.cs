@@ -1,0 +1,34 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Hrm.Modules.Notifications.Migrations
+{
+    /// <inheritdoc />
+    public partial class InterviewTemplates : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            // -- Співбесіди (БВ-14): учасникам і кандидату; без внутрішньої примітки й причини скасування. Ідемпотентно за (code, channel).
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.scheduled:inapp')::uuid, 'recruiting.interview.scheduled', 'inapp', 'Співбесіда {{ time }}: {{ candidate_name }}', E'Вас запрошено на співбесіду. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Час: {{ time }}. Місце: {{ place }}. Картка кандидата: {{ link }}', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.scheduled:email')::uuid, 'recruiting.interview.scheduled', 'email', 'Співбесіда {{ time }}: {{ candidate_name }}', E'Вас запрошено на співбесіду. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Час: {{ time }}. Місце: {{ place }}. Картка кандидата: {{ link }}\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.moved:inapp')::uuid, 'recruiting.interview.moved', 'inapp', 'Співбесіду змінено: {{ candidate_name }}, {{ time }}', E'Змінено співбесіду. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Чинний час: {{ time }}. Місце: {{ place }}. Картка кандидата: {{ link }}', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.moved:email')::uuid, 'recruiting.interview.moved', 'email', 'Співбесіду змінено: {{ candidate_name }}, {{ time }}', E'Змінено співбесіду. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Чинний час: {{ time }}. Місце: {{ place }}. Картка кандидата: {{ link }}\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.cancelled:inapp')::uuid, 'recruiting.interview.cancelled', 'inapp', 'Співбесіду скасовано: {{ candidate_name }}', E'Співбесіду {{ time }} скасовано. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Картка кандидата: {{ link }}', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.cancelled:email')::uuid, 'recruiting.interview.cancelled', 'email', 'Співбесіду скасовано: {{ candidate_name }}', E'Співбесіду {{ time }} скасовано. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Картка кандидата: {{ link }}\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.reminder:inapp')::uuid, 'recruiting.interview.reminder', 'inapp', 'Нагадування: співбесіда {{ time }}', E'Нагадуємо про співбесіду. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Час: {{ time }}. Місце: {{ place }}. Картка кандидата: {{ link }}', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.reminder:email')::uuid, 'recruiting.interview.reminder', 'email', 'Нагадування: співбесіда {{ time }}', E'Нагадуємо про співбесіду. Кандидат: {{ candidate_name }}, вакансія «{{ vacancy }}». Час: {{ time }}. Місце: {{ place }}. Картка кандидата: {{ link }}\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.candidate.scheduled:email')::uuid, 'recruiting.interview.candidate.scheduled', 'email', 'Запрошення на співбесіду: {{ vacancy }}', E'Вітаємо, {{ candidate_name }}!\n\nЗапрошуємо вас на співбесіду щодо вакансії «{{ vacancy }}».\nЧас: {{ time }} (за Києвом)\nМісце: {{ place }}\n\nЯкщо час не підходить, дайте знати рекрутеру відповіддю на цей лист.\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.candidate.moved:email')::uuid, 'recruiting.interview.candidate.moved', 'email', 'Змінено співбесіду: {{ vacancy }}', E'Вітаємо, {{ candidate_name }}!\n\nЗмінилися умови співбесіди щодо вакансії «{{ vacancy }}».\nЧас: {{ time }} (за Києвом)\nМісце: {{ place }}\n\nЯкщо час не підходить, дайте знати рекрутеру відповіддю на цей лист.\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.candidate.cancelled:email')::uuid, 'recruiting.interview.candidate.cancelled', 'email', 'Співбесіду скасовано: {{ vacancy }}', E'Вітаємо, {{ candidate_name }}!\n\nСпівбесіду щодо вакансії «{{ vacancy }}», заплановану на {{ time }}, скасовано. Рекрутер зв\'яжеться з вами.\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+            migrationBuilder.Sql(@"insert into notify.template (id, code, channel, subject, body, created_at) values (md5('notify.template:recruiting.interview.candidate.reminder:email')::uuid, 'recruiting.interview.candidate.reminder', 'email', 'Нагадування про співбесіду: {{ vacancy }}', E'Вітаємо, {{ candidate_name }}!\n\nНагадуємо про співбесіду щодо вакансії «{{ vacancy }}».\nЧас: {{ time }} (за Києвом)\nМісце: {{ place }}\n\nЦей лист сформовано автоматично.', now()) on conflict (code, channel) do nothing;");
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(@"delete from notify.template where code like 'recruiting.interview.%';");
+        }
+    }
+}

@@ -15,8 +15,12 @@ public sealed record RequisitionDto(
     Guid Id, string Status, Guid StaffingUnitId, Guid DepartmentId, string DepartmentName, string PositionName,
     decimal? Salary, string? ManagerName, int Headcount, JsonElement Fields, DateTimeOffset CreatedAt,
     DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionComment, bool SalaryVisible,
-    decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote, bool CanEditAdvertSalary)
+    decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote, bool CanEditAdvertSalary,
+    int Version, DateTimeOffset? ReturnedAt, bool CanEdit)
 {
+    /// <summary>Департамент → управління → відділ заявки (БВ-1); лише в картці заявки, у списку порожньо.</summary>
+    public IReadOnlyList<string> DepartmentPath { get; init; } = [];
+
     /// <summary>Оклад — лише з <c>org.salary.read</c> на підрозділ заявки (як у штатному розкладі Org); інакше <c>null</c> і <c>SalaryVisible = false</c>.</summary>
     public static RequisitionDto From(Requisition r, RequisitionAccess access)
     {
@@ -25,7 +29,8 @@ public sealed record RequisitionDto(
             r.Id, r.Status.ToString().ToLowerInvariant(), r.StaffingUnitId, r.DepartmentId, r.DepartmentName, r.PositionName,
             visible ? r.Salary : null, r.ManagerName, r.Headcount, JsonDocument.Parse(r.FieldsJson).RootElement.Clone(), r.CreatedAt,
             r.SubmittedAt, r.DecidedAt, r.DecisionComment, visible,
-            r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote, access.CanEditAdvert(r) && r.Status != RequisitionStatus.Rejected);
+            r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote, access.CanEditAdvert(r) && r.Status != RequisitionStatus.Rejected,
+            r.Version, r.ReturnedAt, r.Status == RequisitionStatus.Draft && access.CanEditContent(r));
     }
 }
 
@@ -50,12 +55,13 @@ internal static class SalaryScope
 /// решта власників <c>org.salary.read</c> (керівник найму) — лише свої заявки: автор або керівник штатної одиниці,
 /// як у <see cref="Visibility.RunsOrManagesVacancy"/>.
 /// </summary>
-public sealed record RequisitionAccess(DepartmentScope Salary, DepartmentScope CnbScope, DepartmentScope ApproveScope, Guid? Me, Guid? Person)
+public sealed record RequisitionAccess(DepartmentScope Salary, DepartmentScope CnbScope, DepartmentScope ApproveScope, DepartmentScope CreateScope, Guid? Me, Guid? Person)
 {
     public static async Task<RequisitionAccess> Load(IDataScope scope, ICurrentUser user, CancellationToken ct) => new(
         await SalaryScope.Load(scope, ct),
         await scope.DepartmentIds(CompensationPermissionCodes.SalaryRead, ct),
         await scope.DepartmentIds(RecruitingPermissions.RequisitionApprove, ct),
+        await scope.DepartmentIds(RecruitingPermissions.RequisitionCreate, ct),
         user.UserId, user.EmployeeId);
 
     public bool EditsWholeDepartment(Requisition r) =>
@@ -63,6 +69,10 @@ public sealed record RequisitionAccess(DepartmentScope Salary, DepartmentScope C
 
     public bool ManagesOwn(Requisition r) =>
         (Me is { } me && r.CreatedBy == me) || (Person is { } person && r.ManagerPersonId == person);
+
+    /// <summary>Зміст чернетки змінює той, хто може створити заявку на цей підрозділ: автор, керівник штатної одиниці або той, хто погоджує.</summary>
+    public bool CanEditContent(Requisition r) =>
+        CreateScope.Allows(r.DepartmentId) && (ManagesOwn(r) || ApproveScope.Allows(r.DepartmentId));
 
     public bool CanEditAdvert(Requisition r) => Salary.Allows(r.DepartmentId) && (EditsWholeDepartment(r) || ManagesOwn(r));
 }
@@ -115,6 +125,7 @@ internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirec
         var fields = command.Fields is { ValueKind: JsonValueKind.Object } f ? f.GetRawText() : "{}";
         var requisition = Requisition.Create(unit, command.Headcount, fields);
         db.Requisitions.Add(requisition);
+        db.RequisitionVersions.Add(requisition.Snapshot());
         await db.SaveChangesAsync(ct);
         return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
@@ -128,6 +139,8 @@ internal sealed class SubmitRequisitionHandler(RecruitingDbContext db, IDataScop
     public async Task<RequisitionDto> Handle(SubmitRequisitionCommand command, CancellationToken ct)
     {
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionSubmit, command.Id, ct);
+        if (RequisitionFields.MissingRequired(requisition.FieldsJson) is { Count: > 0 } missing)
+            throw new AppException("requisition_fields_missing", $"Заповніть обов'язкові поля: {string.Join(", ", missing)}.", 409);
         requisition.Submit(user.UserId, time.GetUtcNow());
         await db.SaveChangesAsync(ct);
         return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
@@ -178,12 +191,19 @@ internal sealed class RejectRequisitionHandler(RecruitingDbContext db, IDataScop
 
 public sealed record GetRequisitionQuery(Guid Id) : IQuery<RequisitionDto>;
 
-internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user, IOrgDirectory org, IEmploymentFacts facts)
     : IQueryHandler<GetRequisitionQuery, RequisitionDto>
 {
-    public async Task<RequisitionDto> Handle(GetRequisitionQuery query, CancellationToken ct) =>
-        RequisitionDto.From(await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct),
-            await RequisitionAccess.Load(scope, user, ct));
+    public async Task<RequisitionDto> Handle(GetRequisitionQuery query, CancellationToken ct)
+    {
+        var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct);
+        var chain = await org.GetAncestors(requisition.DepartmentId, ct);
+        var names = await facts.GetDepartmentNames(chain, ct);
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct)) with
+        {
+            DepartmentPath = [.. chain.Select(id => names.GetValueOrDefault(id)).OfType<string>()]
+        };
+    }
 }
 
 /// <summary>Keyset-пагінація за Id (UUIDv7 сортується за часом створення), нові першими.</summary>

@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, Routes, provideRouter } from '@angular/router';
+import { Router, Routes, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoService } from '@jsverse/transloco';
@@ -41,7 +41,7 @@ const plan = (id: string) => ({
 
 describe('F-108: розвиток і навчання', () => {
   const api = {
-    listLearningRequests: vi.fn(), assignLearningRequest: vi.fn(), listLearningCourses: vi.fn(),
+    listLearningRequests: vi.fn(), assignLearningRequest: vi.fn(), returnLearningRequest: vi.fn(), discardLearningTriggerRun: vi.fn(), listLearningCourses: vi.fn(),
     listLearningTriggerRuns: vi.fn(), listLearningTriggerRunEvents: vi.fn(), confirmLearningTriggerRun: vi.fn(),
     listDevelopmentPlans: vi.fn(), reviewDevelopmentPlan: vi.fn(), getDevelopmentPlan: vi.fn(), getLearningRequest: vi.fn(),
   };
@@ -55,7 +55,7 @@ describe('F-108: розвиток і навчання', () => {
 
   function configure(perms: string[]) {
     TestBed.configureTestingModule({ providers: [
-      provideRouter(ROUTES), provideTestI18n(), provideFakeAuth(perms),
+      provideRouter(ROUTES, withComponentInputBinding()), provideTestI18n(), provideFakeAuth(perms),
       { provide: DevelopmentService, useValue: api },
       { provide: ManagerInbox, useValue: { refresh: vi.fn() } },
       { provide: ManagerScope, useValue: { off: signal(false) } },
@@ -158,6 +158,37 @@ describe('F-108: розвиток і навчання', () => {
     expect(rows(el)).toEqual([]);
   });
 
+  it('повернення запиту кадровику: після підтвердження, запит зникає з черги', async () => {
+    api.listLearningRequests.mockReturnValueOnce(of({ items: [request('r1'), request('r2')] })).mockReturnValue(of({ items: [request('r2')] }));
+    api.returnLearningRequest.mockReturnValue(of({}));
+    const { el, stable } = await mount(['development.request.handle'], (s) => s.learningRequests());
+    $(el, '[data-test="hq-row"][data-key="r1"]')!.click();
+    await stable();
+    $(el, '[data-test="learn-return"]')!.click();
+    await stable();
+    expect(api.returnLearningRequest).not.toHaveBeenCalled();
+    $(el, '[data-test="learn-return-confirm"]')!.click();
+    await stable();
+    expect(api.returnLearningRequest).toHaveBeenCalledWith({ id: 'r1' });
+    expect(rows(el)).toEqual(['r2']);
+  });
+
+  it('пропуск пакета: пояснює наслідки, надсилає версію, пакет не підтверджується', async () => {
+    api.listLearningTriggerRuns.mockReturnValueOnce(of({ items: [run('run1')], nextCursor: null })).mockReturnValue(of({ items: [], nextCursor: null }));
+    api.discardLearningTriggerRun.mockReturnValue(of({}));
+    const { el, stable } = await mount(['development.rule.manage'], (s) => s.learningRuns());
+    $(el, '[data-test="hq-row"]')!.click();
+    await stable();
+    $(el, '[data-test="learn-run-discard-start"]')!.click();
+    await stable();
+    expect($(el, '[data-test="learn-run-question"]')!.textContent).toContain('Новоприйнятих це не стосується');
+    $(el, '[data-test="learn-run-discard"]')!.click();
+    await stable();
+    expect(api.discardLearningTriggerRun).toHaveBeenCalledWith({ id: 'run1', body: { version: 4 } }, expect.anything());
+    expect(api.confirmLearningTriggerRun).not.toHaveBeenCalled();
+    expect(rows(el)).toEqual([]);
+  });
+
   it('F-108/3: оцінка прогресу ІПР через reviewDevelopmentPlan з версією; черга показує серверний результат', async () => {
     api.listDevelopmentPlans.mockReturnValueOnce(of({ items: [plan('i1'), plan('i2')], nextCursor: null })).mockReturnValue(of({ items: [plan('i2')], nextCursor: null }));
     api.reviewDevelopmentPlan.mockReturnValue(of({}));
@@ -192,16 +223,13 @@ describe('F-108: розвиток і навчання', () => {
     expect($(el, 'ui-drawer h2')!.textContent).toContain('Курс r2');
   });
 
-  it('F-108/3: вимкнений модуль — пряма адреса показує стан F-201 без запиту деталей', async () => {
-    api.listDevelopmentPlans.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+  it('F-108/3: пряма адреса плану відкриває сторінку плану; вимкнений розділ — пояснення без черги', async () => {
+    api.getDevelopmentPlan.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404, error: { code: 'feature_disabled' } })));
     const { el } = await mount(['development.idp.manage'], (s) => s.learningPlans(), '/development/idps/i9');
-    // Адреса веде в чергу розділу; список відповів 404 — стан «вимкнено», панель не відкривається, деталі не читаються.
-    expect(TestBed.inject(Router).url.startsWith('/development')).toBe(true);
-    expect(api.listDevelopmentPlans).toHaveBeenCalled();
-    expect($(el, '[data-test="hq-off"]')).not.toBeNull();
-    expect($(el, '[data-test="hq-detail"]')).toBeNull();
-    expect(api.getDevelopmentPlan).not.toHaveBeenCalled();
-    expect(api.getLearningRequest).not.toHaveBeenCalled();
+    expect(TestBed.inject(Router).url).toBe('/development/idps/i9');
+    expect(api.getDevelopmentPlan.mock.calls[0][0]).toEqual({ id: 'i9' });
+    expect($(el, '[data-test="plan-off"]')).not.toBeNull();
+    expect(api.listDevelopmentPlans).not.toHaveBeenCalled();
   });
 
   // ---------- S1, S6: повний список черги, згортання порожніх ----------

@@ -263,7 +263,7 @@ internal sealed class GetVacanciesHandler(
         var today = KyivTime.Today(time);
         var me = user.UserId;
         var rows = vacancies.Select(v => new VacancyRowDto(v.VacancyId, v.Title, v.DepartmentId, v.DepartmentName, v.Openings, v.Hired, v.OpenedAt,
-                CabinetMetrics.AgeDays(today, v.OpenedAt), me is not null && v.RequisitionCreatedBy == me,
+                CabinetMetrics.AgeDays(today, v.OpenedAt), (me is not null && v.RequisitionCreatedBy == me) || (user.EmployeeId is { } person && v.ManagerPersonId == person),
                 v.Stages.Select(s => new FunnelStageDto(s.Code, s.Name, s.SortOrder, s.Count)).ToList(), v.Applications, v.Finalists, v.SlaOverdue))
             .OrderByDescending(v => v.AgeDays).ThenBy(v => v.VacancyId).ToList();
         return new VacanciesDto(await recruiting.VacancyAgeThresholds(ct), rows);

@@ -310,6 +310,19 @@ public sealed partial class PortalTests(HrmFixture fx)
         (await PostOtp(http, newToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
+    [Fact]
+    public async Task After_a_merge_the_link_goes_to_the_main_candidate()
+    {
+        var f = await Start();
+        var mainEmail = Slice1Scenario.UniqueEmail("main");
+        var main = await f.S.NewCandidate(f.S.Hr, "Основненко Вигаданий", mainEmail);
+        (await f.S.Hr.Post($"/api/v1/recruiting/candidates/{main}/merge", new { sourceId = f.Candidate })).EnsureSuccessStatusCode();
+        var before = EmailCount(f.Email);
+        (await f.S.RecruiterEast.Post($"{Api}/applications/{f.Application}/questionnaire/send")).EnsureSuccessStatusCode();
+        (await LinkFor(mainEmail)).ShouldNotBe(f.Token);
+        EmailCount(f.Email).ShouldBe(before);
+    }
+
     private static string PortalTokenSample() => Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i * 7 + 3)).ToArray())
         .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 

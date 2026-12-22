@@ -1,3 +1,4 @@
+using Hrm.Modules.Access.Contracts;
 using System.Data;
 using FluentValidation;
 using FluentValidation.Results;
@@ -187,7 +188,7 @@ internal sealed record BulkTarget(Vacancy? Vacancy, PipelineStage? Stage);
 /// дія; помилка запису стає рядком результату й не зупиняє інші.
 /// </summary>
 internal sealed class BulkRunner(
-    RecruitingDbContext db, Visibility visibility, ApplicationStarter starter, ApplicationMover mover, ICurrentUser user, TimeProvider time)
+    RecruitingDbContext db, IAccessDirectory access, Visibility visibility, ApplicationStarter starter, ApplicationMover mover, ICurrentUser user, TimeProvider time)
 {
     public const string ReserveReason = "Кандидата переведено в кадровий резерв";
 
@@ -287,7 +288,7 @@ internal sealed class BulkRunner(
                 .ToDictionaryAsync(v => v.Id, ct);
             foreach (var application in applications)
             {
-                var transition = application.Withdraw(now, user.UserId, ReserveReason, await Context.For(db, vacancies[application.VacancyId], false, ct));
+                var transition = application.Withdraw(now, user.UserId, ReserveReason, await Context.For(db, access, vacancies[application.VacancyId], false, ct));
                 application.SetBulkOperation(operationId);
                 transition.SetBulkOperation(operationId);
                 db.Transitions.Add(transition);

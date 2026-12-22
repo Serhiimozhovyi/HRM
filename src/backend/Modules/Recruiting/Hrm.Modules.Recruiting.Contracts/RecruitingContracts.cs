@@ -4,7 +4,20 @@ namespace Hrm.Modules.Recruiting.Contracts;
 
 [IntegrationEvent("recruiting.requisition-submitted")]
 public sealed record RequisitionSubmitted(
-    Guid RequisitionId, Guid DepartmentId, string DepartmentName, string PositionName, Guid? RequestedBy)
+    Guid RequisitionId, Guid DepartmentId, string DepartmentName, string PositionName, Guid? RequestedBy, int Round = 1)
+    : IIntegrationEvent;
+
+public static class RequisitionOutcomes
+{
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public const string Returned = "returned";
+}
+
+/// <summary>Рішення за заявкою на підбір — для сповіщення автора; коментаря в події немає.</summary>
+[IntegrationEvent("recruiting.requisition-decided")]
+public sealed record RequisitionDecided(
+    Guid RequisitionId, Guid DepartmentId, string PositionName, Guid? AuthorUserId, string Outcome, int Round)
     : IIntegrationEvent;
 
 [IntegrationEvent("recruiting.requisition-approved")]
@@ -55,6 +68,31 @@ public sealed record OfferSent(Guid OfferId, Guid ApplicationId, Guid Department
 [IntegrationEvent("recruiting.offer-responded")]
 public sealed record OfferResponded(Guid OfferId, Guid ApplicationId, Guid DepartmentId, string Response) : IIntegrationEvent;
 
+// ---- Співбесіди (БВ-14): лише id — без ПІБ, часу й місця; їх Notifications бере через IInterviewNoticeDirectory ----
+
+public static class InterviewChanges
+{
+    public const string Scheduled = "scheduled";
+    public const string Moved = "moved";
+    public const string Cancelled = "cancelled";
+}
+
+[IntegrationEvent("recruiting.interview-changed")]
+public sealed record InterviewChanged(Guid InterviewId, Guid ApplicationId, string Change, int Sequence, IReadOnlyList<Guid> RemovedUserIds) : IIntegrationEvent;
+
+[IntegrationEvent("recruiting.interview-reminder")]
+public sealed record InterviewReminder(Guid InterviewId, Guid ApplicationId, int Sequence) : IIntegrationEvent;
+
+/// <summary>Дані сповіщень про співбесіду. <see cref="When"/> — дата й час за Києвом текстом; <see cref="UserIds"/> — учасники й організатор.</summary>
+public sealed record InterviewNotice(
+    Guid InterviewId, Guid ApplicationId, string CandidateName, string? CandidateEmail, string VacancyTitle, string DepartmentName,
+    string Format, string? Place, string When, string Status, int Sequence, bool NotifyCandidate, IReadOnlyList<Guid> UserIds);
+
+public interface IInterviewNoticeDirectory
+{
+    Task<InterviewNotice?> Get(Guid interviewId, CancellationToken ct = default);
+}
+
 /// <summary>Готовий до підстановки лист кандидату з умовами оферу. <see cref="Model"/> містить оклад: лише для шифрованого листа, не для журналів.</summary>
 public sealed record OfferLetter(string Email, IReadOnlyDictionary<string, string> Model)
 {
@@ -100,6 +138,9 @@ public interface IRecruitingJobs
 
     /// <summary>Публікує події про вакансії, відкриті довше за пороги Settings (по одній на поріг). Повертає кількість.</summary>
     Task<int> NotifyAgedVacancies(CancellationToken ct = default);
+
+    /// <summary>Нагадування про співбесіди, що починаються протягом <c>recruiting.interview-reminder-hours</c> годин (одне на призначений час). Повертає кількість.</summary>
+    Task<int> RemindInterviews(CancellationToken ct = default);
 
     /// <summary>Надіслані офери без відповіді після строку → «Строк минув». Повертає кількість.</summary>
     Task<int> ExpireOffers(CancellationToken ct = default);
@@ -297,6 +338,9 @@ public static class RecruitingFeatureKeys
     public const string Requisitions = "recruiting.requisitions";
     public const string Candidates = "recruiting.candidates";
 
+    /// <summary>Співбесіди (БВ-14): планування, вільні слоти, нагадування.</summary>
+    public const string Interviews = "recruiting.interviews";
+
     /// <summary>Офер кандидату (TDD offer-approval); вимкнено за замовчуванням, Local вмикає LocalSeeder.</summary>
     public const string Offer = "recruiting.offer";
 
@@ -312,11 +356,13 @@ public sealed record VacancyStageCount(string Code, string Name, int SortOrder, 
 /// <summary>
 /// Відкрита вакансія з воронкою. <see cref="Applications"/> — усього заявок кандидатів (відгуків), <see cref="Finalists"/> —
 /// активні заявки на етапах від «співбесіда з керівником» (крім термінальних), <see cref="SlaOverdue"/> — активні заявки з простроченим SLA.
-/// <see cref="RequisitionCreatedBy"/> — автор заявки на підбір (керівник вакансії).
+/// <see cref="RequisitionCreatedBy"/> — автор заявки на підбір або керівник штатної одиниці
+/// (<see cref="ManagerPersonId"/>, особа Org) — керівники вакансії.
 /// </summary>
 public sealed record VacancyOverview(
     Guid VacancyId, string Title, Guid DepartmentId, string DepartmentName, int Openings, int Hired, DateTimeOffset OpenedAt,
-    Guid? RequisitionCreatedBy, IReadOnlyList<VacancyStageCount> Stages, int Applications, int Finalists, int SlaOverdue);
+    Guid? RequisitionCreatedBy, IReadOnlyList<VacancyStageCount> Stages, int Applications, int Finalists, int SlaOverdue,
+    Guid? ManagerPersonId = null);
 
 /// <summary>Закриті вакансії за період: кількість і середній час закриття (різниця київських календарних дат закриття й відкриття, як вік вакансії) у днях, один знак; null без закритих.</summary>
 public sealed record VacancyStats(int Closed, decimal? AverageClosingDays);
@@ -327,8 +373,8 @@ public sealed record VacancyStats(int Closed, decimal? AverageClosingDays);
 /// </summary>
 public interface IRecruitingOverview
 {
-    /// <summary>Лише відкриті вакансії; <paramref name="requestedBy"/> — лише вакансії за заявками на підбір цього користувача.</summary>
-    Task<IReadOnlyList<VacancyOverview>> ListVacancies(IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, CancellationToken ct = default);
+    /// <summary>Лише відкриті вакансії; <paramref name="requestedBy"/> — лише вакансії за заявками на підбір цього користувача або де керівник штатної одиниці — <paramref name="managerPersonId"/>.</summary>
+    Task<IReadOnlyList<VacancyOverview>> ListVacancies(IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, Guid? managerPersonId = null, CancellationToken ct = default);
 
     /// <summary>Вакансії, закриті в [from, to] (за <c>closed_at</c>).</summary>
     Task<VacancyStats> GetVacancyStats(IReadOnlyCollection<Guid> departmentIds, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);

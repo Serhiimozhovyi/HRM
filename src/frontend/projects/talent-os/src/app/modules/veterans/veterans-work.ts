@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { UiPageHeader } from 'ui';
+import { UiButton, UiPageHeader } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 import { HomeQueue } from '../home/home-queue';
@@ -20,7 +20,7 @@ export const VETERANS_WORK_PERMISSIONS = [
  */
 @Component({
   selector: 'app-veterans-work',
-  imports: [TranslocoPipe, RouterLink, UiPageHeader, HomeQueue],
+  imports: [TranslocoPipe, RouterLink, UiButton, UiPageHeader, HomeQueue],
   template: `
     @if (focused(); as f) {
       <ui-page-header [title]="('home.queue.' + f.role + '.title') | transloco" [subtitle]="'veterans.work.subtitle' | transloco" data-test="vet-focused-header">
@@ -28,7 +28,11 @@ export const VETERANS_WORK_PERMISSIONS = [
       </ui-page-header>
       @if (has(f.perm)) { <app-home-queue [config]="f.config" [persistTile]="true" /> }
     } @else {
-      <ui-page-header [title]="'veterans.work.title' | transloco" [subtitle]="'veterans.work.subtitle' | transloco" />
+      <ui-page-header [title]="'veterans.work.title' | transloco" [subtitle]="'veterans.work.subtitle' | transloco">
+        @if (has(perms.veteransCaseRead)) { <a uiButton routerLink="/veterans/cases" data-test="vet-to-cases">{{ 'veteransDesk.toCases' | transloco }}</a> }
+        @if (has(perms.veteransPostReview)) { <a uiButton routerLink="/veterans/posts" data-test="vet-to-posts">{{ 'veteransDesk.toPosts' | transloco }}</a> }
+        @if (has(perms.veteransMonitoringManage) || has(perms.veteransPostReview)) { <a uiButton routerLink="/veterans/monitoring" data-test="vet-to-monitoring">{{ 'veteransDesk.toMonitoring' | transloco }}</a> }
+      </ui-page-header>
       @if (has(perms.veteransSuggestionHandle)) { <app-home-queue [config]="suggestions" /> }
       @if (has(perms.veteransCaseWrite)) { <app-home-queue [config]="actions" /> }
       @if (has(perms.veteransCaseAssign)) { <app-home-queue [config]="handover" /> }

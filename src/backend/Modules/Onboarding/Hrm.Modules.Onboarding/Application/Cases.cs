@@ -60,9 +60,8 @@ internal sealed class ApplicationHiredHandler(
         var c = OnboardingCase.Create(CaseSources.Recruiting, application.ApplicationId, application.CandidateId, personId,
             contact?.FullName ?? "—", contact?.Email, departmentId, unit?.DepartmentName ?? application.DepartmentName, unit?.Id,
             unit?.PositionId, unit?.PositionName ?? application.VacancyTitle, evt.ManagerUserId, templateId.Value, !positionKnown);
-        // Керівник — лише автор заявки на підбір. Без нього справа без керівника («призначте керівника», погодження — кадровику):
-        // рекрутер, що створив заявку кандидата, керівником новачка не стає. Штатна одиниця знає лише особу керівника
-        // (ManagerPersonId), а зв'язку особа → обліковий запис у контрактах Access ще немає (access.user.employee_id не заповнюється).
+        // Керівника визначає Recruiting: керівник штатної одиниці (якщо його особу прив'язано до облікового запису), інакше автор заявки на
+        // підбір. Без нього справа без керівника («призначте керівника», погодження — кадровику): рекрутер, що створив заявку кандидата, ним не стає.
         db.Cases.Add(c);
         await builder.AddTasks(c, templateId.Value, [], ct);
         CaseLog.Add(db, c.Id, "created", null, time.GetUtcNow(),

@@ -30,7 +30,7 @@ public sealed record ImportReport(Guid ImportId, string Source, IReadOnlyList<Sh
 
 public sealed record ImportOrgCommand(Stream File, string Source, bool ConfirmDeletes = false) : ICommand<ImportReport>;
 
-internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurrentUser user, ICorrelation correlation, ISettings settings)
+internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurrentUser user, ICorrelation correlation, ISettings settings, IDataScope scope)
     : ICommandHandler<ImportOrgCommand, ImportReport>
 {
     private const string DefaultEnterprise = "Основне підприємство";
@@ -50,6 +50,9 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
 
     public async Task<ImportReport> Handle(ImportOrgCommand command, CancellationToken ct)
     {
+        // Файл — знімок усієї оргструктури: з областю одного підрозділу він переписав би чужі підприємства.
+        // Без користувача імпортує лише система (підготовка стенду): право людини вже перевірив ендпоінт.
+        if (user.UserId is not null && !(await scope.DepartmentIds(OrgPermissions.Import, ct)).Unrestricted) throw new ForbiddenException();
         XlsxGuard.Check(command.File);
         XLWorkbook workbook;
         try { workbook = new XLWorkbook(command.File); }

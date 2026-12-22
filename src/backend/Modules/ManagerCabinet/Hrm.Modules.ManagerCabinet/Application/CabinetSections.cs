@@ -70,7 +70,7 @@ internal sealed class CabinetSections(
         if (!source.VisibleFor(area, false))
             return strict ? throw CabinetAreaResolver.DepartmentNotFound() : null;
         if (source.Ids.Count == 0) return new VacancySection([], source);
-        return new VacancySection(await recruiting.ListVacancies(source.Ids, mine ? user.UserId : null, ct), source);
+        return new VacancySection(await recruiting.ListVacancies(source.Ids, mine ? user.UserId : null, mine ? user.EmployeeId : null, ct), source);
     }
 
     /// <summary>

@@ -128,6 +128,7 @@ internal sealed class HrEventService(
         var department = kind == HrEventKinds.Hire ? targetDepartment!.Value : employment!.DepartmentId;
         var allowed = s.Handle.Allows(department) || (kind == HrEventKinds.Transfer && targetDepartment is { } t2 && s.Handle.Allows(t2));
         if (!allowed) throw PersonNotFound();
+        if (access.IsSelf(personId)) throw new AppException("hr_event_self", "Подію про себе створює інший кадровик.", 403);
 
         if (body.StaffingUnitId is not null && unit is null) throw Invalid("Штатну одиницю не знайдено.");
         var targetPosition = body.TargetPositionId;

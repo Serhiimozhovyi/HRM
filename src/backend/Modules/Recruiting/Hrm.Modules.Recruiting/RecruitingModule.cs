@@ -78,18 +78,25 @@ public sealed class RecruitingModule : ModuleBase
         RecruitingFeatureKeys.Offer, "—", "Офер кандидату",
         "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), погодження, лист кандидату й відповідь. Перевести на «Прийнятий» можна лише з прийнятим офером (вимикається для вакансії), а лист етапу «Офер» замінює лист погодженого оферу. Вимкнено — ендпоінти оферу 404, етапи працюють як раніше.");
 
+    public static readonly FeatureDefinition InterviewsFeature = new(
+        RecruitingFeatureKeys.Interviews, "—", "Співбесіди",
+        "Вмикає планування співбесід: вільні слоти за зайнятістю учасників і відсутностями, перенесення, скасування, файл календаря, запрошення й нагадування (джоба recruiting-interviews). Листи кандидату — лише разом із recruiting.letters. Вимкнено — ендпоінти 404, нагадувань немає.");
+
     public override string Name => "Recruiting";
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
 
     /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
     public override IReadOnlyList<SettingDefinition> Settings =>
     [
         new("recruiting.bulk-max", "Найм: максимум записів у масовій дії", SettingValueType.Int, "500", 1, 500),
         new("recruiting.views-max-per-user", "Найм: максимум збережених видів списку кандидатів на користувача", SettingValueType.Int, "30", 1, 100),
-        new(RecruitingActionSource.OfferApprovalDays, "Найм: строк погодження оферу, днів", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission)
+        new(RecruitingActionSource.OfferApprovalDays, "Найм: строк погодження оферу, днів", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission),
+        new(Application.InterviewSettings.DayStart, "Найм: початок робочого дня для слотів співбесід, година", SettingValueType.Int, "9", 0, 23, Permission: SettingDefinition.HrPolicyPermission),
+        new(Application.InterviewSettings.DayEnd, "Найм: кінець робочого дня для слотів співбесід, година", SettingValueType.Int, "18", 1, 24, Permission: SettingDefinition.HrPolicyPermission),
+        new(Application.InterviewSettings.ReminderHours, "Найм: за скільки годин нагадувати про співбесіду", SettingValueType.Int, "24", 1, 168, Permission: SettingDefinition.HrPolicyPermission)
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -143,6 +150,8 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<IVacancyFacts, VacancyFacts>();
         services.AddScoped<IPendingActionSource, RecruitingActionSource>();
         services.AddScoped<IOfferLetterDirectory, Application.OfferLetterDirectory>();
+        services.AddScoped<Application.InterviewPlanner>();
+        services.AddScoped<IInterviewNoticeDirectory, Application.InterviewNoticeDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ShortlistTaskType>();

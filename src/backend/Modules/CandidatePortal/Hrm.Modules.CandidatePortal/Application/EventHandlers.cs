@@ -68,7 +68,7 @@ internal sealed class ApplicationStageChangedHandler(
 /// транзакції — повтор після збою не задублює лист і не загубить подію.
 /// </summary>
 internal sealed class PortalEmailRequestedHandler(
-    PortalDbContext db, ICandidateContactDirectory contacts, IExternalEmailQueue emails, IFieldProtector protector,
+    PortalDbContext db, ICandidateContactDirectory contacts, IApplicationDirectory applications, IExternalEmailQueue emails, IFieldProtector protector,
     IConfiguration configuration, TimeProvider time, ILogger<PortalEmailRequestedHandler> logger)
     : IIntegrationEventHandler<PortalEmailRequested>
 {
@@ -81,7 +81,9 @@ internal sealed class PortalEmailRequestedHandler(
 
         var link = await db.FormLinks.AsNoTracking().FirstAsync(l => l.Id == item.FormLinkId, ct);
         var questionnaire = await db.Questionnaires.AsNoTracking().FirstAsync(q => q.Id == link.QuestionnaireId, ct);
-        var contact = await contacts.Get(questionnaire.CandidateId, ct);
+        // Після злиття дублікатів заявка вже належить основному кандидату: адреса — його, а не прихованої картки.
+        var candidateId = (await applications.Get(questionnaire.ApplicationId, ct))?.CandidateId ?? questionnaire.CandidateId;
+        var contact = await contacts.Get(candidateId, ct);
         if (item.SecretProtected is null || contact is null || string.IsNullOrWhiteSpace(contact.Email)
             || !link.IsActive(time.GetUtcNow()))
         {
