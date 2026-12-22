@@ -617,6 +617,10 @@ export type { CreateHrEvent$Params as CreateHrEvent$Params } from './fn/hr-event
 export { createHrEvent as createHrEvent } from './fn/hr-events/create-hr-event';
 export type { GetHrEvent$Params as GetHrEvent$Params } from './fn/hr-events/get-hr-event';
 export { getHrEvent as getHrEvent } from './fn/hr-events/get-hr-event';
+export type { SearchHrEventPeople$Params as SearchHrEventPeople$Params } from './fn/hr-events/search-hr-event-people';
+export { searchHrEventPeople as searchHrEventPeople } from './fn/hr-events/search-hr-event-people';
+export type { ListHrEventDepartments$Params as ListHrEventDepartments$Params } from './fn/hr-events/list-hr-event-departments';
+export { listHrEventDepartments as listHrEventDepartments } from './fn/hr-events/list-hr-event-departments';
 export type { RunHrEventsSync$Params as RunHrEventsSync$Params } from './fn/hr-events/run-hr-events-sync';
 export { runHrEventsSync as runHrEventsSync } from './fn/hr-events/run-hr-events-sync';
 export type { ClaimHrEvent$Params as ClaimHrEvent$Params } from './fn/hr-events/claim-hr-event';

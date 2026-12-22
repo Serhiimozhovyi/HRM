@@ -157,6 +157,29 @@ public class HrEventTests(HrmFixture fx) : IAsyncLifetime
         await fx.Drain();
     }
 
+    /// <summary>Пошук для форми (Q-230): лише своя область, без себе й без зайвих полів; без дозволу — 403, вимкнений тогл — 404.</summary>
+    [Fact]
+    public async Task Form_lookup_finds_people_and_departments_only_in_the_handler_area_and_never_the_caller()
+    {
+        await using var s = await Build();
+        var name = s.P1.LastName;
+        var found = (await s.Hr.GetJson($"{Api}/people?search={Uri.EscapeDataString(name)}")).AsArray().ShouldHaveSingleItem()!;
+        (found["personId"]!.GetValue<Guid>(), found["employmentId"]!.GetValue<Guid>(), found["departmentName"]!.GetValue<string>()).ShouldBe((s.P1.Id, s.E1.Id, s.Dept.Name));
+        found.AsObject().Select(p => p.Key).Order().ShouldBe(["departmentName", "employmentId", "fullName", "personId", "positionName"]);
+        (await s.Hr.GetJson($"{Api}/people?search={Uri.EscapeDataString(name[..2])}")).AsArray().ShouldBeEmpty();
+        (await s.ForeignHr.GetJson($"{Api}/people?search={Uri.EscapeDataString(name)}")).AsArray().ShouldBeEmpty();
+        (await s.Hr.GetJson($"{Api}/departments")).AsArray().Select(d => d!["id"]!.GetValue<Guid>()).ShouldBe([s.Dept.Id]);
+        (await s.Hrbp.Get($"{Api}/people?search={Uri.EscapeDataString(name)}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await s.Hrbp.Get($"{Api}/departments")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var self = await fx.CreateUser("hr_admin", ScopeKind.Subtree, s.Dept.Id);
+        await fx.Exec($"update access.\"user\" set employee_id = '{s.P1.Id}' where id = '{self.Id}'");
+        (await fx.ClientFor(self).GetJson($"{Api}/people?search={Uri.EscapeDataString(name)}")).AsArray().ShouldBeEmpty();
+
+        await SetToggle(false);
+        (await s.Hr.Get($"{Api}/people?search={Uri.EscapeDataString(name)}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     [Fact]
     public async Task Subject_of_the_event_neither_sees_nor_creates_it()
     {

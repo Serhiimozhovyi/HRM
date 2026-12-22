@@ -10458,6 +10458,63 @@
         }
       }
     },
+    "/api/v1/hr-events/people": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пошук особи за ПІБ для ручної події (від 3 символів, до 20): лише область hradmin.hr-event.handle, без самого користувача. Поля — ПІБ, підрозділ, посада, id чинних трудових відносин; окладу й контактів немає.",
+        "operationId": "searchHrEventPeople",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventPersonDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/departments": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Підрозділи області hradmin.hr-event.handle для вибору цільового: id, назва, шлях.",
+        "operationId": "listHrEventDepartments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventDepartmentDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hr-events/sync": {
       "post": {
         "tags": [
@@ -36241,6 +36298,26 @@
           }
         }
       },
+      "HrEventDepartmentDto": {
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "HrEventExchangeDto": {
         "required": [
           "id",
@@ -36557,6 +36634,44 @@
             }
           },
           "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventPersonDto": {
+        "required": [
+          "personId",
+          "employmentId",
+          "fullName",
+          "departmentName",
+          "positionName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
             "type": [
               "null",
               "string"

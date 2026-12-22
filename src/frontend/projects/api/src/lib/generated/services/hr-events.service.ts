@@ -34,12 +34,16 @@ import { getHrEventsSummary } from '../fn/hr-events/get-hr-events-summary';
 import { GetHrEventsSummary$Params } from '../fn/hr-events/get-hr-events-summary';
 import { HrEventBatchResultDto } from '../models/hr-event-batch-result-dto';
 import { HrEventCardDto } from '../models/hr-event-card-dto';
+import { HrEventDepartmentDto } from '../models/hr-event-department-dto';
 import { HrEventExchangeDto } from '../models/hr-event-exchange-dto';
 import { HrEventPage } from '../models/hr-event-page';
+import { HrEventPersonDto } from '../models/hr-event-person-dto';
 import { HrEventsSummaryDto } from '../models/hr-events-summary-dto';
 import { HrEventsSyncResultDto } from '../models/hr-events-sync-result-dto';
 import { listAccessChanges } from '../fn/hr-events/list-access-changes';
 import { ListAccessChanges$Params } from '../fn/hr-events/list-access-changes';
+import { listHrEventDepartments } from '../fn/hr-events/list-hr-event-departments';
+import { ListHrEventDepartments$Params } from '../fn/hr-events/list-hr-event-departments';
 import { listHrEventExchanges } from '../fn/hr-events/list-hr-event-exchanges';
 import { ListHrEventExchanges$Params } from '../fn/hr-events/list-hr-event-exchanges';
 import { listHrEvents } from '../fn/hr-events/list-hr-events';
@@ -50,6 +54,8 @@ import { retryHrEventStep } from '../fn/hr-events/retry-hr-event-step';
 import { RetryHrEventStep$Params } from '../fn/hr-events/retry-hr-event-step';
 import { runHrEventsSync } from '../fn/hr-events/run-hr-events-sync';
 import { RunHrEventsSync$Params } from '../fn/hr-events/run-hr-events-sync';
+import { searchHrEventPeople } from '../fn/hr-events/search-hr-event-people';
+import { SearchHrEventPeople$Params } from '../fn/hr-events/search-hr-event-people';
 import { skipHrEventStep } from '../fn/hr-events/skip-hr-event-step';
 import { SkipHrEventStep$Params } from '../fn/hr-events/skip-hr-event-step';
 
@@ -242,6 +248,68 @@ export class HrEventsService extends BaseService {
     const resp = this.getHrEvent$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<HrEventCardDto>): HrEventCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `searchHrEventPeople()` */
+  static readonly SearchHrEventPeoplePath = '/api/v1/hr-events/people';
+
+  /**
+   * Пошук особи за ПІБ для ручної події (від 3 символів, до 20): лише область hradmin.hr-event.handle, без самого користувача. Поля — ПІБ, підрозділ, посада, id чинних трудових відносин; окладу й контактів немає.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `searchHrEventPeople()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  searchHrEventPeople$Response(params?: SearchHrEventPeople$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<HrEventPersonDto>>> {
+    const obs = searchHrEventPeople(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пошук особи за ПІБ для ручної події (від 3 символів, до 20): лише область hradmin.hr-event.handle, без самого користувача. Поля — ПІБ, підрозділ, посада, id чинних трудових відносин; окладу й контактів немає.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `searchHrEventPeople$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  searchHrEventPeople(params?: SearchHrEventPeople$Params, context?: HttpContext): Observable<Array<HrEventPersonDto>> {
+    const resp = this.searchHrEventPeople$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<HrEventPersonDto>>): Array<HrEventPersonDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listHrEventDepartments()` */
+  static readonly ListHrEventDepartmentsPath = '/api/v1/hr-events/departments';
+
+  /**
+   * Підрозділи області hradmin.hr-event.handle для вибору цільового: id, назва, шлях.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listHrEventDepartments()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listHrEventDepartments$Response(params?: ListHrEventDepartments$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<HrEventDepartmentDto>>> {
+    const obs = listHrEventDepartments(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Підрозділи області hradmin.hr-event.handle для вибору цільового: id, назва, шлях.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listHrEventDepartments$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listHrEventDepartments(params?: ListHrEventDepartments$Params, context?: HttpContext): Observable<Array<HrEventDepartmentDto>> {
+    const resp = this.listHrEventDepartments$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<HrEventDepartmentDto>>): Array<HrEventDepartmentDto> => r.body)
     );
   }
 
