@@ -64,7 +64,7 @@ HR-платформа для всіх HR-ролей: рекрутинг і ATS, 
 | [0025](adr/0025-hr-events-journal-onec-docnet-ports.md) | Кадрова подія — журнал обробки наказу в HR Admin без власних погоджень; прийом і звільнення — зі стрічки справ Onboarding (pull); 1С і DocNet — внутрішні порти з ручним адаптером «пакет + позначка»; підтвердження — звіркою з копією Org | accepted |
 | [0026](adr/0026-psych-group-participation-in-psych.md) | Групові заходи психслужби й участь у них — у `psych`, а не в Development чи спільному календарі; опитування анонімне за даними | proposed |
 | [0027](adr/0027-psych-feedback-vote-unlinkability.md) | Анонімне опитування: токен і голос в окремих транзакціях, черга-накопичувач і пакетне перемішане перенесення; id заходу не в шляху | proposed |
-| [0029](adr/0029-payroll-aggregates-and-hierarchical-suppression.md) | Контроль ФОП у Compensation: лише зведені нарахування з кількістю отримувачів, малі групи ховаються для всього дерева одразу, AI-аналіз — тип задачі Compensation | accepted |
+| [0030](adr/0030-payroll-aggregates-and-hierarchical-suppression.md) | Контроль ФОП у Compensation: лише зведені нарахування з кількістю отримувачів, малі групи ховаються для всього дерева одразу, AI-аналіз — тип задачі Compensation | accepted |
 
 ## Рішення з безпеки (SDR)
 
