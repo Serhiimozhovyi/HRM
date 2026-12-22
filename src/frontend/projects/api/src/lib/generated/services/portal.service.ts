@@ -16,6 +16,8 @@ import { exportQuestionnaire } from '../fn/portal/export-questionnaire';
 import { ExportQuestionnaire$Params } from '../fn/portal/export-questionnaire';
 import { getQuestionnaire } from '../fn/portal/get-questionnaire';
 import { GetQuestionnaire$Params } from '../fn/portal/get-questionnaire';
+import { getQuestionnairePersonalSheet } from '../fn/portal/get-questionnaire-personal-sheet';
+import { GetQuestionnairePersonalSheet$Params } from '../fn/portal/get-questionnaire-personal-sheet';
 import { getQuestionnaireSecuritySection } from '../fn/portal/get-questionnaire-security-section';
 import { GetQuestionnaireSecuritySection$Params } from '../fn/portal/get-questionnaire-security-section';
 import { getQuestionnaireStatus } from '../fn/portal/get-questionnaire-status';
@@ -30,6 +32,7 @@ import { listSecurityQuestionnaires } from '../fn/portal/list-security-questionn
 import { ListSecurityQuestionnaires$Params } from '../fn/portal/list-security-questionnaires';
 import { markQuestionnaireTransferred } from '../fn/portal/mark-questionnaire-transferred';
 import { MarkQuestionnaireTransferred$Params } from '../fn/portal/mark-questionnaire-transferred';
+import { PersonalSheetDto } from '../models/personal-sheet-dto';
 import { QuestionnaireContentDto } from '../models/questionnaire-content-dto';
 import { QuestionnaireStatusDto } from '../models/questionnaire-status-dto';
 import { QuestionnaireTemplate } from '../models/questionnaire-template';
@@ -177,6 +180,33 @@ export class PortalService extends BaseService {
     const resp = this.getQuestionnaire$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<QuestionnaireContentDto>): QuestionnaireContentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getQuestionnairePersonalSheet()` */
+  static readonly GetQuestionnairePersonalSheetPath = '/api/v1/portal/questionnaires/{id}/personal-sheet';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getQuestionnairePersonalSheet()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getQuestionnairePersonalSheet$Response(params: GetQuestionnairePersonalSheet$Params, context?: HttpContext): Observable<StrictHttpResponse<PersonalSheetDto>> {
+    const obs = getQuestionnairePersonalSheet(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getQuestionnairePersonalSheet$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getQuestionnairePersonalSheet(params: GetQuestionnairePersonalSheet$Params, context?: HttpContext): Observable<PersonalSheetDto> {
+    const resp = this.getQuestionnairePersonalSheet$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PersonalSheetDto>): PersonalSheetDto => r.body)
     );
   }
 

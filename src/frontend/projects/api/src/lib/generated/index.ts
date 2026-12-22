@@ -85,6 +85,7 @@ export type { CommentRequest } from './models/comment-request';
 export type { CompleteTaskRequest } from './models/complete-task-request';
 export type { ConfirmExitRequest } from './models/confirm-exit-request';
 export type { ConsentDto } from './models/consent-dto';
+export type { ConsentMetaDto } from './models/consent-meta-dto';
 export type { ConsultationCardDto } from './models/consultation-card-dto';
 export type { ConsultationDto } from './models/consultation-dto';
 export type { ConsultationHistoryItemDto } from './models/consultation-history-item-dto';
@@ -419,6 +420,7 @@ export type { PayrollReportVersionRequest } from './models/payroll-report-versio
 export type { PayrollRowDto } from './models/payroll-row-dto';
 export type { PayrollRowErrorDto } from './models/payroll-row-error-dto';
 export type { PendingRetentionDto } from './models/pending-retention-dto';
+export type { PersonalSheetDto } from './models/personal-sheet-dto';
 export type { PersonDto } from './models/person-dto';
 export type { PositionStaffingDto } from './models/position-staffing-dto';
 export type { PresenceKindsDto } from './models/presence-kinds-dto';
@@ -910,6 +912,8 @@ export type { GetStaffQuestionnaireTemplate$Params as GetStaffQuestionnaireTempl
 export { getStaffQuestionnaireTemplate as getStaffQuestionnaireTemplate } from './fn/portal/get-staff-questionnaire-template';
 export type { GetQuestionnaire$Params as GetQuestionnaire$Params } from './fn/portal/get-questionnaire';
 export { getQuestionnaire as getQuestionnaire } from './fn/portal/get-questionnaire';
+export type { GetQuestionnairePersonalSheet$Params as GetQuestionnairePersonalSheet$Params } from './fn/portal/get-questionnaire-personal-sheet';
+export { getQuestionnairePersonalSheet as getQuestionnairePersonalSheet } from './fn/portal/get-questionnaire-personal-sheet';
 export type { CorrectQuestionnaireSection$Params as CorrectQuestionnaireSection$Params } from './fn/portal/correct-questionnaire-section';
 export { correctQuestionnaireSection as correctQuestionnaireSection } from './fn/portal/correct-questionnaire-section';
 export type { VerifyQuestionnaire$Params as VerifyQuestionnaire$Params } from './fn/portal/verify-questionnaire';
