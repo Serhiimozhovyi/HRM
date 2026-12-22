@@ -225,13 +225,13 @@ public sealed class ReportsService(
                         r => r.VeteranStage ?? "none", Stages, [], VeteransHidden)
                 };
                 var table = Table(s);
-                var hidden = table.HiddenKeys(rows, r => r.EnterpriseId.ToString());
+                var hidden = table.HiddenKeys(rows, r => r.EnterpriseId.ToString(), hr.Hidden(rows));
                 sections.Add(new ReportSection("enterprises", "За підприємствами", "Підприємство", [Count("consultations", "Консультації"), Count("clients", "Унікальні клієнти")],
                     Listed(s, enterprises, rows, r => r.EnterpriseId).Select(e =>
                     {
                         var mine = rows.Where(r => r.EnterpriseId == e.Id).ToList();
                         return new ReportRow(e.Id.ToString(), null, e.Name, mine.Count == 0 || hidden.Contains(e.Id.ToString()) ? [Hidden, Hidden] : [Cell(mine.Count), Cell(table.Subjects(mine))]);
-                    }).ToList(), null));
+                    }).Where(Shown).ToList(), null));
                 sections.Add(await Departments(s, enterprises.Where(e => rows.Any(r => r.EnterpriseId == e.Id) && !hidden.Contains(e.Id.ToString())).ToList(), rows, ct));
                 if (service) sections.Add(await Workload(s, rows, [], [], ct));
                 return sections;
@@ -361,6 +361,14 @@ public sealed class ReportsService(
         var topicRows = await stats.WithTopics(rows, ct);
         var titles = await stats.TopicTitles(ct);
         var hidden = hr.TopicResidual(topicRows).Select(r => r.TopicCode!).ToHashSet();
+        // «Усі звернення − з темою» не має відкривати малу групу без неї.
+        var table = Table(s);
+        if (s.Min > 1)
+            foreach (var topic in topicRows.GroupBy(r => r.TopicCode!).Where(g => !hidden.Contains(g.Key)).ToList())
+            {
+                var with = topic.Select(r => r.ConsultationId).ToHashSet();
+                if (table.Hidden(rows.Where(r => !with.Contains(r.ConsultationId)).ToList())) hidden.Add(topic.Key);
+            }
         var counts = topicRows.GroupBy(r => r.TopicCode!).ToDictionary(g => g.Key, g => g.Count());
         // Під порогом перелічуються всі теми довідника: відсутній рядок означав би «нікого», а прихований — «один-чотири».
         var rowsOut = (s.Min > 1 ? titles.Keys.Union(counts.Keys) : counts.Keys).Select(t => (Code: t, Title: titles.GetValueOrDefault(t, t), Count: counts.GetValueOrDefault(t), Hide: s.Min > 1 && (hidden.Contains(t) || !counts.ContainsKey(t))))
@@ -513,7 +521,7 @@ public sealed class ReportsService(
                     return new ReportRow(e.Id.ToString(), null, e.Name, Enumerable.Repeat(Hidden, 2 + Conclusions.Count).ToList());
                 return new ReportRow(e.Id.ToString(), null, e.Name, [Cell(mine.Count), Cell(table.Subjects(mine)),
                     .. Conclusions.Keys.Select(c => Value(s, mine.Count(r => r.Conclusion == c), hiddenConclusions.Contains(c)))]);
-            }).ToList(), null);
+            }).Where(Shown).ToList(), null);
     }
 
     // ——— Заходи ———
@@ -602,6 +610,9 @@ public sealed class ReportsService(
     /// <summary>Підприємства розрізу: під порогом — усі (відсутній рядок означав би «нікого»), у власній діяльності — лише з рядками.</summary>
     private static IEnumerable<EnterpriseInfo> Listed<T>(ReportScope s, List<EnterpriseInfo> enterprises, List<T> rows, Func<T, Guid> enterprise) =>
         enterprises.Where(e => s.Min > 1 && e.Id != Guid.Empty || rows.Any(r => enterprise(r) == e.Id));
+
+    /// <summary>Прихований рядок «Без підприємства» не показується: сама його поява означала б, що такі люди є.</summary>
+    private static bool Shown(ReportRow row) => row.Key != Guid.Empty.ToString() || row.Cells.Any(c => !c.Suppressed);
 
     private static ReportTable<StatRow> Table(ReportScope s) => new(s.CheckPeriod, s.Start, s.Min, r => r.ClientId, r => r.HeldOn);
     private static ReportTable<ProcedureRow> ProcedureTable(ReportScope s) => new(s.CheckPeriod, s.Start, s.Min, r => r.Subject, r => r.HeldOn);

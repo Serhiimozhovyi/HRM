@@ -28,7 +28,8 @@ public sealed record GroupKindStatDto(int? Events, int? Participants, bool Suppr
 
 /// <summary>
 /// Заходи підприємства (TDD group-events, PR 2): лише <c>held</c>, учасники зі статусом «був», підприємство — з картки клієнта; без імен.
-/// Поріг — унікальні учасники (<c>psych.stats.min-group</c>), той самий <see cref="SmallCellSuppression{TRow}"/>, що й для консультацій.
+/// <c>Participants</c> — сума унікальних за видами: людина, яка була на двох видах, рахується в кожному (число різних людей за всіма видами
+/// відкрило б, скільки осіб були лише на одному). Поріг — унікальні учасники (<c>psych.stats.min-group</c>), той самий <see cref="SmallCellSuppression{TRow}"/>, що й для консультацій.
 /// </summary>
 public sealed record EnterpriseGroupStatsDto(
     Guid EnterpriseId, string Enterprise, bool Suppressed, string? Display, int? Events, int? Participants, IReadOnlyDictionary<string, GroupKindStatDto>? ByKind);
@@ -202,7 +203,7 @@ public sealed class StatsService(
                 ? new GroupKindStatDto(null, null, true)
                 : new GroupKindStatDto(mine.Where(r => r.Kind == c.Key).Select(r => r.EventId).Distinct().Count(),
                     mine.Where(r => r.Kind == c.Key).Select(r => r.ClientId).Distinct().Count(), false));
-        return new(e.Id, e.Name, false, null, mine.Select(r => r.EventId).Distinct().Count(), mine.Select(r => r.ClientId).Distinct().Count(), byKind);
+        return new(e.Id, e.Name, false, null, mine.Select(r => r.EventId).Distinct().Count(), mine.Select(r => (r.Kind, r.ClientId)).Distinct().Count(), byKind);
     }
 
     /// <summary>
