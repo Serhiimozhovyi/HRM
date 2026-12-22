@@ -55,7 +55,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
                     @for (a of q.assessments; track $index) {
                       @if (a.id) { <a [routerLink]="['/psych/assessments', a.id]" [attr.data-row]="a.id" (click)="ls.opened(a.id)" class="ui-mono">{{ code(a.code) }}</a> } @else { <span class="ui-mono">{{ code(a.code) }}</span> }
                       @for (p of a.procedures; track p.activityType) {
-                        <span class="ui-mute small" data-test="queue-procedure">{{ 'psych.assessments.activity.' + p.activityType | transloco }} ({{ 'psych.assessments.status.' + p.status | transloco }})</span>
+                        &ngsp;<span class="ui-mute small" data-test="queue-procedure">{{ 'psych.assessments.activity.' + p.activityType | transloco }} ({{ 'psych.assessments.status.' + p.status | transloco }})</span>
                       }
                     } @empty { <span class="ui-mute">{{ 'psych.assessments.queue.noCard' | transloco }}</span> }
                   </td>

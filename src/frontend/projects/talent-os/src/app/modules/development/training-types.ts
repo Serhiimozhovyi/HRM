@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningTrainingTypeDto, LearningTrainingTypeOptionsDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiSwitch, UiToastService } from 'ui';
+import { DevelopmentNav } from './development-nav';
 
 interface Filters { q: string; mandatory: string; periodicity: string; direction: string }
 const NO_FILTERS: Filters = { q: '', mandatory: '', periodicity: '', direction: '' };
@@ -21,11 +21,10 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-types',
-  imports: [TranslocoPipe, RouterLink, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiFormField, UiButton, UiSwitch],
+  imports: [DevelopmentNav, TranslocoPipe, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiFormField, UiButton, UiSwitch],
   template: `
-    <ui-page-header [title]="'development.types.title' | transloco" [subtitle]="'development.types.subtitle' | transloco">
-      <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
-    </ui-page-header>
+    <ui-page-header [title]="'development.types.title' | transloco" [subtitle]="'development.types.subtitle' | transloco" />
+    <app-development-nav />
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.types.title' | transloco" [description]="'development.types.off' | transloco" data-test="tt-off" />
     } @else {

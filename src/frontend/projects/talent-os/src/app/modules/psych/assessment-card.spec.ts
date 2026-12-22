@@ -257,4 +257,20 @@ describe('AssessmentCard (F-607, F-609)', () => {
     click('conflict-keep');
     expect((el.querySelector('[data-test="save-draft"]') as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('ПІБ кандидата — лише за кліком автора чи головного; збій журналу лишає його прихованим', () => {
+    const read = vi.fn(() => of({ fullName: 'Вигаданий Кандидат', vacancy: 'Агроном', department: null, enterprise: 'Вигадане', recruiter: null, source: 'recruiting' }));
+    const a = render(card(), undefined, { readPsychAssessmentCandidate: read });
+    expect(read).not.toHaveBeenCalled();
+    a.click('candidate-reveal');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(a.el.querySelector('[data-test="candidate"]')!.textContent).toContain('Вигаданий Кандидат');
+    TestBed.resetTestingModule();
+    const b = render(card(), undefined, { readPsychAssessmentCandidate: () => throwError(() => new HttpErrorResponse({ status: 503 })) });
+    b.click('candidate-reveal');
+    expect(b.el.querySelector('[data-test="candidate-name"]')).toBeNull();
+    expect(b.el.querySelector('[data-test="candidate"]')!.textContent).toContain('недоступне');
+    TestBed.resetTestingModule();
+    expect(render(card({ isMine: false })).el.querySelector('[data-test="candidate"]')).toBeNull();
+  });
 });

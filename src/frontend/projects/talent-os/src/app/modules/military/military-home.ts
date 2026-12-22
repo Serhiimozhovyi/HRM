@@ -47,7 +47,7 @@ const PAGE_SIZE = 25;
           <button type="button" class="tile act" [class.on]="dueWithin() === dueDays" [attr.aria-pressed]="dueWithin() === dueDays" (click)="setDue(dueDays)" data-test="tile-due">
             <span class="l">{{ 'military.tiles.dueSoon' | transloco }}</span><span class="n">{{ num(s.reservationDueSoon) }}</span></button>
           <button type="button" class="tile act" [class.on]="dueWithin() === undefined" [attr.aria-pressed]="dueWithin() === undefined" (click)="setDue(undefined)" data-test="tile-all">
-            <span class="l">{{ 'military.tiles.allRecords' | transloco }}</span></button>
+            <span class="l">{{ 'military.tiles.allRecords' | transloco }}</span><span class="n">{{ num(s.total) }}</span></button>
           <div class="tile" data-test="tile-mobilized"><span class="l">{{ 'military.tiles.mobilized' | transloco }}</span><span class="n">{{ num(s.mobilized) }}</span></div>
           <div class="tile" data-test="tile-demobilized"><span class="l">{{ 'military.tiles.demobilized' | transloco }}</span><span class="n">{{ num(s.demobilized) }}</span></div>
           <div class="tile" data-test="tile-details"><span class="l">{{ 'military.tiles.detailsChanged' | transloco }}</span><span class="n">{{ num(s.detailsChanged) }}</span></div>

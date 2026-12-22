@@ -5,7 +5,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningEventDto } from 'api';
 import { firstValueFrom, of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
-import { monthGrid, TrainingEvents } from './events';
+import { monthGrid, TrainingEvents, weekOf } from './events';
 import { kyivDay, kyivIso } from './kyiv-time';
 
 const today = kyivDay(new Date().toISOString());
@@ -138,6 +138,26 @@ describe('ТЗ 8: заходи обов\'язкового навчання', () 
     await stable();
     const body = api.createTrainingEvent.mock.calls[0][0].body;
     expect(body).toMatchObject({ courseId: 'c1', responsiblePersonId: 'p9', capacity: 20 });
-    expect(kyivDay(body.startsAt)).toBe(`${today.slice(0, 7)}-01`);
+    expect(kyivDay(body.startsAt)).toBe(today); // у показаному місяці є сьогодні — воно й пропонується
+  });
+
+  it('тиждень: сім днів від понеділка, запит лише за них; перегортання йде тижнями', async () => {
+    expect(weekOf('2026-12-27')).toEqual(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']);
+    expect(weekOf('2027-01-01')[0]).toBe('2026-12-28');
+    api.listTrainingEvents.mockReturnValue(of({ items: [ev()], truncated: false }));
+    const { el, stable } = await mount(['development.events.read']);
+    $(el, '[data-test="ev-view-week"]')!.click();
+    await stable();
+    const days = weekOf(today);
+    expect(api.listTrainingEvents).toHaveBeenLastCalledWith({ from: days[0], to: days[6] });
+    expect($$(el, '[data-test="ev-calendar"] tbody tr')).toHaveLength(1);
+    expect($(el, '[data-test="ev-chip"]')?.textContent).toContain('Записано 1 з 3');
+    $(el, '[data-test="ev-next"]')!.click();
+    await stable();
+    const from = api.listTrainingEvents.mock.lastCall![0].from as string;
+    expect(Date.parse(from) - Date.parse(days[0])).toBe(7 * 86_400_000);
+    $(el, '[data-test="ev-today"]')!.click();
+    await stable();
+    expect(api.listTrainingEvents).toHaveBeenLastCalledWith({ from: days[0], to: days[6] });
   });
 });

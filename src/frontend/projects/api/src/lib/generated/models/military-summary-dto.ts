@@ -14,4 +14,5 @@ export interface MilitarySummaryDto {
   reservationDueSoon: (number | string);
   reserved: (number | string);
   reservedPercent: (number | string);
+  total: (number | string);
 }

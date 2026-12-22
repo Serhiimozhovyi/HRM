@@ -18,6 +18,7 @@ export interface ListExitCases$Params {
   cursor?: string;
   limit?: (number | string);
   requestId?: string;
+  q?: string;
 }
 
 export function listExitCases(http: HttpClient, rootUrl: string, params?: ListExitCases$Params, context?: HttpContext): Observable<StrictHttpResponse<PageOfExitListItemDto>> {
@@ -31,6 +32,7 @@ export function listExitCases(http: HttpClient, rootUrl: string, params?: ListEx
     rb.query('cursor', params.cursor, {});
     rb.query('limit', params.limit, {});
     rb.query('requestId', params.requestId, {});
+    rb.query('q', params.q, {});
   }
 
   return http.request(

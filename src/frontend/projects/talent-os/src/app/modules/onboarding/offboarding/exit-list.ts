@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -8,6 +8,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { listState } from '../../../core/list-state';
+import { SearchField } from '../../../core/search-field';
 import { PERMISSIONS } from '../../../core/permissions';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { ONBOARDING_STYLES } from '../common';
@@ -15,11 +16,13 @@ import { EXIT_STATUSES, EXIT_STATUS_TONE } from './offboarding-common';
 import { OffboardingFeatures } from './offboarding-features';
 
 const PAGE_SIZE = 25;
+const FILTERS = ['status', 'departmentId', 'from', 'to', 'overdue'] as const;
 
 /** «Звільнення»: список справ звільнення з фільтрами за статусом, підрозділом, періодом останнього дня й простроченням. */
 @Component({
   selector: 'app-exit-list',
-  imports: [UiDateInput, 
+  imports: [
+    UiDateInput, SearchField,
     UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiStatusBadge, UiEmptyState, RouterLink, TranslocoPipe, HasPermissionDirective, KyivDatePipe,
   ],
   template: `
@@ -33,6 +36,7 @@ const PAGE_SIZE = 25;
       <ui-empty-state icon="info" [title]="'offboarding.off.title' | transloco" [description]="'offboarding.off.text' | transloco" />
     } @else {
       <div class="filters">
+        <app-search-field [label]="'onboarding.list.find' | transloco" [value]="ls.text('q')" (searched)="find($event)" />
         <ui-form-field #st [label]="'onboarding.list.status' | transloco">
           <select [id]="st.controlId" (change)="setFilter('status', $any($event.target).value)" data-test="filter-status">
             <option value="">{{ 'onboarding.list.any' | transloco }}</option>
@@ -55,12 +59,13 @@ const PAGE_SIZE = 25;
         </ui-form-field>
         <label class="check"><input type="checkbox" [checked]="ls.v('overdue') === 'true'" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
           {{ 'onboarding.list.overdueOnly' | transloco }}</label>
+        @if (filtered()) { <button uiButton size="sm" variant="ghost" type="button" (click)="resetFilters()" data-test="filter-reset">{{ 'app.resetFilters' | transloco }}</button> }
       </div>
 
       <ui-data-table
         [caption]="'offboarding.list.title' | transloco" [columns]="columns" [rows]="rows()" [hasMore]="nextCursor() !== null"
-        [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="'offboarding.list.empty' | transloco"
-        [emptyDescription]="'offboarding.list.emptyText' | transloco" [loadMoreLabel]="'onboarding.list.more' | transloco"
+        [loading]="loading()" [clickable]="true" rowKey="id" [emptyTitle]="(filtered() ? 'app.nothingFound' : 'offboarding.list.empty') | transloco"
+        [emptyDescription]="(filtered() ? 'app.nothingFoundText' : 'offboarding.list.emptyText') | transloco" [loadMoreLabel]="'onboarding.list.more' | transloco"
         [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)" (rowActivate)="open($any($event))">
         <ng-template uiCell="leaverName" let-row>
           <strong>{{ $any(row).leaverName }}</strong>
@@ -103,6 +108,8 @@ export class ExitList implements OnInit {
   protected readonly departments = signal<DepartmentDto[]>([]);
   /** Фільтри (разом із `?from=&to=` з віджета) і довжина списку — в адресі: повернення з картки їх відновлює. */
   protected readonly ls = listState('offboarding');
+  protected readonly query = signal(this.ls.text('q'));
+  private seq = 0;
 
   protected readonly columns: UiColumn[] = (() => {
     const t = (k: string) => this.i18n.translate(`offboarding.list.columns.${k}`);
@@ -122,29 +129,50 @@ export class ExitList implements OnInit {
 
   protected tone = (s: string) => EXIT_STATUS_TONE[s] ?? 'neutral';
 
-  protected setFilter(key: 'status' | 'departmentId' | 'from' | 'to' | 'overdue', value: string): void {
+  protected setFilter(key: (typeof FILTERS)[number], value: string): void {
     this.ls.set({ [key]: value });
+    this.load(true);
+  }
+
+  /** Пошук за ПІБ: лише в пам'яті вкладки, в адресу сторінки не потрапляє. */
+  protected find(q: string): void {
+    this.ls.setText('q', q);
+    this.query.set(q);
+    void this.ls.set({});
+    this.load(true);
+  }
+
+  /** Є пошук чи фільтр: порожній список означає «не знайдено», а не «справ немає». */
+  protected readonly filtered = computed(() => !!this.query() || FILTERS.some((k) => !!this.ls.v(k)));
+
+  protected resetFilters(): void {
+    this.ls.setText('q', '');
+    this.query.set('');
+    void this.ls.set(Object.fromEntries(FILTERS.map((k) => [k, ''])));
     this.load(true);
   }
 
   /** Keyset-пагінація; `reset` — з першої сторінки (змінено фільтр або прийшла подія). */
   protected load(reset: boolean): void {
     if (this.loading() && !reset) return;
+    const seq = ++this.seq;
     this.loading.set(true);
     const ymd = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(this.ls.v(k)) ? this.ls.v(k) : undefined);
     const f = (k: string) => this.ls.v(k) || undefined;
     const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listExitCases({
       status: f('status'), departmentId: f('departmentId'), from: ymd('from'), to: ymd('to'),
-      overdue: f('overdue') === 'true' ? true : undefined, cursor, limit: PAGE_SIZE,
+      overdue: f('overdue') === 'true' ? true : undefined, q: this.query() || undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
       next: (page) => {
+        // відповідь на попередній фільтр чи пошук не перетирає новішу
+        if (seq !== this.seq) return;
         this.rows.update((r) => (reset ? page.items : [...r, ...page.items]));
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
         if (this.ls.pageLoaded(reset, !!page.nextCursor)) this.load(false);
       },
-      error: (e) => { this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
+      error: (e) => { if (seq !== this.seq) return; this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
     });
   }
 

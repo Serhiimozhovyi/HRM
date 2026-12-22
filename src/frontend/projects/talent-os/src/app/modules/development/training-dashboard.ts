@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
 import { NgTemplateOutlet } from '@angular/common';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DevelopmentService, LearningDashboardDto, LearningDashboardRowDto } from 'api';
 import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { kyivDay } from './kyiv-time';
+import { DevelopmentNav } from './development-nav';
 
 interface Filter { year: number; period: string; enterpriseId: string; function: string; category: string; courseId: string }
 interface Cut { key: string; rows: LearningDashboardRowDto[]; need: boolean }
@@ -17,12 +17,10 @@ interface Cut { key: string; rows: LearningDashboardRowDto[]; need: boolean }
  */
 @Component({
   selector: 'app-training-dashboard',
-  imports: [TranslocoPipe, RouterLink, NgTemplateOutlet, KyivDatePipe, UiFormField, UiPageHeader, UiEmptyState],
+  imports: [DevelopmentNav, TranslocoPipe, NgTemplateOutlet, KyivDatePipe, UiFormField, UiPageHeader, UiEmptyState],
   template: `
-    <ui-page-header [title]="'development.dashboard.title' | transloco" [subtitle]="'development.dashboard.subtitle' | transloco">
-      <a routerLink="/development/needs">{{ 'development.need.open' | transloco }}</a>
-      <a routerLink="/development/reports" data-test="db-reports">{{ 'development.reports.title' | transloco }}</a>
-    </ui-page-header>
+    <ui-page-header [title]="'development.dashboard.title' | transloco" [subtitle]="'development.dashboard.subtitle' | transloco" />
+    <app-development-nav />
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.dashboard.title' | transloco" [description]="'development.events.off' | transloco" data-test="db-off" />
     } @else {

@@ -8954,6 +8954,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10421,6 +10428,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -41258,7 +41272,8 @@
           "detailsChanged",
           "changesLast7Days",
           "lastDeadlines",
-          "lastDataCheck"
+          "lastDataCheck",
+          "total"
         ],
         "type": "object",
         "properties": {
@@ -41343,6 +41358,14 @@
                 "$ref": "#/components/schemas/HrControlRunInfoDto"
               }
             ]
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

@@ -65,8 +65,7 @@ describe('Кандидати: стан списку', () => {
     const h = await openList('/candidates', CandidateList);
     const input = h.el.querySelector('[data-test="search"]') as HTMLInputElement;
     input.value = 'Петро';
-    input.dispatchEvent(new Event('input'));
-    h.el.querySelector('form')!.dispatchEvent(new Event('submit'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     await h.harness.fixture.whenStable();
     expect(currentQuery(h.router).has('q')).toBe(false); // персональні дані в адресу не пишемо
     expect(h.router.url).not.toContain('%D0%9F');
@@ -97,8 +96,7 @@ describe('Кандидати: стан списку', () => {
     const search = (v: string) => {
       const input = h.el.querySelector('[data-test="search"]') as HTMLInputElement;
       input.value = v;
-      input.dispatchEvent(new Event('input'));
-      h.el.querySelector('form')!.dispatchEvent(new Event('submit'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     };
     search('стар'); // запит висить
     search('нов');
