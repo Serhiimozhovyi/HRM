@@ -59,6 +59,8 @@ public static class PsychStatsEquivalenceFixture
             {clients};
             insert into psych.consultation (id, client_id, staff_id, held_on, starts_at, format, visit_type, category, topic_code, status, enterprise_id, created_at) values
             {rows};
+            insert into psych.consultation_topic (consultation_id, topic_code)
+              select id, topic_code from psych.consultation where enterprise_id = '{Enterprise}' and topic_code is not null;
             """;
     }
 

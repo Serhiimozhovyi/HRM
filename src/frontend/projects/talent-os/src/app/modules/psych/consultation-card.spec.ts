@@ -10,7 +10,7 @@ import { ConsultationCard } from './consultation-card';
 const client = { id: 'cl1', fullName: 'Тестовий Клієнт', enterprise: 'Тест-підприємство', department: 'Відділ А', position: 'Посада Б', category: 'employee', enterpriseId: 'e1', source: '1c' };
 const card = (over: Record<string, unknown> = {}) => ({
   consultation: { id: 'c1', bookingId: 'b1', client, staffId: 's1', staffName: 'Тестова Спеціалістка', format: 'online', visitType: 'primary', category: 'employee',
-    topicCode: null, veteranStage: null, durationMin: 50, status: 'draft', heldOn: '2026-12-15', startsAt: '2026-12-15T08:00:00Z', hasNotes: true, isMine: true, version: 7, ...over },
+    topicCode: null, topicCodes: [], veteranStage: null, durationMin: 50, status: 'draft', heldOn: '2026-12-15', startsAt: '2026-12-15T08:00:00Z', hasNotes: true, isMine: true, version: 7, ...over },
   viewers: ['Тестова Спеціалістка'],
 });
 
@@ -27,7 +27,7 @@ describe('ConsultationCard', () => {
         { provide: UiToastService, useValue: { success: vi.fn(), error: vi.fn() } },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'c1' } } } },
         { provide: PsychologyService, useValue: {
-          getPsychConsultation: () => (over['__error'] ? throwError(() => over['__error']) : of(card(over))), listPsychTopics: () => of([{ code: 't1', title: 'Тестова тематика' }]),
+          getPsychConsultation: () => (over['__error'] ? throwError(() => over['__error']) : of(card(over))), listPsychTopics: () => of([1, 2, 3, 4, 5, 6].map((n) => ({ code: `t${n}`, title: `Тестова тематика ${n}`, active: true })).concat({ code: 'old', title: 'Стара тематика', active: false })),
           listPsychAccessLog: () => of([{ id: 'l1', action: 'view', staffKind: 'psychologist', reason: null, occurredAt: '2026-12-15T08:00:00Z', entityIds: ['c1'], entityType: 'consultation', userId: 'u1' }]),
           readPsychConsultationNotes: getNotes, setPsychConsultationNotes: setNotes, finalizePsychConsultation: finalize, updatePsychConsultation: update } }],
     });
@@ -59,6 +59,32 @@ describe('ConsultationCard', () => {
     fixture.detectChanges();
     await click('[data-test="save-notes"]');
     expect(setNotes).toHaveBeenCalledWith({ id: 'c1', body: { notes: 'Тестова нотатка 2', version: null } });
+  });
+
+  it('кілька тем: вибір надсилається масивом, після п\'ятої решта недоступна', async () => {
+    const { el, click } = await setup({ topicCodes: ['t1'] });
+    const box = (code: string) => el.querySelector(`[data-test="topic-${code}"]`) as HTMLInputElement;
+    expect(box('t1').checked).toBe(true);
+    expect(box('old')).toBeNull();
+    for (const code of ['t2', 't3', 't4', 't5']) await click(`[data-test="topic-${code}"]`);
+    expect(box('t6').disabled).toBe(true);
+    expect(box('t5').disabled).toBe(false);
+    await click('[data-test="save-meta"]');
+    expect(update).toHaveBeenCalledWith({ id: 'c1', body: expect.objectContaining({ topicCodes: ['t1', 't2', 't3', 't4', 't5'], topicCode: null }) });
+  });
+
+  it('збережена неактивна тема лишається в картці; без жодної теми зберегти не можна', async () => {
+    const { el, click } = await setup({ topicCodes: ['old'] });
+    expect((el.querySelector('[data-test="topic-old"]') as HTMLInputElement).checked).toBe(true);
+    await click('[data-test="topic-old"]');
+    expect(el.querySelector('[data-test="topics-missing"]')).not.toBeNull();
+    expect((el.querySelector('[data-test="save-meta"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('завершена картка показує теми лише для читання', async () => {
+    const { el } = await setup({ status: 'final', topicCodes: ['t1', 'old'] });
+    expect(el.querySelector('[data-test="meta-topics"]')).toBeNull();
+    expect(el.querySelector('[data-test="topics-readonly"]')?.textContent).toContain('Стара тематика');
   });
 
   it('завершення картки викликає finalize', async () => {

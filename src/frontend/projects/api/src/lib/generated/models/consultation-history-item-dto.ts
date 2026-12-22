@@ -7,6 +7,7 @@ export interface ConsultationHistoryItemDto {
   id: string;
   status: string;
   topicCode: (string | null);
+  topicCodes: Array<string>;
   veteranStage: (string | null);
   visitType: string;
 }

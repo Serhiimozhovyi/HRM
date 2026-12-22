@@ -13,5 +13,6 @@ export interface ConsultationListItemDto {
   staffName: string;
   status: string;
   topicCode: (string | null);
+  topicCodes?: (Array<string> | null);
   visitType: string;
 }

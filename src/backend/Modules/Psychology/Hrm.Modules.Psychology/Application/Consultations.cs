@@ -2,6 +2,7 @@ using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Psychology.Domain;
 using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Psychology.Application;
@@ -37,7 +38,8 @@ public sealed record ClientHistoryDto(ClientView Client, IReadOnlyList<Consultat
 public sealed record ConsultationHistoryItemDto(
     Guid Id, DateOnly HeldOn, string VisitType, string? VeteranStage, string? TopicCode, string Format, string Status, IReadOnlyList<string> TopicCodes);
 
-public sealed record TopicDto(string Code, string Title);
+/// <summary>Тема класифікатора. Неактивні (<c>Active = false</c>) потрібні для підписів і фільтра старих карток; вибрати їх у картці не можна.</summary>
+public sealed record TopicDto(string Code, string Title, bool Active);
 
 public sealed record EmployeeHitDto(Guid PersonId, string FullName, string? Enterprise, string? Department, string? Position);
 
@@ -62,7 +64,7 @@ public sealed class ConsultationService(
     public async Task<IReadOnlyList<TopicDto>> Topics(CancellationToken ct)
     {
         await gate.RequireStaff(ct);
-        return await db.Topics.AsNoTracking().Where(t => t.Active).OrderBy(t => t.Sort).Select(t => new TopicDto(t.Code, t.Title)).ToListAsync(ct);
+        return await db.Topics.AsNoTracking().OrderBy(t => t.Sort).Select(t => new TopicDto(t.Code, t.Title, t.Active)).ToListAsync(ct);
     }
 
     public async Task<ConsultationDto> Create(CreateConsultationRequest request, CancellationToken ct)
@@ -174,7 +176,9 @@ public sealed class ConsultationService(
         if (visitType is not (VisitTypes.Primary or VisitTypes.Repeat)) throw PsychErrors.Invalid("Тип звернення: primary або repeat.");
         if (category is not (ClientCategories.Employee or ClientCategories.Veteran)) throw PsychErrors.Invalid("Категорія: employee або veteran.");
         // topicCodes — новий контракт; старе topicCode приймається один реліз як масив з одного елемента (TDD R-PS, PR 1).
-        var topicCodes = request.TopicCodes ?? (request.TopicCode is { } single ? [single] : null);
+        // Старий клієнт повертає свою єдину відому тему: якщо вона вже є в картці, решту тем не втрачаємо.
+        var topicCodes = request.TopicCodes
+            ?? (request.TopicCode is { } single && c.Topics.All(t => t.TopicCode != single) ? [single] : null);
         if (topicCodes is not null) topicCodes = await CheckTopics(topicCodes, c, ct);
         if (request.VeteranStage is { } stage && !VeteranStages.All.Contains(stage)) throw PsychErrors.Invalid("Невідомий етап шляху ветерана.");
         if (request.VeteranStage is not null && category != ClientCategories.Veteran) throw PsychErrors.Invalid("Етап шляху вказується лише для ветерана.");
@@ -182,7 +186,8 @@ public sealed class ConsultationService(
         if (request.StartsAt is { } changed && changed != c.StartsAt) await EnsureHeldOn(changed, c.BookingId, ct);
 
         db.Entry(c).Property<uint>("xmin").OriginalValue = request.Version;
-        if (topicCodes is not null) c.SetTopics(topicCodes);
+        var firstTopic = c.TopicCode;
+        if (topicCodes is not null && c.SetTopics(topicCodes)) MarkTopicsChanged(c, firstTopic);
         c.UpdateMeta(BookingRules.KyivDate(startsAt), startsAt, format, visitType, category,
             request.VeteranStage ?? c.VeteranStage, request.DurationMin ?? c.DurationMin);
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Consultation, [id]);
@@ -313,6 +318,22 @@ public sealed class ConsultationService(
         if (codes.Any(x => !known[x] && c.Topics.All(t => t.TopicCode != x)))
             throw new AppException("topic_inactive", "Тематика більше не використовується.");
         return codes;
+    }
+
+    /// <summary>
+    /// Теми лежать в окремій таблиці: рядок картки позначається зміненим, щоб діяла перевірка xmin (і росла версія). Коли перша тема та сама,
+    /// інтерсептор не бачить зміни полів, тож запис <c>change_log</c> «Topics змінено» (без кодів, як і решта полів psych) додається тут.
+    /// </summary>
+    private void MarkTopicsChanged(Consultation c, string? firstTopic)
+    {
+        db.Entry(c).Property(x => x.TopicCode).IsModified = true;
+        if (c.TopicCode != firstTopic) return;
+        db.AuditEntries.Add(new AuditEntry
+        {
+            Module = db.Schema, EntityType = nameof(Consultation), EntityId = c.Id, Action = "update",
+            Changes = AuditDiff.BuildNames([new FieldChange(nameof(Consultation.Topics), false, true, false)]),
+            UserId = db.AuditUser(null), OccurredAt = time.GetUtcNow()
+        });
     }
 
     /// <summary>Теми карток за порядком класифікатора.</summary>

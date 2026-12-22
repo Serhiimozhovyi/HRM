@@ -258,14 +258,16 @@ public sealed class Consultation : Entity
 
     public bool IsFinal => Status == ConsultationStatuses.Final;
 
-    /// <summary>Заміна набору тем; коди вже перевірені за класифікатором. <see cref="TopicCode"/> — перша тема (перехідна колонка).</summary>
-    public void SetTopics(IReadOnlyList<string> codes)
+    /// <summary>Заміна набору тем; коди вже перевірені за класифікатором. <see cref="TopicCode"/> — перша тема (перехідна колонка). Повертає, чи змінився набір.</summary>
+    public bool SetTopics(IReadOnlyList<string> codes)
     {
         EnsureDraft();
+        if (_topics.Count == codes.Count && _topics.All(t => codes.Contains(t.TopicCode))) return false;
         _topics.RemoveAll(t => !codes.Contains(t.TopicCode));
         foreach (var code in codes.Where(code => _topics.All(t => t.TopicCode != code)))
             _topics.Add(new ConsultationTopic(Id, code));
         TopicCode = codes.Count > 0 ? codes[0] : null;
+        return true;
     }
 
     public void EnsureDraft()

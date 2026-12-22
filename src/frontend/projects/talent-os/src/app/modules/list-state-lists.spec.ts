@@ -386,11 +386,11 @@ describe('Задачі контролю даних: стан списку', () =
 
 describe('Психологічна служба: стан списків', () => {
   it('консультації: фільтри з адреси, фокус на рядку', async () => {
-    const row = (id: string) => ({ id, heldOn: '2026-12-10', clientName: 'Клієнт-1', visitType: 'individual', topicCode: 't1', staffName: 'Психолог-1', status: 'draft' });
+    const row = (id: string) => ({ id, heldOn: '2026-12-10', clientName: 'Клієнт-1', visitType: 'individual', topicCode: 't1', topicCodes: ['t1'], staffName: 'Психолог-1', status: 'draft' });
     const list = vi.fn(() => of([row('p1'), row('p2')]));
     TestBed.configureTestingModule({
       providers: base(provideRouter(listRoutes('psych/consultations', ConsultationList)), provideFakeAuth(['psych.workspace']),
-        { provide: PsychologyService, useValue: { listPsychConsultations: list, listPsychTopics: () => of([{ code: 't1', title: 'Тема' }]), listPsychTeam: () => of([]) } }),
+        { provide: PsychologyService, useValue: { listPsychConsultations: list, listPsychTopics: () => of([{ code: 't1', title: 'Тема', active: true }]), listPsychTeam: () => of([]) } }),
     });
     const url = '/psych/consultations?status=draft&topic=t1&from=2026-12-01';
     const h = await openList(url, ConsultationList);
