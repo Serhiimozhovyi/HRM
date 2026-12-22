@@ -61,25 +61,11 @@ internal sealed class AssignRoleValidator : AbstractValidator<AssignRoleCommand>
     }
 }
 
-/// <summary>
-/// Ролі, які роль-адміністратор призначає, хоч сама не має всіх їхніх прав (Q-360, рішення Сергія). Явний перелік: решту ролей
-/// (C&amp;B, служба безпеки, військові, ветеранські, фінанси) перевіряє правило «підмножини».
-/// </summary>
-internal static class RoleDelegation
-{
-    private const string HrAdmin = "hr_admin";
-    private static readonly HashSet<string> ByHrAdmin = new(StringComparer.Ordinal) { "employee", "hiring_manager", "hrbp", "learning_admin" };
-
-    /// <summary>Призначення виконавця, від яких він делегує роль; порожньо — роль не делегується.</summary>
-    public static IReadOnlyList<RoleGrant> Grants(IEnumerable<RoleGrant> own, string roleCode) =>
-        ByHrAdmin.Contains(roleCode)
-            ? own.Where(g => g.RoleCode == HrAdmin && g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList()
-            : [];
-}
-
 internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller, IOrgDirectory org, PermissionCatalog catalog)
     : ICommandHandler<AssignRoleCommand, Guid>
 {
+    private const string HrAdminRole = "hr_admin";
+
     public async Task<Guid> Handle(AssignRoleCommand command, CancellationToken ct)
     {
         if (caller.UserId is not { } callerId) throw new ForbiddenException();
@@ -107,11 +93,16 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
         // керівників. Наслідок: адміністратор фактично вирішує, хто бачить висновок (Q-195). Решта ізольованих дозволів (psych.*)
         // перевіряються як звичайно.
         var grantedWithRole = catalog.All.Where(p => p.Isolated && p.GrantedWithRole).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
-        // Область делегованої ролі обмежує саме призначення hr_admin, а не ширша область іншої ролі виконавця.
-        var exceeds = !rolePermissions.Where(p => !grantedWithRole.Contains(p)).All(caller.Permissions.Contains);
-        var grants = exceeds
-            ? RoleDelegation.Grants(caller.Grants, role.Code)
-            : caller.Grants.Where(g => g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList();
+        var needed = rolePermissions.Where(p => !grantedWithRole.Contains(p)).ToList();
+        var grants = caller.Grants.Where(g => g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList();
+        var exceeds = !needed.All(caller.Permissions.Contains);
+        if (exceeds)
+        {
+            // Q-360, рішення Сергія: hr_admin призначає будь-яку роль, крім психологічних (закріплені за модулем чи з ізольованим psych.*).
+            // Область обмежує саме його призначення hr_admin, а не ширша область іншої ролі виконавця.
+            var isolated = catalog.All.Where(p => p.Isolated).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
+            grants = needed.Any(isolated.Contains) ? [] : grants.Where(g => g.RoleCode == HrAdminRole).ToList();
+        }
         if (exceeds && grants.Count == 0)
             throw new AppException("role_exceeds_permissions",
                 "Не можна призначити роль із правами, яких немає у вас.", StatusCodes.Status403Forbidden);
