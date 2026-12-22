@@ -88,7 +88,8 @@ public sealed class RecruitingModule : ModuleBase
     public override IReadOnlyList<SettingDefinition> Settings =>
     [
         new("recruiting.bulk-max", "Найм: максимум записів у масовій дії", SettingValueType.Int, "500", 1, 500),
-        new("recruiting.views-max-per-user", "Найм: максимум збережених видів списку кандидатів на користувача", SettingValueType.Int, "30", 1, 100)
+        new("recruiting.views-max-per-user", "Найм: максимум збережених видів списку кандидатів на користувача", SettingValueType.Int, "30", 1, 100),
+        new(RecruitingActionSource.OfferApprovalDays, "Найм: строк погодження оферу, днів", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission)
     ];
 
     public override IReadOnlyList<Permission> Permissions =>

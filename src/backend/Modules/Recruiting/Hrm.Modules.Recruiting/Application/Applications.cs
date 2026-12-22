@@ -206,6 +206,7 @@ internal sealed partial class ApplicationMover(
         transition.SetBulkOperation(bulkOperationId);
         db.Transitions.Add(transition);
 
+        if (application.Status == ApplicationStatus.Hired) await OfferClosing.CancelUnfinished(db, application.Id, now, ct);
         if (application.Status == ApplicationStatus.Rejected) await OfferClosing.Cancel(db, [application.Id], now, ct);
 
         if (closesVacancy)

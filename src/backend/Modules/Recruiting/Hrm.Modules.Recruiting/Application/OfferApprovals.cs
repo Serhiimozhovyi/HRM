@@ -36,11 +36,20 @@ public static class OfferProcess
 /// <summary>Закриття оферу разом із заявкою (відмова, зняття): у транзакції викликача, без SaveChanges.</summary>
 internal static class OfferClosing
 {
-    public static async Task Cancel(RecruitingDbContext db, IReadOnlyCollection<Guid> applicationIds, DateTimeOffset now, CancellationToken ct)
+    private static readonly string[] Unfinished = [OfferStatuses.Draft, OfferStatuses.OnApproval];
+    private static readonly string[] Open = [.. Unfinished, OfferStatuses.Approved, OfferStatuses.Sent];
+
+    public static Task Cancel(RecruitingDbContext db, IReadOnlyCollection<Guid> applicationIds, DateTimeOffset now, CancellationToken ct) =>
+        Cancel(db, applicationIds, Open, now, ct);
+
+    /// <summary>Кандидата прийнято без завершеного погодження: чернетка чи раунд уже нічого не вирішують, а погоджений офер лишається в історії як є.</summary>
+    public static Task CancelUnfinished(RecruitingDbContext db, Guid applicationId, DateTimeOffset now, CancellationToken ct) =>
+        Cancel(db, [applicationId], Unfinished, now, ct);
+
+    private static async Task Cancel(RecruitingDbContext db, IReadOnlyCollection<Guid> applicationIds, string[] statuses, DateTimeOffset now, CancellationToken ct)
     {
         if (applicationIds.Count == 0) return;
-        var offers = await db.Offers.Where(o => applicationIds.Contains(o.ApplicationId)
-            && (o.Status == OfferStatuses.Draft || o.Status == OfferStatuses.OnApproval || o.Status == OfferStatuses.Approved || o.Status == OfferStatuses.Sent)).ToListAsync(ct);
+        var offers = await db.Offers.Where(o => applicationIds.Contains(o.ApplicationId) && statuses.Contains(o.Status)).ToListAsync(ct);
         if (offers.Count == 0) return;
         var ids = offers.Select(o => o.Id).ToList();
         var steps = await db.OfferSteps.Where(s => ids.Contains(s.OfferId)).ToListAsync(ct);
@@ -61,11 +70,13 @@ internal sealed class OfferApprovals(
             ? [OfferStepKinds.Manager, OfferStepKinds.Salary, OfferStepKinds.Hrbp]
             : [OfferStepKinds.Manager, OfferStepKinds.Salary];
 
-    public async Task<OfferDepartmentRule?> Rule(Guid departmentId, CancellationToken ct)
+    /// <param name="inheritedOnly">Лише правила вищих підрозділів, без власного.</param>
+    public async Task<OfferDepartmentRule?> Rule(Guid departmentId, CancellationToken ct, bool inheritedOnly = false)
     {
         // Від кореня до самого підрозділу: чинне правило — останнє знайдене.
         var path = (await org.GetAncestors(departmentId, ct)).ToList();
         if (path.Count == 0) path = [departmentId];
+        if (inheritedOnly) path.Remove(departmentId);
         var rules = await db.OfferRules.AsNoTracking().Where(r => path.Contains(r.DepartmentId)).ToListAsync(ct);
         return rules.MaxBy(r => path.IndexOf(r.DepartmentId));
     }
@@ -77,6 +88,8 @@ internal sealed class OfferApprovals(
         if (kind == OfferStepKinds.Manager) ids = ids.Intersect(await Managers(vacancyId, ct));
         if (kind == OfferStepKinds.Salary)
             ids = ids.Intersect((await access.FindUsersByPermission(OrgPermissionCodes.SalaryRead, departmentId, ct)).Select(u => u.UserId));
+        // Без перегляду оферу погоджувач отримав би завдання, якого не може відкрити.
+        ids = ids.Intersect((await access.FindUsersByPermission(RecruitingPermissions.OfferRead, departmentId, ct)).Select(u => u.UserId));
         return ids.Where(id => id != submittedBy).Distinct().ToList();
     }
 
@@ -121,6 +134,14 @@ internal sealed class OfferApprovals(
                 ["application_id"] = offer.ApplicationId.ToString()
             }), ct);
         step.Started(started.RunId);
+    }
+
+    /// <summary>Закриває запуски скасованих кроків. За кореляцією, а не за збереженим id: запуск міг створитися, а збереження в Recruiting — ні.</summary>
+    public async Task CloseRuns(Guid offerId, CancellationToken ct)
+    {
+        var ids = await db.OfferSteps.AsNoTracking().Where(s => s.OfferId == offerId && s.Status == OfferStepStatuses.Cancelled).Select(s => s.Id).ToListAsync(ct);
+        if (ids.Count == 0) return;
+        foreach (var run in await engine.FindByCorrelation(OfferProcess.SourceModule, ids, ct)) await engine.Cancel(run.RunId, ct);
     }
 
     /// <summary>Застосовує рішення до оферу в пам'яті; рядок оферу торкається завжди, щоб паралельні рішення двох кроків серіалізував xmin.</summary>
@@ -193,12 +214,19 @@ internal sealed class DecideOfferHandler(
         if (!await approvals.CanDecide(step.Kind, application, ct)) throw new ForbiddenException();
         if (offer.SubmittedBy == user.UserId) throw new AppException("self_approval", "Офер, який ви подали, має погодити інша людина.", 409);
         OfferAccess.EnsureActive(application);
+        OfferAccess.EnsureOfferStage(application);
 
         if (step.ProcessRunId is null)
         {
             var department = await db.Vacancies.Where(v => v.Id == application.VacancyId).Select(v => v.DepartmentName).FirstAsync(ct);
             await approvals.EnsureRun(offer, step, department, ct);
-            await offers.Save(ct);
+            try { await offers.Save(ct); }
+            catch (AppException)
+            {
+                // Офер скасовано, поки створювався запуск: прибирання за подією вже могло пройти без нього.
+                await approvals.CloseRuns(offer.Id, ct);
+                throw;
+            }
         }
         var run = (await engine.Get([step.ProcessRunId!.Value], ct)).FirstOrDefault();
         if (run is { Status: ProcessRunStatuses.Completed, Outcome: { } done })
@@ -208,9 +236,13 @@ internal sealed class DecideOfferHandler(
             throw new AppException("offer_step_closed", "Це погодження вже закрите: оновіть сторінку.", 409);
         }
         var result = await manual.Decide(step.ProcessRunId.Value, command.Approve, command.Comment, ct);
-        await Apply(step.Id, command.Approve, user.UserId, result.DecidedAt ?? time.GetUtcNow(), ct);
+        var applied = await Apply(step.Id, command.Approve, user.UserId, result.DecidedAt ?? time.GetUtcNow(), ct);
 
         db.ChangeTracker.Clear();
+        // Не застосовано: або те саме рішення вже довершила подія, або раунд тим часом закрили — тоді «погоджено» було б неправдою.
+        if (!applied && !await db.OfferSteps.AnyAsync(s => s.Id == step.Id && s.DecidedBy == user.UserId
+                && s.Status == (command.Approve ? OfferStepStatuses.Approved : OfferStepStatuses.Rejected), ct))
+            throw new AppException("offer_step_closed", "Це погодження вже закрите: оновіть сторінку.", 409);
         var fresh = await offers.Current(application.Id, ct) ?? throw OfferErrors.NotFound();
         return OfferDto.From(fresh, await offers.SalaryVisible(application, ct), offers.RowVersion(fresh));
     }
@@ -246,20 +278,24 @@ internal sealed class GetOfferRulesHandler(Visibility visibility, OfferApprovals
 /// <summary>Діє на наступні подання: раунди, що вже йдуть, складу кроків не змінюють.</summary>
 public sealed record SetOfferRulesCommand(Guid VacancyId, bool HrbpApproval) : ICommand<OfferRulesDto>;
 
-internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility visibility) : ICommandHandler<SetOfferRulesCommand, OfferRulesDto>
+internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility visibility, OfferApprovals approvals) : ICommandHandler<SetOfferRulesCommand, OfferRulesDto>
 {
     public async Task<OfferRulesDto> Handle(SetOfferRulesCommand command, CancellationToken ct)
     {
         var vacancy = await visibility.Vacancy(command.VacancyId, RecruitingPermissions.RequisitionApprove, ct);
         var rule = await db.OfferRules.FirstOrDefaultAsync(r => r.DepartmentId == vacancy.DepartmentId, ct);
-        if (rule is null) db.OfferRules.Add(new OfferDepartmentRule(vacancy.DepartmentId, command.HrbpApproval));
+        // Збігається з успадкованим — власного правила немає: інакше зняте й знову поставлене «ні» мовчки перекривало б пізніше рішення вищого підрозділу.
+        var inherited = (await approvals.Rule(vacancy.DepartmentId, ct, inheritedOnly: true))?.HrbpApproval == true;
+        var own = command.HrbpApproval != inherited;
+        if (!own) { if (rule is not null) db.OfferRules.Remove(rule); }
+        else if (rule is null) db.OfferRules.Add(new OfferDepartmentRule(vacancy.DepartmentId, command.HrbpApproval));
         else rule.Set(command.HrbpApproval);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
             throw new AppException("concurrent_update", "Правило змінено паралельно. Оновіть сторінку й повторіть дію.", 409);
         }
-        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, command.HrbpApproval, false, true);
+        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, command.HrbpApproval, !own, true);
     }
 }
 
@@ -271,7 +307,13 @@ internal sealed class OfferSubmittedHandler(RecruitingDbContext db, OfferApprova
     public async Task Handle(OfferSubmitted evt, CancellationToken ct)
     {
         var offer = await db.Offers.FirstOrDefaultAsync(o => o.Id == evt.OfferId, ct);
-        if (offer is null || offer.Status != OfferStatuses.OnApproval) return;
+        if (offer is null) return;
+        if (offer.Status != OfferStatuses.OnApproval)
+        {
+            // Повторна доставка після конфлікту зі скасуванням: запуски могли встигнути створитися.
+            await approvals.CloseRuns(offer.Id, ct);
+            return;
+        }
         var department = await (from a in db.Applications join v in db.Vacancies on a.VacancyId equals v.Id where a.Id == offer.ApplicationId select v.DepartmentName).FirstAsync(ct);
         foreach (var step in await db.OfferSteps.Where(s => s.OfferId == offer.Id && s.Status == OfferStepStatuses.Pending).ToListAsync(ct))
             await approvals.EnsureRun(offer, step, department, ct);
@@ -291,18 +333,11 @@ internal sealed class OfferProcessCompletedHandler(RecruitingDbContext db, Offer
 }
 
 /// <summary>Раунд закрито (повернуто, скасовано): відкриті запуски інших кроків більше нікому не потрібні. <c>Cancel</c> ідемпотентний.</summary>
-internal sealed class OfferRunsCleanup(RecruitingDbContext db, IProcessEngine engine)
+internal sealed class OfferRunsCleanup(OfferApprovals approvals)
     : IIntegrationEventHandler<OfferDecided>, IIntegrationEventHandler<OfferCancelled>
 {
-    public Task Handle(OfferDecided evt, CancellationToken ct) => evt.Approved ? Task.CompletedTask : Close(evt.OfferId, ct);
-    public Task Handle(OfferCancelled evt, CancellationToken ct) => Close(evt.OfferId, ct);
-
-    private async Task Close(Guid offerId, CancellationToken ct)
-    {
-        var ids = await db.OfferSteps.AsNoTracking().Where(s => s.OfferId == offerId && s.Status == OfferStepStatuses.Cancelled).Select(s => s.Id).ToListAsync(ct);
-        // За кореляцією, а не за збереженим id: запуск міг створитися, а збереження в Recruiting — ні.
-        foreach (var run in await engine.FindByCorrelation(OfferProcess.SourceModule, ids, ct)) await engine.Cancel(run.RunId, ct);
-    }
+    public Task Handle(OfferDecided evt, CancellationToken ct) => evt.Approved ? Task.CompletedTask : approvals.CloseRuns(evt.OfferId, ct);
+    public Task Handle(OfferCancelled evt, CancellationToken ct) => approvals.CloseRuns(evt.OfferId, ct);
 }
 
 internal sealed class OfferNoticeDirectory(RecruitingDbContext db, OfferApprovals approvals) : IOfferNoticeDirectory

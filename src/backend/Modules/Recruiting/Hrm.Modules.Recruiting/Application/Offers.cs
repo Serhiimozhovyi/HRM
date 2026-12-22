@@ -60,17 +60,24 @@ internal static class OfferErrors
 }
 
 /// <summary>Доступ до оферу заявки: область права + обмеження керівника власними вакансіями (як висновок психолога й рішення, #99).</summary>
-internal sealed class OfferAccess(RecruitingDbContext db, Visibility visibility, IDataScope scope)
+internal sealed class OfferAccess(RecruitingDbContext db, Visibility visibility, IDataScope scope, ICurrentUser user)
 {
     public async Task<JobApplication> Readable(Guid applicationId, CancellationToken ct)
     {
         var application = await visibility.Application(applicationId, RecruitingPermissions.OfferRead, ct);
         // Керівник найму (рішення за кандидатом без ведення воронки) бачить офер лише своїх вакансій; чужий — 404, як неіснуючий.
         if (await visibility.Allows(application, RecruitingPermissions.DecisionWrite, ct)
-            && !await visibility.RunsOrManagesVacancy(application, ct))
+            && !await visibility.RunsOrManagesVacancy(application, ct)
+            && !await ApprovesDepartment(application, ct))
             throw Visibility.ApplicationNotFound();
         return application;
     }
+
+    /// <summary>C&amp;B чи HRBP підрозділу, який водночас керівник найму: погоджує офери всіх вакансій області, а не лише власних.</summary>
+    private async Task<bool> ApprovesDepartment(JobApplication application, CancellationToken ct) =>
+        (user.Has(RecruitingPermissions.OfferApproveSalary) && (await scope.DepartmentIds(RecruitingPermissions.OfferApproveSalary, ct)).Allows(application.DepartmentId)
+            && await SalaryVisible(application, ct))
+        || (user.Has(RecruitingPermissions.OfferApproveHrbp) && (await scope.DepartmentIds(RecruitingPermissions.OfferApproveHrbp, ct)).Allows(application.DepartmentId));
 
     public async Task<JobApplication> Writable(Guid applicationId, CancellationToken ct)
     {
@@ -147,7 +154,7 @@ internal sealed class GetOfferHandler(
         var result = new List<OfferStepDto>();
         foreach (var s in steps.OrderBy(s => OfferStepKinds.All.ToList().IndexOf(s.Kind)))
         {
-            var open = s.IsPending && application.Status == ApplicationStatus.Active
+            var open = s.IsPending && application.Status == ApplicationStatus.Active && application.StageCode == StageCodes.Offer
                        && versions.Any(o => o.Id == s.OfferId && o.Status == OfferStatuses.OnApproval && o.SubmittedBy != user.UserId);
             result.Add(new OfferStepDto(s.Id, s.OfferId, s.Kind, s.Status, s.DecidedBy is { } by ? names.GetValueOrDefault(by) : null, s.DecidedAt,
                 s.ProcessRunId is { } run ? comments.GetValueOrDefault(run) : null, open && await approvals.CanDecide(s.Kind, application, ct)));

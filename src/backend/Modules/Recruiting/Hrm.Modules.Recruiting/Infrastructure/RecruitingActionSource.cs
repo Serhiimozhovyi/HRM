@@ -121,7 +121,7 @@ internal sealed class RecruitingActionSource(
                     join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                     join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
                     where s.Status == OfferStepStatuses.Pending && o.Status == OfferStatuses.OnApproval && o.SubmittedAt != null && o.SubmittedBy != me
-                          && a.Status == ApplicationStatus.Active
+                          && a.Status == ApplicationStatus.Active && a.StageCode == StageCodes.Offer
                           && ((asManager && s.Kind == OfferStepKinds.Manager && (manager.Unrestricted || managerIds.Contains(a.DepartmentId))
                                && (r.CreatedBy == me || (person != null && r.ManagerPersonId == person)))
                               || (asCnb && s.Kind == OfferStepKinds.Salary && (salary.Unrestricted || salaryIds.Contains(a.DepartmentId))

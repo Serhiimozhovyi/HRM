@@ -40,10 +40,13 @@ internal sealed class OfferSubmittedNotice(NotificationsDbContext db, OfferNotif
 
 internal sealed class OfferDecidedNotice(NotificationsDbContext db, OfferNotifier offers, IRealtimePublisher realtime) : IIntegrationEventHandler<OfferDecided>
 {
+    private const string OfferApproved = "approved";
+
     public async Task Handle(OfferDecided evt, CancellationToken ct)
     {
         // ТЗ-Р 6.2: про погоджений офер дізнаються рекрутер і керівник; повернутий доопрацьовує рекрутер.
-        if (await offers.Notice(evt.OfferId, ct) is { } n)
+        // Запізніла доставка: погоджений офер могли вже скасувати, «можна надсилати» було б неправдою.
+        if (await offers.Notice(evt.OfferId, ct) is { } n && (!evt.Approved || n.Status == OfferApproved))
             await offers.Send(evt.Approved ? n.Recruiters.Concat(n.Managers) : n.Recruiters, evt.Approved ? OfferTemplateCodes.Approved : OfferTemplateCodes.Returned, n, ct);
         await InboxSaver.Save(db, realtime, ct);
     }

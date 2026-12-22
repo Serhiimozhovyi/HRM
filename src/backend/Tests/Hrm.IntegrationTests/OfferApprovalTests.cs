@@ -175,6 +175,9 @@ public class OfferApprovalTests(HrmFixture fx)
         var own = await a.S.Hr.Read<JsonNode>(await a.S.Hr.Put(rules, new { hrbpApproval = false }));
         own["inherited"]!.GetValue<bool>().ShouldBeFalse();
         (await a.S.Hr.Read<JsonNode>(await a.S.Hr.Get(rules)))["hrbpApproval"]!.GetValue<bool>().ShouldBeFalse();
+        // Повернення до значення вищого підрозділу прибирає власне правило.
+        (await a.S.Hr.Read<JsonNode>(await a.S.Hr.Put(rules, new { hrbpApproval = true })))["inherited"]!.GetValue<bool>().ShouldBeTrue();
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.offer_department_rule d join recruit.vacancy v on v.department_id = d.department_id where v.id = '{a.Vacancy}'")).ShouldBe(0);
     }
 
     [Fact]
@@ -235,5 +238,49 @@ public class OfferApprovalTests(HrmFixture fx)
         await fx.Drain();
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from recruit.offer_approval_step s join recruit.offer o on o.id = s.offer_id where o.application_id = '{b.Application}' and s.process_run_id is not null")).ShouldBe(0);
         await Fails(await Decide(b.Cnb, b, "salary", true), HttpStatusCode.Conflict, "offer_step_closed");
+    }
+
+    [Fact]
+    public async Task Hrbp_who_authored_the_requisition_does_not_close_the_manager_step()
+    {
+        var a = await Arrange();
+        var hrbpUser = await fx.CreateUser("hrbp", ScopeKind.Subtree, a.S.Org.Sales);
+        var hrbp = fx.ClientFor(hrbpUser);
+        await Submit(a);
+        await fx.Exec($"update recruit.requisition r set created_by = '{hrbpUser.Id}' from recruit.vacancy v where v.requisition_id = r.id and v.id = '{a.Vacancy}'");
+        (await InInbox(hrbp, a)).ShouldBeFalse();
+        (await Decide(hrbp, a, "manager", true)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Approver_who_is_also_a_hiring_manager_opens_and_decides_the_offer()
+    {
+        var a = await Arrange();
+        await fx.AddRole(a.CnbUser, "hiring_manager", ScopeKind.Subtree, a.S.Org.Sales);
+        var both = fx.ClientFor(a.CnbUser);
+        await Submit(a);
+        (await InInbox(both, a)).ShouldBeTrue();
+        (await both.Get(a.Offer)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Decide(both, a, "salary", true)).EnsureSuccessStatusCode();
+        (await Decide(both, a, "manager", true)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Leaving_the_offer_stage_pauses_the_approval_and_hiring_closes_it()
+    {
+        var a = await Arrange();
+        await Submit(a);
+        await fx.Drain();
+        await a.S.MoveOk(a.S.RecruiterEast, a.Application, "manager_interview", sendLetter: false);
+        (await InInbox(a.Cnb, a)).ShouldBeFalse();
+        await Fails(await Decide(a.Cnb, a, "salary", true), HttpStatusCode.Conflict, "offer_stage_required");
+        await a.S.MoveOk(a.S.RecruiterEast, a.Application, "offer", sendLetter: false);
+        (await InInbox(a.Cnb, a)).ShouldBeTrue();
+
+        await a.S.MoveOk(a.S.RecruiterEast, a.Application, "hired", sendLetter: false);
+        await fx.Drain();
+        (await View(a.S.Hr, a))["current"]!["status"]!.GetValue<string>().ShouldBe("cancelled");
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from proc.process_run r join recruit.offer_approval_step s on s.id = r.correlation_id join recruit.offer o on o.id = s.offer_id where o.application_id = '{a.Application}' and r.status in ('starting', 'running')"))
+            .ShouldBe(0);
     }
 }
