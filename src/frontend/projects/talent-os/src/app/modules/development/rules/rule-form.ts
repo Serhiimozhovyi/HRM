@@ -6,7 +6,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { PERMISSIONS } from '../../../core/permissions';
 import { ADMIN_STYLES, AdminDepartment, AdminDirectory, PickOption, daysOk, errorTitle, isStale, numOrNull, quiet } from '../admin/admin-common';
 import { AdminChecks, AdminPick } from '../admin/admin-parts';
-import { TRIGGERS, ruleText } from './rule-text';
+import { TRIGGERS, proposesOnly, ruleText } from './rule-text';
 
 /** Правило автопризначення: подія, кого стосується, що призначити. Унизу те саме словами; після першого запуску подія й ціль незмінні. */
 @Component({
@@ -19,7 +19,7 @@ import { TRIGGERS, ruleText } from './rule-text';
           <input [id]="t.controlId" maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)" data-test="rule-title" />
         </ui-form-field>
         @if (locked()) { <p class="note" data-test="rule-locked">{{ 'devAdmin.rule.lockedNote' | transloco }}</p> }
-        <ui-form-field #tr [label]="'devAdmin.rule.when' | transloco">
+        <ui-form-field #tr [label]="'devAdmin.rule.when' | transloco" [hint]="proposes() ? ('devAdmin.rule.proposeHint' | transloco) : ''">
           <select [id]="tr.controlId" [disabled]="locked()" (change)="trigger.set($any($event.target).value)" data-test="rule-trigger">
             @for (x of triggers; track x) { <option [value]="x" [selected]="x === trigger()">{{ 'devAdmin.rule.trigger.' + x | transloco }}</option> }
           </select>
@@ -95,6 +95,7 @@ export class RuleForm implements OnInit {
     const lost = this.positionIds().filter((id) => !known.some((p) => p.id === id)).map((id) => ({ id, name: this.i18n.translate('devAdmin.rule.positionLost'), depth: 0 }));
     return [...lost, ...known];
   });
+  protected readonly proposes = computed(() => proposesOnly(this.trigger()));
   protected readonly say = computed(() => ruleText(this.i18n, {
     trigger: this.trigger(), target: this.target(), targetTitle: this.goal()?.label ?? '', kind: this.kind(), dueDays: numOrNull(this.days()),
     departmentIds: this.departmentIds(), positionIds: this.positionIds(), skipIfCompleted: this.skip(),

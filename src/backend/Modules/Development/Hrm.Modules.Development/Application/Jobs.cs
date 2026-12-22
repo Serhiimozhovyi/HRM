@@ -348,6 +348,7 @@ internal sealed class DevelopmentJobs(
                 .Union(db.Completions.AsNoTracking().Where(c => c.PersonId.CompareTo(after) > 0).Select(c => c.PersonId))
                 .Union(db.Nominations.AsNoTracking().Where(n => n.PersonId.CompareTo(after) > 0).Select(n => n.PersonId))
                 .Union(db.Nominations.AsNoTracking().Where(n => n.MentorPersonId != null && n.MentorPersonId.Value.CompareTo(after) > 0).Select(n => n.MentorPersonId!.Value))
+                .Union(db.ReserveProposalDecisions.AsNoTracking().Where(d => d.PersonId.CompareTo(after) > 0).Select(d => d.PersonId))
                 .Union(db.Idps.AsNoTracking().Where(p => p.PersonId.CompareTo(after) > 0).Select(p => p.PersonId))
                 .Union(db.AssessmentSubjects.AsNoTracking().Where(x => x.PersonId.CompareTo(after) > 0).Select(x => x.PersonId))
                 .Union(db.AssessmentRaters.AsNoTracking().Where(r => r.PersonId.CompareTo(after) > 0).Select(r => r.PersonId))
@@ -587,6 +588,7 @@ internal sealed class DevelopmentWorker(
         db.TrainingParticipants.RemoveRange(await db.TrainingParticipants.Where(p => p.PersonId == personId).ToListAsync(ct));
         db.BriefingParticipants.RemoveRange(await db.BriefingParticipants.Where(p => p.PersonId == personId).ToListAsync(ct));
         // Резерв: номінації особи з переглядами (каскад) — 3 роки після звільнення; запис «наставник» звільненого стирається.
+        db.ReserveProposalDecisions.RemoveRange(await db.ReserveProposalDecisions.Where(d => d.PersonId == personId).ToListAsync(ct));
         db.Nominations.RemoveRange(await db.Nominations.Where(n => n.PersonId == personId).ToListAsync(ct));
         foreach (var n in await db.Nominations.Where(n => n.MentorPersonId == personId && n.PersonId != personId).ToListAsync(ct))
         {

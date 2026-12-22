@@ -24,6 +24,9 @@ public static class DevelopmentActionKinds
     /// <summary>Перегляд готовності наступників ключової посади наближається (одна дія на ключову посаду; заголовок — посада й підрозділ, без ПІБ).</summary>
     public const string ReserveReview = "development.reserve-review";
 
+    /// <summary>Навчання для резерву й наставників чекає рішення координатора (одна дія на всіх; лише кількість, без ПІБ і посад).</summary>
+    public const string ReserveProposal = "development.reserve-proposal";
+
     /// <summary>Перегляд ІПР наближається (власнику плану, а плану без власника з доступом — тримачам області; заголовок — лише підрозділ, без ПІБ і назви плану).</summary>
     public const string IdpReview = "development.idp-review";
 
@@ -41,7 +44,7 @@ public static class DevelopmentActionKinds
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
 internal sealed class DevelopmentActionSource(
     DevelopmentDbContext db, LearningAccess access, ReserveViewers viewers, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IEmploymentFacts facts,
-    IAccessDirectory directory, LearningPeople people, TrainingEvents events, TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
+    IAccessDirectory directory, LearningPeople people, TrainingEvents events, ReserveProposals proposals, TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
     : IPendingActionSource
 {
     public string Module => "Development";
@@ -124,6 +127,9 @@ internal sealed class DevelopmentActionSource(
         {
             var part = await ReserveReviews(today, max, ct);
             if (part.Total > 0) parts.Add(part);
+            if (await proposals.Enabled(ct) && await proposals.Count(ct) is > 0 and var waiting)
+                parts.Add(([new PendingAction($"{DevelopmentActionKinds.ReserveProposal}:pending", Module, DevelopmentActionKinds.ReserveProposal,
+                    $"Кадровий резерв: пропозицій навчання чекають рішення: {waiting}", "Кадровий резерв", null, null, false, "/development/reserve?tab=proposals")], 1, 0));
         }
         if (user.Has(DevelopmentPermissionCodes.IdpManage) && await toggles.IsEnabled(DevelopmentFeatureKeys.Idp, ct))
         {

@@ -825,6 +825,12 @@ export type { ReviewReserveNomination$Params as ReviewReserveNomination$Params }
 export { reviewReserveNomination as reviewReserveNomination } from './fn/development/review-reserve-nomination';
 export type { CloseReserveNomination$Params as CloseReserveNomination$Params } from './fn/development/close-reserve-nomination';
 export { closeReserveNomination as closeReserveNomination } from './fn/development/close-reserve-nomination';
+export type { ListReserveProposals$Params as ListReserveProposals$Params } from './fn/development/list-reserve-proposals';
+export { listReserveProposals as listReserveProposals } from './fn/development/list-reserve-proposals';
+export type { AcceptReserveProposal$Params as AcceptReserveProposal$Params } from './fn/development/accept-reserve-proposal';
+export { acceptReserveProposal as acceptReserveProposal } from './fn/development/accept-reserve-proposal';
+export type { DismissReserveProposal$Params as DismissReserveProposal$Params } from './fn/development/dismiss-reserve-proposal';
+export { dismissReserveProposal as dismissReserveProposal } from './fn/development/dismiss-reserve-proposal';
 export type { ListDevelopmentPlans$Params as ListDevelopmentPlans$Params } from './fn/development/list-development-plans';
 export { listDevelopmentPlans as listDevelopmentPlans } from './fn/development/list-development-plans';
 export type { CreateDevelopmentPlan$Params as CreateDevelopmentPlan$Params } from './fn/development/create-development-plan';

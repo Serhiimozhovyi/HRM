@@ -43,6 +43,10 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Reserve, "—", "Кадровий резерв",
         "Зріз 2: ключові посади, номінації наступників з готовністю, наставник (запис для HR), перегляди готовності, автозакриття номінацій у development-daily і вхідна дія перегляду. Резервісту й наставнику нічого не надсилається. Вимкнено — ендпоінти /reserve 404, вхідних немає, автозакриття не працює; дані лишаються.");
 
+    public static readonly FeatureDefinition ReserveProposalsFeature = new(
+        DevelopmentFeatureKeys.ReserveProposals, "—", "Пропозиції навчання для резерву й наставників",
+        "Правила «людину внесено до кадрового резерву» і «людина стала наставником наступника» пропонують координатору курс або програму. Сам HRM нічого не призначає й людині не повідомляє. Потребує development.rules і development.reserve. Вимкнено — таких правил не створити, пропозицій немає, рішення лишаються.");
+
     public static readonly FeatureDefinition IdpFeature = new(
         DevelopmentFeatureKeys.Idp, "—", "Індивідуальні плани розвитку",
         "Зріз 2: ІПР працівника — цілі й дії (курс і програма через призначення, завдання, наставництво, проєкт), активація, ознайомлення працівника й повторне після змін, перегляди кожні 3 місяці з вхідною дією власнику, закриття з коментарем, «Мій план розвитку». Вимкнено — ендпоінти /idps і /me/idp 404, повідомлень і вхідних ІПР немає, development-daily ІПР не чіпає; дані лишаються.");
@@ -63,7 +67,7 @@ public sealed class DevelopmentModule : ModuleBase
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature, AssessmentFeature, RatingFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, ReserveProposalsFeature, IdpFeature, EventsFeature, AssessmentFeature, RatingFeature];
 
     public override IReadOnlyList<SettingDefinition> Settings =>
     [
@@ -124,6 +128,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<ReserveHoldings>();
         services.AddScoped<ReserveViewers>();
         services.AddScoped<LearningReserve>();
+        services.AddScoped<ReserveProposals>();
         services.AddScoped<PlanProgress>();
         services.AddScoped<LearningPlans>();
         services.AddScoped<TrainingTypes>();

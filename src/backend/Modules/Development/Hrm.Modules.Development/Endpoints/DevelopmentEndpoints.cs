@@ -410,7 +410,7 @@ internal static class DevelopmentEndpoints
             .WithName("getLearningRule").WithDescription("Коди: rule_not_found (404). " + Codes404).RequirePermission(DevelopmentPermissionCodes.RuleManage);
         rules.MapPost("/", (LearningRuleBody body, LearningRules r, CancellationToken ct) => r.Create(body, ct))
             .WithName("createLearningRule")
-            .WithDescription("Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, " +
+            .WithDescription("Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, " +
                              "rule_filter_invalid, due_days_invalid (422).")
             .RequirePermission(DevelopmentPermissionCodes.RuleManage)
             .WithIdempotency(required: false);
@@ -544,6 +544,23 @@ internal static class DevelopmentEndpoints
             .WithName("closeReserveNomination")
             .WithDescription("Закриття вручну (by_hr), коментар необов'язковий (шифр). Рядок reserve_view — до збереження. Коди: nomination_not_found (404), comment_invalid (422), " +
                              "nomination_closed, concurrency (409), access_log_unavailable (503, нічого не збережено). " + Hidden)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
+
+        // Пропозиції навчання за правилами reserve і mentor: додатково потрібне право призначати навчання цій людині (перевіряє сервіс).
+        var p = r.MapGroup("/proposals").RequireFeature(DevelopmentFeatureKeys.Rules).RequireFeature(DevelopmentFeatureKeys.ReserveProposals);
+        p.MapGet("/", (ReserveProposals s, CancellationToken ct) => s.List(ct))
+            .WithName("listReserveProposals")
+            .WithDescription("Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — " +
+                             "порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).")
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
+        p.MapPost("/accept", (ReserveProposalBody body, ReserveProposals s, CancellationToken ct) => s.Decide(body, ReserveProposalDecisions.Accepted, ct))
+            .WithName("acceptReserveProposal")
+            .WithDescription("Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. " +
+                             "Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). " + Hidden)
+            .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
+        p.MapPost("/dismiss", (ReserveProposalBody body, ReserveProposals s, CancellationToken ct) => s.Decide(body, ReserveProposalDecisions.Dismissed, ct))
+            .WithName("dismissReserveProposal")
+            .WithDescription("Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). " + Hidden)
             .RequirePermission(DevelopmentPermissionCodes.ReserveManage);
     }
 

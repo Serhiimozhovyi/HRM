@@ -18,6 +18,9 @@ public static class DevelopmentFeatureKeys
     /// <summary>Зріз 2, PR 2: кадровий резерв — ключові посади, номінації наступників, перегляди готовності, вхідна дія перегляду. Подій і повідомлень немає.</summary>
     public const string Reserve = "development.reserve";
 
+    /// <summary>Правила для резерву й наставників: пропозиції навчання координатору (БВ-4). Потребує <c>development.rules</c> і <c>development.reserve</c>.</summary>
+    public const string ReserveProposals = "development.reserve-proposals";
+
     /// <summary>Зріз 2, PR 3: індивідуальні плани розвитку — плани, цілі й дії, ознайомлення працівника, перегляди, <c>/me/idp</c>, повідомлення й вхідні ІПР.</summary>
     public const string Idp = "development.idp";
 

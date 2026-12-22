@@ -15314,7 +15314,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).",
+        "description": "Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, rule_filter_invalid, due_days_invalid (422).",
         "operationId": "createLearningRule",
         "requestBody": {
           "content": {
@@ -16204,6 +16204,89 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/proposals": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).",
+        "operationId": "listReserveProposals",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveProposalListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/proposals/accept": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
+        "operationId": "acceptReserveProposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveProposalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveProposalDecisionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/proposals/dismiss": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
+        "operationId": "dismissReserveProposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveProposalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveProposalDecisionDto"
                 }
               }
             }
@@ -50450,6 +50533,126 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ReserveProposalBody": {
+        "required": [
+          "ruleId",
+          "nominationId",
+          "personId"
+        ],
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nominationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ReserveProposalDecisionDto": {
+        "required": [
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string"
+          }
+        }
+      },
+      "ReserveProposalDto": {
+        "required": [
+          "ruleId",
+          "nominationId",
+          "trigger",
+          "person",
+          "ruleTitle",
+          "target",
+          "targetTitle",
+          "kind",
+          "dueDays",
+          "keyPositionName",
+          "keyPositionDepartmentName",
+          "since"
+        ],
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nominationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/ReservePersonDto"
+          },
+          "ruleTitle": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "targetTitle": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "keyPositionName": {
+            "type": "string"
+          },
+          "keyPositionDepartmentName": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReserveProposalListDto": {
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveProposalDto"
+            }
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

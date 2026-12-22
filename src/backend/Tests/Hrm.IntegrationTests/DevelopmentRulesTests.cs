@@ -453,7 +453,7 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
         var scoped = fx.ClientFor(await fx.CreateUser("learning_admin", ScopeKind.Subtree, w.Dept.Id));
         try
         {
-            foreach (var trigger in new[] { "reserve", "mentor", "promotion" })
+            foreach (var trigger in new[] { "promotion", "onboarding-mentor" })
             {
                 var r = await w.Admin.Post($"{Api}/rules", new { title = "Вигадане", trigger, target = "course", courseId = course, departmentIds = new[] { w.Dept.Id } });
                 r.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);

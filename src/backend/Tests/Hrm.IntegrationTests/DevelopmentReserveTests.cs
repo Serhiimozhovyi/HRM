@@ -914,4 +914,119 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
         await WithToggle("manager-cabinet.turnover", false, async () => ((await r.W.Manager.GetJson(People))["adaptation"]?["early"]).ShouldBeNull());
         await WithToggle("manager-cabinet.people", false, async () => (await r.W.Manager.Get(People)).StatusCode.ShouldBe(HttpStatusCode.NotFound));
     }
+
+    // ---- Правила reserve і mentor (БВ-4): лише пропозиції координатору ----
+
+    private async Task<Guid> Rule(ApiClient admin, string trigger, Guid course, Guid dept, Guid? position = null)
+    {
+        var r = await admin.Post($"{Api}/rules", new
+        {
+            title = "Вигадане правило резерву", trigger, target = "course", courseId = course, kind = "mandatory", dueDays = 20, departmentIds = new[] { dept },
+            positionIds = position is { } p ? new[] { p } : []
+        });
+        r.StatusCode.ShouldBe(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var id = (await admin.Read<JsonNode>(r))["id"]!.GetValue<Guid>();
+        (await admin.Post($"{Api}/rules/{id}/activate", new { })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        return id;
+    }
+
+    private static async Task<List<JsonNode>> Proposals(ApiClient client, params Guid[] rules) =>
+        (await client.GetJson($"{Reserve}/proposals"))["items"]!.AsArray().Where(i => rules.Contains(i!["ruleId"]!.GetValue<Guid>())).Select(i => i!).ToList();
+
+    [Fact]
+    public async Task Reserve_and_mentor_rules_only_propose_and_the_assignment_never_shows_the_reason()
+    {
+        await using var r = await NewReserveWorld();
+        var rules = new List<Guid>();
+        try
+        {
+            var (_, admin) = await Linked("learning_admin", ScopeKind.All, null, null);
+            var courseReserve = await NewCourse(r.W.Admin);
+            var courseMentor = await NewCourse(r.W.Admin);
+            var key = await KeyPosition(r.Hrbp, r.Pos2.Id, r.W.Dept.Id);
+            var before = await Staff(r);
+            await Nominate(r.Hrbp, key, before.Person.Id);
+
+            var reserveRule = await Rule(r.W.Admin, "reserve", courseReserve, r.W.Dept.Id, r.StaffPos.Id);
+            var mentorRule = await Rule(r.W.Admin, "mentor", courseMentor, r.W.Dept.Id);
+            var otherPosition = await Rule(r.W.Admin, "reserve", courseMentor, r.W.Dept.Id, r.Pos2.Id);
+            rules.AddRange([reserveRule, mentorRule, otherPosition]);
+            // Правило діє лише вперед: внесені раніше пропозиції не дають.
+            (await Proposals(admin, [.. rules])).ShouldBeEmpty();
+
+            var nominee = await Staff(r);
+            var mentor = await Staff(r);
+            var nomination = (await Nominate(r.Hrbp, key, nominee.Person.Id, mentor: mentor.Person.Id))["id"]!.GetValue<Guid>();
+            var found = await Proposals(admin, [.. rules]);
+            found.Select(p => (p["trigger"]!.GetValue<string>(), p["person"]!["personId"]!.GetValue<Guid>())).ShouldBe(
+                [("reserve", nominee.Person.Id), ("mentor", mentor.Person.Id)], ignoreOrder: true);
+            (await InboxKeys(admin)).ShouldContain("development.reserve-proposal:pending");
+            (await Count($"audit.access_log where entity_id = '{nomination}' and action = 'reserve_list'")).ShouldBeGreaterThan(0);
+
+            // Саме правило нічого не призначило, подій і рядків застосування немає: журнал правила резерву не показує.
+            (await Count($"develop.assignment where course_id in ('{courseReserve}', '{courseMentor}')")).ShouldBe(0);
+            (await Count($"develop.rule_application where rule_id in ('{reserveRule}', '{mentorRule}')")).ShouldBe(0);
+
+            // HRBP веде резерв, але навчання не призначає; сам наступник із правами адміністратора про себе не бачить.
+            (await Proposals(r.Hrbp, [.. rules])).ShouldBeEmpty();
+            var (_, self) = await Linked("learning_admin", ScopeKind.All, null, nominee.Person);
+            (await Proposals(self, [.. rules])).ShouldBeEmpty();
+            await ShouldFail(await self.Post($"{Reserve}/proposals/accept", new { ruleId = reserveRule, nominationId = nomination, personId = nominee.Person.Id }), HttpStatusCode.NotFound, "nomination_not_found");
+            var (_, selfMentor) = await Linked("learning_admin", ScopeKind.All, null, mentor.Person);
+            (await Proposals(selfMentor, [.. rules])).ShouldHaveSingleItem()["trigger"]!.GetValue<string>().ShouldBe("reserve");
+
+            var accept = new { ruleId = reserveRule, nominationId = nomination, personId = nominee.Person.Id };
+            (await admin.Post($"{Reserve}/proposals/accept", accept)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await ShouldFail(await admin.Post($"{Reserve}/proposals/accept", accept), HttpStatusCode.Conflict, "proposal_decided");
+            (await Count($"develop.assignment where course_id = '{courseReserve}' and person_id = '{nominee.Person.Id}' and source = 'manual' and coalesce(source_ref, '') = '' and coalesce(note, '') = ''")).ShouldBe(1);
+            (await Count($"audit.change_log where entity_type ilike '%proposal%'")).ShouldBe(0);
+
+            var dismiss = new { ruleId = mentorRule, nominationId = nomination, personId = mentor.Person.Id };
+            (await admin.Post($"{Reserve}/proposals/dismiss", dismiss)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Count($"develop.assignment where course_id = '{courseMentor}'")).ShouldBe(0);
+            (await Proposals(admin, [.. rules])).ShouldBeEmpty();
+
+            await WithToggle("development.reserve-proposals", false, async () =>
+            {
+                (await admin.Get($"{Reserve}/proposals")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+                var off = await r.W.Admin.Post($"{Api}/rules", new { title = "Вигадане", trigger = "reserve", target = "course", courseId = courseReserve, departmentIds = new[] { r.W.Dept.Id } });
+                await ShouldFail(off, HttpStatusCode.UnprocessableEntity, "rule_trigger_invalid");
+            });
+        }
+        finally
+        {
+            await Cleanup();
+            foreach (var id in rules) await fx.Exec($"delete from develop.assignment_rule where id = '{id}'");
+        }
+    }
+
+    [Fact]
+    public async Task Proposals_are_not_returned_without_the_access_log()
+    {
+        await using var r = await NewReserveWorld();
+        Guid? rule = null;
+        try
+        {
+            var course = await NewCourse(r.W.Admin);
+            rule = await Rule(r.W.Admin, "reserve", course, r.W.Dept.Id);
+            var key = await KeyPosition(r.Hrbp, r.Pos2.Id, r.W.Dept.Id);
+            var nominee = await Staff(r);
+            var nomination = (await Nominate(r.Hrbp, key, nominee.Person.Id))["id"]!.GetValue<Guid>();
+            var user = await fx.CreateUser("learning_admin", ScopeKind.All, null);
+            await using var broken = fx.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<Hrm.Modules.Audit.Contracts.IAccessLog>();
+                services.AddScoped<Hrm.Modules.Audit.Contracts.IAccessLog, FailingAccessLog>();
+            }));
+            var client = HrmFixture.ClientOn(broken, user);
+            await ShouldFail(await client.Get($"{Reserve}/proposals"), HttpStatusCode.ServiceUnavailable, "access_log_unavailable");
+            await ShouldFail(await client.Post($"{Reserve}/proposals/accept", new { ruleId = rule, nominationId = nomination, personId = nominee.Person.Id }), HttpStatusCode.ServiceUnavailable, "access_log_unavailable");
+            (await Count($"develop.assignment where course_id = '{course}'")).ShouldBe(0);
+        }
+        finally
+        {
+            await Cleanup();
+            if (rule is { } id) await fx.Exec($"delete from develop.assignment_rule where id = '{id}'");
+        }
+    }
 }

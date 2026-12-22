@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { acceptReserveProposal } from '../fn/development/accept-reserve-proposal';
+import { AcceptReserveProposal$Params } from '../fn/development/accept-reserve-proposal';
 import { acknowledgeMyDevelopmentPlan } from '../fn/development/acknowledge-my-development-plan';
 import { AcknowledgeMyDevelopmentPlan$Params } from '../fn/development/acknowledge-my-development-plan';
 import { activateAssessmentSession } from '../fn/development/activate-assessment-session';
@@ -103,6 +105,8 @@ import { DevelopmentPlanDto } from '../models/development-plan-dto';
 import { DevelopmentPlanPageDto } from '../models/development-plan-page-dto';
 import { discardLearningTriggerRun } from '../fn/development/discard-learning-trigger-run';
 import { DiscardLearningTriggerRun$Params } from '../fn/development/discard-learning-trigger-run';
+import { dismissReserveProposal } from '../fn/development/dismiss-reserve-proposal';
+import { DismissReserveProposal$Params } from '../fn/development/dismiss-reserve-proposal';
 import { downloadMonthlyTrainingReport } from '../fn/development/download-monthly-training-report';
 import { DownloadMonthlyTrainingReport$Params } from '../fn/development/download-monthly-training-report';
 import { enrolLearningProgram } from '../fn/development/enrol-learning-program';
@@ -291,6 +295,8 @@ import { listReserveKeyPositions } from '../fn/development/list-reserve-key-posi
 import { ListReserveKeyPositions$Params } from '../fn/development/list-reserve-key-positions';
 import { listReserveNominations } from '../fn/development/list-reserve-nominations';
 import { ListReserveNominations$Params } from '../fn/development/list-reserve-nominations';
+import { listReserveProposals } from '../fn/development/list-reserve-proposals';
+import { ListReserveProposals$Params } from '../fn/development/list-reserve-proposals';
 import { listTeamAssessments } from '../fn/development/list-team-assessments';
 import { ListTeamAssessments$Params } from '../fn/development/list-team-assessments';
 import { listTrainingEventDepartments } from '../fn/development/list-training-event-departments';
@@ -345,6 +351,8 @@ import { ReserveKeyPositionDetailDto } from '../models/reserve-key-position-deta
 import { ReserveKeyPositionPageDto } from '../models/reserve-key-position-page-dto';
 import { ReserveNominationDto } from '../models/reserve-nomination-dto';
 import { ReserveNominationPageDto } from '../models/reserve-nomination-page-dto';
+import { ReserveProposalDecisionDto } from '../models/reserve-proposal-decision-dto';
+import { ReserveProposalListDto } from '../models/reserve-proposal-list-dto';
 import { ReserveSummaryDto } from '../models/reserve-summary-dto';
 import { restoreLearningCourse } from '../fn/development/restore-learning-course';
 import { RestoreLearningCourse$Params } from '../fn/development/restore-learning-course';
@@ -2734,7 +2742,7 @@ export class DevelopmentService extends BaseService {
   static readonly CreateLearningRulePath = '/api/v1/development/rules';
 
   /**
-   * Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
+   * Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `createLearningRule()` instead.
@@ -2747,7 +2755,7 @@ export class DevelopmentService extends BaseService {
   }
 
   /**
-   * Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
+   * Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, rule_filter_invalid, due_days_invalid (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `createLearningRule$Response()` instead.
@@ -3409,6 +3417,99 @@ export class DevelopmentService extends BaseService {
     const resp = this.closeReserveNomination$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ReserveNominationDto>): ReserveNominationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listReserveProposals()` */
+  static readonly ListReserveProposalsPath = '/api/v1/development/reserve/proposals';
+
+  /**
+   * Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listReserveProposals()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listReserveProposals$Response(params?: ListReserveProposals$Params, context?: HttpContext): Observable<StrictHttpResponse<ReserveProposalListDto>> {
+    const obs = listReserveProposals(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listReserveProposals$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listReserveProposals(params?: ListReserveProposals$Params, context?: HttpContext): Observable<ReserveProposalListDto> {
+    const resp = this.listReserveProposals$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReserveProposalListDto>): ReserveProposalListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `acceptReserveProposal()` */
+  static readonly AcceptReserveProposalPath = '/api/v1/development/reserve/proposals/accept';
+
+  /**
+   * Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `acceptReserveProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptReserveProposal$Response(params: AcceptReserveProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<ReserveProposalDecisionDto>> {
+    const obs = acceptReserveProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `acceptReserveProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptReserveProposal(params: AcceptReserveProposal$Params, context?: HttpContext): Observable<ReserveProposalDecisionDto> {
+    const resp = this.acceptReserveProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReserveProposalDecisionDto>): ReserveProposalDecisionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `dismissReserveProposal()` */
+  static readonly DismissReserveProposalPath = '/api/v1/development/reserve/proposals/dismiss';
+
+  /**
+   * Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `dismissReserveProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  dismissReserveProposal$Response(params: DismissReserveProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<ReserveProposalDecisionDto>> {
+    const obs = dismissReserveProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `dismissReserveProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  dismissReserveProposal(params: DismissReserveProposal$Params, context?: HttpContext): Observable<ReserveProposalDecisionDto> {
+    const resp = this.dismissReserveProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReserveProposalDecisionDto>): ReserveProposalDecisionDto => r.body)
     );
   }
 
