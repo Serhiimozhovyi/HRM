@@ -535,6 +535,19 @@ public sealed class DevelopmentNeedJob(IFeatureToggles toggles, IDevelopmentJobs
     }
 }
 
+/// <summary>Кожні 5 хвилин: захід обов'язкового навчання «заплановано» → «триває» в час початку; нагадування учасникам і відповідальному за 7 днів, 1 день і 1 годину.</summary>
+public sealed class DevelopmentEventsJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentEventsJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 0)]
+    [AutomaticRetry(Attempts = 0, OnAttemptsExceeded = AttemptsExceededAction.Delete)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(DevelopmentModule.EventsFeature.Key, ct)) return;
+        var count = await jobs.RunEvents(ct);
+        if (count > 0) log.LogInformation("Навчання: оброблено заходів {Count}", count);
+    }
+}
+
 /// <summary>Щодня о 04:30 за Києвом: видалення даних навчання за строками ретенції.</summary>
 public sealed class DevelopmentRetentionJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentRetentionJob> log)
 {
