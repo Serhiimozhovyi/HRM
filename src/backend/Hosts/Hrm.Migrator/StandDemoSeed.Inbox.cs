@@ -246,7 +246,7 @@ internal static partial class StandDemoSeed
             var visit = i % 3 == 0 ? VisitTypes.Repeat : VisitTypes.Primary;
             var c = new Consultation(null, client.Id, staff.Id, held, startsAt, i % 2 == 0 ? Formats.InPerson : Formats.Online, visit, ClientCategories.Employee, enterprise);
             c.UpdateMeta(held, startsAt, c.Format, visit, ClientCategories.Employee, null, 50);
-            c.SetTopics(i < 5 ? ["stress", "burnout"] : ["stress"]);
+            c.SetTopics(["stress", "burnout"]);
             c.SetNotes(crypto.Protect("consultation", c.Id, "notes", "Вигадані нотатки (демо стенду): робоче навантаження; висновок — підтримка без направлення."));
             c.Complete();
             db.Consultations.Add(c);

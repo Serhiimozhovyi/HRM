@@ -96,13 +96,7 @@
         "value": 5
       },
       "suppressed": false,
-      "topics": [
-        {
-          "code": "stress",
-          "share": 0.588,
-          "title": "Стрес та адаптація"
-        }
-      ],
+      "topics": [],
       "uniqueClients": 12
     },
     "from": "2025-01-01",
@@ -185,16 +179,6 @@
           "code": "adaptation",
           "share": 0.172,
           "title": "Адаптація до змін і роботи"
-        },
-        {
-          "code": "relations",
-          "share": 0.207,
-          "title": "Стосунки та конфлікти"
-        },
-        {
-          "code": "stress",
-          "share": 0.345,
-          "title": "Стрес та адаптація"
         }
       ],
       "uniqueClients": 15

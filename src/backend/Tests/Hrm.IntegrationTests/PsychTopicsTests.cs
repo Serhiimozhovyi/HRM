@@ -106,25 +106,40 @@ public class PsychTopicsTests(HrmFixture fx)
     [Fact]
     public async Task Stats_count_a_consultation_once_and_hide_small_topics()
     {
+        // stress — 6 клієнтів, burnout — 5, loss — 4 (нижче порогу).
+        var mine = await StatsFor(i => i switch { < 4 => ["stress", "burnout", "loss"], 4 => ["stress", "burnout"], _ => ["stress"] }, 6);
+        mine["consultations"]!.GetValue<int>().ShouldBe(6);
+        mine["uniqueClients"]!.GetValue<int>().ShouldBe(6);
+        Shares(mine).ShouldBe(new Dictionary<string, double> { ["stress"] = 1.0 });
+    }
+
+    [Theory]
+    [InlineData("month")]
+    [InlineData("quarter")]
+    public async Task Stats_hide_a_topic_when_the_group_without_it_is_small(string period)
+    {
+        // Жодної малої теми: stress — усі 6, burnout — 5. Частка burnout відкрила б, що без нього рівно один клієнт.
+        Shares(await StatsFor(i => i < 5 ? ["stress", "burnout"] : ["stress"], 6, period)).Keys.ShouldBe(["stress"]);
+        // Група без burnout — 5 клієнтів: показувати можна.
+        Shares(await StatsFor(i => i < 5 ? ["stress", "burnout"] : ["stress"], 10, period)).ShouldBe(new Dictionary<string, double> { ["stress"] = 1.0, ["burnout"] = 0.5 });
+    }
+
+    private static Dictionary<string, double> Shares(JsonNode enterprise) =>
+        enterprise["topics"]!.AsArray().ToDictionary(t => t!["code"]!.GetValue<string>(), t => t!["share"]!.GetValue<double>());
+
+    private async Task<JsonNode> StatsFor(Func<int, string[]> topics, int clients, string period = "month")
+    {
         var p = await _psych.NewPsychologist();
         var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
         var enterprise = Guid.NewGuid();
         await fx.Exec($"insert into org.enterprise (id, name, source, ext_ref, created_at) values ('{enterprise}', 'Вигадане підприємство тем', 'test:psych', '{enterprise:N}', now())");
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < clients; i++)
         {
             var card = await _psych.ManualConsultation(p, $"Статистенко-{i} Вигаданий", enterprise, finalize: false);
-            // stress — 6 клієнтів, burnout — 5, loss — 4 (нижче порогу).
-            string[] codes = i switch { < 4 => ["stress", "burnout", "loss"], 4 => ["stress", "burnout"], _ => ["stress"] };
-            (await Save(p, card, codes)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Save(p, card, topics(i))).StatusCode.ShouldBe(HttpStatusCode.OK);
             (await p.Client.Post($"{B}/consultations/{card}/finalize")).StatusCode.ShouldBe(HttpStatusCode.OK);
         }
-        var body = await hr.Read<JsonNode>(await hr.Get($"{B}/stats?period=month"));
-        var mine = body["enterprises"]!.AsArray().Single(e => e!["enterpriseId"]!.GetValue<Guid>() == enterprise)!;
-        mine["consultations"]!.GetValue<int>().ShouldBe(6);
-        mine["uniqueClients"]!.GetValue<int>().ShouldBe(6);
-        var shares = mine["topics"]!.AsArray().ToDictionary(t => t!["code"]!.GetValue<string>(), t => t!["share"]!.GetValue<double>());
-        shares.ShouldNotContainKey("loss");
-        // loss прихована одна, тож додатково ховається наступна найменша (burnout).
-        shares.ShouldBe(new Dictionary<string, double> { ["stress"] = 1.0 });
+        var body = await hr.Read<JsonNode>(await hr.Get($"{B}/stats?period={period}"));
+        return body["enterprises"]!.AsArray().Single(e => e!["enterpriseId"]!.GetValue<Guid>() == enterprise)!;
     }
 }
