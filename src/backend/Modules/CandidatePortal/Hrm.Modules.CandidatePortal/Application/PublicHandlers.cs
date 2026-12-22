@@ -212,6 +212,10 @@ internal sealed class SubmitQuestionnaireHandler(PortalDbContext db, PublicSessi
         if (issues.Count > 0) throw PublicRules.Invalid(issues);
 
         var now = time.GetUtcNow();
+        // Версії текстів ознайомлень і повідомлення про наслідки — разом із підписом (БВ-Q-7, БВ-Q-9).
+        var stored = QuestionnaireData.Parse(questionnaire.DataJson);
+        QuestionnaireData.StampConsent(stored, questionnaire.TemplateVersion, now);
+        questionnaire.SaveByCandidate(stored.ToJsonString());
         questionnaire.Submit(now);
         await db.SaveChangesAsync(ct);
         return new SubmitResult(questionnaire.Status, now);

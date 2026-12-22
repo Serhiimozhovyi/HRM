@@ -49,6 +49,8 @@ public sealed partial class PortalTests
     public async Task V2_fields_hr_admin_never_sees_section_four_security_does_and_1c_package_has_new_fields_only()
     {
         var f = await Start();
+        // Нові анкети — v3 (PR 2); анкета v2 лишається v2 й працює як раніше.
+        await fx.Exec($"update portal.questionnaire set template_version = 2 where id = '{f.Questionnaire}'");
         var http = await Login(f);
         var mine = await http.GetAsync(Pub);
         JsonNode.Parse(await mine.Content.ReadAsStringAsync())!["templateVersion"]!.GetValue<int>().ShouldBe(2);
@@ -119,7 +121,7 @@ public sealed partial class PortalTests
         var v2Field = await Save(http, "experience", new { jobs = new[] { new { started_on = "2014-01-01", employer = "ТОВ", position = "А", employer_activity = "x" } } });
         v2Field.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        await FillAndSubmit(http, f);
+        await FillAndSubmit(http, f, version: 1);
         var hr = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}"));
         hr["templateVersion"]!.GetValue<int>().ShouldBe(1);
         (await f.S.Hr.Put($"{Api}/questionnaires/{f.Questionnaire}/sections/personal", new { data = Personal(f.Email) })).EnsureSuccessStatusCode();
