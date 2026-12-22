@@ -99,7 +99,7 @@ internal sealed class RetentionJobs(
             var tasks = await db.ControlTasks.Where(t => t.MilitaryRecordId != null && ids.Contains(t.MilitaryRecordId.Value)).ToListAsync(ct);
             await RemoveTasks(tasks, ct);
             taskIds.AddRange(tasks.Select(t => t.Id));
-            var refs = ids.Select(i => $"hradmin.military_record:{i}").ToList();
+            var refs = ids.SelectMany(i => MilitaryTerm.All.Select(t => t.RefOf(i))).ToList();
             var deadlines = await db.Deadlines.Where(d => refs.Contains(d.SourceRef)).ToListAsync(ct);
             await RemoveDeadlines(deadlines, ct);
             deadlineIds.AddRange(deadlines.Select(d => d.Id));

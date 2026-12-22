@@ -31,7 +31,7 @@ internal static class MetricCatalog
     public static readonly IReadOnlyList<string> SensitiveCuts = ["none", "enterprise", "department"];
     public static readonly IReadOnlyList<string> AllFilters = ["departmentId", "enterpriseId", "segment", "function", "positionId", "category", "employmentType"];
     public static readonly IReadOnlyList<string> TurnoverKinds = ["voluntary", "involuntary", "unknown"];
-    public static readonly IReadOnlyList<string> MilitaryComponents = ["liable", "reserved", "reserved_ending_60", "mobilized", "demobilized_active"];
+    public static readonly IReadOnlyList<string> MilitaryComponents = ["liable", "reserved", "reserved_ending_60", "mobilized", "demobilized_active", "deferred"];
 
     /// <summary>Похідні від лічильників: приховані, якщо приховано військовозобов'язаних або заброньованих (інакше обчислюються одне з одного).</summary>
     public static readonly IReadOnlyList<string> MilitaryQuotaComponents = ["quota_used", "quota_left"];
@@ -71,7 +71,7 @@ internal static class MetricCatalog
         new("overtime", "Понаднормові", "sum — сума годин понад норму з табеля; avg — ця сума / кількість пар «особа × місяць» у табелі. Приховано, якщо в табелі чи з понаднормовими менше людей за поріг.",
             ReportsPermissionCodes.MetricsAbsence, ["avg", "sum"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
         new("military", "Військовий облік", "Лічильники підприємства на кінець періоду: військовозобов'язані, заброньовані, бронь закінчується ≤ 60 днів, мобілізовані, " +
-                                             "демобілізовані й працюють. Лише рівень підприємства; 1…(поріг − 1) не показується. quota_used — заброньовані / військовозобов'язані × 100; " +
+                                             "демобілізовані й працюють, з чинною відстрочкою (без підстави). Лише рівень підприємства; 1…(поріг − 1) не показується. quota_used — заброньовані / військовозобов'язані × 100; " +
                                              "quota_left — вільні місця за квотою (reports.military-quota-pct).",
             ReportsPermissionCodes.MetricsMilitary, [.. MilitaryComponents, .. MilitaryQuotaComponents], ["none", "segment", "enterprise"], ["enterpriseId", "segment"], true, MetricBase.Employment)
     ];

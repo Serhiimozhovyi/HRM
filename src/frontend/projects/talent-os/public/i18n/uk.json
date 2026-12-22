@@ -1711,6 +1711,7 @@
           "liable": "Військовозобов'язані",
           "reserved": "Заброньовані",
           "reserved_ending_60": "Бронь закінчується за 60 днів",
+          "deferred": "Мають відстрочку",
           "mobilized": "Мобілізовані",
           "demobilized_active": "Демобілізовані, працюють",
           "quota_used": "Використання квоти бронювання",
@@ -5812,6 +5813,7 @@
       "liable": "Військовозобов'язаних",
       "reserved": "Заброньовано",
       "reservedPercent": "{{ n }} %",
+      "deferred": "Мають відстрочку",
       "dueSoon": "Бронь закінчується ≤ 60 днів",
       "allRecords": "Усі записи",
       "mobilized": "Мобілізовані",
@@ -5828,6 +5830,10 @@
       "any": "Усі",
       "reservedYes": "Є бронь",
       "reservedNo": "Немає броні",
+      "deferred": "Відстрочка",
+      "deferredYes": "Є відстрочка",
+      "deferredNo": "Немає відстрочки",
+      "deferredUntil": "Відстрочка до {{ date }}",
       "due30": "≤ 30 днів",
       "due60": "≤ 60 днів",
       "due90": "≤ 90 днів",
@@ -5840,6 +5846,7 @@
     "registration": { "conscript": "Призовник", "liable": "Військовозобов'язаний", "reservist": "Резервіст", "not_registered": "Не перебуває на обліку", "removed": "Знятий з обліку" },
     "service": { "none": "Не на службі", "mobilized": "Мобілізований", "demobilized": "Демобілізований" },
     "reservedLabel": { "yes": "Заброньовано", "no": "Без броні" },
+    "deferredLabel": { "yes": "Є відстрочка", "no": "Без відстрочки" },
     "chain": { "task": "задача кадровику", "repeat": "повторне нагадування", "manager": "повідомлення керівнику", "lead": "повідомлення відповідальному", "expired": "після строку", "sent": "виконано", "skipped": "пропущено", "pending": "ще не настав" },
     "changes": {
       "title": "Зміни за тиждень",
@@ -5855,11 +5862,11 @@
       "columns": { "at": "Коли", "person": "Працівник", "kind": "Зміна", "fields": "Що змінилось" }
     },
     "changeKind": {
-      "created": "Створено", "updated": "Оновлено", "status_changed": "Змінено статус", "reservation_changed": "Змінено бронювання", "mobilized": "Мобілізація",
+      "created": "Створено", "updated": "Оновлено", "status_changed": "Змінено статус", "reservation_changed": "Змінено бронювання", "deferral_changed": "Змінено відстрочку", "mobilized": "Мобілізація",
       "demobilized": "Демобілізація", "removed": "Знято з джерела", "restored": "Відновлено"
     },
     "field": {
-      "registration_status": "Статус обліку", "service_status": "Служба", "reserved": "Бронювання", "reserved_from": "Бронь з", "reserved_until": "Бронь до",
+      "registration_status": "Статус обліку", "service_status": "Служба", "reserved": "Бронювання", "reserved_from": "Бронь з", "reserved_until": "Бронь до", "deferred": "Відстрочка", "deferred_until": "Відстрочка до",
       "mobilized_on": "Дата мобілізації", "demobilized_on": "Дата демобілізації", "tcc": "ТЦК і СП", "reservation_ref": "Підстава бронювання"
     },
     "record": {
@@ -5874,6 +5881,8 @@
       "reservedFrom": "Бронь з",
       "reservedUntil": "Бронь до",
       "left": "Залишилось",
+      "deferred": "Відстрочка від мобілізації",
+      "deferredUntil": "Відстрочка до",
       "mobilizedOn": "Дата мобілізації",
       "demobilizedOn": "Дата демобілізації",
       "tcc": "ТЦК і СП",
@@ -5893,7 +5902,7 @@
       "subtitle": "Файл .xlsx (аркуш military) або .json: повний знімок джерела",
       "file": "Файл .xlsx або .json",
       "chooseFile": "Оберіть файл .xlsx або .json",
-      "hint": "Звання, ВОС і номери документів не імпортуються. Повторне завантаження того самого файлу нічого не змінює.",
+      "hint": "Звання, ВОС і номери документів не імпортуються. Необов'язкові колонки deferred (так або ні) і deferred_until (строк) — для відстрочки від мобілізації. Її підставу не зазначайте: система її не зберігає. Повторне завантаження того самого файлу нічого не змінює.",
       "sample": "Завантажити зразок файлу",
       "check": "Перевірити",
       "apply": "Застосувати",
@@ -5928,6 +5937,7 @@
       "bad_registration_status": "Невідомий статус обліку",
       "bad_service_status": "Невідомий статус служби",
       "bad_reserved": "Некоректне значення броні",
+      "bad_deferred": "Некоректне значення відстрочки",
       "bad_date": "Некоректна дата",
       "reserved_until_required": "Для броні потрібна дата закінчення",
       "demobilized_before_mobilized": "Демобілізація раніше мобілізації",

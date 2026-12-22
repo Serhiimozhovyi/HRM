@@ -29,6 +29,7 @@ public static class MilitaryChangeKinds
     public const string Updated = "updated";
     public const string StatusChanged = "status_changed";
     public const string ReservationChanged = "reservation_changed";
+    public const string DeferralChanged = "deferral_changed";
     public const string Mobilized = "mobilized";
     public const string Demobilized = "demobilized";
     public const string Removed = "removed";
@@ -45,6 +46,8 @@ public static class MilitaryFields
     public const string ReservedUntil = "reserved_until";
     public const string MobilizedOn = "mobilized_on";
     public const string DemobilizedOn = "demobilized_on";
+    public const string Deferred = "deferred";
+    public const string DeferredUntil = "deferred_until";
     public const string Tcc = "tcc";
     public const string ReservationRef = "reservation_ref";
 }
@@ -70,6 +73,11 @@ public sealed class MilitaryRecord : Entity
     [Sensitive] public DateOnly? ReservedUntil { get; private set; }
     [Sensitive] public DateOnly? MobilizedOn { get; private set; }
     [Sensitive] public DateOnly? DemobilizedOn { get; private set; }
+    /// <summary>Відстрочка від призову (Q-324), окремо від бронювання. Підставу навмисно не зберігаємо: вона може розкрити здоров'я чи сімейний стан.</summary>
+    [Sensitive] public bool Deferred { get; private set; }
+
+    /// <summary>Відстрочка чинна до; null — строку в джерелі немає.</summary>
+    [Sensitive] public DateOnly? DeferredUntil { get; private set; }
     [Sensitive] public string Tcc { get; private set; } = "";
     [Sensitive] public string ReservationRef { get; private set; } = "";
     public Guid ImportId { get; private set; }
@@ -102,6 +110,8 @@ public sealed class MilitaryRecord : Entity
         ReservationRef = reservationRefCipher;
         ImportId = importId;
     }
+
+    public void SetDeferral(bool deferred, DateOnly? until) => (Deferred, DeferredUntil) = (deferred, deferred ? until : null);
 
     public void SetDepartment(Guid? departmentId) => DepartmentId = departmentId;
 

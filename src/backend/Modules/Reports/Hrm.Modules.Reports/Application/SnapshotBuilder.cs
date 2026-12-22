@@ -353,7 +353,7 @@ internal sealed class SnapshotBuilder(
         var counts = await military.CountsByEnterprise(SnapshotCalculator.EffectiveEnd(month, today), ct);
         return counts?.Select(c => new MilitaryMonth
         {
-            Month = month, EnterpriseId = c.EnterpriseId, Liable = c.Liable, Reserved = c.Reserved, ReservedEnding60 = c.ReservedEnding60, Mobilized = c.Mobilized,
+            Month = month, EnterpriseId = c.EnterpriseId, Liable = c.Liable, Reserved = c.Reserved, ReservedEnding60 = c.ReservedEnding60, Mobilized = c.Mobilized, Deferred = c.Deferred,
             DemobilizedActive = c.DemobilizedActive
         }).ToList();
     }

@@ -9616,6 +9616,13 @@
             }
           },
           {
+            "name": "deferred",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "dueWithin",
             "in": "query",
             "schema": {
@@ -45984,7 +45991,9 @@
           "removed",
           "steps",
           "taskId",
-          "taskStage"
+          "taskStage",
+          "deferred",
+          "deferredUntil"
         ],
         "type": "object",
         "properties": {
@@ -46067,6 +46076,16 @@
               "null",
               "string"
             ]
+          },
+          "deferred": {
+            "type": "boolean"
+          },
+          "deferredUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -46135,7 +46154,8 @@
           "changesLast7Days",
           "lastDeadlines",
           "lastDataCheck",
-          "total"
+          "total",
+          "deferred"
         ],
         "type": "object",
         "properties": {
@@ -46222,6 +46242,14 @@
             ]
           },
           "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "deferred": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",

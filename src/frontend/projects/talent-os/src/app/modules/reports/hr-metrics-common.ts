@@ -65,6 +65,7 @@ export const HR_METRIC_GROUPS: HrMetricGroup[] = [
     { metric: 'military', comp: 'quota_used', sub: 'quota', needs: ['reserved', 'liable'] },
     { metric: 'military', comp: 'quota_left', sub: 'quotaLeft' },
     { metric: 'military', comp: 'reserved_ending_60', sub: 'ending' },
+    { metric: 'military', comp: 'deferred', sub: 'endOfPeriod' },
     { metric: 'military', comp: 'mobilized', sub: 'endOfPeriod' },
     { metric: 'military', comp: 'demobilized_active', sub: 'endOfPeriod' },
   ] },

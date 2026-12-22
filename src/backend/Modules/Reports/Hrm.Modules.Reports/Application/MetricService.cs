@@ -739,16 +739,18 @@ internal sealed class MetricService(
         var total = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
         foreach (var comp in MetricCatalog.MilitaryComponents)
         {
+            // Місяць побудовано до появи відстрочок: даних немає, а не нуль.
+            var unknown = comp == "deferred" && rows.Count > 0 && rows.Values.All(r => r.Deferred is null);
             int Count(Guid id) => rows.TryGetValue(id, out var r) ? comp switch
             {
-                "liable" => r.Liable, "reserved" => r.Reserved, "reserved_ending_60" => r.ReservedEnding60, "mobilized" => r.Mobilized, _ => r.DemobilizedActive
+                "liable" => r.Liable, "reserved" => r.Reserved, "reserved_ending_60" => r.ReservedEnding60, "mobilized" => r.Mobilized, "deferred" => r.Deferred ?? 0, _ => r.DemobilizedActive
             } : 0;
             var counts = visible.ToDictionary(e => e.EnterpriseId, e => (Segment(e), Count(e.EnterpriseId)));
             var hidden = GridSuppression.HideMilitary(ctx.Config.MinGroup, counts);
             void Put(string cell, int value, bool isHidden)
             {
                 if (!values.TryGetValue(cell, out var d)) values[cell] = d = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
-                d[comp] = isHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(value, false);
+                d[comp] = unknown ? SuppressedValueDto.None : isHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(value, false);
             }
             // Повна ієрархія (без фільтрів): значення вузлів, над якими рахувалось приховування.
             var segmentSums = visible.GroupBy(Segment).ToDictionary(g => g.Key, g => g.Sum(e => Count(e.EnterpriseId)), StringComparer.Ordinal);
@@ -769,7 +771,7 @@ internal sealed class MetricService(
             var totalHidden = f.EnterpriseId is { } fe ? HideNode(fe.ToString(), sum, Count(fe))
                 : f.Segment is { } fs ? HideNode("segment:" + fs, sum, segmentSums.GetValueOrDefault(fs))
                 : HideNode(GridSuppression.Total, sum, fullTotal);
-            total[comp] = totalHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(sum, false);
+            total[comp] = unknown ? SuppressedValueDto.None : totalHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(sum, false);
         }
         foreach (var d in values.Values.Append(total)) AddQuota(d, ctx.Config.MilitaryQuotaPct);
         var names = enterprises.ToDictionary(e => e.EnterpriseId.ToString(), e => e.Name, StringComparer.Ordinal);

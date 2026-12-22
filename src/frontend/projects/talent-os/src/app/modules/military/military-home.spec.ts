@@ -49,6 +49,19 @@ describe('MilitaryHome', () => {
     expect(el.textContent).not.toContain('Звіт для ТЦК');
   });
 
+  it('відстрочка — окремо від бронювання: плитка, позначка в рядку, фільтр', async () => {
+    const { fixture, api, el } = setup(clerk, {
+      listMilitaryRecords: vi.fn(() => of({ items: [militaryRecord({ reserved: false, reservedUntil: null, daysLeft: null, steps: [], deferred: true, deferredUntil: '2027-03-01' })], nextCursor: null })),
+    });
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="tile-deferred"]')?.textContent).toContain('2');
+    expect(el.querySelector('[data-test="record-deferred"]')?.textContent).toContain('Відстрочка до 01.03.2027');
+    const filter = el.querySelector('[data-test="filter-deferred"]') as HTMLSelectElement;
+    filter.value = 'true';
+    filter.dispatchEvent(new Event('change'));
+    expect(api.listMilitaryRecords).toHaveBeenLastCalledWith(expect.objectContaining({ deferred: true, reserved: undefined }), expect.anything());
+  });
+
   it('«відповідальний» без права імпорту не бачить кнопки імпорту; фільтри перезавантажують реєстр', async () => {
     const { fixture, api, el } = setup(['hradmin.military.read']);
     await fixture.whenStable();

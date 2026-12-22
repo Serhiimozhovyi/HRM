@@ -52,7 +52,8 @@ public sealed record MilitaryStepDto(int Threshold, string Status, IReadOnlyList
 
 public sealed record MilitaryRecordItemDto(
     Guid Id, Guid PersonId, string? PersonName, string? PositionName, Guid? DepartmentId, string? DepartmentName, string RegistrationStatus, string ServiceStatus, bool Reserved,
-    DateOnly? ReservedUntil, int? DaysLeft, bool Removed, IReadOnlyList<MilitaryStepDto> Steps, Guid? TaskId, string? TaskStage);
+    DateOnly? ReservedUntil, int? DaysLeft, bool Removed, IReadOnlyList<MilitaryStepDto> Steps, Guid? TaskId, string? TaskStage,
+    bool Deferred, DateOnly? DeferredUntil);
 
 public sealed record MilitaryRecordPage(IReadOnlyList<MilitaryRecordItemDto> Items, string? NextCursor);
 
@@ -68,7 +69,7 @@ public sealed record MilitaryKindCountDto(string Kind, int Count);
 
 public sealed record MilitarySummaryDto(
     int Liable, int Reserved, decimal ReservedPercent, int ReservationDueSoon, int Mobilized, int Demobilized, int DetailsChanged,
-    IReadOnlyList<MilitaryKindCountDto> ChangesLast7Days, HrControlRunInfoDto? LastDeadlines, HrControlRunInfoDto? LastDataCheck, int Total);
+    IReadOnlyList<MilitaryKindCountDto> ChangesLast7Days, HrControlRunInfoDto? LastDeadlines, HrControlRunInfoDto? LastDataCheck, int Total, int Deferred);
 
 public sealed record MilitaryImportItemDto(
     Guid Id, string Adapter, string Source, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, Guid? ByUserId, string? ByName, bool DryRun, int Created, int Updated,

@@ -126,6 +126,7 @@ public static class ReservationChain
 public static class DeadlineKinds
 {
     public const string Reservation = "reservation_end";
+    public const string Deferral = "deferral_end";
 
     public static string Name(string kind) => kind switch
     {
@@ -137,8 +138,9 @@ public static class DeadlineKinds
         TermEndKinds.TemporaryTransferEnd => "тимчасове переведення",
         TermEndKinds.MaternityLeaveEnd => "декретна відпустка",
         Reservation => "строк бронювання",
+        Deferral => "строк відстрочки",
         _ => kind
     };
 
-    public static readonly IReadOnlyList<string> All = [.. TermEndKinds.All, Reservation];
+    public static readonly IReadOnlyList<string> All = [.. TermEndKinds.All, Reservation, Deferral];
 }

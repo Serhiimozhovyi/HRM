@@ -497,7 +497,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         var lead = await fx.CreateUser("military_lead", ScopeKind.Enterprise, t.Root.Id);
         var client = fx.ClientFor(lead);
         var values = await client.GetJson($"{Api}/values?metric=military&cut=enterprise");
-        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["demobilized_active", "liable", "mobilized", "quota_left", "quota_used", "reserved", "reserved_ending_60"]);
+        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["deferred", "demobilized_active", "liable", "mobilized", "quota_left", "quota_used", "reserved", "reserved_ending_60"]);
         (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'reports_military' and user_id = '{lead.Id}' and entity_id = '{t.Root.EnterpriseId}'"))
             .ShouldBeGreaterThanOrEqualTo(1);
         (await client.Get($"{Api}/values?metric=military&departmentId={t.A.Id}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);

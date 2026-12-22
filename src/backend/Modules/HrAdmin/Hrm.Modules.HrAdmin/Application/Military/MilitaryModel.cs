@@ -6,11 +6,11 @@ namespace Hrm.Modules.HrAdmin.Application;
 
 /// <summary>
 /// Рядок знімка військового обліку від адаптера (TDD «Порт IMilitarySource»). Звання, ВОС, номери військово-облікових документів і категорію
-/// придатності не імпортуємо (мінімізація, SDR-0001). Номер рядка (0 для адаптерів без рядків) лише для помилок у звіті.
+/// придатності не імпортуємо (мінімізація, SDR-0001). <c>Deferred = null</c> — джерело про відстрочку не каже: записане лишається. Номер рядка (0 для адаптерів без рядків) лише для помилок у звіті.
 /// </summary>
 public sealed record MilitaryRow(
     string ExtRef, string PersonExtRef, string RegistrationStatus, string ServiceStatus, bool Reserved, DateOnly? ReservedFrom, DateOnly? ReservedUntil,
-    DateOnly? MobilizedOn, DateOnly? DemobilizedOn, string? Tcc, string? ReservationRef)
+    DateOnly? MobilizedOn, DateOnly? DemobilizedOn, string? Tcc, string? ReservationRef, bool? Deferred = null, DateOnly? DeferredUntil = null)
 {
     public int Row { get; init; }
 }
@@ -46,6 +46,7 @@ public static class MilitaryErrorCodes
     public const string BadRegistrationStatus = "bad_registration_status";
     public const string BadServiceStatus = "bad_service_status";
     public const string BadReserved = "bad_reserved";
+    public const string BadDeferred = "bad_deferred";
     public const string BadDate = "bad_date";
     public const string ReservedUntilRequired = "reserved_until_required";
     public const string DemobilizedBeforeMobilized = "demobilized_before_mobilized";
@@ -167,7 +168,7 @@ public static class StubMilitaryData
             var ext = $"stub-mil-{p.ExtRef}";
             string registration = RegistrationStatuses.NotRegistered, service = ServiceStatuses.None;
             var reserved = false;
-            DateOnly? from = null, until = null, mobilizedOn = null, demobilizedOn = null;
+            DateOnly? from = null, until = null, mobilizedOn = null, demobilizedOn = null, deferredUntil = null;
             if (mobilized.Contains(p.ExtRef))
             {
                 registration = RegistrationStatuses.Liable;
@@ -197,9 +198,11 @@ public static class StubMilitaryData
                     from = today.AddDays(-120);
                     until = today.AddDays(ReservationPoints[counter++ % ReservationPoints.Length]);
                 }
+                // Кожен четвертий без броні — з відстрочкою, строк якої закінчується за 20–110 днів.
+                else if (h % 4 == 0) deferredUntil = today.AddDays(20 + (int)(h % 91));
             }
             rows.Add(new MilitaryRow(ext, p.ExtRef, registration, service, reserved, from, until, mobilizedOn, demobilizedOn,
-                registration == RegistrationStatuses.NotRegistered ? null : $"ТЦК-{h % 90 + 10}", reserved ? $"Р-{h % 9000 + 1000}" : null));
+                registration == RegistrationStatuses.NotRegistered ? null : $"ТЦК-{h % 90 + 10}", reserved ? $"Р-{h % 9000 + 1000}" : null, deferredUntil is not null, deferredUntil));
         }
         return new MilitaryBatch(rows);
     }

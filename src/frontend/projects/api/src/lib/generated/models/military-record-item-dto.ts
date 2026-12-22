@@ -4,6 +4,8 @@
 import { MilitaryStepDto } from '../models/military-step-dto';
 export interface MilitaryRecordItemDto {
   daysLeft: (number | string | null);
+  deferred: boolean;
+  deferredUntil: (string | null);
   departmentId: (string | null);
   departmentName: (string | null);
   id: string;

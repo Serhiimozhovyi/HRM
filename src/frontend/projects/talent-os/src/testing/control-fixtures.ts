@@ -47,7 +47,7 @@ export function taskCard(over: Partial<HrControlTaskCardDto> = {}): HrControlTas
 export function militaryRecord(over: Partial<MilitaryRecordItemDto> = {}): MilitaryRecordItemDto {
   return {
     id: 'm1', personId: 'p1', personName: 'Працівник Вигаданий', positionName: 'Агроном', departmentId: 'd1', departmentName: 'Комерційний департамент',
-    registrationStatus: 'liable', serviceStatus: 'none', reserved: true, reservedUntil: '2026-12-17', daysLeft: 7, removed: false,
+    registrationStatus: 'liable', serviceStatus: 'none', reserved: true, reservedUntil: '2026-12-17', daysLeft: 7, removed: false, deferred: false, deferredUntil: null,
     steps: [{ threshold: 60, status: 'sent', audiences: ['task'], at: '2026-10-18T04:30:00Z' }, { threshold: 30, status: 'sent', audiences: ['repeat'], at: '2026-11-17T04:30:00Z' }],
     taskId: 'mt1', taskStage: 'documents', ...over,
   };
@@ -55,7 +55,7 @@ export function militaryRecord(over: Partial<MilitaryRecordItemDto> = {}): Milit
 
 export function militarySummary(over: Partial<MilitarySummaryDto> = {}): MilitarySummaryDto {
   return {
-    total: 20, liable: 12, reserved: 6, reservedPercent: 50, reservationDueSoon: 3, mobilized: 2, demobilized: 1, detailsChanged: 4,
+    total: 20, liable: 12, reserved: 6, deferred: 2, reservedPercent: 50, reservationDueSoon: 3, mobilized: 2, demobilized: 1, detailsChanged: 4,
     changesLast7Days: [{ kind: 'mobilized', count: 1 }, { kind: 'reservation_changed', count: 2 }],
     lastDeadlines: { job: 'military-deadlines', startedAt: '2026-12-10T04:30:00Z', finishedAt: '2026-12-10T04:30:02Z', found: 6, opened: 1, closed: 0, failed: 0, errorCode: null, manual: false },
     lastDataCheck: null, ...over,

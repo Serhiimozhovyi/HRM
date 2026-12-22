@@ -89,8 +89,8 @@ internal static class ControlEndpoints
         g.MapGet("/summary", (MilitaryViews v, CancellationToken ct) => v.Summary(ct))
             .WithName("getMilitarySummary").RequirePermission(HrControlPermissionCodes.MilitaryRead);
 
-        g.MapGet("/records", (string? q, string? status, string? service, bool? reserved, int? dueWithin, Guid? departmentId, string? cursor, int? limit, MilitaryViews v, CancellationToken ct) =>
-                v.Records(q, status, service, reserved, dueWithin, departmentId, cursor, limit ?? 25, ct))
+        g.MapGet("/records", (string? q, string? status, string? service, bool? reserved, bool? deferred, int? dueWithin, Guid? departmentId, string? cursor, int? limit, MilitaryViews v, CancellationToken ct) =>
+                v.Records(q, status, service, reserved, deferred, dueWithin, departmentId, cursor, limit ?? 25, ct))
             .WithName("listMilitaryRecords").RequirePermission(HrControlPermissionCodes.MilitaryRead);
 
         g.MapGet("/records/{id:guid}", (Guid id, MilitaryViews v, CancellationToken ct) => v.Card(id, ct))
