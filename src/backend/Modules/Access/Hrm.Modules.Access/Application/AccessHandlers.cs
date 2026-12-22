@@ -61,6 +61,22 @@ internal sealed class AssignRoleValidator : AbstractValidator<AssignRoleCommand>
     }
 }
 
+/// <summary>
+/// Ролі, які роль-адміністратор призначає, хоч сама не має всіх їхніх прав (Q-360, рішення Сергія). Явний перелік: решту ролей
+/// (C&amp;B, служба безпеки, військові, ветеранські, фінанси) перевіряє правило «підмножини».
+/// </summary>
+internal static class RoleDelegation
+{
+    private const string HrAdmin = "hr_admin";
+    private static readonly HashSet<string> ByHrAdmin = new(StringComparer.Ordinal) { "employee", "hiring_manager", "hrbp", "learning_admin" };
+
+    /// <summary>Призначення виконавця, від яких він делегує роль; порожньо — роль не делегується.</summary>
+    public static IReadOnlyList<RoleGrant> Grants(IEnumerable<RoleGrant> own, string roleCode) =>
+        ByHrAdmin.Contains(roleCode)
+            ? own.Where(g => g.RoleCode == HrAdmin && g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList()
+            : [];
+}
+
 internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller, IOrgDirectory org, PermissionCatalog catalog)
     : ICommandHandler<AssignRoleCommand, Guid>
 {
@@ -91,11 +107,16 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
         // керівників. Наслідок: адміністратор фактично вирішує, хто бачить висновок (Q-195). Решта ізольованих дозволів (psych.*)
         // перевіряються як звичайно.
         var grantedWithRole = catalog.All.Where(p => p.Isolated && p.GrantedWithRole).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
-        if (!rolePermissions.Where(p => !grantedWithRole.Contains(p)).All(caller.Permissions.Contains))
+        // Область делегованої ролі обмежує саме призначення hr_admin, а не ширша область іншої ролі виконавця.
+        var exceeds = !rolePermissions.Where(p => !grantedWithRole.Contains(p)).All(caller.Permissions.Contains);
+        var grants = exceeds
+            ? RoleDelegation.Grants(caller.Grants, role.Code)
+            : caller.Grants.Where(g => g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList();
+        if (exceeds && grants.Count == 0)
             throw new AppException("role_exceeds_permissions",
                 "Не можна призначити роль із правами, яких немає у вас.", StatusCodes.Status403Forbidden);
 
-        if (!await CanGrantScope(command.Scope, command.RootDepartmentId, ct))
+        if (!await CanGrantScope(grants, command.Scope, command.RootDepartmentId, ct))
             throw new AppException("scope_exceeds_permissions",
                 "Не можна призначити область ширшу за вашу.", StatusCodes.Status403Forbidden);
 
@@ -110,9 +131,8 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
     }
 
     /// <summary>All &gt; Enterprise &gt; Subtree &gt; Own: область має вміщатися в одну з власних областей виконавця.</summary>
-    private async Task<bool> CanGrantScope(ScopeKind scope, Guid? root, CancellationToken ct)
+    private async Task<bool> CanGrantScope(IReadOnlyList<RoleGrant> own, ScopeKind scope, Guid? root, CancellationToken ct)
     {
-        var own = caller.Grants.Where(g => g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList();
         if (own.Any(g => g.Scope == ScopeKind.All) || scope == ScopeKind.Own && own.Count > 0) return true;
         if (scope == ScopeKind.All || root is not { } rootId) return false;
 

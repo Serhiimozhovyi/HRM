@@ -81,6 +81,32 @@ public class AccessTests(HrmFixture fx)
         }
     }
 
+    /// <summary>Q-360: перелік ролей, які hr_admin видає без власних прав цих ролей; решта й інші адміністратори — ні.</summary>
+    [Fact]
+    public async Task Hr_admin_assigns_only_the_listed_roles_beyond_own_permissions_and_within_own_scope()
+    {
+        var hrAdmin = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var itAdmin = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.All, null));
+        var target = await fx.CreateUser("recruiter", ScopeKind.Own, null);
+        foreach (var role in new[] { "employee", "hiring_manager", "hrbp", "learning_admin" })
+        {
+            var denied = await itAdmin.Post(Url, Assign(target, role, "all"));
+            (await denied.Code()).ShouldBe("role_exceeds_permissions", role);
+            (await hrAdmin.Post(Url, Assign(target, role, "all"))).StatusCode.ShouldBe(HttpStatusCode.Created, role);
+        }
+        foreach (var role in new[] { "cnb", "security", "finance", "military_clerk", "military_lead", "veteran_coordinator", "veteran_lead", "it_admin" })
+        {
+            var denied = await hrAdmin.Post(Url, Assign(target, role, "all"));
+            denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden, role);
+            (await denied.Code()).ShouldBe("role_exceeds_permissions", role);
+        }
+
+        var org = await fx.ImportSample(hrAdmin, Guid.NewGuid().ToString("N")[..6]);
+        var local = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, org.Sales));
+        (await (await local.Post(Url, Assign(target, "hrbp", "enterprise", org.Sales))).Code()).ShouldBe("scope_exceeds_permissions");
+        (await local.Post(Url, Assign(target, "hrbp", "subtree", org.Sales))).StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
     [Fact]
     public async Task Scope_cannot_be_wider_than_the_callers_own()
     {
