@@ -153,6 +153,9 @@ internal static class LocalSeeder
         var jobs = sp.GetRequiredService<ICompensationJobs>();
         await jobs.LoadStubRanges(ct);
         await jobs.RunSalarySnapshot(ct);
+        // Контроль ФОП: вигадані бюджет і нарахування трьох останніх місяців (один раз) і чернетки звіту.
+        await jobs.LoadStubPayroll(ct);
+        await jobs.RunPayrollReports(ct);
     }
 
     /// <summary>

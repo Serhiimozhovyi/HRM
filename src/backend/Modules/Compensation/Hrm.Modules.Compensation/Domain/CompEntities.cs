@@ -116,6 +116,9 @@ public sealed class SalaryMonth
     [Sensitive] public decimal? RangeMin { get; init; }
     public bool BelowRange { get; init; }
 
+    /// <summary>На кінець місяця триває довга відсутність чи декрет (<c>reports.long-absence-days</c>), без виду: контроль ФОП показує лише кількість від порогу групи.</summary>
+    public bool LongAbsent { get; init; }
+
     /// <summary>Місяць закрито (заморожено): нічна джоба більше не перебудовує рядки, лише перераховує відповідність діапазону.</summary>
     public bool Closed { get; init; }
 

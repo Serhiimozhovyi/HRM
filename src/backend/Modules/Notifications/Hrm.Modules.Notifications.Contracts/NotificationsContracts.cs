@@ -172,8 +172,9 @@ public static class ReportsTemplateCodes
     public const string EarlyTurnover = "reports.alert-early-turnover";
     public const string TurnoverAboveAverage = "reports.alert-turnover-above-avg";
     public const string BelowSalaryRange = "reports.alert-below-salary-range";
+    public const string PayrollOverBudget = "reports.alert-payroll-over-budget";
 
-    public static readonly IReadOnlyList<string> All = [StaffingCritical, EarlyTurnover, TurnoverAboveAverage, BelowSalaryRange];
+    public static readonly IReadOnlyList<string> All = [StaffingCritical, EarlyTurnover, TurnoverAboveAverage, BelowSalaryRange, PayrollOverBudget];
 
     public static readonly IReadOnlyList<string> AllowedModelKeys =
         ["title", "department", "enterprise", "function", "value", "threshold", "month", "count", "link"];

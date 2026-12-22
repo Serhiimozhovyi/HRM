@@ -5,11 +5,16 @@ namespace Hrm.Modules.Reports.Domain;
 
 /// <summary>Умова алерту, що виконується зараз: суб'єкт, числа (відсотки чи кількість) і деталі (коди й числа).</summary>
 public sealed record AlertCandidate(
-    string Code, string SubjectKey, Guid EnterpriseId, Guid? DepartmentId, decimal Value, decimal Threshold, IReadOnlyDictionary<string, string> Details);
+    string Code, string SubjectKey, Guid EnterpriseId, Guid? DepartmentId, decimal Value, decimal Threshold, IReadOnlyDictionary<string, string> Details)
+{
+    /// <summary>Місяць умови, якщо це не поточний місяць знімка (ФОП відомий лише за завершений місяць).</summary>
+    public DateOnly? Month { get; init; }
+}
 
 /// <summary>Пороги правил (Settings, TDD «Алерти»).</summary>
 public sealed record AlertThresholds(
-    decimal StaffingMinPct, decimal StaffingMinRate, decimal EarlyTurnoverPct, decimal TurnoverDeltaPp, decimal TurnoverMinHeadcount, int MinGroup);
+    decimal StaffingMinPct, decimal StaffingMinRate, decimal EarlyTurnoverPct, decimal TurnoverDeltaPp, decimal TurnoverMinHeadcount, int MinGroup,
+    decimal PayrollOverPct = 0);
 
 public sealed record StaffingFact(Guid EnterpriseId, string Function, decimal Filled, decimal Rate);
 
@@ -18,6 +23,9 @@ public sealed record EarlyTurnoverFact(Guid EnterpriseId, int Cohort, int Early)
 public sealed record DepartmentTurnoverFact(Guid DepartmentId, Guid EnterpriseId, decimal AverageHeadcount, decimal? Rate);
 
 public sealed record BelowRangeFact(Guid DepartmentId, Guid EnterpriseId, int Count);
+
+/// <summary>Перевищення ФОП підрозділу в десятих відсотка бюджету.</summary>
+public sealed record PayrollOverFact(Guid DepartmentId, Guid EnterpriseId, int OverPermille);
 
 /// <summary>Чисті правила алертів над агрегатами (без БД): кожне повертає умови, що виконуються зараз.</summary>
 public static class AlertRules
@@ -76,6 +84,17 @@ public static class AlertRules
             .GroupBy(f => f.DepartmentId)
             .Select(g => new AlertCandidate(HrMetricAlertCodes.BelowSalaryRange, DepartmentKey(g.Key), g.First().EnterpriseId, g.Key, g.Sum(f => f.Count), 0,
                 new Dictionary<string, string>()))
+            .OrderBy(c => c.SubjectKey, StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// <c>payroll-over-budget</c>: ФОП підрозділу за місяць вищий за бюджет більш ніж на поріг; <c>value</c> — перевищення, %. Місяць — у ключі суб'єкта: нове
+    /// перевищення наступного місяця — новий алерт, навіть якщо попередній узято до відома.
+    /// </summary>
+    public static IReadOnlyList<AlertCandidate> PayrollOverBudget(DateOnly month, IEnumerable<PayrollOverFact> facts, AlertThresholds t) =>
+        facts.Select(f => (Fact: f, Pct: f.OverPermille / 10m))
+            .Where(x => x.Pct > t.PayrollOverPct)
+            .Select(x => new AlertCandidate(HrMetricAlertCodes.PayrollOverBudget, $"{DepartmentKey(x.Fact.DepartmentId)}:{month:yyyy-MM}", x.Fact.EnterpriseId, x.Fact.DepartmentId,
+                x.Pct, t.PayrollOverPct, new Dictionary<string, string>()) { Month = month })
             .OrderBy(c => c.SubjectKey, StringComparer.Ordinal).ToList();
 
     /// <summary>Вимкнені правила з <c>reports.alert.disabled</c> (коди через кому; невідомі ігноруються).</summary>

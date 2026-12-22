@@ -108,8 +108,8 @@ internal static class ReportsEndpoints
                 s.List(status, code, enterpriseId, departmentId, cursor, limit, ct))
             .WithName("listHrMetricAlerts")
             .WithDescription("Алерти HR-метрик, нові першими. status: active (за замовчуванням: open і acknowledged), open, acknowledged, closed, all; code: " +
-                             "staffing-critical, early-turnover, turnover-above-avg, below-salary-range. Видимість: алерти підрозділу — за областю reports.alert.read " +
-                             "(below-salary-range — reports.alert.pay), алерти підприємства — лише з областю «все» чи «підприємство». Коди: hr_alert_filter_invalid (400), " +
+                             "staffing-critical, early-turnover, turnover-above-avg, below-salary-range, payroll-over-budget. Видимість: алерти підрозділу — за областю reports.alert.read " +
+                             "(below-salary-range — reports.alert.pay і comp.salary.read; payroll-over-budget — reports.alert.pay і comp.payroll.read на підприємство), алерти підприємства — лише з областю «все» чи «підприємство». Коди: hr_alert_filter_invalid (400), " +
                              "hr_metric_department_not_found (404, departmentId поза областю).")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -124,7 +124,7 @@ internal static class ReportsEndpoints
         alerts.MapPost("/{id:guid}/acknowledge", (Guid id, HrMetricAlertAcknowledgeRequest? body, AlertService s, CancellationToken ct) => s.Acknowledge(id, body, ct))
             .WithName("acknowledgeHrMetricAlert")
             .WithDescription("«Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. " +
-                             "Дозвіл reports.alert.handle (below-salary-range — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, " +
+                             "Дозвіл reports.alert.handle (алерти оплати — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, " +
                              "hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і alertStatus).")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)

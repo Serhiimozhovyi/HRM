@@ -14,6 +14,7 @@ internal static class CompensationEndpoints
 
     public static void Map(IEndpointRouteBuilder api)
     {
+        PayrollEndpoints.Map(api);
         var g = api.MapGroup("/compensation").WithTags("Compensation")
             .RequireFeature(CompensationFeatureKeys.Module).RequireFeature(CompensationFeatureKeys.Salary);
         g.AddEndpointFilter(async (ctx, next) =>

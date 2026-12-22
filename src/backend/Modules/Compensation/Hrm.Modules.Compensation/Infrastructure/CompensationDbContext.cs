@@ -8,6 +8,7 @@ namespace Hrm.Modules.Compensation.Infrastructure;
 /// <summary>
 /// Схема <c>comp</c> (ADR-0021): зарплатні діапазони, журнал їх імпорту й щомісячний знімок окладів. Діапазони й журнал імпорту аудитуються (суми з
 /// <c>[Sensitive]</c> — лише назви полів); знімок окладів пишеться пакетом (<see cref="CompBulkWriter"/>) і в <c>audit.change_log</c> не потрапляє.
+/// Рядки ФОП (бюджет і зведені нарахування) — теж пакетом і без журналу змін: факт заміни — у <c>payroll_import</c>.
 /// Первинний ключ знімка починається з <c>month</c> (партиціювання за роком — за правилом RFC).
 /// </summary>
 public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext> options) : HrmDbContext(options, "comp")
@@ -15,11 +16,17 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
     public DbSet<SalaryRange> Ranges => Set<SalaryRange>();
     public DbSet<ImportRun> Imports => Set<ImportRun>();
     public DbSet<SalaryMonth> SalaryMonths => Set<SalaryMonth>();
+    public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
+    public DbSet<PayrollImport> PayrollImports => Set<PayrollImport>();
+    public DbSet<PayrollReport> PayrollReports => Set<PayrollReport>();
+
+    /// <summary>Одна чернетка звіту ФОП на (місяць, підприємство).</summary>
+    public const string PayrollDraftIndex = "ux_payroll_report_draft";
 
     /// <summary>Частковий унікальний індекс чинних діапазонів: (джерело, посада чи грейд, підприємство, дата початку).</summary>
     public const string ActiveRangeIndex = "ux_salary_range_active";
 
-    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not SalaryMonth;
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not (SalaryMonth or PayrollLine);
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -52,6 +59,36 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
             b.Property(x => x.RangeMin).HasPrecision(12, 2);
             b.HasIndex(x => new { x.Month, x.DepartmentId });
             b.HasIndex(x => new { x.Month, x.PositionId, x.EnterpriseId });
+        });
+        modelBuilder.Entity<PayrollLine>(b =>
+        {
+            b.ToTable("payroll_line");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Article).HasMaxLength(16);
+            b.Property(x => x.Amount).HasPrecision(16, 2);
+            b.Property(x => x.Rate).HasPrecision(10, 2);
+            b.HasIndex(x => new { x.Kind, x.Month, x.EnterpriseId, x.DepartmentId, x.PositionId, x.Article }).IsUnique().AreNullsDistinct(false);
+        });
+        modelBuilder.Entity<PayrollImport>(b =>
+        {
+            b.ToTable("payroll_import");
+            b.Property(x => x.Adapter).HasMaxLength(16);
+            b.Property(x => x.Source).HasMaxLength(64);
+            b.Property(x => x.Errors).HasColumnType("jsonb");
+            b.HasIndex(x => x.StartedAt);
+        });
+        modelBuilder.Entity<PayrollReport>(b =>
+        {
+            b.ToTable("payroll_report");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.AnalysisStatus).HasMaxLength(16);
+            b.Property(x => x.Figures).HasColumnType("jsonb");
+            b.Property(x => x.Analysis).HasColumnType("jsonb");
+            b.Property(x => x.DataStamp).HasMaxLength(64);
+            b.Property(x => x.Model).HasMaxLength(100);
+            b.Property(x => x.Summary).HasMaxLength(PayrollReport.SummaryMax);
+            b.HasIndex(x => new { x.Month, x.EnterpriseId }).IsUnique().HasFilter("status = 'draft'").HasDatabaseName(PayrollDraftIndex);
+            b.HasIndex(x => new { x.EnterpriseId, x.Month });
         });
     }
 }
