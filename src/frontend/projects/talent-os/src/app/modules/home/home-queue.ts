@@ -215,7 +215,7 @@ type Failure = 'error' | 'forbidden' | 'off';
           @case ('learningReview') {
             <app-learning-review [planId]="$any(actionOf(r)).planId" [version]="$any(actionOf(r)).version" (done)="onDone()" />
           }
-          @case ('veteranAccept') { <app-veteran-accept [suggestion]="$any(actionOf(r)).suggestion" (accepted)="onKept()" /> }
+          @case ('veteranAccept') { <app-veteran-accept [suggestion]="$any(actionOf(r)).suggestion" (accepted)="onKept()" (dismissed)="onDone()" /> }
           @case ('veteranNextAction') { <app-veteran-next-action [caseId]="$any(actionOf(r)).caseId" (saved)="onKept()" /> }
           @case ('veteranHandOver') { <app-veteran-hand-over [caseId]="$any(actionOf(r)).caseId" (done)="onDone()" (kept)="onKept()" /> }
           @case ('veteranApprove') { <app-veteran-approve [postId]="$any(actionOf(r)).postId" (done)="onDone()" (kept)="onKept()" /> }

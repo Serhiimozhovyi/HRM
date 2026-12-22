@@ -1,11 +1,15 @@
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { VeteranCaseDto, VeteranCoordinatorDto, VeteranPostDto, VeteranRequestDto, VeteranSuggestionDto, VeteransService } from 'api';
 import { UiButton, UiFormField, UiToastService, UiDateInput } from 'ui';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
+import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { PERMISSIONS } from '../../core/permissions';
 import { num } from '../manager/manager-common';
+import { VeteranSuggestionMore } from './veteran-suggestion-more';
 
 const quiet = () => new HttpContext().set(SILENT_ERRORS, true);
 const status = (e: unknown) => (e instanceof HttpErrorResponse ? e.status : 0);
@@ -32,7 +36,7 @@ const OPEN_REQUESTS = ['new', 'in_progress', 'waiting'];
  */
 @Component({
   selector: 'app-veteran-accept',
-  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField, KyivDatePipe],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField, KyivDatePipe, RouterLink, VeteranSuggestionMore],
   template: `
     <div class="act" data-test="vet-accept">
       @if (opened(); as c) {
@@ -45,9 +49,12 @@ const OPEN_REQUESTS = ['new', 'in_progress', 'waiting'];
             <dt>{{ 'veterans.work.coordinator' | transloco }}</dt><dd>{{ c.coordinator.name }}</dd>
             <dt>{{ 'veterans.work.consentOn' | transloco }}</dt><dd>{{ c.consentGivenOn | kyivDate }}</dd>
           </dl>
+          <a [routerLink]="['/veterans/cases', c.id, 'card']">{{ 'veteransDesk.openCase' | transloco }}</a>
         </div>
       } @else {
         <p class="ui-mute">{{ 'veterans.work.suggestionHint.' + suggestion().kind | transloco }}</p>
+        <app-veteran-suggestion-more [suggestionId]="suggestion().id" (dismissed)="dismissed.emit()" />
+        @if (canAccept) {
         @if (!existing()) {
           <ui-form-field #cf [label]="'veterans.work.consentOn' | transloco" [required]="true" [hint]="'veterans.work.consentHint' | transloco">
             <ui-date-input [inputId]="cf.controlId" [value]="consentOn()" (valueChange)="consentOn.set($event)" data-test="vet-consent" />
@@ -68,6 +75,7 @@ const OPEN_REQUESTS = ['new', 'in_progress', 'waiting'];
           <button uiButton variant="primary" type="button" [disabled]="!ready()" (click)="confirming.set(true)" data-test="vet-accept-start">{{ 'veterans.work.acceptSuggestion.button' | transloco }}</button>
         }
         @if (failed(); as f) { <p class="err" role="alert" data-test="vet-accept-error">{{ 'veterans.work.errors.' + f | transloco }}</p> }
+        } @else { <p class="ui-mute" data-test="vet-accept-no-right">{{ 'veteransDesk.suggestion.noAccept' | transloco }}</p> }
       }
     </div>
   `,
@@ -80,6 +88,10 @@ export class VeteranAcceptAction {
   readonly suggestion = input.required<VeteranSuggestionDto>();
   /** Пропозицію прийнято: черга перечитується, панель лишається на повернутій справі. */
   readonly accepted = output<void>();
+  /** Пропозицію відхилено: вона виходить із черги. */
+  readonly dismissed = output<void>();
+  /** Прийняття відкриває чи змінює справу, тож потребує й права вести справи. */
+  protected readonly canAccept = inject(AuthService).hasPermission(PERMISSIONS.veteransCaseWrite);
   private readonly api = inject(VeteransService);
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
@@ -103,7 +115,7 @@ export class VeteranAcceptAction {
       untracked(() => {
         this.consentOn.set(''); this.category.set(categoryFor(s.change)); this.confirming.set(false); this.failed.set(null); this.opened.set(null);
         this.caseVersion = null; this.versionLoaded.set(false);
-        if (s.kind === 'update_category' && s.caseId) this.loadVersion(s.id, s.caseId);
+        if (this.canAccept && s.kind === 'update_category' && s.caseId) this.loadVersion(s.id, s.caseId);
       });
     });
   }
@@ -147,9 +159,10 @@ export class VeteranAcceptAction {
  */
 @Component({
   selector: 'app-veteran-next-action',
-  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField, KyivDatePipe],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField, KyivDatePipe, RouterLink],
   template: `
     <div class="act" data-test="vet-next">
+      @if (!preferred() && canRead) { <a [routerLink]="['/veterans/cases', caseId(), 'card']" data-test="vet-open-case">{{ 'veteransDesk.openCase' | transloco }}</a> }
       @if (state() === 'loading') {
         <div class="skel" aria-hidden="true" data-test="vet-next-loading"><span></span><span></span></div>
       } @else if (state() === 'error') {
@@ -204,6 +217,9 @@ export class VeteranAcceptAction {
 })
 export class VeteranNextAction {
   readonly caseId = input.required<string>();
+  /** Звернення, з якого відкрито дію на сторінці справи; у черзі порожньо. */
+  readonly preferred = input<string | null>(null);
+  protected readonly canRead = inject(AuthService).hasPermission(PERMISSIONS.veteransCaseRead);
   /** Дію збережено: черга перечитується, панель лишається на справі. */
   readonly saved = output<void>();
   private readonly api = inject(VeteransService);
@@ -239,7 +255,7 @@ export class VeteranNextAction {
         if (at !== this.seq) return;
         const open = c.requests.filter((r) => OPEN_REQUESTS.includes(r.status));
         // Спершу звернення без дії або з простроченою дією.
-        const first = open.find((r) => r.nextActionMissing || r.isOverdue) ?? open[0];
+        const first = open.find((r) => r.id === this.preferred()) ?? open.find((r) => r.nextActionMissing || r.isOverdue) ?? open[0];
         this.requests.set(open);
         this.pick(first?.id ?? '');
         this.state.set('ready');
@@ -436,9 +452,10 @@ export class VeteranHandOverAction {
  */
 @Component({
   selector: 'app-veteran-approve',
-  imports: [TranslocoPipe, UiButton],
+  imports: [TranslocoPipe, UiButton, RouterLink],
   template: `
     <div class="act" data-test="vet-approve">
+      <a routerLink="/veterans/posts" [queryParams]="{ post: postId() }" data-test="vet-open-post">{{ 'veteransDesk.posts.openFull' | transloco }}</a>
       @if (state() === 'loading') {
         <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
       } @else if (state() === 'forbidden') {
@@ -555,6 +572,8 @@ export class VeteranApproveAction {
         if (at !== this.seq) return;
         this.post.set(now);
         if (now.status !== 'draft') { this.busy.set(false); this.decided.set(true); this.done.emit(); return; }
+        // Текст змінили після перегляду: погодити можна лише те, що людина побачила.
+        if (now.version !== p.version) { this.busy.set(false); this.confirming.set(false); this.unsure = false; this.failed.set('conflict'); return; }
         this.send(now, at);
       },
       error: () => { if (at === this.seq) { this.busy.set(false); this.failed.set('approve'); } },

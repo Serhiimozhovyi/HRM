@@ -106,7 +106,7 @@ export class NavModel {
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
-        it(has(P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview), 'veterans', 'medal', '/veterans'),
+        it(has(P.veteransCaseRead, P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview, P.veteransMonitoringManage), 'veterans', 'medal', '/veterans'),
       ),
       g('analytics',
         it(has(P.candidateRead), 'recruitingAnalytics', 'chart', '/recruiting/analytics'),
@@ -115,6 +115,7 @@ export class NavModel {
         // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).
         it(has(P.hrMetricAlertRead, P.hrMetricAlertPay, P.salaryRead), 'hrAlerts', 'alert', '/reports/hr-metrics/alerts'),
         it(this.payroll.on() && has(P.payrollRead), 'payroll', 'wallet', '/payroll'),
+        it(has(P.salaryRead, P.compImport, P.salaryStats), 'salaryRanges', 'wallet', '/compensation/salary-ranges'),
         it(off && has(P.offboardingAnalyticsRead), 'exitAnalytics', 'chart', '/offboarding/analytics'),
         it(this.psych.statsOn() && has(P.psychStatsRead), 'psychStats', 'chart', '/reports/psych-stats'),
       ),
@@ -123,6 +124,7 @@ export class NavModel {
         it(has(P.orgImport), 'orgImport', 'file-up', '/org/import'),
         it(has(P.processRunManage), 'processes', 'workflow', '/admin/processes'),
         it(has(P.togglesRead), 'toggles', 'toggle', '/admin/toggles'),
+        it(has(P.togglesRead), 'settingsValues', 'settings', '/admin/settings'),
         it(has(P.aiAgentClientManage), 'aiAgents', 'bot', '/admin/ai'),
       ),
     ].filter((grp) => grp.items.length > 0);

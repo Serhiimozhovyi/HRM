@@ -160,8 +160,15 @@ export const routes: Routes = [
       },
       {
         path: 'veterans',
-        canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle, PERMISSIONS.veteransPostReview)],
+        // Кожна сторінка розділу має ще й власну перевірку (справи, матеріали, моніторинг).
+        canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseRead, PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle,
+          PERMISSIONS.veteransPostReview, PERMISSIONS.veteransMonitoringManage)],
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
+      },
+      {
+        path: 'compensation/salary-ranges',
+        canActivate: [anyPermissionGuard(PERMISSIONS.salaryRead, PERMISSIONS.compImport, PERMISSIONS.salaryStats)],
+        loadComponent: () => import('./modules/compensation/salary-ranges-page').then((m) => m.SalaryRangesPage),
       },
       {
         path: 'payroll',
@@ -208,6 +215,11 @@ export const routes: Routes = [
         path: 'admin/toggles',
         canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
         loadComponent: () => import('./modules/admin/toggles').then((m) => m.Toggles),
+      },
+      {
+        path: 'admin/settings',
+        canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
+        loadComponent: () => import('./modules/admin/settings-values').then((m) => m.SettingsValues),
       },
       {
         path: 'admin/ai',
