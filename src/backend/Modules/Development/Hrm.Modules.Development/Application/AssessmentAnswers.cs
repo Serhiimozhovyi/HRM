@@ -125,6 +125,8 @@ internal sealed class AssessmentAnswers(
         catch (Exception ex) when (ex is DbUpdateException or Npgsql.NpgsqlException or TimeoutException or InvalidOperationException)
         {
             db.ChangeTracker.Clear();
+            // Зв'язок міг обірватися вже після commit: збережену відповідь не повторюємо, інакше одна людина рахувалася б двічі й групу набрали б менше людей.
+            if (await db.AssessmentAnswerQueue.AsNoTracking().AnyAsync(q => q.Id == row.Id, CancellationToken.None)) return;
             await SetStatus(s.Id, r.Id, a => a.Reopen(), CancellationToken.None);
             throw NotSaved();
         }
@@ -162,7 +164,7 @@ internal sealed class AssessmentAnswers(
         if (access.Employee is not { } me) throw LearningAccess.AssessmentNotFound();
         var x = await db.AssessmentSubjects.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.PersonId == me && a.ReleasedAt != null, ct) ?? throw LearningAccess.AssessmentNotFound();
         var s = await db.AssessmentSessions.AsNoTracking().FirstAsync(a => a.Id == x.SessionId, ct);
-        return new MyAssessmentResultDto(id, s.Title, x.ReleasedAt!.Value, await scores.Result(s, await scores.Answers(id, ct), ct), crypto.Conclusion(id, x.Conclusion));
+        return new MyAssessmentResultDto(id, s.Title, x.ReleasedAt!.Value, await scores.Result(s, await scores.Answers(id, ct), s.MinGroup, ct), crypto.Conclusion(id, x.Conclusion));
     }
 }
 
@@ -205,10 +207,11 @@ internal sealed class AssessmentTeam(
         var sessions = await db.AssessmentSessions.AsNoTracking().Where(s => sessionIds.Contains(s.Id))
             .Join(db.CompetencyModels, s => s.ModelId, m => m.Id, (s, m) => new { s.Id, s.Title, s.ClosedAt, m.Scale }).ToDictionaryAsync(s => s.Id, ct);
         var cards = await people.Cards(page.Select(x => x.PersonId), ct);
+        var answered = await scores.AnsweredAnonymously(await access.Selves(ct), page.Select(x => x.Id).ToList(), ct);
         return new AssessmentTeamPageDto(page.Select(x =>
         {
             var s = sessions[x.SessionId];
-            return new AssessmentTeamRowDto(x.Id, AssessmentSessions.Person(cards, x.PersonId), s.Title, s.ClosedAt!.Value, x.Overall, s.Scale.Length, x.ReleasedAt is not null);
+            return new AssessmentTeamRowDto(x.Id, AssessmentSessions.Person(cards, x.PersonId), s.Title, s.ClosedAt!.Value, answered.Contains(x.Id) ? null : x.Overall, s.Scale.Length, x.ReleasedAt is not null);
         }).ToList(), rows.Count > PageSize ? cursors.Protect(new Cursor(page[^1].Id)) : null);
     }
 
@@ -218,28 +221,33 @@ internal sealed class AssessmentTeam(
         await accessLog.Record(AssessmentSessions.EntityType, id, AccessActions.AssessmentView, ct);
         var s = await db.AssessmentSessions.AsNoTracking().FirstAsync(a => a.Id == x.SessionId, ct);
         var cards = await people.Cards([x.PersonId], ct);
-        return new AssessmentTeamCardDto(id, AssessmentSessions.Person(cards, x.PersonId), s.Title, s.ClosedAt!.Value, await scores.Result(s, await scores.Answers(id, ct), ct),
+        return new AssessmentTeamCardDto(id, AssessmentSessions.Person(cards, x.PersonId), s.Title, s.ClosedAt!.Value,
+            await scores.Result(s, await scores.Answers(id, ct), await scores.Threshold(s, id, await access.Selves(ct), ct), ct),
             x.Conclusion.Length == 0 ? null : crypto.Conclusion(id, x.Conclusion), x.ReleasedAt is not null);
     }
 }
 
 /// <summary>
-/// Остання завершена оцінка осіб для списку наступників резерву (БВ-8): лише тих, чий підрозділ в області <c>development.assessment.manage</c> чи <c>.read</c>
-/// глядача — саме право на резерв оцінок не відкриває. Тогл вимкнено — порожньо.
+/// Остання завершена оцінка осіб для списку наступників резерву (БВ-8) — за тими самими правилами, що й картка результату: підрозділ самої оцінки (а не номінації) в
+/// області <c>development.assessment.manage</c> чи <c>.read</c> (зі зв'язком з особою), без самого глядача й без тих, кому він відповів анонімно. Саме право на резерв
+/// оцінок не відкриває. Тогл вимкнено — порожньо.
 /// </summary>
-internal sealed class AssessmentLatest(DevelopmentDbContext db, LearningAccess access, IFeatureToggles toggles)
+internal sealed class AssessmentLatest(DevelopmentDbContext db, LearningAccess access, AssessmentScores scores, IFeatureToggles toggles)
 {
-    public async Task<Dictionary<Guid, ReserveAssessmentDto>> Of(IReadOnlyCollection<(Guid PersonId, Guid DepartmentId)> persons, CancellationToken ct)
+    public async Task<Dictionary<Guid, ReserveAssessmentDto>> Of(IEnumerable<Guid> personIds, CancellationToken ct)
     {
-        if (persons.Count == 0 || !await toggles.IsEnabled(DevelopmentFeatureKeys.Assessment, ct)) return [];
+        var selves = await access.Selves(ct);
+        var ids = personIds.Where(p => !selves.Contains(p)).Distinct().ToList();
+        if (ids.Count == 0 || !await toggles.IsEnabled(DevelopmentFeatureKeys.Assessment, ct)) return [];
         var manage = access.Has(DevelopmentPermissionCodes.AssessmentManage) ? await access.AssessmentManage(ct) : null;
-        var read = access.Has(DevelopmentPermissionCodes.AssessmentRead) ? await access.AssessmentRead(ct) : null;
-        var ids = persons.Where(p => (manage?.Allows(p.DepartmentId) ?? false) || (read?.Allows(p.DepartmentId) ?? false)).Select(p => p.PersonId).Distinct().ToList();
-        if (ids.Count == 0) return [];
-        var rows = await db.AssessmentSubjects.AsNoTracking().Where(x => ids.Contains(x.PersonId) && x.Overall != null)
-            .Join(db.AssessmentSessions.Where(s => s.Status == AssessmentSessionStatuses.Closed), x => x.SessionId, s => s.Id, (x, s) => new { x.PersonId, x.Overall, s.ClosedAt, s.ModelId })
-            .Join(db.CompetencyModels, x => x.ModelId, m => m.Id, (x, m) => new { x.PersonId, x.Overall, x.ClosedAt, m.Scale }).ToListAsync(ct);
-        return rows.GroupBy(r => r.PersonId).ToDictionary(g => g.Key, g =>
+        var read = selves.Count > 0 && access.Has(DevelopmentPermissionCodes.AssessmentRead) ? await access.AssessmentRead(ct) : null;
+        if (manage is null && read is null) return [];
+        var rows = (await db.AssessmentSubjects.AsNoTracking().Where(x => ids.Contains(x.PersonId) && x.Overall != null)
+            .Join(db.AssessmentSessions.Where(s => s.Status == AssessmentSessionStatuses.Closed), x => x.SessionId, s => s.Id, (x, s) => new { x.Id, x.PersonId, x.DepartmentId, x.Overall, s.ClosedAt, s.ModelId })
+            .Join(db.CompetencyModels, x => x.ModelId, m => m.Id, (x, m) => new { x.Id, x.PersonId, x.DepartmentId, x.Overall, x.ClosedAt, m.Scale }).ToListAsync(ct))
+            .Where(r => (manage?.Allows(r.DepartmentId) ?? false) || (read?.Allows(r.DepartmentId) ?? false)).ToList();
+        var answered = await scores.AnsweredAnonymously(selves, rows.Select(r => r.Id).ToList(), ct);
+        return rows.Where(r => !answered.Contains(r.Id)).GroupBy(r => r.PersonId).ToDictionary(g => g.Key, g =>
         {
             var last = g.MaxBy(r => r.ClosedAt)!;
             return new ReserveAssessmentDto(Kyiv.DateOf(last.ClosedAt!.Value), last.Overall!.Value, last.Scale.Length);

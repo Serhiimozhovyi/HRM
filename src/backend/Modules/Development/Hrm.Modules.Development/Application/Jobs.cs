@@ -727,10 +727,11 @@ internal sealed class DevelopmentWorker(
         }, ct);
         any |= await Purge("assessments", async () =>
         {
-            // Завершені й скасовані сесії з відповідями (каскад) — строк після закриття (припущення, Q-181).
+            // Сесії з відповідями (каскад) — строк після закриття (припущення, Q-334); покинуті чернетки й сесії, які не закрито через вимкнений тогл, — після останнього дня.
             var years = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.AssessmentRetentionYears, DevelopmentSettings.DefaultAssessmentRetentionYears, 1, 10, logger, ct);
             var cutoff = now.AddYears(-years);
-            var old = await db.AssessmentSessions.Where(x => x.ClosedAt != null && x.ClosedAt < cutoff).Take(100).ToListAsync(ct);
+            var lastDay = Kyiv.DateOf(cutoff);
+            var old = await db.AssessmentSessions.Where(x => x.ClosedAt != null ? x.ClosedAt < cutoff : x.EndsOn < lastDay).Take(100).ToListAsync(ct);
             if (old.Count == 0) return;
             var ids = old.Select(x => x.Id).ToList();
             db.Publish(new AssessmentsPurged(ids, await db.AssessmentSubjects.Where(x => ids.Contains(x.SessionId)).Select(x => x.Id).ToListAsync(ct)), time);

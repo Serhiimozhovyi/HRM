@@ -103,11 +103,27 @@ internal sealed class AssessmentScores(DevelopmentDbContext db, LearningCrypto c
         // Порядок — за випадковим id: порядок рядків у таблиці нічого не каже про порядок відповідей.
         (await db.AssessmentAnswers.AsNoTracking().Where(a => a.SubjectId == subjectId).OrderBy(a => a.Id).ToListAsync(ct)).Select(a => Read(AnswerTable, a.Id, a.Role, a.Payload)).ToList();
 
-    public async Task<AssessmentResultDto> Result(AssessmentSession s, IReadOnlyCollection<AssessmentAnswer> answers, CancellationToken ct)
+    /// <summary>
+    /// Оцінювані, яким глядач сам відповів анонімно. Свою відповідь він знає й може відняти від середнього групи, тому для нього поріг на одну відповідь вищий
+    /// (<see cref="Threshold"/>), а збережену загальну оцінку, пораховану за звичайним порогом, не показуємо (ADR-0029).
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> AnsweredAnonymously(IReadOnlySet<Guid> selves, IReadOnlyCollection<Guid> subjectIds, CancellationToken ct)
+    {
+        var me = selves.ToList();
+        var ids = subjectIds.ToList();
+        return me.Count == 0 || ids.Count == 0 ? new HashSet<Guid>()
+            : (await db.AssessmentRaters.AsNoTracking().Where(r => ids.Contains(r.SubjectId) && me.Contains(r.PersonId) && r.Status == AssessmentRaterStatuses.Submitted
+                                                                    && (r.Role == AssessmentRoles.Peer || r.Role == AssessmentRoles.Report)).Select(r => r.SubjectId).ToListAsync(ct)).ToHashSet();
+    }
+
+    public async Task<int> Threshold(AssessmentSession s, Guid subjectId, IReadOnlySet<Guid> selves, CancellationToken ct) =>
+        (await AnsweredAnonymously(selves, [subjectId], ct)).Count > 0 ? s.MinGroup + 1 : s.MinGroup;
+
+    public async Task<AssessmentResultDto> Result(AssessmentSession s, IReadOnlyCollection<AssessmentAnswer> answers, int minGroup, CancellationToken ct)
     {
         var scale = await db.CompetencyModels.AsNoTracking().Where(m => m.Id == s.ModelId).Select(m => m.Scale).FirstAsync(ct);
         var competencies = await AssessmentModels.Competencies(db, s.ModelId, ct);
-        var r = AssessmentScoring.Compute(answers, competencies.Select(c => c.Id).ToList(), s.MinGroup);
+        var r = AssessmentScoring.Compute(answers, competencies.Select(c => c.Id).ToList(), minGroup);
         return new AssessmentResultDto(scale,
             competencies.Select(c => new AssessmentCompetencyResultDto(c.Id, c.Category, c.Title, c.Description,
                 r.Groups.Select(g => new AssessmentGroupScoreDto(g.Group, g.Scores[c.Id])).ToList(), r.Overall[c.Id])).ToList(),
@@ -438,11 +454,12 @@ internal sealed class AssessmentSessions(
         if (s.IsClosed)
         {
             var answers = await scores.Answers(id, ct);
-            result = await scores.Result(s, answers, ct);
+            var minGroup = await scores.Threshold(s, id, v.Selves, ct);
+            result = await scores.Result(s, answers, minGroup, ct);
             comments = new AssessmentCommentsDto(
                 answers.Where(a => !AssessmentRoles.IsAnonymous(a.Role) && (a.Strengths ?? a.Growth) is not null).OrderByDescending(a => a.Role, StringComparer.Ordinal)
                     .Select(a => new AssessmentNamedCommentDto(a.Role, a.Strengths, a.Growth)).ToList(),
-                Shuffled(AssessmentScoring.AnonymousComments(answers, a => a.Strengths, s.MinGroup)), Shuffled(AssessmentScoring.AnonymousComments(answers, a => a.Growth, s.MinGroup)));
+                Shuffled(AssessmentScoring.AnonymousComments(answers, a => a.Strengths, minGroup)), Shuffled(AssessmentScoring.AnonymousComments(answers, a => a.Growth, minGroup)));
         }
         var roles = AssessmentRoles.All.ToList();
         return new AssessmentCardDto(id, s.Id, s.Title, s.Status, s.EndsOn, s.Roles, s.IsDraft ? await MinGroup(ct) : s.MinGroup, Person(cards, x.PersonId),

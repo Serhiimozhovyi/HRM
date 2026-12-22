@@ -261,7 +261,7 @@ internal sealed class LearningReserve(
         var cards = await people.Cards(persons, ct);
         var learning = await Learning(successors.Select(s => s.PersonId).ToList(), ct);
         var idps = await plans.Active(successors.Select(s => s.PersonId).ToList(), ct);
-        var assessed = await assessments.Of(successors.Select(s => (s.PersonId, s.DepartmentId)).ToList(), ct);
+        var assessed = await assessments.Of(successors.Select(s => s.PersonId), ct);
         var (depts, positions) = await Names([k], ct);
         var today = Kyiv.Today(time);
         var s = Stats(successors);

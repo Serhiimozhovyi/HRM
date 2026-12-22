@@ -294,6 +294,55 @@ public class AssessmentTests(HrmFixture fixture) : DevelopmentHarness(fixture)
         (await Count($"develop.assessment_subject where id = '{subject}' and overall is not null")).ShouldBe(0);
     });
 
+    [Fact]
+    public Task A_viewer_who_answered_anonymously_needs_one_more_answer() => Run(async w =>
+    {
+        var target = await NewEmployee(w);
+        var hrPerson = await NewEmployee(w);
+        var (_, hr) = await Linked("hrbp", ScopeKind.Subtree, w.Dept.Id, hrPerson.Person);
+        var others = new List<(Employee E, ApiClient Client)>();
+        for (var i = 0; i < 2; i++)
+        {
+            var e = await NewEmployee(w);
+            others.Add((e, (await Account(e)).Client));
+        }
+        var session = await Session(w.Admin, Id(await Model(w.Admin)), target.Person.Id);
+        var subject = SubjectOf(session, target.Person.Id);
+        await Raters(w.Admin, subject, [.. others.Select(o => (o.E.Person.Id, "peer")), (hrPerson.Person.Id, "peer")]);
+        await Act(w.Admin, Id(session), "activate");
+        foreach (var c in others.Select(o => o.Client).Append(hr)) (await Answer(c, await TaskFor(c, Id(session), target.Person.Id), 4, 4, Secret)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await Act(w.Admin, Id(session), "close");
+
+        // Три відповіді: решті HR досить, а той, хто знає свою, відняв би її від середнього й дізнався дві інші.
+        Groups((await w.Admin.GetJson($"{Root}/subjects/{subject}"))["result"]!).ShouldBe(["peer"]);
+        var card = await hr.GetJson($"{Root}/subjects/{subject}");
+        Groups(card["result"]!).ShouldBeEmpty();
+        card["result"]!["average"].ShouldBeNull();
+        card.ToJsonString().ShouldNotContain(Secret);
+    });
+
+    [Fact]
+    public Task A_failed_save_reopens_the_form_and_the_answer_can_be_sent_again() => Run(async w =>
+    {
+        var target = await NewEmployee(w);
+        var peer = await NewEmployee(w);
+        var (_, client) = await Account(peer);
+        var session = await Session(w.Admin, Id(await Model(w.Admin)), target.Person.Id);
+        var subject = SubjectOf(session, target.Person.Id);
+        await Raters(w.Admin, subject, (peer.Person.Id, "peer"));
+        await Act(w.Admin, Id(session), "activate");
+        var task = await TaskFor(client, Id(session), target.Person.Id);
+        await fx.Exec($"alter table develop.assessment_answer_queue add constraint test_fail check (subject_id <> '{subject}')");
+        try
+        {
+            await ShouldFail(await Answer(client, task, 4, 4), HttpStatusCode.ServiceUnavailable, "assessment_not_saved");
+        }
+        finally { await fx.Exec("alter table develop.assessment_answer_queue drop constraint test_fail"); }
+        (await fx.Sql<string>($"select status from develop.assessment_rater where id = '{task}'")).ShouldBe("invited");
+        (await Answer(client, task, 4, 4)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Count($"develop.assessment_answer_queue where subject_id = '{subject}'")).ShouldBe(1);
+    });
+
     // ---- Права ----
 
     [Fact]
@@ -484,9 +533,25 @@ public class AssessmentTests(HrmFixture fixture) : DevelopmentHarness(fixture)
         {
             await Ok(w.Admin, await w.Admin.Post($"{Reserve}/nominations", new { keyPositionId = key, personId = e.Person.Id, readiness = "one_year", justification = "Вигадане обґрунтування" }));
             async Task<JsonNode?> Score() => (await w.Admin.GetJson($"{Reserve}/key-positions/{key}"))["successorList"]!.AsArray().Single()!["assessment"];
+            var rater = await NewEmployee(w);
+            await Raters(w.Admin, SubjectOf(session, e.Person.Id), (rater.Person.Id, "peer"));
             (await Score()).ShouldBeNull();
             await fx.Exec($"update develop.assessment_session set status = 'closed', closed_at = now(), min_group = 3 where id = '{Id(session)}'");
             (await Score())!["average"]!.GetValue<decimal>().ShouldBe(3.5m);
+
+            // Людина перейшла: область перевіряється за підрозділом оцінки, а не номінації, як і в картці результату.
+            var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, w.Dept.Id));
+            async Task<JsonNode?> Seen(ApiClient c) => (await c.GetJson($"{Reserve}/key-positions/{key}"))["successorList"]!.AsArray().Single()!["assessment"];
+            (await Seen(hrbp)).ShouldNotBeNull();
+            await fx.Exec($"update develop.assessment_subject set department_id = '{w.Other.Id}' where session_id = '{Id(session)}'");
+            (await Seen(hrbp)).ShouldBeNull();
+            await fx.Exec($"update develop.assessment_subject set department_id = '{w.Dept.Id}' where session_id = '{Id(session)}'");
+
+            // Глядач сам відповів анонімно: загальної оцінки не бачить.
+            var (_, raterHr) = await Linked("hrbp", ScopeKind.Subtree, w.Dept.Id, rater.Person);
+            (await Seen(raterHr)).ShouldNotBeNull();
+            await fx.Exec($"update develop.assessment_rater set status = 'submitted' where person_id = '{rater.Person.Id}'");
+            (await Seen(raterHr)).ShouldBeNull();
             await WithToggleOff("development.assessment", async () => (await Score()).ShouldBeNull());
             await fx.Exec("delete from access.role_permission where permission_code = 'development.assessment.manage' and role_id = (select id from access.role where code = 'learning_admin')");
             try
