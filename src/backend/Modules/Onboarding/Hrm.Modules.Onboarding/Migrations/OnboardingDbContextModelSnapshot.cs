@@ -143,6 +143,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("DocumentRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("document_required");
+
                     b.Property<DateTimeOffset?>("DoneAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("done_at");
@@ -178,6 +182,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<DateTimeOffset?>("OverdueNotifiedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("overdue_notified_at");
+
+                    b.Property<bool>("PaperOriginal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("paper_original");
 
                     b.Property<string>("Phase")
                         .IsRequired()
@@ -278,6 +286,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("description");
+
+                    b.Property<bool>("DocumentRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("document_required");
 
                     b.Property<int?>("OffsetDays")
                         .HasColumnType("integer")
@@ -598,6 +610,19 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("account_issue");
 
+                    b.Property<DateTimeOffset?>("ArchiveAckAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archive_ack_at");
+
+                    b.Property<Guid?>("ArchiveAckBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archive_ack_by");
+
+                    b.Property<string>("ArchiveRef")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("archive_ref");
+
                     b.Property<string>("CancelReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -768,6 +793,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
 
+                    b.Property<DateOnly?>("SettledOn")
+                        .HasColumnType("date")
+                        .HasColumnName("settled_on");
+
                     b.Property<DateTimeOffset?>("SettlementAckAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("settlement_ack_at");
@@ -775,6 +804,11 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<Guid?>("SettlementAckBy")
                         .HasColumnType("uuid")
                         .HasColumnName("settlement_ack_by");
+
+                    b.Property<string>("SettlementRef")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("settlement_ref");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -1056,6 +1090,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("DocumentRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("document_required");
+
                     b.Property<DateTimeOffset?>("DoneAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("done_at");
@@ -1091,6 +1129,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                     b.Property<DateTimeOffset?>("OverdueNotifiedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("overdue_notified_at");
+
+                    b.Property<bool>("PaperOriginal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("paper_original");
 
                     b.Property<string>("Phase")
                         .IsRequired()

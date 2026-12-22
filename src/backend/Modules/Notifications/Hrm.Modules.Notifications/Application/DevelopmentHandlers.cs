@@ -50,6 +50,9 @@ internal sealed class DevelopmentNotifier(OnboardingNotifier notifier, ILearning
 
     public async Task<List<UserRef>> Users(IEnumerable<Guid?> ids, CancellationToken ct) => await notifier.Users(ids, ct);
 
+    /// <summary>Файл місячного звіту — про всю компанію, тож адресати — лише з областю «все».</summary>
+    public Task<IReadOnlyList<UserRef>> ReportReaders(CancellationToken ct) => access.FindUsersByPermissionInAllScope(DevelopmentPermissionCodes.EventsReport, ct);
+
     public Task<IReadOnlyList<UserRef>> Handlers(Guid departmentId, CancellationToken ct) => access.FindUsersByPermission(DevelopmentPermissionCodes.RequestHandle, departmentId, ct);
 
     /// <summary>
@@ -272,6 +275,19 @@ internal sealed class TrainingEventCancelledHandler(NotificationsDbContext db, D
         if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events, DevelopmentFeatureKeys.Reminders)
             && await notifier.TrainingAudience(evt.EventId, ct) is { } a && a.Event.Status == "cancelled")
             await TrainingEventBroadcast.Send(notifier, a, DevelopmentTemplateCodes.EventCancelled, $"development:event:{evt.EventId}:cancelled:{evt.Version}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Місячний звіт готовий: лише місяць, версія й посилання.</summary>
+internal sealed class TrainingMonthlyReportReadyHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingMonthlyReportReady>
+{
+    public async Task Handle(TrainingMonthlyReportReady evt, CancellationToken ct)
+    {
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events) && DateOnly.TryParseExact(evt.Month + "-01", "yyyy-MM-dd", out var month))
+            await notifier.Send(await notifier.ReportReaders(ct), evt.Corrected ? DevelopmentTemplateCodes.MonthlyReportCorrected : DevelopmentTemplateCodes.MonthlyReport,
+                new Dictionary<string, string> { ["month"] = month.ToString("MM.yyyy"), ["version"] = evt.Version.ToString(), ["link"] = "/development/reports" },
+                $"development:monthly-report:{evt.Month}:{evt.Version}", ct);
         await InboxSaver.Save(db, realtime, ct);
     }
 }

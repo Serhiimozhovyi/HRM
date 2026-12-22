@@ -14,12 +14,12 @@ namespace Hrm.Modules.Onboarding.Application;
 
 public sealed record TemplateItemInput(
     string Phase, string Category, string Title, string? Description, string AssigneeKind, string? AssigneeRole, int? OffsetDays,
-    bool RequiresApproval, int? ProcessStep);
+    bool RequiresApproval, int? ProcessStep, bool DocumentRequired = false);
 
 internal static class TemplateMapping
 {
     public static TemplateItemDto ToDto(ChecklistItem i) =>
-        new(i.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind, i.AssigneeRole, i.OffsetDays, i.RequiresApproval, i.SortOrder, i.ProcessStep);
+        new(i.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind, i.AssigneeRole, i.OffsetDays, i.RequiresApproval, i.SortOrder, i.ProcessStep, i.DocumentRequired);
 
     public static TemplateDto ToDto(ChecklistTemplate t, IReadOnlyList<ChecklistItem> items) =>
         new(t.Id, t.Name, t.PositionId, t.PositionName, t.DepartmentId, t.IsDefault, t.Active, items.Count, items.OrderBy(i => i.SortOrder).Select(ToDto).ToList()) { Process = t.Process };
@@ -55,6 +55,8 @@ internal static class TemplateMapping
                     context.AddFailure($"{path}.AssigneeRole", exit
                         ? "Для виконавця-ролі вкажіть роль: hr_admin, it_admin, facilities або hrbp; для інших типів роль не вказується."
                         : "Для виконавця-ролі вкажіть роль: hr_admin, it_admin, facilities або hrbp.");
+                if (i.DocumentRequired && i.Category != Categories.HrDocument)
+                    context.AddFailure($"{path}.DocumentRequired", "Документ особової справи — лише пункт категорії «кадровий документ».");
                 if (i.ProcessStep is { } step && (step < minStep || step > maxStep))
                     context.AddFailure($"{path}.ProcessStep", $"Крок процесу — від {minStep} до {maxStep}.");
             }
@@ -165,7 +167,7 @@ internal sealed class SaveTemplateHandler(OnboardingDbContext db, TemplateScope 
             db.Items.RemoveRange(await db.Items.Where(i => i.TemplateId == template.Id).ToListAsync(ct));
         }
         var items = command.Items.Select((i, index) => new ChecklistItem(template.Id, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind,
-            i.AssigneeRole, i.OffsetDays, i.RequiresApproval, index + 1, i.ProcessStep, process)).ToList();
+            i.AssigneeRole, i.OffsetDays, i.RequiresApproval, index + 1, i.ProcessStep, process, i.DocumentRequired)).ToList();
         db.Items.AddRange(items);
         await db.SaveChangesAsync(ct);
         return TemplateMapping.ToDto(template, items);

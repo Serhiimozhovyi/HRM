@@ -9,6 +9,7 @@ import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
 import { ACTIVE_CASE, ONBOARDING_STYLES, TASK_STATUS_TONE, num } from '../common';
 import { CompleteDialog } from '../dialogs/complete-dialog';
+import { DocumentDialog } from '../dialogs/document-dialog';
 import { ReasonDialog } from '../dialogs/reason-dialog';
 import { TaskFormDialog } from '../dialogs/task-form-dialog';
 import { OnboardingFeatures } from '../onboarding-features';
@@ -16,6 +17,7 @@ import { OnboardingFeatures } from '../onboarding-features';
 type Grouping = 'phase' | 'executor';
 type Dialog =
   | { kind: 'complete'; task: TaskDto }
+  | { kind: 'document'; task: TaskDto }
   | { kind: 'reject'; task: TaskDto }
   | { kind: 'skip'; task: TaskDto }
   | { kind: 'form'; task: TaskDto | null };
@@ -23,7 +25,7 @@ type Dialog =
 /** Вкладка «План»: задачі за фазами або за виконавцями, строки, статуси, погодження, «не потрібно», додати й змінити пункт. */
 @Component({
   selector: 'app-case-plan',
-  imports: [TranslocoPipe, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, CompleteDialog, ReasonDialog, TaskFormDialog],
+  imports: [TranslocoPipe, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, CompleteDialog, DocumentDialog, ReasonDialog, TaskFormDialog],
   template: `
     <div class="row head">
       <div class="seg" role="group" [attr.aria-label]="'onboarding.plan.group' | transloco">
@@ -57,6 +59,8 @@ type Dialog =
                 <strong>{{ t.title }}</strong>
                 @if (t.requiresApproval) { <span class="chip">{{ 'onboarding.task.requiresApproval' | transloco }}</span> }
                 @if (t.manual) { <span class="chip">{{ 'onboarding.task.manual' | transloco }}</span> }
+                @if (t.documentRequired && !isClosed(t)) { <span class="chip" data-test="task-document-required">{{ 'onboarding.document.required' | transloco }}</span> }
+                @if (t.paperOriginal) { <span class="chip" data-test="task-paper">{{ 'onboarding.document.paperShort' | transloco }}</span> }
               </div>
               @if (t.description) { <div class="ui-mute">{{ t.description }}</div> }
               <div class="meta ui-mute">
@@ -71,12 +75,16 @@ type Dialog =
               @if (t.fileId) { <button type="button" class="link" (click)="download(t)" data-test="task-file">{{ 'onboarding.task.file' | transloco }}</button> }
             </div>
             <div class="side">
+              @if (t.documentMissing) { <ui-status-badge tone="warn" data-test="task-document-missing">{{ 'onboarding.document.missing' | transloco }}</ui-status-badge> }
               @if (t.overdue) { <ui-status-badge tone="bad">{{ 'onboarding.overdue' | transloco }}</ui-status-badge> }
               <ui-status-badge [tone]="tone(t.status)">{{ 'onboarding.taskStatus.' + t.status | transloco }}</ui-status-badge>
               <div class="actions">
                 @if (t.status === 'pending_approval' && card().canApprove) {
                   <button *hasPermission="perms.onboardingTaskApprove" uiButton size="sm" variant="primary" type="button" [disabled]="busy()" (click)="approve(t)" data-test="task-approve">{{ 'onboarding.task.approve' | transloco }}</button>
                   <button *hasPermission="perms.onboardingTaskApprove" uiButton size="sm" variant="danger" type="button" [disabled]="busy()" (click)="dialog.set({ kind: 'reject', task: t })" data-test="task-reject">{{ 'onboarding.task.reject' | transloco }}</button>
+                }
+                @if (t.documentMissing && card().canManage && card().status !== 'cancelled') {
+                  <button *hasPermission="perms.onboardingTaskComplete" uiButton size="sm" type="button" (click)="dialog.set({ kind: 'document', task: t })" data-test="task-document-add">{{ 'onboarding.document.add' | transloco }}</button>
                 }
                 @if (t.status === 'open' && canComplete(t)) {
                   <button uiButton size="sm" type="button" (click)="dialog.set({ kind: 'complete', task: t })" data-test="task-complete">{{ 'onboarding.task.complete' | transloco }}</button>
@@ -97,8 +105,11 @@ type Dialog =
     @if (dialog(); as d) {
       @switch (d.kind) {
         @case ('complete') {
-          <app-complete-dialog [taskId]="d.task.id" [title]="d.task.title" [category]="d.task.category" [workEmail]="card().workEmail"
+          <app-complete-dialog [taskId]="d.task.id" [title]="d.task.title" [category]="d.task.category" [documentRequired]="d.task.documentRequired" [workEmail]="card().workEmail"
                                (done)="finish('onboarding.task.completed')" (closed)="dialog.set(null)" />
+        }
+        @case ('document') {
+          <app-document-dialog [taskId]="d.task.id" [title]="d.task.title" (done)="finish('onboarding.document.saved')" (closed)="dialog.set(null)" />
         }
         @case ('reject') {
           <app-reason-dialog [title]="'onboarding.task.rejectTitle' | transloco" [label]="'onboarding.task.rejectReason' | transloco"

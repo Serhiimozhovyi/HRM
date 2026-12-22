@@ -68,7 +68,7 @@ import { OnboardingFeatures } from '../onboarding-features';
       }
     }
     @if (completing(); as t) {
-      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" (done)="onChanged('onboarding.task.completed')" (closed)="completing.set(null)" />
+      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" [documentRequired]="t.documentRequired" (done)="onChanged('onboarding.task.completed')" (closed)="completing.set(null)" />
     }
     @if (filling(); as f) {
       <app-form-dialog [checkpointId]="f.checkpointId" [formCode]="f.formCode" (submitted)="onChanged('onboarding.form.done')" (closed)="filling.set(null)" />

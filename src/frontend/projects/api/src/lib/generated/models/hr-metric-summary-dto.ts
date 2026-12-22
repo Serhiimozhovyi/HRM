@@ -7,6 +7,9 @@ export interface HrMetricSummaryDto {
   absence: ({
 [key: string]: SuppressedValueDto;
 } | null);
+  absentRates?: ({
+[key: string]: SuppressedValueDto;
+} | null);
   anchor: string;
   approximate: Array<string>;
   builtAt: (string | null);

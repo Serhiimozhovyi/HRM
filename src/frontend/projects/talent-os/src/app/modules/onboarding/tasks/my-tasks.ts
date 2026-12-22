@@ -8,6 +8,7 @@ import { listState } from '../../../core/list-state';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { ONBOARDING_STYLES, TASK_STATUS_TONE } from '../common';
 import { CompleteDialog } from '../dialogs/complete-dialog';
+import { DocumentDialog } from '../dialogs/document-dialog';
 import { OnboardingFeatures } from '../onboarding-features';
 
 const PAGE_SIZE = 25;
@@ -18,7 +19,7 @@ const PAGE_SIZE = 25;
  */
 @Component({
   selector: 'app-onboarding-my-tasks',
-  imports: [UiPageHeader, UiDataTable, UiCell, UiButton, UiFormField, UiStatusBadge, UiEmptyState, TranslocoPipe, KyivDatePipe, CompleteDialog],
+  imports: [UiPageHeader, UiDataTable, UiCell, UiButton, UiFormField, UiStatusBadge, UiEmptyState, TranslocoPipe, KyivDatePipe, CompleteDialog, DocumentDialog],
   template: `
     <ui-page-header [title]="'onboarding.tasks.title' | transloco" [subtitle]="'onboarding.tasks.subtitle' | transloco" />
     @if (!features.moduleOn()) {
@@ -58,11 +59,17 @@ const PAGE_SIZE = 25;
           @if ($any(row).status === 'open') {
             <button uiButton size="sm" variant="primary" type="button" (click)="completing.set($any(row))" data-test="queue-complete">{{ 'onboarding.task.complete' | transloco }}</button>
           }
+          @if ($any(row).documentMissing) {
+            <button uiButton size="sm" type="button" (click)="documenting.set($any(row))" data-test="queue-document-add">{{ 'onboarding.document.add' | transloco }}</button>
+          }
         </ng-template>
       </ui-data-table>
     }
     @if (completing(); as t) {
-      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" [workEmail]="t.workEmail" (done)="onDone()" (closed)="completing.set(null)" />
+      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" [documentRequired]="t.documentRequired" [workEmail]="t.workEmail" (done)="onDone()" (closed)="completing.set(null)" />
+    }
+    @if (documenting(); as t) {
+      <app-document-dialog [taskId]="t.taskId" [title]="t.title" (done)="onDocument()" (closed)="documenting.set(null)" />
     }
   `,
   styles: ONBOARDING_STYLES,
@@ -80,6 +87,7 @@ export class MyTasks implements OnInit {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly completing = signal<QueueTaskDto | null>(null);
+  protected readonly documenting = signal<QueueTaskDto | null>(null);
   /** Фільтри й довжина черги — в адресі (`?status=done&overdue=1&pg=2`). */
   protected readonly ls = listState('onboarding-tasks', { status: 'open' });
 
@@ -121,6 +129,12 @@ export class MyTasks implements OnInit {
       },
       error: (e) => { this.loading.set(false); if (e?.status === 404) void this.features.refresh(); },
     });
+  }
+
+  protected onDocument(): void {
+    this.documenting.set(null);
+    this.toast.success(this.i18n.translate('onboarding.document.saved'));
+    this.load(true);
   }
 
   protected onDone(): void {

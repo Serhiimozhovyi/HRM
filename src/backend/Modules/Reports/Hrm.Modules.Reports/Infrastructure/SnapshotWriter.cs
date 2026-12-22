@@ -58,7 +58,7 @@ internal sealed class SnapshotWriter(ReportsDbContext db)
                 await w.WriteAsync(r.LongAbsenceEnd, NpgsqlDbType.Boolean, ct);
                 await w.WriteAsync(r.LateMapped, NpgsqlDbType.Boolean, ct);
             }, ct);
-        await Copy(connection, "COPY reports.staffing_month (month, staffing_unit_id, department_id, position_id, rate, filled_fte) FROM STDIN (FORMAT BINARY)",
+        await Copy(connection, "COPY reports.staffing_month (month, staffing_unit_id, department_id, position_id, rate, filled_fte, active_fte, held_fte) FROM STDIN (FORMAT BINARY)",
             facts.Staffing, async (w, r) =>
             {
                 await w.WriteAsync(r.Month, NpgsqlDbType.Date, ct);
@@ -67,6 +67,8 @@ internal sealed class SnapshotWriter(ReportsDbContext db)
                 await w.WriteAsync(r.PositionId, NpgsqlDbType.Uuid, ct);
                 await w.WriteAsync(r.Rate, NpgsqlDbType.Numeric, ct);
                 await w.WriteAsync(r.FilledFte, NpgsqlDbType.Numeric, ct);
+                await w.WriteAsync(r.ActiveFte, NpgsqlDbType.Numeric, ct);
+                await w.WriteAsync(r.HeldFte, NpgsqlDbType.Numeric, ct);
             }, ct);
         await Copy(connection, "COPY reports.vacancy_month (month, vacancy_id, department_id, enterprise_id, openings, hired, opened_on, closed_on, open_end, age_days_end) FROM STDIN (FORMAT BINARY)",
             facts.Vacancies, async (w, r) =>

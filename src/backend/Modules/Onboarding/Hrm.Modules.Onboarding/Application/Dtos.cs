@@ -12,7 +12,15 @@ public sealed record CaseListItemDto(
 public sealed record TaskDto(
     Guid Id, string Phase, string Category, string Title, string? Description, string AssigneeKind, string? AssigneeRole,
     Guid? AssigneeUserId, string? AssigneeName, DateOnly? DueDate, bool Overdue, string Status, bool RequiresApproval, int? ProcessStep,
-    Guid? ApprovedBy, DateTimeOffset? ApprovedAt, Guid? DoneBy, string? DoneByName, DateTimeOffset? DoneAt, string? Comment, Guid? FileId, bool Manual);
+    Guid? ApprovedBy, DateTimeOffset? ApprovedAt, Guid? DoneBy, string? DoneByName, DateTimeOffset? DoneAt, string? Comment, Guid? FileId, bool Manual)
+{
+    /// <summary>Документ особової справи: потребує файлу або позначки «паперовий оригінал».</summary>
+    public bool DocumentRequired { get; init; }
+    public bool PaperOriginal { get; init; }
+
+    /// <summary>Пункт виконано, а документа немає (ні файлу, ні паперового оригіналу).</summary>
+    public bool DocumentMissing { get; init; }
+}
 
 public sealed record CheckpointDto(
     Guid Id, int Day, string Title, string? MeetingWith, IReadOnlyList<string> Forms, IReadOnlyList<string> SubmittedForms, DateOnly DueDate,
@@ -61,6 +69,11 @@ public sealed record QueueTaskDto(
     /// <summary>Процес задачі: <c>onboarding</c> чи <c>offboarding</c>.</summary>
     public string Process { get; init; } = "onboarding";
 
+    public bool DocumentRequired { get; init; }
+
+    /// <summary>Пункт виконано без документа, і його ще можна додати (справу не скасовано).</summary>
+    public bool DocumentMissing { get; init; }
+
     /// <summary>Останній робочий день (лише пункти звільнення).</summary>
     public DateOnly? LastDay { get; init; }
 }
@@ -82,7 +95,7 @@ public sealed record MenteeDto(
 
 public sealed record TemplateItemDto(
     Guid Id, string Phase, string Category, string Title, string? Description, string AssigneeKind, string? AssigneeRole,
-    int? OffsetDays, bool RequiresApproval, int SortOrder, int? ProcessStep);
+    int? OffsetDays, bool RequiresApproval, int SortOrder, int? ProcessStep, bool DocumentRequired);
 
 public sealed record TemplateDto(
     Guid Id, string Name, Guid? PositionId, string? PositionName, Guid? DepartmentId, bool IsDefault, bool Active, int ItemCount,

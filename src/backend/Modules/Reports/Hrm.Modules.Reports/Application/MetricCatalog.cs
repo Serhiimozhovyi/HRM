@@ -33,6 +33,9 @@ internal static class MetricCatalog
     public static readonly IReadOnlyList<string> TurnoverKinds = ["voluntary", "involuntary", "unknown"];
     public static readonly IReadOnlyList<string> MilitaryComponents = ["liable", "reserved", "reserved_ending_60", "mobilized", "demobilized_active"];
 
+    /// <summary>Похідні від лічильників: приховані, якщо приховано військовозобов'язаних або заброньованих (інакше обчислюються одне з одного).</summary>
+    public static readonly IReadOnlyList<string> MilitaryQuotaComponents = ["quota_used", "quota_left"];
+
     public static readonly IReadOnlyList<MetricDef> All =
     [
         new("headcount", "Чисельність", "Різні особи з активними відносинами в клітинці на кінець періоду (поточний місяць — на сьогодні).",
@@ -41,23 +44,34 @@ internal static class MetricCatalog
             ReportsPermissionCodes.MetricsRead, ["value"], AllCuts, AllFilters, false, MetricBase.Employment),
         new("headcount_avg", "Середня чисельність", "Сума днів активності осіб (дні особи об'єднуються) / днів періоду до кінця періоду. Не статистична ССЧ.",
             ReportsPermissionCodes.MetricsRead, ["value"], AllCuts, AllFilters, false, MetricBase.Employment),
-        new("staffing_rate", "Укомплектованість, %", "Σ зайнятих ставок / Σ ставок штатного розпису × 100 на кінець періоду; план 0 — null; для типу зайнятості — null.",
-            ReportsPermissionCodes.MetricsRead, ["value", "planned", "filled"], AllCuts, AllFilters, false, MetricBase.Staffing),
+        new("staffing_rate", "Укомплектованість, %", "Σ зайнятих ставок / Σ ставок штатного розпису × 100 на кінець періоду; план 0 — null; для типу зайнятості — null. " +
+                                                        "vacant — незаповнені ставки, over_plan — FTE понад ставку разом із заміщеннями.",
+            ReportsPermissionCodes.MetricsRead, ["value", "planned", "filled", "vacant", "vacant_share", "over_plan"], AllCuts, AllFilters, false, MetricBase.Staffing),
+        new("staffing_deficit", "Постійне недоукомплектування",
+            "Місяців з укомплектованістю нижче порога (reports.alert.staffing-min-pct) за 12 місяців до кінця періоду; streak — поспіль на кінець періоду.",
+            ReportsPermissionCodes.MetricsRead, ["months_below", "streak"], ["none", "segment", "enterprise", "function", "department", "position", "category"],
+            ["departmentId", "enterpriseId", "segment", "function", "positionId", "category"], false, MetricBase.Staffing),
         new("vacancies", "Вакансії", "Відкриті на кінець періоду: кількість, ставок до закриття, середній вік (дні), з віком ≥ 60 і ≥ 90 днів.",
             ReportsPermissionCodes.MetricsRead, ["open", "openings", "avg_age_days", "over_60", "over_90"], ["none", "segment", "enterprise", "department"],
             ["departmentId", "enterpriseId", "segment"], false, MetricBase.Vacancy),
         new("turnover", "Плинність, %", "Звільнення періоду (різні пари особа × день, без переведень) / середня чисельність × 100. Види — з дозволом reports.metrics.exits " +
                                          "і лише в межах обмежень чутливих метрик.",
-            ReportsPermissionCodes.MetricsRead, ["total", "voluntary", "involuntary", "unknown"], AllCuts, AllFilters, false, MetricBase.Employment),
-        new("early_turnover", "Рання плинність, %", "Частка осіб зі справжнім прийомом у [A − E − 12 міс, A − E], що вибули не пізніше E днів від прийому (клітинка — відносин прийому).",
-            ReportsPermissionCodes.MetricsExits, ["rate"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
+            ReportsPermissionCodes.MetricsRead, ["total", "exits", "avg_headcount", "voluntary", "involuntary", "unknown"], AllCuts, AllFilters, false, MetricBase.Employment),
+        new("early_turnover", "Рання плинність, %", "Частка осіб зі справжнім прийомом у [A − E − 12 міс, A − E], що вибули не пізніше E днів від прийому (клітинка — відносин прийому). " +
+                                                      "rate_long — те саме з довшим вікном (reports.early-leave-days-long).",
+            ReportsPermissionCodes.MetricsExits, ["rate", "rate_long"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
         new("exit_reasons", "Причини звільнення", "Звільнення періоду за кодом причини справи Onboarding (невідома причина не показується) і частка звільнень з відомою причиною, %.",
-            ReportsPermissionCodes.MetricsExits, ["known_share"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
+            ReportsPermissionCodes.MetricsExits, ["known_share", "exits"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
+        new("tenure", "Стаж звільнених, років", "Середній час від найранішого прийому особи до дня звільнення, за звільненими періоду.",
+            ReportsPermissionCodes.MetricsExits, ["leavers_years"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
         new("absence", "Відсутності", "rate — Σ днів відсутності / Σ днів активності × 100; long — особи з довгою відсутністю (≥ порогу днів) або декретом на кінець періоду.",
             ReportsPermissionCodes.MetricsAbsence, ["rate", "long"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
+        new("absent_rates", "Ставки у тривалій відсутності", "FTE людей у тривалій відсутності чи декреті на кінець періоду.",
+            ReportsPermissionCodes.MetricsAbsence, ["held"], SensitiveCuts, ["departmentId"], true, MetricBase.Staffing),
         new("military", "Військовий облік", "Лічильники підприємства на кінець періоду: військовозобов'язані, заброньовані, бронь закінчується ≤ 60 днів, мобілізовані, " +
-                                             "демобілізовані й працюють. Лише рівень підприємства; 1…(поріг − 1) не показується.",
-            ReportsPermissionCodes.MetricsMilitary, MilitaryComponents, ["none", "segment", "enterprise"], ["enterpriseId", "segment"], true, MetricBase.Employment)
+                                             "демобілізовані й працюють. Лише рівень підприємства; 1…(поріг − 1) не показується. quota_used — заброньовані / військовозобов'язані × 100; " +
+                                             "quota_left — вільні місця за квотою (reports.military-quota-pct).",
+            ReportsPermissionCodes.MetricsMilitary, [.. MilitaryComponents, .. MilitaryQuotaComponents], ["none", "segment", "enterprise"], ["enterpriseId", "segment"], true, MetricBase.Employment)
     ];
 
     public static MetricDef? Find(string? code) => All.FirstOrDefault(m => m.Code == code);

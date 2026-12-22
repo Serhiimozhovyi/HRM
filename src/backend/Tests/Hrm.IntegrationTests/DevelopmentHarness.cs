@@ -100,6 +100,12 @@ public abstract class DevelopmentHarness(HrmFixture fixture) : IAsyncLifetime
         return (await admin.Read<JsonNode>(response))["id"]!.GetValue<Guid>();
     }
 
+    private protected static async Task Completed(ApiClient admin, Guid course, Employee e, DateOnly on)
+    {
+        var r = await admin.Post($"{Api}/completions", new { courseId = course, personId = e.Person.Id, completedOn = on });
+        r.StatusCode.ShouldBe(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+    }
+
     private protected static async Task<JsonNode> Assign(ApiClient admin, Guid course, Guid person, string kind = "mandatory", int? dueDays = 10, DateOnly? dueOn = null)
     {
         var response = await admin.Post($"{Api}/assignments", new { courseId = course, personId = person, kind, dueDays = dueOn is null ? dueDays : null, dueOn });

@@ -6,6 +6,7 @@ export interface TemplateItemInput {
   assigneeRole: (string | null);
   category: string;
   description: (string | null);
+  documentRequired?: boolean;
   offsetDays: (number | string | null);
   phase: string;
   processStep: (number | string | null);

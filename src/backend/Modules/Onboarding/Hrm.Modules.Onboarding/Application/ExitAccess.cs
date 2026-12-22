@@ -148,7 +148,7 @@ internal sealed class ExitBuilder(OnboardingDbContext db, TimeProvider time)
         foreach (var item in items)
         {
             var task = ExitTask.Create(c, item.Id, item.Phase, item.Category, item.Title, item.Description, item.AssigneeKind, item.AssigneeRole,
-                item.OffsetDays, null, false, item.RequiresApproval, item.SortOrder, item.ProcessStep, today);
+                item.OffsetDays, null, false, item.RequiresApproval, item.SortOrder, item.ProcessStep, today, item.DocumentRequired);
             db.ExitTasks.Add(task);
             created.Add(task);
         }

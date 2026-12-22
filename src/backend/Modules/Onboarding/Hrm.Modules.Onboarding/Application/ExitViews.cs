@@ -31,7 +31,7 @@ internal sealed class ExitViews(
         var today = Kyiv.Today(time);
         var tasks = await db.ExitTasks.AsNoTracking().Where(t => t.CaseId == c.Id).ToListAsync(ct);
         tasks = tasks.OrderBy(t => Array.IndexOf(ExitPhases.All.ToArray(), t.Phase)).ThenBy(t => t.SortOrder).ThenBy(t => t.Id).ToList();
-        var users = await UserNames.Load(directory, tasks.SelectMany(t => new[] { t.AssigneeUserId, t.DoneBy }).Concat([c.ManagerUserId, c.LeaverUserId]), ct);
+        var users = await UserNames.Load(directory, tasks.SelectMany(t => new[] { t.AssigneeUserId, t.DoneBy }).Concat([c.ManagerUserId, c.LeaverUserId, c.SettlementAckBy, c.ArchiveAckBy]), ct);
         var counted = tasks.Where(CaseViews.Counts).ToList();
         var canReason = await access.CanReadReason(c, ct);
         // Рекомендацію щодо повторного найму бачить і керівник, що її дав.
@@ -49,6 +49,11 @@ internal sealed class ExitViews(
             canReason, await access.CanReadInterview(c, ct), c.ClosedAt, c.LeaverUserId,
             c.LeaverUserId is { } l && users.TryGetValue(l, out var leaver) ? leaver.Name : null, c.AccountIssue)
         {
+            SettledOn = canManage ? c.SettledOn : null, SettlementRef = canManage ? c.SettlementRef : null,
+            SettlementAckByName = c.SettlementAckBy is { } s && users.TryGetValue(s, out var settled) ? settled.Name : null,
+            ArchiveAckAt = c.ArchiveAckAt, ArchiveRef = canManage ? c.ArchiveRef : null,
+            ArchiveAckByName = c.ArchiveAckBy is { } a && users.TryGetValue(a, out var archived) ? archived.Name : null,
+            DocumentsMissing = tasks.Count(CaseControl.ExitDocumentMissing.Compile()),
             HrEvent = await CaseViews.HrEventOf(hrEvents, c.HrEventId, ct),
             OrderAckFromHrEventNumber = c.OrderAckedByHrEvent ? (await CaseViews.HrEventOf(hrEvents, c.OrderAckHrEventId, ct))?.Number : null
         };

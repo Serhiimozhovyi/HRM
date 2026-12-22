@@ -444,7 +444,20 @@ internal sealed class ConfirmExitHandler(
 // ---- Наказ і розрахунок ----
 
 public sealed record AckExitOrderCommand(Guid Id, Guid? FileId) : ICommand<ExitCardDto>;
-public sealed record AckExitSettlementCommand(Guid Id, Guid? FileId) : ICommand<ExitCardDto>;
+public sealed record AckExitSettlementCommand(Guid Id, Guid? FileId, DateOnly? SettledOn = null, string? Reference = null) : ICommand<ExitCardDto>;
+public sealed record AckExitArchiveCommand(Guid Id, string? Reference) : ICommand<ExitCardDto>;
+
+internal sealed class AckExitSettlementValidator : AbstractValidator<AckExitSettlementCommand>
+{
+    public AckExitSettlementValidator() =>
+        RuleFor(x => x.Reference).MaximumLength(64).WithMessage("Номер відомості — до 64 символів.");
+}
+
+internal sealed class AckExitArchiveValidator : AbstractValidator<AckExitArchiveCommand>
+{
+    public AckExitArchiveValidator() =>
+        RuleFor(x => x.Reference).MaximumLength(64).WithMessage("Реквізит передачі — до 64 символів.");
+}
 
 internal static class ExitAckFiles
 {
@@ -481,11 +494,29 @@ internal sealed class AckExitSettlementHandler(OnboardingDbContext db, ExitAcces
             var c = await access.LoadForManage(command.Id, ct);
             await ExitAckFiles.Ensure(db, c.Id, command.FileId, ct);
             var now = time.GetUtcNow();
-            c.AckSettlement(access.Me, now);
+            if (command.SettledOn is { } paid && (paid > Kyiv.Today(time) || paid < c.LastDay.AddDays(-60)))
+                throw new AppException("settled_on_out_of_range", "Дата виплати — не пізніше за сьогодні й не раніше ніж за 60 днів до останнього дня.");
+            c.AckSettlement(access.Me, now, command.SettledOn, command.Reference);
             // Один крок: відкриті пункти категорії «розрахунок» закриваються цією ж дією.
             foreach (var task in await db.ExitTasks.Where(t => t.CaseId == c.Id && t.Category == Categories.Settlement && t.Status == TaskStatuses.Open).ToListAsync(ct))
                 task.Complete(access.Me, now, null);
             ExitLog.Add(db, c.Id, "settlement_acked", user.UserId, now, new { fileId = command.FileId });
+            await db.SaveChangesAsync(ct);
+            return await views.Card(c, ct);
+        });
+}
+
+internal sealed class AckExitArchiveHandler(OnboardingDbContext db, ExitAccess access, ExitViews views, ICurrentUser user, TimeProvider time)
+    : ICommandHandler<AckExitArchiveCommand, ExitCardDto>
+{
+    public Task<ExitCardDto> Handle(AckExitArchiveCommand command, CancellationToken ct) =>
+        Concurrency.Retry(db, async () =>
+        {
+            var c = await access.LoadForManage(command.Id, ct);
+            var missing = await db.ExitTasks.Where(CaseControl.ExitDocumentMissing).CountAsync(t => t.CaseId == c.Id, ct);
+            var now = time.GetUtcNow();
+            c.AckArchive(access.Me, now, command.Reference, missing);
+            ExitLog.Add(db, c.Id, "archive_acked", user.UserId, now);
             await db.SaveChangesAsync(ct);
             return await views.Card(c, ct);
         });

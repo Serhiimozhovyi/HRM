@@ -133,6 +133,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/development/my-event').then((m) => m.MyTrainingEvent),
       },
       {
+        path: 'me/learning',
+        canActivate: [permissionGuard(PERMISSIONS.learningSelf)],
+        loadComponent: () => import('./modules/development/my-learning').then((m) => m.MyLearning),
+      },
+      {
         path: 'development',
         canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),
@@ -146,6 +151,12 @@ export const routes: Routes = [
         path: 'reports/hr-metrics/alerts',
         canActivate: [anyPermissionGuard(PERMISSIONS.hrMetricAlertRead, PERMISSIONS.hrMetricAlertPay, PERMISSIONS.salaryRead)],
         loadChildren: () => import('./modules/reports/hr-alerts.routes').then((m) => m.HR_ALERTS_ROUTES),
+      },
+      {
+        path: 'reports/hr-metrics',
+        pathMatch: 'full',
+        canActivate: [anyPermissionGuard(PERMISSIONS.hrMetricsRead, PERMISSIONS.hrMetricsExits, PERMISSIONS.hrMetricsAbsence, PERMISSIONS.hrMetricsMilitary)],
+        loadComponent: () => import('./modules/reports/hr-metrics-page').then((m) => m.HrMetricsPage),
       },
       {
         path: 'reports/psych-stats',

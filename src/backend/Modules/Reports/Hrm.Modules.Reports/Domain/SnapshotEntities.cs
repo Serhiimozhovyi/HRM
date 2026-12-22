@@ -136,6 +136,12 @@ public sealed class StaffingMonth
 
     /// <summary>min(ставка, Σ FTE активних на кінець місяця відносин одиниці); перераховується щоночі.</summary>
     public decimal FilledFte { get; init; }
+
+    /// <summary>Σ FTE активних на кінець місяця відносин одиниці без обмеження ставкою: понад ставку — заміщення й понадштатні.</summary>
+    public decimal ActiveFte { get; init; }
+
+    /// <summary>З <see cref="ActiveFte"/> — у тривалій відсутності; показується лише агрегатами чутливої метрики <c>absent_rates</c>.</summary>
+    public decimal HeldFte { get; init; }
 }
 
 /// <summary>

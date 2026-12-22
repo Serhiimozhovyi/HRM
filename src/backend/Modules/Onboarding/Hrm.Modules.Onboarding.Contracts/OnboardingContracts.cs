@@ -378,4 +378,7 @@ public interface IExitFacts
 {
     /// <summary>Справи звільнення (не скасовані) з останнім днем у [<paramref name="from"/>, <paramref name="to"/>].</summary>
     Task<IReadOnlyList<SeparationFact>> ListSeparations(DateOnly from, DateOnly to, CancellationToken ct = default);
+
+    /// <summary>Код → назва причин звільнення, разом із неактивними: вони є в історії.</summary>
+    Task<IReadOnlyDictionary<string, string>> ListReasonLabels(CancellationToken ct = default);
 }

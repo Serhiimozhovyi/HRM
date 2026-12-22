@@ -89,6 +89,11 @@ internal static class DevelopmentEndpoints
             .WithName("updateTrainingType").RequirePermission(DevelopmentPermissionCodes.CatalogManage)
             .WithDescription("Повна заміна: ознака, періодичність, тривалість і всі чотири списки охоплення беруться з тіла цілком; пропущений або порожній список означає «усі», пропущена періодичність — «одноразово», пропущена тривалість очищає значення. version — версія з GET (xmin): без неї перевірки на паралельну зміну немає, з застарілою — 409. Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).");
 
+        // ---- Аналітика керівника (зріз 3, ТЗ 8, БВ-22) ----
+        types.MapGet("/team/mandatory", (Guid? departmentId, LearningViews v, CancellationToken ct) => v.TeamMandatory(departmentId, ct))
+            .WithName("getTeamMandatoryTraining").RequirePermission(DevelopmentPermissionCodes.TeamRead)
+            .WithDescription("Поточний рік у підрозділах області: потреба, пройшли, записані, строк сплив, ще не проходили — за видами, і до 10 найближчих заходів з кількістю своїх людей. Без ПІБ. Код: department_not_found (404).");
+
         // ---- Річна потреба (зріз 3, ТЗ 8, БВ-10) ----
         types.MapPost("/needs", async (LearningNeedBody body, AnnualNeed n, CancellationToken ct) =>
             {
@@ -180,6 +185,26 @@ internal static class DevelopmentEndpoints
         types.MapGet("/briefings/people", (Guid? departmentId, string? q, Briefings b, CancellationToken ct) => b.Candidates(departmentId, q, ct))
             .WithName("listBriefingCandidates").RequirePermission(briefing)
             .WithDescription("Люди для відмітки: підрозділ (без піддерева, до 200) або пошук за ПІБ в області (від 3 символів, до 20). Код: department_not_found (404).");
+
+        // ---- Дашборд і місячний звіт (зріз 3, ТЗ 8, БВ-19, БВ-20): лише кількості, без ПІБ ----
+        const string report = DevelopmentPermissionCodes.EventsReport;
+        types.MapGet("/dashboard", (int? year, int? quarter, int? month, Guid? enterpriseId, string? function, string? category, Guid? courseId, TrainingDashboard d, CancellationToken ct) =>
+                d.Get(new LearningDashboardFilter(year, quarter, month, enterpriseId, function, category, courseId), ct))
+            .WithName("getTrainingDashboard").RequirePermission(report)
+            .WithDescription("Потреба, заплановано, проведено, інструктажі за місяць, квартал або рік (типово — поточний рік) у межах області. Без ПІБ. Код: period_invalid (422).");
+        types.MapGet("/reports/monthly", (MonthlyReports r, CancellationToken ct) => r.List(ct))
+            .WithName("listMonthlyTrainingReports").RequirePermission(report)
+            .WithDescription("Сформовані місячні звіти, від останнього. Область вужча за «все» — без підсумків і без завантаження.");
+        types.MapGet("/reports/monthly/{month}/{version:int}/file", async (string month, int version, MonthlyReports r, CancellationToken ct) =>
+            {
+                var file = await r.File(month, version, ct);
+                return Results.File(file.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.Name);
+            })
+            .WithName("downloadMonthlyTrainingReport").Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream").RequirePermission(report)
+            .WithDescription("Файл xlsx про всю компанію: лише область «все», інакше 403. Завантаження — у журналі доступу. Код: report_not_found (404).");
+        types.MapPost("/reports/monthly/{month}", (string month, MonthlyReports r, CancellationToken ct) => r.Regenerate(month, ct))
+            .WithName("regenerateMonthlyTrainingReport").RequirePermission(manage)
+            .WithDescription("Нова версія звіту за закритий місяць (yyyy-MM, до 24 місяців тому), без листів. Лише область «все». Код: month_invalid (422).");
 
         types.MapGet("/events/{id:guid}/participants", (Guid id, string? cursor, int? limit, TrainingEvents e, CancellationToken ct) => e.Participants(id, cursor, limit, ct))
             .WithName("listTrainingEventParticipants").RequirePermission(read)

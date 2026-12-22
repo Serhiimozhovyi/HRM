@@ -213,7 +213,7 @@ internal sealed class CaseBuilder(OnboardingDbContext db, IOrgDirectory org, ISe
         {
             if (existing.Any(t => t.Title == item.Title && t.Category == item.Category)) continue;
             var task = CaseTask.Create(c, item.Id, item.Phase, item.Category, item.Title, item.Description, item.AssigneeKind,
-                item.AssigneeRole, item.OffsetDays, null, false, item.RequiresApproval, item.SortOrder, item.ProcessStep, today);
+                item.AssigneeRole, item.OffsetDays, null, false, item.RequiresApproval, item.SortOrder, item.ProcessStep, today, item.DocumentRequired);
             db.Tasks.Add(task);
             created.Add(task);
         }

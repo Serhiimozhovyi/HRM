@@ -17,6 +17,13 @@ public static class ReportsSettingKeys
     public const int DefaultRetentionMonths = 60;
     public const string EarlyLeaveDays = "reports.early-leave-days";
     public const int DefaultEarlyLeaveDays = 90;
+    /// <summary>Друге вікно ранньої плинності (ТЗ 5 §4: «у перші 3–6 місяців»).</summary>
+    public const string EarlyLeaveDaysLong = "reports.early-leave-days-long";
+    public const int DefaultEarlyLeaveDaysLong = 183;
+
+    /// <summary>Квота бронювання, % військовозобов'язаних («припущення — підтвердити», Q-323).</summary>
+    public const string MilitaryQuotaPct = "reports.military-quota-pct";
+    public const int DefaultMilitaryQuotaPct = 50;
     public const string LongAbsenceDays = "reports.long-absence-days";
     public const int DefaultLongAbsenceDays = 30;
     public const string ExitCategoryMap = "reports.exit-category-map";
@@ -53,7 +60,7 @@ public static class ReportsSettingKeys
 
 public sealed record ReportsConfig(
     int MinGroup, int CloseDay, int BackfillMonths, int RetentionMonths, int EarlyLeaveDays, int LongAbsenceDays, ExitKindMaps Maps,
-    IReadOnlyList<int> SensitiveDepths, int MaxCells);
+    IReadOnlyList<int> SensitiveDepths, int MaxCells, int EarlyLeaveDaysLong, int MilitaryQuotaPct, int StaffingMinPct);
 
 /// <summary>Налаштування алертів: порожні критичні функції вимикають <c>staffing-critical</c> (Q-161).</summary>
 public sealed record AlertConfig(
@@ -93,7 +100,10 @@ internal sealed class ReportsSettings(ISettings settings, ILogger<ReportsSetting
             await Int(ReportsSettingKeys.LongAbsenceDays, ReportsSettingKeys.DefaultLongAbsenceDays, 1, 365, ct),
             new ExitKindMaps(categoryMap, basisMap),
             await Depths(ct),
-            await Int(ReportsSettingKeys.MaxCells, ReportsSettingKeys.DefaultMaxCells, 1, 5000, ct));
+            await Int(ReportsSettingKeys.MaxCells, ReportsSettingKeys.DefaultMaxCells, 1, 5000, ct),
+            await Int(ReportsSettingKeys.EarlyLeaveDaysLong, ReportsSettingKeys.DefaultEarlyLeaveDaysLong, 1, 365, ct),
+            await Int(ReportsSettingKeys.MilitaryQuotaPct, ReportsSettingKeys.DefaultMilitaryQuotaPct, 1, 100, ct),
+            await Int(ReportsSettingKeys.AlertStaffingMinPct, ReportsSettingKeys.DefaultAlertStaffingMinPct, 1, 100, ct));
     }
 
     private async Task<int> Int(string key, int fallback, int min, int max, CancellationToken ct)

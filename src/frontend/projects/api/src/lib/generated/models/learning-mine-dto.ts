@@ -3,12 +3,16 @@
 
 import { LearningAssignmentDto } from '../models/learning-assignment-dto';
 import { LearningCompletionDto } from '../models/learning-completion-dto';
+import { LearningMyMandatoryDto } from '../models/learning-my-mandatory-dto';
+import { LearningMyNextEventDto } from '../models/learning-my-next-event-dto';
 import { MyLearningProgramDto } from '../models/my-learning-program-dto';
 export interface LearningMineDto {
   completed: Array<LearningCompletionDto>;
   linked: boolean;
   mandatory: Array<LearningAssignmentDto>;
+  mandatoryTypes: Array<LearningMyMandatoryDto>;
   name: (string | null);
+  nextEvent: (null | LearningMyNextEventDto);
   overdueCount: (number | string);
   position: (string | null);
   programs: Array<MyLearningProgramDto>;

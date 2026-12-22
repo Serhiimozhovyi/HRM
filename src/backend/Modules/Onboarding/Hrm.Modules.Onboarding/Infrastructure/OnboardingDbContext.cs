@@ -124,6 +124,8 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.Property(x => x.Status).HasMaxLength(16);
             b.Property(x => x.CancelReason).HasMaxLength(1000);
             b.Property(x => x.AccountIssue).HasMaxLength(32);
+            b.Property(x => x.SettlementRef).HasMaxLength(64);
+            b.Property(x => x.ArchiveRef).HasMaxLength(64);
             // Одна активна справа на трудові відносини й на справу адаптації.
             b.HasIndex(x => x.EmploymentId).IsUnique().HasFilter("employment_id is not null and status in ('in_progress', 'separated')");
             b.HasIndex(x => x.OnboardingCaseId).IsUnique().HasFilter("onboarding_case_id is not null and status in ('in_progress', 'separated', 'closed')");
