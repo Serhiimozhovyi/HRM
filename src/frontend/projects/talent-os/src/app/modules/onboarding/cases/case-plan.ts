@@ -84,7 +84,7 @@ type Dialog =
                   <button *hasPermission="perms.onboardingTaskApprove" uiButton size="sm" variant="danger" type="button" [disabled]="busy()" (click)="dialog.set({ kind: 'reject', task: t })" data-test="task-reject">{{ 'onboarding.task.reject' | transloco }}</button>
                 }
                 @if (t.documentMissing && card().canManage && card().status !== 'cancelled') {
-                  <button uiButton size="sm" type="button" (click)="dialog.set({ kind: 'document', task: t })" data-test="task-document-add">{{ 'onboarding.document.add' | transloco }}</button>
+                  <button *hasPermission="perms.onboardingTaskComplete" uiButton size="sm" type="button" (click)="dialog.set({ kind: 'document', task: t })" data-test="task-document-add">{{ 'onboarding.document.add' | transloco }}</button>
                 }
                 @if (t.status === 'open' && canComplete(t)) {
                   <button uiButton size="sm" type="button" (click)="dialog.set({ kind: 'complete', task: t })" data-test="task-complete">{{ 'onboarding.task.complete' | transloco }}</button>

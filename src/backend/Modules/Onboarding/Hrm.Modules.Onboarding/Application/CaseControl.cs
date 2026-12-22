@@ -115,7 +115,7 @@ internal sealed class ListCaseControlHandler(
             ? (key, after) : null;
 
     /// <summary>
-    /// Справи прийому: активні, а завершені — лише поки бракує документа. Незакриті пункти завершеної справи вже не прострочення: процес закінчено.
+    /// Справи прийому: активні, а завершені (зокрема достроково) — лише поки бракує документа. Незакриті пункти завершеної справи вже не прострочення: процес закінчено.
     /// </summary>
     private async Task<IQueryable<Flags>> Onboarding(List<Guid>? departments, DateOnly today, CancellationToken ct)
     {
@@ -131,15 +131,15 @@ internal sealed class ListCaseControlHandler(
 
         var tasks = db.Tasks.AsNoTracking();
         return cases.Where(c => c.Status == CaseStatuses.Preboarding || c.Status == CaseStatuses.Probation || c.Status == CaseStatuses.Extended
-                                || c.Status == CaseStatuses.Completed)
+                                || c.Status == CaseStatuses.Completed || c.Status == CaseStatuses.Terminated)
             .Select(c => new Flags
             {
                 Id = c.Id,
                 Exit = false,
                 Key = tasks.Where(t => t.CaseId == c.Id && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval)).Min(t => t.DueDate)
                       ?? c.StartDate ?? NoDate,
-                Overdue = c.Status == CaseStatuses.Completed ? 0 : tasks.Count(t => t.CaseId == c.Id && t.Status == TaskStatuses.Open && t.DueDate < today),
-                Approvals = c.Status == CaseStatuses.Completed ? 0 : tasks.Count(t => t.CaseId == c.Id && t.Status == TaskStatuses.PendingApproval),
+                Overdue = c.Status == CaseStatuses.Completed || c.Status == CaseStatuses.Terminated ? 0 : tasks.Count(t => t.CaseId == c.Id && t.Status == TaskStatuses.Open && t.DueDate < today),
+                Approvals = c.Status == CaseStatuses.Completed || c.Status == CaseStatuses.Terminated ? 0 : tasks.Count(t => t.CaseId == c.Id && t.Status == TaskStatuses.PendingApproval),
                 Documents = tasks.Count(t => t.CaseId == c.Id && t.DocumentRequired && t.Status == TaskStatuses.Done && t.DoneBy != null
                                              && t.FileId == null && !t.PaperOriginal),
                 Settlement = false,
@@ -174,8 +174,10 @@ internal sealed class ListCaseControlHandler(
                       ?? c.LastDay,
                 Overdue = tasks.Count(t => t.CaseId == c.Id && t.Status == TaskStatuses.Open && t.DueDate < today),
                 Approvals = tasks.Count(t => t.CaseId == c.Id && t.Status == TaskStatuses.PendingApproval),
-                Documents = tasks.Count(t => t.CaseId == c.Id && t.DocumentRequired && t.Status == TaskStatuses.Done && t.DoneBy != null
-                                             && t.FileId == null && !t.PaperOriginal),
+                // Після останнього дня незакритий пункт-документ теж бракує: з ним справу не передати (CaseControl.ExitDocumentMissing).
+                Documents = tasks.Count(t => t.CaseId == c.Id && t.DocumentRequired && t.FileId == null && !t.PaperOriginal
+                                             && ((t.Status == TaskStatuses.Done && t.DoneBy != null)
+                                                 || (c.Status != ExitStatuses.InProgress && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval)))),
                 Settlement = c.Status != ExitStatuses.Closed && c.LastDay < today && c.SettlementAckAt == null,
                 Archive = c.ArchiveAckAt == null
                           && (c.Status == ExitStatuses.Closed || (c.Status == ExitStatuses.Separated && c.SettlementAckAt != null))

@@ -105,11 +105,11 @@ const blankItem = (phase: string): ItemRow => ({
   `,
   styles: `${ONBOARDING_STYLES}
     .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
-    .item { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 110px auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--ui-line); }
+    .item { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 110px; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--ui-line); }
     .item:first-child { border-top: 0; }
     .item .check { order: 1; }
-    .item .doc { grid-column: 2 / -1; }
-    .ctl { flex-wrap: nowrap; }
+    .item .doc { grid-column: 2 / 4; }
+    .item .ctl { order: 2; grid-column: 4 / -1; justify-self: end; flex-wrap: nowrap; }
     .notice { margin: 0 0 12px; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

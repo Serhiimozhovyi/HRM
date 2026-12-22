@@ -114,12 +114,12 @@ internal sealed class TaskAccess(
 
     /// <summary>
     /// Документ пункту (файл чи паперовий оригінал): виконавець або кадровик справи. Кадровик додає документ і до чужого виконаного пункту, бо саме він
-    /// збирає особову справу.
+    /// збирає особову справу. Для паперового оригіналу стан пункту перевіряє обробник (409), тож кадровик проходить завжди.
     /// </summary>
-    public async Task<(ChecklistTask Task, ITaskCase Case)> LoadForDocument(Guid taskId, CancellationToken ct)
+    public async Task<(ChecklistTask Task, ITaskCase Case)> LoadForDocument(Guid taskId, bool paper, CancellationToken ct)
     {
         if (await Find(taskId, ct) is not { } found) throw NotFound();
-        var allowed = await CanPerform(found.Task, found.Case, ct) || (found.Task.DocumentMissing && await CanManage(found.Case, ct));
+        var allowed = await CanPerform(found.Task, found.Case, ct) || ((paper || found.Task.DocumentMissing) && await CanManage(found.Case, ct));
         return allowed ? found : throw NotFound();
     }
 
@@ -400,7 +400,7 @@ internal sealed class UploadTaskFileHandler(OnboardingDbContext db, TaskAccess a
 {
     public async Task<TaskDto> Handle(UploadTaskFileCommand command, CancellationToken ct)
     {
-        var (task, c) = await access.LoadForDocument(command.TaskId, ct);
+        var (task, c) = await access.LoadForDocument(command.TaskId, paper: false, ct);
         // Виняток — виконаний пункт-документ без документа: його додають і після закриття пункту чи справи (крім скасованої).
         if (!DocumentRules.CanAttachLate(task, c) && (!task.IsUnfinished || !c.IsActive)) throw new AppException("task_closed", "До закритої задачі файл не додається.", 409);
         var ownerType = task is ExitTask ? OnboardingFileOwner.ExitTask : OnboardingFileOwner.Task;
@@ -452,7 +452,7 @@ internal sealed class MarkPaperOriginalHandler(OnboardingDbContext db, TaskAcces
     public Task<TaskDto> Handle(MarkPaperOriginalCommand command, CancellationToken ct) =>
         Concurrency.Retry(db, async () =>
         {
-            var (task, c) = await access.LoadForDocument(command.TaskId, ct);
+            var (task, c) = await access.LoadForDocument(command.TaskId, paper: true, ct);
             if (!DocumentRules.CanAttachLate(task, c))
                 throw new AppException("document_not_missing", "Документ цього пункту вже є, або пункт ще не виконано.", 409);
             DocumentRules.EnsureNotSubject(access, c);
@@ -560,7 +560,11 @@ internal sealed class ListMyTasksHandler(
 
     public static QueueTaskDto Map(CaseTask t, OnboardingCase c, DateOnly today) => new(
         t.Id, c.Id, t.Title, t.Description, t.Category, t.Phase, t.DueDate, CaseViews.IsOverdue(t, today), t.Status, c.NewcomerName,
-        c.PositionName, c.DepartmentName, c.StartDate, c.WorkEmail, t.AssigneeRole, t.RequiresApproval, t.FileId, t.Comment) { DocumentRequired = t.DocumentRequired };
+        c.PositionName, c.DepartmentName, c.StartDate, c.WorkEmail, t.AssigneeRole, t.RequiresApproval, t.FileId, t.Comment)
+    {
+        DocumentRequired = t.DocumentRequired,
+        DocumentMissing = DocumentRules.CanAttachLate(t, c)
+    };
 
     /// <summary>
     /// Пункт звільнення в черзі: ПІБ, посада, підрозділ, останній день і сама задача; категорії, причини, рекомендації й анкет виконавець не
@@ -572,6 +576,7 @@ internal sealed class ListMyTasksHandler(
     {
         Process = TemplateProcesses.Offboarding,
         DocumentRequired = t.DocumentRequired,
+        DocumentMissing = DocumentRules.CanAttachLate(t, c),
         LastDay = c.LastDay
     };
 }

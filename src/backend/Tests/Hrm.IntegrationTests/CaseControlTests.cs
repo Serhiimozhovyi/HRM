@@ -88,9 +88,16 @@ public partial class OnboardingTests
         var added = await w.Hr.Read<JsonNode>(await w.Hr.PostUpload($"/api/v1/onboarding/tasks/{task}/files", Slice1Scenario.Pdf(), "Вигадано.pdf", "application/pdf"));
         added["documentMissing"]!.GetValue<bool>().ShouldBeFalse();
         (await ControlRow(w.Hr, id, "&issue=documents")).ShouldBeNull();
+        // Достроково завершена справа лишається, доки документа бракує.
+        await fx.Exec($"update onboard.onboarding_case set status = 'terminated' where id = '{id}'");
+        await fx.Exec($"update onboard.case_task set file_id = null where id = '{task}'");
+        var terminated = (await ControlRow(w.Hr, id, "&issue=documents"))!;
+        terminated["overdue"]!.GetValue<int>().ShouldBe(0);
+        (await w.Hr.Post($"/api/v1/onboarding/tasks/{task}/paper-original", new { })).EnsureSuccessStatusCode();
+        (await ControlRow(w.Hr, id)).ShouldBeNull();
         // Документ є: замінити його у виконаному пункті вже не можна.
         (await w.Hr.PostUpload($"/api/v1/onboarding/tasks/{task}/files", Slice1Scenario.Pdf(), "Інший.pdf", "application/pdf")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await Count($"onboard.case_event where case_id = '{id}' and kind = 'document_added'")).ShouldBe(1);
+        (await Count($"onboard.case_event where case_id = '{id}' and kind = 'document_added'")).ShouldBe(2);
     }
 
     [Fact]
@@ -112,6 +119,8 @@ public partial class OnboardingTests
         (await ControlRow(w.Hr, id, "&issue=documents")).ShouldNotBeNull();
         var marked = await w.Hr.Read<JsonNode>(await w.Hr.Post($"/api/v1/onboarding/tasks/{own}/paper-original", new { }));
         marked["paperOriginal"]!.GetValue<bool>().ShouldBeTrue();
+        // Повтор — конфлікт, а не «не знайдено», хоч кадровик і не виконавець пункту.
+        (await (await w.Hr.Post($"/api/v1/onboarding/tasks/{own}/paper-original", new { })).Code()).ShouldBe("document_not_missing");
         (await ControlRow(w.Hr, id, "&issue=documents")).ShouldBeNull();
 
         var access = ExitTaskOf(card, "access_revoke")["id"]!.GetValue<Guid>();
@@ -158,6 +167,7 @@ public partial class OnboardingTests
 
         // Документа бракує, доки пункт відкритий і коли його закрито без файлу.
         settled["documentsMissing"]!.GetValue<int>().ShouldBe(1);
+        (await ControlRow(w.Hr, id, "&issue=documents"))!["documentsMissing"]!.GetValue<int>().ShouldBe(1);
         (await Archive(HttpStatusCode.Conflict)).ShouldBe("exit_documents_missing");
         await fx.Exec($"update onboard.exit_task set status = 'done', done_by = '{w.ManagerUser.Id}', done_at = now() where id = '{document}'");
         (await Archive(HttpStatusCode.Conflict)).ShouldBe("exit_documents_missing");

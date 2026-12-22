@@ -367,6 +367,10 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         if (Status != ExitStatuses.Separated) return false;
         Status = ExitStatuses.InProgress;
+        // Працівник ще працює, тож передачу документів треба буде підтвердити знову.
+        ArchiveAckBy = null;
+        ArchiveAckAt = null;
+        ArchiveRef = null;
         return true;
     }
 
@@ -433,6 +437,9 @@ public sealed class ExitCase : Entity, ITaskCase
         Rehire = null;
         RehireComment = null;
         CancelReason = null;
+        SettledOn = null;
+        SettlementRef = null;
+        ArchiveRef = null;
         PurgedAt = now;
         Raise(new OffboardingCasePurged(Id, taskIds));
     }

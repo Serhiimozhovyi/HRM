@@ -71,6 +71,9 @@ public sealed record QueueTaskDto(
 
     public bool DocumentRequired { get; init; }
 
+    /// <summary>Пункт виконано без документа, і його ще можна додати (справу не скасовано).</summary>
+    public bool DocumentMissing { get; init; }
+
     /// <summary>Останній робочий день (лише пункти звільнення).</summary>
     public DateOnly? LastDay { get; init; }
 }

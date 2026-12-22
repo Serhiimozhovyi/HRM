@@ -181,4 +181,17 @@ public class OffboardingRulesTests
         done.AssigneeKind.ShouldBe(AssigneeKinds.Leaver);
         it.AssigneeKind.ShouldBe(AssigneeKinds.Role);
     }
+
+    [Fact]
+    public void Moving_the_last_day_forward_drops_the_archive_mark()
+    {
+        var c = NewCase(Today);
+        c.Separate(0);
+        c.AckArchive(Guid.NewGuid(), DateTimeOffset.UtcNow, "ОС-1", 0);
+        c.Reopen().ShouldBeTrue();
+        c.ArchiveAckAt.ShouldBeNull();
+        c.ArchiveRef.ShouldBeNull();
+        c.Separate(0);
+        Should.NotThrow(() => c.AckArchive(Guid.NewGuid(), DateTimeOffset.UtcNow, null, 0));
+    }
 }
