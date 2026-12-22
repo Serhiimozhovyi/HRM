@@ -238,6 +238,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/org/org-dimensions').then((m) => m.OrgDimensions),
       },
       {
+        path: 'admin/users',
+        canActivate: [permissionGuard(PERMISSIONS.accessAssignmentWrite)],
+        loadComponent: () => import('./modules/admin/users-page').then((m) => m.UsersPage),
+      },
+      {
         path: 'admin/toggles',
         canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
         loadComponent: () => import('./modules/admin/toggles').then((m) => m.Toggles),

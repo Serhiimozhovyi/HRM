@@ -316,6 +316,86 @@
         }
       }
     },
+    "/api/v1/access/assignments/{id}": {
+      "delete": {
+        "tags": [
+          "Access"
+        ],
+        "description": "Знімає роль у тих самих межах, що й призначення: не із себе, не роль модуля, не ширшу область. Поза областю — 404 assignment_not_found.",
+        "operationId": "revokeRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/access/users/search": {
+      "post": {
+        "tags": [
+          "Access"
+        ],
+        "description": "Користувачі з ролями за ПІБ чи email (у тілі), роллю або без ролей. Адміністратор з обмеженою областю бачить тих, хто працює чи має роль у його підрозділах.",
+        "operationId": "searchAccessUsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchUsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessUserPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/assignable-roles": {
+      "get": {
+        "tags": [
+          "Access"
+        ],
+        "description": "Ролі, які може призначити той, хто дивиться.",
+        "operationId": "listAssignableRoles",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssignableRoleDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/org/departments": {
       "get": {
         "tags": [
@@ -24652,6 +24732,72 @@
           }
         }
       },
+      "AccessUserDto": {
+        "required": [
+          "id",
+          "name",
+          "email",
+          "isActive",
+          "isMe",
+          "linkedToEmployee",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isMe": {
+            "type": "boolean"
+          },
+          "linkedToEmployee": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserRoleDto"
+            }
+          }
+        }
+      },
+      "AccessUserPage": {
+        "required": [
+          "items",
+          "nextOffset"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessUserDto"
+            }
+          },
+          "nextOffset": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "AckRequest": {
         "required": [
           "fileId"
@@ -27090,6 +27236,25 @@
             "format": "int32"
           },
           "released": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AssignableRoleDto": {
+        "required": [
+          "code",
+          "name",
+          "canAll"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "canAll": {
             "type": "boolean"
           }
         }
@@ -54298,6 +54463,44 @@
           }
         }
       },
+      "SearchUsersRequest": {
+        "required": [
+          "query",
+          "roleCode",
+          "filter",
+          "offset"
+        ],
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offset": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "SectionFlagsDto": {
         "required": [
           "vacancies",
@@ -57199,6 +57402,49 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "UserRoleDto": {
+        "required": [
+          "assignmentId",
+          "roleCode",
+          "roleName",
+          "scope",
+          "rootDepartmentId",
+          "rootDepartmentName",
+          "canRevoke"
+        ],
+        "type": "object",
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roleCode": {
+            "type": "string"
+          },
+          "roleName": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "rootDepartmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "rootDepartmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRevoke": {
+            "type": "boolean"
           }
         }
       },

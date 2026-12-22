@@ -61,11 +61,9 @@ internal sealed class AssignRoleValidator : AbstractValidator<AssignRoleCommand>
     }
 }
 
-internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller, IOrgDirectory org, PermissionCatalog catalog)
+internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller, IOrgDirectory org, RoleGranting granting)
     : ICommandHandler<AssignRoleCommand, Guid>
 {
-    private const string HrAdminRole = "hr_admin";
-
     public async Task<Guid> Handle(AssignRoleCommand command, CancellationToken ct)
     {
         if (caller.UserId is not { } callerId) throw new ForbiddenException();
@@ -80,36 +78,7 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
         if (command.RootDepartmentId is { } root && !await org.DepartmentExists(root, ct))
             throw new NotFoundException("department_not_found", "Підрозділ не знайдено.");
 
-        // Роль, закріплену за модулем (психолог, головний психолог), видає лише модуль-власник; адміністратор — ні.
-        if (role.ManagedBy is not null)
-            throw new AppException("role_managed_by_module",
-                "Цю роль видає лише модуль-власник; адміністратор її призначити не може.");
-
-        var rolePermissions = await db.RolePermissions.AsNoTracking()
-            .Where(p => p.RoleId == role.Id).Select(p => p.PermissionCode).ToListAsync(ct);
-        // Виняток із перевірки «підмножини» — лише явно позначені дозволи (Permission.GrantedWithRole; єдиний —
-        // recruiting.psych-conclusion.read у recruiter і hiring_manager, ADR-0024): їх додає до ролі лише міграція, тож склад ролі вже
-        // рецензований, а адміністратор доступу, який сам не має права на висновок психолога, мусить і далі призначати рекрутерів і
-        // керівників. Наслідок: адміністратор фактично вирішує, хто бачить висновок (Q-195). Решта ізольованих дозволів (psych.*)
-        // перевіряються як звичайно.
-        var grantedWithRole = catalog.All.Where(p => p.Isolated && p.GrantedWithRole).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
-        var needed = rolePermissions.Where(p => !grantedWithRole.Contains(p)).ToList();
-        var grants = caller.Grants.Where(g => g.Permissions.Contains(AccessPermissions.AssignmentWrite)).ToList();
-        var exceeds = !needed.All(caller.Permissions.Contains);
-        if (exceeds)
-        {
-            // Q-360, рішення Сергія: hr_admin призначає будь-яку роль, крім психологічних (закріплені за модулем чи з ізольованим psych.*).
-            // Область обмежує саме його призначення hr_admin, а не ширша область іншої ролі виконавця.
-            var isolated = catalog.All.Where(p => p.Isolated).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
-            grants = needed.Any(isolated.Contains) ? [] : grants.Where(g => g.RoleCode == HrAdminRole).ToList();
-        }
-        if (exceeds && grants.Count == 0)
-            throw new AppException("role_exceeds_permissions",
-                "Не можна призначити роль із правами, яких немає у вас.", StatusCodes.Status403Forbidden);
-
-        if (!await CanGrantScope(grants, command.Scope, command.RootDepartmentId, ct))
-            throw new AppException("scope_exceeds_permissions",
-                "Не можна призначити область ширшу за вашу.", StatusCodes.Status403Forbidden);
+        await granting.Ensure(role, command.Scope, command.RootDepartmentId, ct);
 
         var exists = await db.RoleAssignments.AnyAsync(a => a.UserId == user.Id && a.RoleId == role.Id
             && a.Scope == command.Scope && a.RootDepartmentId == command.RootDepartmentId, ct);
@@ -120,22 +89,32 @@ internal sealed class AssignRoleHandler(AccessDbContext db, ICurrentUser caller,
         await db.SaveChangesAsync(ct);
         return assignment.Id;
     }
+}
 
-    /// <summary>All &gt; Enterprise &gt; Subtree &gt; Own: область має вміщатися в одну з власних областей виконавця.</summary>
-    private async Task<bool> CanGrantScope(IReadOnlyList<RoleGrant> own, ScopeKind scope, Guid? root, CancellationToken ct)
+public sealed record RevokeRoleCommand(Guid AssignmentId) : ICommand<bool>;
+
+/// <summary>Знімає роль. Межі ті самі, що й для призначення: чого не можна видати, того не можна й зняти; роль із себе не знімають.</summary>
+internal sealed class RevokeRoleHandler(AccessDbContext db, ICurrentUser caller, RoleGranting granting, UserVisibility visibility)
+    : ICommandHandler<RevokeRoleCommand, bool>
+{
+    public async Task<bool> Handle(RevokeRoleCommand command, CancellationToken ct)
     {
-        if (own.Any(g => g.Scope == ScopeKind.All) || scope == ScopeKind.Own && own.Count > 0) return true;
-        if (scope == ScopeKind.All || root is not { } rootId) return false;
+        if (caller.UserId is not { } callerId) throw new ForbiddenException();
+        var assignment = await db.RoleAssignments.FirstOrDefaultAsync(a => a.Id == command.AssignmentId, ct) ?? throw NotFound();
+        var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == assignment.UserId, ct);
+        if ((await visibility.Visible([user], ct)).Count == 0) throw NotFound();
+        if (assignment.UserId == callerId)
+            throw new AppException("self_assignment", "Не можна знімати ролі із себе.", StatusCodes.Status403Forbidden);
 
-        foreach (var g in own.Where(g => g.RootDepartmentId.HasValue))
-        {
-            var callerRoot = g.RootDepartmentId!.Value;
-            if (g.Scope == ScopeKind.Enterprise && (await org.GetEnterpriseDepartments(callerRoot, ct)).Contains(rootId)) return true;
-            if (g.Scope == ScopeKind.Subtree && scope == ScopeKind.Subtree
-                && (await org.GetSubtree(callerRoot, ct)).Contains(rootId)) return true;
-        }
-        return false;
+        var role = await db.Roles.AsNoTracking().FirstAsync(r => r.Id == assignment.RoleId, ct);
+        await granting.Ensure(role, assignment.Scope, assignment.RootDepartmentId, ct);
+        db.RoleAssignments.Remove(assignment);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw NotFound(); }
+        return true;
     }
+
+    private static NotFoundException NotFound() => new("assignment_not_found", "Призначення не знайдено: можливо, його вже зняли.");
 }
 
 public sealed record AddRolePermissionCommand(string RoleCode, string Permission) : ICommand<bool>;

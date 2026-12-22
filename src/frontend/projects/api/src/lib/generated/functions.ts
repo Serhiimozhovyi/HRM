@@ -13,6 +13,12 @@ export type { AddRolePermission$Params as AddRolePermission$Params } from './fn/
 export { addRolePermission as addRolePermission } from './fn/access/add-role-permission';
 export type { AssignRole$Params as AssignRole$Params } from './fn/access/assign-role';
 export { assignRole as assignRole } from './fn/access/assign-role';
+export type { RevokeRole$Params as RevokeRole$Params } from './fn/access/revoke-role';
+export { revokeRole as revokeRole } from './fn/access/revoke-role';
+export type { SearchAccessUsers$Params as SearchAccessUsers$Params } from './fn/access/search-access-users';
+export { searchAccessUsers as searchAccessUsers } from './fn/access/search-access-users';
+export type { ListAssignableRoles$Params as ListAssignableRoles$Params } from './fn/access/list-assignable-roles';
+export { listAssignableRoles as listAssignableRoles } from './fn/access/list-assignable-roles';
 export type { ListToggles$Params as ListToggles$Params } from './fn/settings/list-toggles';
 export { listToggles as listToggles } from './fn/settings/list-toggles';
 export type { SetToggle$Params as SetToggle$Params } from './fn/settings/set-toggle';
