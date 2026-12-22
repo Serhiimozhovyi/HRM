@@ -67,6 +67,7 @@ docker compose -f deploy/local/docker-compose.yml --profile antivirus up -d --wa
 ### Нові користувачі в realm-файлі
 
 Keycloak імпортує `keycloak/hrm-local-realm.json` лише при першому старті контейнера (`--import-realm` пропускає наявний realm).
+Зміни самого realm (назва продукту й українська мова сторінки входу) потребують варіанта 1 або 3.
 Якщо стенд піднято до появи користувачів `mentor`, `it`, `facilities`, `newcomer`, `hrbp`, `military`, `militarylead`, `learning`, `veterancoord`, `veteranlead`, `payapprover`, вони в Keycloak відсутні. Варіанти:
 
 ```bash

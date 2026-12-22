@@ -1,5 +1,5 @@
 # Тестовий стенд HRM AgriChain: увесь застосунок у Docker + публічні https-адреси через безкоштовні тунелі Cloudflare.
-# Запуск лише через ./deploy/stand/start.sh (він піднімає тунелі, дізнається адреси, генерує realm і паролі, потім решту).
+# Запуск лише через ./deploy/stand/start.sh (він піднімає тунелі: тимчасові або постійний з named-tunnel.sh; дізнається адреси, генерує realm і паролі, потім решту).
 # Паролі й ключі генеруються один раз у deploy/stand/.secrets/ (не комітиться). Дані — тестові + реальні вакансії й публічні резюме.
 name: hrm-stand
 
@@ -152,6 +152,16 @@ services:
   tunnel-mail:
     <<: *tunnel
     command: ["tunnel", "--no-autoupdate", "--url", "http://mailpit:8025"]
+
+  # Постійний тунель Cloudflare на піддоменах власного домену (адреси не змінюються): налаштовує named-tunnel.sh,
+  # start.sh вмикає його замість тимчасових, коли є .secrets/tunnel/config.yml.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [named]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+    volumes:
+      - ./.secrets/tunnel:/etc/cloudflared:ro
 
 volumes:
   postgres-data:
