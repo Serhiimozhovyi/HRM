@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingService, VacancyDto } from 'api';
-import { UiBadgeTone, UiCell, UiColumn, UiDataTable, UiPageHeader, UiStatusBadge } from 'ui';
+import { UiBadgeTone, UiButton, UiCell, UiColumn, UiDataTable, UiPageHeader, UiSort, UiStatusBadge, sortRows } from 'ui';
 import { listState } from '../../../core/list-state';
+import { matches } from '../../../layout/keyboard-layout';
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
 import { advertSalaryText } from '../advert-salary';
 
@@ -11,18 +12,33 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
 
 @Component({
   selector: 'app-vacancy-list',
-  imports: [UiPageHeader, UiDataTable, UiCell, UiStatusBadge, TranslocoPipe, KyivDatePipe, UahPipe],
+  imports: [UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, TranslocoPipe, KyivDatePipe, UahPipe],
   template: `
     <ui-page-header [title]="'vacancies.title' | transloco" [subtitle]="'vacancies.subtitle' | transloco" />
+    <div class="ui-filters">
+      <input type="search" [value]="ls.v('q')" (input)="ls.set({ q: $any($event.target).value })" [placeholder]="'vacancies.find' | transloco" [attr.aria-label]="'vacancies.find' | transloco" data-test="find" />
+      <div class="ui-seg" role="group" [attr.aria-label]="'vacancies.columns.status' | transloco">
+        @for (s of statuses; track s) {
+          <button type="button" [attr.aria-pressed]="ls.v('status') === s" (click)="ls.set({ status: s })" [attr.data-test]="'status-' + s">{{ 'vacancies.filter.' + s | transloco }} <span class="n">{{ countOf(s) }}</span></button>
+        }
+      </div>
+      <select [attr.aria-label]="'vacancies.columns.department' | transloco" (change)="ls.set({ dep: $any($event.target).value })" data-test="dep">
+        <option value="">{{ 'vacancies.allDepartments' | transloco }}</option>
+        @for (d of departments(); track d.id) { <option [value]="d.id" [selected]="ls.v('dep') === d.id">{{ d.name }}</option> }
+      </select>
+      @if (filtered()) { <button uiButton size="sm" variant="ghost" type="button" (click)="reset()" data-test="reset">{{ 'app.resetFilters' | transloco }}</button> }
+    </div>
     <ui-data-table
+      [sort]="sort()"
+      (sortChange)="setSort($event)"
       [caption]="'vacancies.title' | transloco"
       [columns]="columns()"
-      [rows]="rows()"
+      [rows]="shown()"
       [loading]="loading()"
       [clickable]="true"
       rowKey="id"
-      [emptyTitle]="'vacancies.empty' | transloco"
-      [emptyDescription]="'vacancies.emptyText' | transloco"
+      [emptyTitle]="(filtered() ? 'app.nothingFound' : 'vacancies.empty') | transloco"
+      [emptyDescription]="(filtered() ? 'app.nothingFoundText' : 'vacancies.emptyText') | transloco"
       [loadingLabel]="'app.loading' | transloco"
       (rowActivate)="open($any($event))"
     >
@@ -41,15 +57,29 @@ export class VacancyList implements OnInit {
   private readonly router = inject(Router);
   private readonly i18n = inject(TranslocoService);
 
-  private readonly ls = listState('vacancies');
+  protected readonly ls = listState('vacancies', { status: 'open' });
+  protected readonly statuses = ['open', 'closed', 'all'] as const;
   protected readonly rows = signal<VacancyDto[]>([]);
   protected readonly loading = signal(false);
 
   private readonly allColumns: UiColumn[] = ['title', 'department', 'openings', 'salary', 'advert', 'status', 'openedAt'].map((k) => ({
     key: k === 'department' ? 'departmentName' : k,
     header: this.i18n.translate(`vacancies.columns.${k}`),
+    sortable: k !== 'advert' && k !== 'status',
     mono: k === 'openings' || k === 'salary' || k === 'openedAt',
   }));
+
+  /** Усі фільтри, крім статусу: від них рахуються кількості на перемикачі статусу. */
+  private readonly matched = computed(() => this.rows().filter((r) =>
+    (!this.ls.v('dep') || r.departmentId === this.ls.v('dep')) && (!this.ls.v('q').trim() || matches(`${r.title} ${r.departmentName}`, this.ls.v('q')))));
+  protected readonly sort = computed<UiSort | null>(() => {
+    const [key, dir] = this.ls.v('sort').split('.');
+    return key ? { key, desc: dir === 'desc' } : null;
+  });
+  protected readonly shown = computed(() => sortRows(this.matched().filter((r) => this.ls.v('status') === 'all' || r.status === this.ls.v('status')), this.sort()));
+  protected readonly filtered = computed(() => !!(this.ls.v('q') || this.ls.v('dep')) || this.ls.v('status') !== 'open');
+  protected readonly departments = computed(() =>
+    [...new Map(this.rows().map((r) => [r.departmentId, r.departmentName]))].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'uk')));
 
   /**
    * Колонка «Оклад» — лише коли сервер дозволив оклад хоча б в одному рядку (org.salary.read на підрозділ).
@@ -71,6 +101,10 @@ export class VacancyList implements OnInit {
       error: () => this.loading.set(false),
     });
   }
+
+  protected countOf(status: string): number { return this.matched().filter((r) => status === 'all' || r.status === status).length; }
+  protected reset(): void { void this.ls.set({ q: '', dep: '', status: 'open' }); }
+  protected setSort(s: UiSort | null): void { void this.ls.set({ sort: s ? `${s.key}.${s.desc ? 'desc' : 'asc'}` : '' }); }
 
   protected tone(status: string): UiBadgeTone { return TONES[status] ?? 'neutral'; }
 

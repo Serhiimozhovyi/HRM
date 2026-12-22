@@ -126,3 +126,13 @@ a { color: var(--ui-acc); }
 .ui-menu-label { padding: 6px 8px 4px; font-size: 12px; color: var(--ui-mute); }
 .ui-menu-sep { height: 1px; margin: 6px 0; background: var(--ui-line); }
 @keyframes ui-menu-in { from { opacity: 0; transform: translateY(-4px); } }
+
+/* Рядок фільтрів над списком і перемикач-сегменти. */
+.ui-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.ui-filters input[type='search'] { width: 280px; height: 32px; }
+.ui-filters select { height: 32px; max-width: 260px; }
+.ui-seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--ui-bg-3); border-radius: 8px; }
+.ui-seg button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ui-mute); font: 500 13px var(--ui-sans); cursor: pointer; }
+.ui-seg button:hover { color: var(--ui-ink); }
+.ui-seg button[aria-pressed='true'] { background: var(--ui-bg); color: var(--ui-ink); box-shadow: var(--ui-shadow-1); }
+.ui-seg .n { margin-left: 3px; font-size: 12px; color: var(--ui-mute); }

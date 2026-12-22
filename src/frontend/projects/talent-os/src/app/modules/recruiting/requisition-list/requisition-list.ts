@@ -27,7 +27,10 @@ export class RequisitionList implements OnInit {
 
   protected readonly perms = PERMISSIONS;
   /** Довжина списку (`?pg=`) і фокус на відкритому рядку відновлюються після повернення з картки. */
-  private readonly ls = listState('requisitions');
+  protected readonly ls = listState('requisitions');
+  protected readonly statuses = ['', 'draft', 'submitted', 'approved', 'rejected'] as const;
+  /** Номер запиту: відповідь на попередній фільтр не потрапляє в новий список. */
+  private request = 0;
   protected readonly rows = signal<RequisitionDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
@@ -52,19 +55,32 @@ export class RequisitionList implements OnInit {
     this.load();
   }
 
+  protected setStatus(status: string): void {
+    if (status === this.ls.v('status')) return;
+    void this.ls.set({ status });
+    this.request++;
+    this.rows.set([]);
+    this.nextCursor.set(null);
+    this.loading.set(false);
+    this.load();
+  }
+
   /** Keyset-пагінація: курсор із попередньої відповіді, рядки додаються до наявних. */
   protected load(): void {
     if (this.loading()) return;
     this.loading.set(true);
     const cursor = this.nextCursor() ?? undefined;
-    this.api.listRequisitions({ cursor, limit: PAGE_SIZE }).subscribe({
+    const status = this.ls.v('status');
+    const request = this.request;
+    this.api.listRequisitions({ cursor, limit: PAGE_SIZE, ...(status ? { status } : {}) }).subscribe({
       next: (page) => {
+        if (request !== this.request) return;
         this.rows.update((r) => [...r, ...page.items]);
         this.nextCursor.set(page.nextCursor ?? null);
         this.loading.set(false);
         if (this.ls.pageLoaded(!cursor, !!page.nextCursor)) this.load();
       },
-      error: () => this.loading.set(false),
+      error: () => { if (request === this.request) this.loading.set(false); },
     });
   }
 
