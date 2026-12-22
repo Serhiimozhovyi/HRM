@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningEventFactDto, LearningEventPersonHitDto } from 'api';
 import { UiButton, UiDateInput, UiDialog, UiEmptyState, UiFormField, UiPageHeader, UiToastService } from 'ui';
@@ -11,14 +12,16 @@ import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
  */
 @Component({
   selector: 'app-event-fact',
-  imports: [TranslocoPipe, UiPageHeader, UiEmptyState, UiButton, UiFormField, UiDateInput, UiDialog],
+  imports: [RouterLink, TranslocoPipe, UiPageHeader, UiEmptyState, UiButton, UiFormField, UiDateInput, UiDialog],
   template: `
     @if (problem(); as p) {
       <ui-empty-state icon="graduation" [title]="('development.fact.' + p + 'Title') | transloco" [description]="('development.fact.' + p + 'Text') | transloco" data-test="fact-problem" />
     }
     @if (data(); as d) {
       <ui-page-header [title]="'development.fact.title' | transloco"
-                      [subtitle]="(d.event.title || d.event.courseTitle) + ' · ' + date(d.event.startsAt) + ', ' + time(d.event.startsAt) + '–' + time(d.event.endsAt)" />
+                      [subtitle]="(d.event.title || d.event.courseTitle) + ' · ' + date(d.event.startsAt) + ', ' + time(d.event.startsAt) + '–' + time(d.event.endsAt)">
+        <a uiButton variant="ghost" size="sm" routerLink="/development/events" data-test="fact-back">{{ 'development.fact.back' | transloco }}</a>
+      </ui-page-header>
       @if (d.event.status === 'cancelled') { <p class="note" data-test="fact-cancelled">{{ 'development.fact.cancelled' | transloco }}</p> }
       @else if (!d.editable) { <p class="note" data-test="fact-locked">{{ 'development.fact.locked' | transloco: { date: iso(d.editableUntil!) } }}</p> }
       @else if (d.editableUntil) { <p class="note" data-test="fact-until">{{ 'development.fact.until' | transloco: { date: iso(d.editableUntil) } }}</p> }

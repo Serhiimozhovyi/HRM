@@ -171,7 +171,7 @@ interface Draft {
             }
           </div>
         }
-        @if (factOpen()) { <p><a [routerLink]="['/development/events', e.id, 'fact']" data-test="ev-fact">{{ ('development.fact.' + (e.status === 'done' ? 'view' : 'title')) | transloco }}</a></p> }
+        @if (factOpen()) { <p><a uiButton [variant]="e.status === 'done' ? 'secondary' : 'primary'" [routerLink]="['/development/events', e.id, 'fact']" data-test="ev-fact">{{ ('development.fact.' + (e.status === 'done' ? 'view' : 'title')) | transloco }}</a></p> }
         @if (change(); as mode) { <app-event-change [event]="e" [mode]="mode" (closed)="change.set(null)" (done)="changed($event)" (stale)="refreshCard(e.id)" /> }
         @if (history().length) {
           <h3>{{ 'development.events.history' | transloco }}</h3>

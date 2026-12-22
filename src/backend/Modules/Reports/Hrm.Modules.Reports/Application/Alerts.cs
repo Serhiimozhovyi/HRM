@@ -89,8 +89,9 @@ internal sealed class AlertAccess(ICurrentUser user, IDataScope dataScope, IMetr
     public async Task<bool> CanHandle(MetricAlert a, CancellationToken ct) => (await View(HrMetricAlertCodes.HandlePermission(a.Code), ct)).Sees(a);
 }
 
-/// <summary>Назви підприємств і підрозділів алертів — з довідників знімка місяця алерту (без ПІБ).</summary>
-internal sealed class AlertLabels(ReportsDbContext db)
+/// <summary>Назви підприємств і підрозділів алертів — з довідників знімка місяця алерту (без ПІБ); якщо знімка
+/// цього місяця немає (алерт ФОП рахується зі звіту, а не зі знімка) — поточна назва з оргструктури.</summary>
+internal sealed class AlertLabels(ReportsDbContext db, IMetricFacts metricFacts)
 {
     public async Task<(Dictionary<(DateOnly, Guid), string> Enterprises, Dictionary<(DateOnly, Guid), string> Departments)> For(
         IReadOnlyCollection<MetricAlert> alerts, CancellationToken ct)
@@ -104,6 +105,21 @@ internal sealed class AlertLabels(ReportsDbContext db)
             ? new Dictionary<(DateOnly, Guid), string>()
             : await db.DepartmentMonths.AsNoTracking().Where(d => months.Contains(d.Month) && departmentIds.Contains(d.DepartmentId))
                 .ToDictionaryAsync(d => (d.Month, d.DepartmentId), d => d.Name, ct);
+
+        var noEnterprise = alerts.Where(a => !enterprises.ContainsKey((a.Month, a.EnterpriseId))).Select(a => (a.Month, Id: a.EnterpriseId)).Distinct().ToList();
+        if (noEnterprise.Count > 0)
+        {
+            var names = (await metricFacts.ListEnterprises(ct)).ToDictionary(e => e.Id, e => e.Name);
+            foreach (var key in noEnterprise)
+                if (names.TryGetValue(key.Id, out var name)) enterprises[key] = name;
+        }
+        var noDepartment = alerts.Where(a => a.DepartmentId is { } d && !departments.ContainsKey((a.Month, d))).Select(a => (a.Month, Id: a.DepartmentId!.Value)).Distinct().ToList();
+        if (noDepartment.Count > 0)
+        {
+            var names = (await metricFacts.ListDepartments(ct)).ToDictionary(d => d.Id, d => d.Name);
+            foreach (var key in noDepartment)
+                if (names.TryGetValue(key.Id, out var name)) departments[key] = name;
+        }
         return (enterprises, departments);
     }
 }
