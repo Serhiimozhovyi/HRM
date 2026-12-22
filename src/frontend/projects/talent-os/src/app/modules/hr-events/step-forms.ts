@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrEventActionsDto } from 'api';
-import { UiButton, UiFormField } from 'ui';
+import { UiButton, UiFormField, UiDateInput } from 'ui';
 import { EVENT_STYLES, kyivToday } from './hr-events-common';
 
 export interface CompleteValue { reference: string | null; referenceDate: string | null; note: string | null }
@@ -12,7 +12,7 @@ export interface CompleteValue { reference: string | null; referenceDate: string
  */
 @Component({
   selector: 'app-complete-form',
-  imports: [TranslocoPipe, UiButton, UiFormField],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField],
   template: `
     <fieldset data-test="complete-form">
       <legend>{{ 'hrEvents.complete.title' | transloco: { step: stepName() } }}</legend>
@@ -25,8 +25,8 @@ export interface CompleteValue { reference: string | null; referenceDate: string
       }
       @if (actions().referenceDateRequired) {
         <ui-form-field #d [label]="'hrEvents.complete.referenceDate' | transloco" [required]="true">
-          <input [id]="d.controlId" type="date" [value]="referenceDate()" (input)="referenceDate.set($any($event.target).value); clear()"
-                 [attr.aria-invalid]="bad() === 'referenceDate' ? 'true' : null" [attr.aria-describedby]="bad() === 'referenceDate' ? 'complete-error' : null" data-test="field-date" />
+          <ui-date-input [inputId]="d.controlId" [value]="referenceDate()" (valueChange)="referenceDate.set($event); clear()"
+                 [invalid]="bad() === 'referenceDate'" [describedBy]="bad() === 'referenceDate' ? 'complete-error' : null" data-test="field-date" />
         </ui-form-field>
       }
       <ui-form-field #n [label]="(actions().noteRequired ? 'hrEvents.complete.noteRequired' : 'hrEvents.complete.note') | transloco" [required]="actions().noteRequired">

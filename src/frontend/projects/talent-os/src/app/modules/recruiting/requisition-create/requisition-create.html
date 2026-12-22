@@ -48,7 +48,7 @@
   @if (needsReturnDate()) {
     <ui-form-field #rd [label]="'requisitions.form.expectedReturnDate' | transloco" [required]="true"
       [hint]="'requisitions.form.expectedReturnDateHint' | transloco" [error]="returnDateErr()">
-      <input [id]="rd.controlId" type="date" formControlName="expectedReturnDate" data-test="return-date" />
+      <ui-date-input [inputId]="rd.controlId" formControlName="expectedReturnDate" data-test="return-date" />
     </ui-form-field>
   }
 

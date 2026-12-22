@@ -105,7 +105,7 @@ describe('F-109: супровід ветеранів і матеріали', () 
     await click(el, '[data-test="hq-row"][data-key="s1"]', stable);
     // Без підстави прийняти не можна.
     expect(($(el, '[data-test="vet-accept-start"]') as HTMLButtonElement).disabled).toBe(true);
-    input(el, '[data-test="vet-consent"]', '2026-12-10');
+    input(el, '[data-test="vet-consent"] input', '2026-12-10', 'input');
     await stable();
     await click(el, '[data-test="vet-accept-start"]', stable);
     await click(el, '[data-test="vet-accept-confirm"]', stable);
@@ -141,7 +141,7 @@ describe('F-109: супровід ветеранів і матеріали', () 
     // Закрите звернення не пропонується.
     expect([...el.querySelectorAll<HTMLOptionElement>('[data-test="vet-request"] option')].map((o) => o.value)).toEqual(['q1']);
     input(el, '[data-test="vet-next-text"]', 'Зателефонувати щодо документів', 'input');
-    input(el, '[data-test="vet-next-due"]', '2026-12-28');
+    input(el, '[data-test="vet-next-due"] input', '2026-12-28', 'input');
     input(el, '[data-test="vet-next-assignee"]', 'Координатор', 'input');
     await stable();
     await click(el, '[data-test="vet-next-save"]', stable);

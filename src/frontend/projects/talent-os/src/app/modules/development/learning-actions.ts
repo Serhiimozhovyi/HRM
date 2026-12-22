@@ -2,7 +2,7 @@ import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningCourseDto, LearningTriggerRunDto, LearningTriggerEventDto } from 'api';
-import { UiButton, UiFormField, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiToastService, UiDateInput } from 'ui';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 import { num } from '../manager/manager-common';
 
@@ -16,7 +16,7 @@ const uncertain = (e: unknown) => !(e instanceof HttpErrorResponse) || e.status 
  */
 @Component({
   selector: 'app-learning-assign',
-  imports: [TranslocoPipe, UiButton, UiFormField],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField],
   template: `
     <div class="act" data-test="learn-assign-panel">
       <ui-form-field #cf [label]="'development.work.course' | transloco" [required]="true">
@@ -26,7 +26,7 @@ const uncertain = (e: unknown) => !(e instanceof HttpErrorResponse) || e.status 
         </select>
       </ui-form-field>
       <ui-form-field #df [label]="'development.work.dueOn' | transloco">
-        <input [id]="df.controlId" type="date" [value]="dueOn()" (change)="dueOn.set($any($event.target).value)" data-test="learn-due" />
+        <ui-date-input [inputId]="df.controlId" [value]="dueOn()" (valueChange)="dueOn.set($event)" data-test="learn-due" />
       </ui-form-field>
       @if (confirming()) {
         <p class="q" data-test="learn-assign-confirm-text">{{ 'development.work.assign.confirm' | transloco }}</p>
@@ -174,14 +174,14 @@ export class LearningRunAction {
  */
 @Component({
   selector: 'app-learning-review',
-  imports: [TranslocoPipe, UiButton, UiFormField],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField],
   template: `
     <div class="act" data-test="learn-review">
       <ui-form-field #cm [label]="'development.work.reviewComment' | transloco" [required]="true">
         <textarea [id]="cm.controlId" rows="3" [value]="comment()" (input)="comment.set($any($event.target).value)" data-test="learn-review-comment"></textarea>
       </ui-form-field>
       <ui-form-field #nr [label]="'development.work.nextReviewOn' | transloco">
-        <input [id]="nr.controlId" type="date" [value]="nextReviewOn()" (change)="nextReviewOn.set($any($event.target).value)" data-test="learn-review-next" />
+        <ui-date-input [inputId]="nr.controlId" [value]="nextReviewOn()" (valueChange)="nextReviewOn.set($event)" data-test="learn-review-next" />
       </ui-form-field>
       @if (confirming()) {
         <p class="q">{{ 'development.work.reviewPlan.confirm' | transloco }}</p>

@@ -5,7 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HttpErrorResponse } from '@angular/common/http';
 import { CandidateDto, CandidateMatchDto, RecruitingService, SourceDto, VacancyDto } from 'api';
 import { Observable, of, switchMap } from 'rxjs';
-import { UiButton, UiFormField, UiPageHeader, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiPageHeader, UiToastService, UiDateInput } from 'ui';
 import { MatchPanel } from './match-panel';
 
 const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
@@ -13,7 +13,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
 /** «Новий кандидат»: форма, резюме, перевірка збігів до збереження; з `?vacancyId=` — одразу додає на вакансію. */
 @Component({
   selector: 'app-candidate-form',
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, MatchPanel],
+  imports: [UiDateInput, ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, MatchPanel],
   template: `
     <ui-page-header [title]="'candidates.form.title' | transloco" [crumbs]="'candidates.title' | transloco" />
     <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
@@ -56,7 +56,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
         </select>
       </ui-form-field>
       <ui-form-field #cs [label]="'candidates.form.consent' | transloco" [required]="true" [hint]="'candidates.form.consentHint' | transloco">
-        <input [id]="cs.controlId" formControlName="consentGivenOn" type="date" />
+        <ui-date-input [inputId]="cs.controlId" formControlName="consentGivenOn" />
       </ui-form-field>
       <ui-form-field #fl [label]="'candidates.form.resume' | transloco" [hint]="'candidates.form.resumeHint' | transloco">
         <input [id]="fl.controlId" type="file" accept=".pdf,.doc,.docx,.rtf,.odt,.jpg,.jpeg,.png" (change)="pick($event)" data-test="resume" />

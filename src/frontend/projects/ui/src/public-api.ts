@@ -8,6 +8,7 @@ export { UI_ICONS, type UiIconName } from './lib/icon/icons';
 export * from './lib/button/button';
 export * from './lib/badge/badge';
 export * from './lib/form-field/form-field';
+export * from './lib/date-input/date-input';
 export * from './lib/empty-state/empty-state';
 export * from './lib/page-header/page-header';
 export * from './lib/switch/switch';

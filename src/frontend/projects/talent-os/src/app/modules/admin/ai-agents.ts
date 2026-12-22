@@ -30,7 +30,7 @@ const OUTCOME_TONE: Record<string, 'ok' | 'warn' | 'bad'> = { ok: 'ok', denied: 
       <section class="gate" data-test="legal-gate" [class.closed]="g.required && !g.open">
         <strong>{{ 'aiAdmin.gate.title' | transloco }}:</strong>
         @if (!g.required) { <span data-test="gate-state">{{ 'aiAdmin.gate.notRequired' | transloco }}</span> }
-        @else if (g.open) { <span data-test="gate-state">{{ 'aiAdmin.gate.approved' | transloco: { ref: g.approvalRef, date: g.approvedOn } }}</span> }
+        @else if (g.open) { <span data-test="gate-state">{{ 'aiAdmin.gate.approved' | transloco: { ref: g.approvalRef, date: g.approvedOn | kyivDate } }}</span> }
         @else { <span data-test="gate-state">{{ 'aiAdmin.gate.notApproved' | transloco }}</span> }
         <span class="ui-mute">{{ 'aiAdmin.gate.types' | transloco }}: {{ gateTypes() }}</span>
       </section>
