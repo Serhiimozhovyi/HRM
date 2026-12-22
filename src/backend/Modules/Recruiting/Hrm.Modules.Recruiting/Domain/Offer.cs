@@ -60,8 +60,8 @@ public sealed class Offer : Entity
     public DateTimeOffset? SentAt { get; private set; }
     public Guid? SentBy { get; private set; }
 
-    /// <summary>Умови пішли листом; <c>false</c> — рекрутер передав їх сам (телефон, зустріч), а система лише відлічує строк.</summary>
-    public bool LetterSent { get; private set; }
+    /// <summary>Скільки разів ставили лист кандидату (повтор — після зміни адреси чи збою); 0 — рекрутер передав умови сам, система лише відлічує строк.</summary>
+    public int LetterNumber { get; private set; }
 
     /// <summary>Коли рекрутер вніс відповідь кандидата (БВ-ОФ-6).</summary>
     public DateTimeOffset? RespondedAt { get; private set; }
@@ -159,21 +159,26 @@ public sealed class Offer : Entity
     /// <summary>Фіксує передачу умов кандидату: лише погоджена версія (БВ-ОФ-2) і поки строк відповіді не минув.</summary>
     public void Send(bool letter, Guid? by, DateTimeOffset now, DateOnly today)
     {
-        if (Status != OfferStatuses.Approved)
+        // Ту саму погоджену версію можна надіслати ще раз: лист не дійшов, адресу виправлено.
+        var again = letter && Status == OfferStatuses.Sent;
+        if (Status != OfferStatuses.Approved && !again)
             throw new AppException("offer_not_approved", "Надіслати можна лише погоджений офер.", 409);
         if (RespondBy < today)
             throw new AppException("offer_respond_by_passed", "Строк відповіді кандидата вже минув: скасуйте офер і погодьте нову версію з новим строком.");
         Status = OfferStatuses.Sent;
         SentAt = now;
         SentBy = by;
-        LetterSent = letter;
-        Raise(new OfferSent(Id, ApplicationId, DepartmentId, letter));
+        if (letter) LetterNumber++;
+        Raise(new OfferSent(Id, ApplicationId, DepartmentId, letter ? LetterNumber : 0));
     }
 
-    /// <summary>Відповідь кандидата. Після спливу строку теж приймається: кандидат міг відповісти вчасно, а рекрутер внести пізніше.</summary>
+    /// <summary>
+    /// Відповідь кандидата. Після спливу строку теж приймається: кандидат міг відповісти вчасно, а рекрутер внести пізніше. Внесену відповідь можна
+    /// змінити на протилежну (помилка чи кандидат передумав), доки заявка відкрита.
+    /// </summary>
     public void Respond(bool accepted, string? reason, DateTimeOffset now)
     {
-        if (Status is not (OfferStatuses.Sent or OfferStatuses.Expired))
+        if (Status is not (OfferStatuses.Sent or OfferStatuses.Expired) && Status != (accepted ? OfferStatuses.Declined : OfferStatuses.Accepted))
             throw new AppException("offer_not_sent", "Відповідь можна внести лише на надісланий офер.", 409);
         if (!accepted && string.IsNullOrWhiteSpace(reason))
             throw new AppException("offer_decline_reason_required", "Вкажіть причину відмови кандидата.");

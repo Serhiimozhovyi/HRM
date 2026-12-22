@@ -1,6 +1,8 @@
 using FluentValidation;
 using Hrm.Modules.Access.Contracts;
+using Hrm.Modules.Notifications.Contracts;
 using Hrm.Modules.Processes.Contracts;
+using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
 using Hrm.Platform.Domain;
@@ -21,12 +23,13 @@ public sealed record OfferDto(
     Guid Id, Guid ApplicationId, int Version, string Status, string PositionName, Guid DepartmentId, DateOnly? StartDate,
     decimal? SalaryAmount, string SalaryCurrency, bool SalaryVisible, bool SalaryFilled, int? ProbationMonths, string? Conditions,
     DateOnly? RespondBy, Guid? CreatedBy, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, DateTimeOffset? CancelledAt, DateTimeOffset? SubmittedAt,
-    DateTimeOffset? DecidedAt, DateTimeOffset? SentAt, bool LetterSent, DateTimeOffset? RespondedAt, string? DeclineReason, uint RowVersion)
+    DateTimeOffset? DecidedAt, DateTimeOffset? SentAt, int LetterNumber, DateTimeOffset? RespondedAt, string? DeclineReason, uint RowVersion)
 {
-    public static OfferDto From(Offer o, bool salaryVisible, uint rowVersion) => new(
+    /// <param name="candidateVisible">Причина відмови — дані кандидата: C&amp;B без <c>recruiting.candidate.read</c> її не отримує.</param>
+    public static OfferDto From(Offer o, bool salaryVisible, uint rowVersion, bool candidateVisible = false) => new(
         o.Id, o.ApplicationId, o.Version, o.Status, o.PositionName, o.DepartmentId, o.StartDate,
         salaryVisible ? o.SalaryAmount : null, o.SalaryCurrency, salaryVisible, o.SalaryAmount is not null, o.ProbationMonths, o.Conditions,
-        o.RespondBy, o.CreatedBy, o.CreatedAt, o.UpdatedAt, o.CancelledAt, o.SubmittedAt, o.DecidedAt, o.SentAt, o.LetterSent, o.RespondedAt, o.DeclineReason, rowVersion);
+        o.RespondBy, o.CreatedBy, o.CreatedAt, o.UpdatedAt, o.CancelledAt, o.SubmittedAt, o.DecidedAt, o.SentAt, o.LetterNumber, o.RespondedAt, candidateVisible ? o.DeclineReason : null, rowVersion);
 }
 
 /// <summary>
@@ -37,9 +40,10 @@ public sealed record OfferStepDto(
     Guid Id, Guid OfferId, string Kind, string Status, string? DecidedByName, DateTimeOffset? DecidedAt, string? Comment, bool CanDecide);
 
 /// <summary>Офер заявки: чинна версія (<c>null</c>, якщо оферу ще немає), усі версії від нової до старої й дії поточного користувача.
+/// <see cref="LetterStatus"/> — стан останнього листа кандидату: preparing, queued, sent, failed (<c>null</c> — листа не було).
 /// <see cref="CanSubmit"/> — чернетку можна подати (заявка на етапі «Офер»); <see cref="Steps"/> — погодження всіх версій.</summary>
 public sealed record OfferViewDto(
-    OfferDto? Current, IReadOnlyList<OfferDto> Versions, IReadOnlyList<OfferStepDto> Steps, bool CanEdit, bool CanSubmit, bool CanSend, bool CanRespond, bool CanCancel, bool SalaryVisible, string DefaultPositionName, string DepartmentName);
+    OfferDto? Current, IReadOnlyList<OfferDto> Versions, IReadOnlyList<OfferStepDto> Steps, bool CanEdit, bool CanSubmit, bool CanSend, bool CanRespond, bool CanCancel, bool SalaryVisible, string DefaultPositionName, string DepartmentName, string? LetterStatus);
 
 internal static class OfferErrors
 {
@@ -121,7 +125,7 @@ internal sealed class OfferAccess(RecruitingDbContext db, Visibility visibility,
 public sealed record GetOfferQuery(Guid ApplicationId) : IQuery<OfferViewDto>;
 
 internal sealed class GetOfferHandler(
-    RecruitingDbContext db, OfferAccess access, OfferApprovals approvals, Visibility visibility, IProcessEngine engine, IAccessDirectory users, ICurrentUser user) : IQueryHandler<GetOfferQuery, OfferViewDto>
+    RecruitingDbContext db, OfferAccess access, OfferApprovals approvals, Visibility visibility, IProcessEngine engine, IAccessDirectory users, IExternalEmailQueue emails, ICurrentUser user) : IQueryHandler<GetOfferQuery, OfferViewDto>
 {
     public async Task<OfferViewDto> Handle(GetOfferQuery query, CancellationToken ct)
     {
@@ -131,17 +135,19 @@ internal sealed class GetOfferHandler(
         var rows = await db.Offers.AsNoTracking().Where(o => o.ApplicationId == application.Id)
             .OrderByDescending(o => o.Version)
             .Select(o => new { Offer = o, RowVersion = EF.Property<uint>(o, "xmin") }).ToListAsync(ct);
-        var versions = rows.Select(r => OfferDto.From(r.Offer, salaryVisible, r.RowVersion)).ToList();
+        var candidateVisible = user.Has(RecruitingPermissions.CandidateRead) && await visibility.Allows(application, RecruitingPermissions.CandidateRead, ct);
+        var versions = rows.Select(r => OfferDto.From(r.Offer, salaryVisible, r.RowVersion, candidateVisible)).ToList();
         var current = versions.FirstOrDefault();
         var writable = application.Status == ApplicationStatus.Active
                        && await visibility.Allows(application, RecruitingPermissions.OfferWrite, ct);
         return new OfferViewDto(current, versions, await Steps(application, rows.Select(r => r.Offer).ToList(), ct),
             CanEdit: writable && (current is null || current.Status == OfferStatuses.Draft || OfferStatuses.Closed.Contains(current.Status)),
             CanSubmit: writable && current?.Status == OfferStatuses.Draft && application.StageCode == StageCodes.Offer,
-            CanSend: writable && current?.Status == OfferStatuses.Approved && application.StageCode == StageCodes.Offer,
-            CanRespond: writable && current?.Status is OfferStatuses.Sent or OfferStatuses.Expired,
+            CanSend: writable && current?.Status is OfferStatuses.Approved or OfferStatuses.Sent && application.StageCode == StageCodes.Offer,
+            CanRespond: writable && current?.Status is OfferStatuses.Sent or OfferStatuses.Expired or OfferStatuses.Accepted or OfferStatuses.Declined,
             CanCancel: writable && current is not null && current.Status != OfferStatuses.Accepted && !OfferStatuses.Closed.Contains(current.Status),
-            salaryVisible, vacancy.Title, vacancy.DepartmentName);
+            salaryVisible, vacancy.Title, vacancy.DepartmentName,
+            current is { LetterNumber: > 0 } ? await emails.Status(OfferLetter.Key(current.Id, current.LetterNumber), ct) ?? "preparing" : null);
     }
 
     private async Task<IReadOnlyList<OfferStepDto>> Steps(JobApplication application, IReadOnlyList<Offer> versions, CancellationToken ct)

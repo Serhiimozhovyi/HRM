@@ -21,13 +21,13 @@ describe('OfferRules (Q-300)', () => {
     const { el, setOfferRules } = render(rules());
     const box = el.querySelector('[data-test="offer-rules-hrbp"]') as HTMLInputElement;
     box.click();
-    expect(setOfferRules).toHaveBeenCalledWith({ id: 'v1', body: { hrbpApproval: true, offerRequired: true } });
+    expect(setOfferRules).toHaveBeenCalledWith({ id: 'v1', body: { hrbpApproval: true } });
   });
 
   it('вимкнення блоку «Прийнятий» не чіпає правила HRBP', () => {
     const { el, setOfferRules } = render(rules({ hrbpApproval: true }));
     (el.querySelector('[data-test="offer-rules-required"]') as HTMLInputElement).click();
-    expect(setOfferRules).toHaveBeenCalledWith({ id: 'v1', body: { hrbpApproval: true, offerRequired: false } });
+    expect(setOfferRules).toHaveBeenCalledWith({ id: 'v1', body: { offerRequired: false } });
   });
 
   it('без права редагування — лише текст', () => {

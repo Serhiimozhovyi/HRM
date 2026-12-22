@@ -112,15 +112,19 @@ import { quiet } from '../../psych/psych-common';
 
         @if (v.current; as cur) {
           @if (cur.sentAt) {
-            <p data-test="offer-sent">{{ (cur.letterSent ? 'hiring.offer.send.byLetter' : 'hiring.offer.send.inPerson') | transloco: { at: (cur.sentAt | kyivDate: true) } }}
+            <p data-test="offer-sent">{{ (v.letterStatus ? 'hiring.offer.send.byLetter' : 'hiring.offer.send.inPerson') | transloco: { at: (cur.sentAt | kyivDate: true) } }}
               @if (cur.status === 'sent' && cur.respondBy) { · {{ 'hiring.offer.send.waiting' | transloco: { date: (cur.respondBy | kyivDate) } }} }</p>
+          }
+          @if (v.letterStatus; as ls) {
+            <p class="row" data-test="offer-letter-status">{{ 'hiring.offer.send.letterLabel' | transloco }}
+              <ui-status-badge [tone]="ls === 'sent' ? 'ok' : ls === 'failed' ? 'bad' : 'neutral'">{{ 'hiring.offer.send.status.' + ls | transloco }}</ui-status-badge></p>
           }
           @if (cur.declineReason) { <p data-test="offer-decline-reason">{{ 'hiring.offer.answer.declinedBecause' | transloco }}: <q>{{ cur.declineReason }}</q></p> }
         }
 
         @if (v.canSend) {
           <div class="decision" data-test="offer-send">
-            <h3>{{ 'hiring.offer.send.title' | transloco }}</h3>
+            <h3>{{ (v.current?.status === 'sent' ? 'hiring.offer.send.again' : 'hiring.offer.send.title') | transloco }}</h3>
             @if (letter(); as l) {
               <p><strong>{{ l.subject }}</strong></p>
               <pre data-test="offer-letter">{{ l.body }}</pre>
@@ -130,23 +134,31 @@ import { quiet } from '../../psych/psych-common';
               }
               <div class="row">
                 <button uiButton variant="primary" type="button" [disabled]="busy() || !l.canSendLetter" (click)="send(v, true)" data-test="offer-send-letter">{{ 'hiring.offer.send.letter' | transloco }}</button>
-                <button uiButton type="button" [disabled]="busy()" (click)="send(v, false)" data-test="offer-send-person">{{ 'hiring.offer.send.person' | transloco }}</button>
+                @if (v.current?.status !== 'sent') {
+                  <button uiButton type="button" [disabled]="busy()" (click)="send(v, false)" data-test="offer-send-person">{{ 'hiring.offer.send.person' | transloco }}</button>
+                }
               </div>
             } @else {
-              <div class="row"><button uiButton variant="primary" type="button" [disabled]="busy()" (click)="openLetter()" data-test="offer-letter-open">{{ 'hiring.offer.send.preview' | transloco }}</button></div>
+              <div class="row"><button uiButton [variant]="v.current?.status === 'sent' ? 'secondary' : 'primary'" type="button" [disabled]="busy()" (click)="openLetter()" data-test="offer-letter-open">{{ 'hiring.offer.send.preview' | transloco }}</button></div>
             }
           </div>
         }
 
         @if (v.canRespond) {
           <div class="decision" data-test="offer-answer">
-            <h3>{{ 'hiring.offer.answer.title' | transloco }}</h3>
+            <h3>{{ (answered(v) ? 'hiring.offer.answer.fix' : 'hiring.offer.answer.title') | transloco }}</h3>
+            @if (v.current?.status !== 'declined') {
             <ui-form-field #dr [label]="'hiring.offer.answer.reason' | transloco">
               <textarea #why [id]="dr.controlId" rows="2" maxlength="1000" [value]="reason()" (input)="reason.set(why.value)" data-test="offer-answer-reason"></textarea>
             </ui-form-field>
+            }
             <div class="row">
-              <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="respond(v, true)" data-test="offer-accepted">{{ 'hiring.offer.answer.accepted' | transloco }}</button>
-              <button uiButton type="button" [disabled]="busy() || !reason().trim()" (click)="respond(v, false)" data-test="offer-declined">{{ 'hiring.offer.answer.declined' | transloco }}</button>
+              @if (v.current?.status !== 'accepted') {
+                <button uiButton [variant]="answered(v) ? 'secondary' : 'primary'" type="button" [disabled]="busy()" (click)="respond(v, true)" data-test="offer-accepted">{{ 'hiring.offer.answer.accepted' | transloco }}</button>
+              }
+              @if (v.current?.status !== 'declined') {
+                <button uiButton type="button" [disabled]="busy() || !reason().trim()" (click)="respond(v, false)" data-test="offer-declined">{{ 'hiring.offer.answer.declined' | transloco }}</button>
+              }
             </div>
           </div>
         }
@@ -296,6 +308,9 @@ export class OfferBlock implements OnInit {
     this.run(this.api.decideOffer({ id: this.applicationId(), body: { stepId: step.id, approve, comment: this.commentOf(step.id) || null } }),
       approve ? 'hiring.offer.decision.approved' : 'hiring.offer.decision.returned');
   }
+
+  /** Відповідь уже внесено: блок пропонує лише протилежну (помилка чи кандидат передумав). */
+  protected answered(v: OfferViewDto): boolean { return v.current?.status === 'accepted' || v.current?.status === 'declined'; }
 
   /** Перегляд перед надсиланням: без права на оклад замість суми — «прихований», у лист її підставить сервер (Q-302). */
   protected openLetter(): void {

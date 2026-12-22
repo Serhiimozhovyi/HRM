@@ -11,7 +11,7 @@ export interface OfferDto {
   declineReason: (string | null);
   departmentId: string;
   id: string;
-  letterSent: boolean;
+  letterNumber: (number | string);
   positionName: string;
   probationMonths: (number | string | null);
   respondBy: (string | null);

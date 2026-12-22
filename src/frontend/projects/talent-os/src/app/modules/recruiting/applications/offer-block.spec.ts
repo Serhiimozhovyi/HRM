@@ -8,7 +8,7 @@ import { OfferBlock } from './offer-block';
 const offer = (o: Partial<OfferDto> = {}): OfferDto => ({
   id: 'o1', applicationId: 'app1', version: 1, status: 'draft', positionName: 'Менеджер з продажу', departmentId: 'd1',
   startDate: '2027-01-11', salaryAmount: null, salaryCurrency: 'UAH', salaryVisible: false, salaryFilled: true, probationMonths: 3,
-  conditions: 'Графік 5/2', respondBy: null, createdBy: null, createdAt: '2026-12-14T10:00:00Z', updatedAt: null, cancelledAt: null, submittedAt: null, decidedAt: null, sentAt: null, letterSent: false,
+  conditions: 'Графік 5/2', respondBy: null, createdBy: null, createdAt: '2026-12-14T10:00:00Z', updatedAt: null, cancelledAt: null, submittedAt: null, decidedAt: null, sentAt: null, letterNumber: 0,
   respondedAt: null, declineReason: null,
   rowVersion: 7, ...o,
 });
@@ -18,7 +18,7 @@ const step = (o: Partial<OfferStepDto> = {}): OfferStepDto => ({
 });
 
 const view = (o: Partial<OfferViewDto> = {}): OfferViewDto => ({
-  current: offer(), versions: [offer()], steps: [], canEdit: true, canSubmit: true, canSend: false, canRespond: false, canCancel: true, salaryVisible: false, defaultPositionName: 'Менеджер з продажу', departmentName: 'Схід', ...o,
+  current: offer(), versions: [offer()], steps: [], canEdit: true, canSubmit: true, canSend: false, canRespond: false, canCancel: true, salaryVisible: false, defaultPositionName: 'Менеджер з продажу', departmentName: 'Схід', letterStatus: null, ...o,
 });
 
 function render(v: OfferViewDto | 'missing', save = vi.fn(() => of(offer())), hasEmail = true) {
@@ -144,8 +144,9 @@ describe('OfferBlock (офер, PR 1)', () => {
   });
 
   it('відповідь кандидата: відмова — лише з причиною', () => {
-    const { f, el, respondOffer } = render(view({ canEdit: false, canRespond: true, current: offer({ status: 'sent', sentAt: '2026-12-22T10:00:00Z', letterSent: true }) }));
+    const { f, el, respondOffer } = render(view({ canEdit: false, canRespond: true, letterStatus: 'failed', current: offer({ status: 'sent', sentAt: '2026-12-22T10:00:00Z', letterNumber: 1 }) }));
     expect($(el, 'offer-sent')).not.toBeNull();
+    expect($(el, 'offer-letter-status')?.textContent).toContain('Не доставлено');
     const no = $(el, 'offer-declined') as HTMLButtonElement;
     expect(no.disabled).toBe(true);
     const box = $(el, 'offer-answer-reason') as HTMLTextAreaElement;

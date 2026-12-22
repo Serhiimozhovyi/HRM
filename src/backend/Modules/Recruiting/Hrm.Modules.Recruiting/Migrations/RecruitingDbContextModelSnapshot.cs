@@ -928,9 +928,9 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
 
-                    b.Property<bool>("LetterSent")
-                        .HasColumnType("boolean")
-                        .HasColumnName("letter_sent");
+                    b.Property<int>("LetterNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("letter_number");
 
                     b.Property<string>("PositionName")
                         .IsRequired()

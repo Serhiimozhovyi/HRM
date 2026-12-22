@@ -56,17 +56,33 @@ internal sealed class OfferDecidedNotice(NotificationsDbContext db, OfferNotifie
 
 /// <summary>
 /// Лист кандидату з умовами (Q-302): суму підставляє сервер, тіло в черзі зашифроване й стирається після відправлення. Умови беруться в момент обробки:
-/// скасований тим часом офер кандидату не йде.
+/// скасований тим часом офер кандидату не йде. Скасування й відповідь прибирають і лист, що ще чекає в черзі (вимкнена пошта, повтори SMTP).
 /// </summary>
 internal sealed class OfferSentLetter(NotificationsDbContext db, IOfferLetterDirectory letters, ExternalEmailQueue queue, IFeatureToggles toggles, IRealtimePublisher realtime)
-    : IIntegrationEventHandler<OfferSent>
+    : IIntegrationEventHandler<OfferSent>, IIntegrationEventHandler<OfferCancelled>, IIntegrationEventHandler<OfferResponded>
 {
     public async Task Handle(OfferSent evt, CancellationToken ct)
     {
-        if (evt.Letter && await toggles.IsEnabled(RecruitingTemplateCodes.LettersToggle, ct) && await letters.Get(evt.OfferId, ct) is { } letter)
-            await queue.Stage(OfferLetter.Template, letter.Email, letter.Model, $"{OfferLetter.Template}:{evt.OfferId}", containsSecret: true, ct);
+        if (evt.LetterNumber > 0 && await toggles.IsEnabled(RecruitingFeatureKeys.Offer, ct) && await toggles.IsEnabled(RecruitingTemplateCodes.LettersToggle, ct)
+            && await letters.Get(evt.OfferId, ct) is { } letter)
+        {
+            // Повторне надсилання заміняє лист, який ще не пішов (наприклад, на стару адресу).
+            await queue.Withdraw(Prefix(evt.OfferId), ct);
+            await queue.Stage(OfferLetter.Template, letter.Email, letter.Model, OfferLetter.Key(evt.OfferId, evt.LetterNumber), containsSecret: true, ct);
+        }
         await InboxSaver.Save(db, realtime, ct);
     }
+
+    public Task Handle(OfferCancelled evt, CancellationToken ct) => Withdraw(evt.OfferId, ct);
+    public Task Handle(OfferResponded evt, CancellationToken ct) => Withdraw(evt.OfferId, ct);
+
+    private async Task Withdraw(Guid offerId, CancellationToken ct)
+    {
+        await queue.Withdraw(Prefix(offerId), ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+
+    private static string Prefix(Guid offerId) => $"{OfferLetter.Template}:{offerId}:";
 }
 
 /// <summary>Відповідь кандидата чи сплив строку — рекрутеру й керівнику вакансії; причини відмови в тексті немає.</summary>

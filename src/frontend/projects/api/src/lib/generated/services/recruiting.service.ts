@@ -1512,7 +1512,7 @@ export class RecruitingService extends BaseService {
   static readonly SendOfferPath = '/api/v1/recruiting/applications/{id}/offer/send';
 
   /**
-   * Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.
+   * Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). Уже надісланий можна надіслати листом ще раз. 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `sendOffer()` instead.
@@ -1525,7 +1525,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.
+   * Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). Уже надісланий можна надіслати листом ще раз. 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `sendOffer$Response()` instead.
@@ -1543,7 +1543,7 @@ export class RecruitingService extends BaseService {
   static readonly RespondOfferPath = '/api/v1/recruiting/applications/{id}/offer/response';
 
   /**
-   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.
+   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `respondOffer()` instead.
@@ -1556,7 +1556,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.
+   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `respondOffer$Response()` instead.
@@ -1601,7 +1601,7 @@ export class RecruitingService extends BaseService {
   static readonly SetOfferRulesPath = '/api/v1/recruiting/vacancies/{id}/offer-rules';
 
   /**
-   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).
+   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія). Поле без значення не змінюється.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `setOfferRules()` instead.
@@ -1614,7 +1614,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).
+   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія). Поле без значення не змінюється.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `setOfferRules$Response()` instead.

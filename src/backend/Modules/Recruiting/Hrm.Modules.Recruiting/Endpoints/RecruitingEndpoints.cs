@@ -28,7 +28,7 @@ public sealed record ApplicationDecisionRequest(string Decision, string? Comment
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
 public sealed record SubmitOfferRequest(uint? RowVersion);
 public sealed record OfferDecisionRequest(Guid StepId, bool Approve, string? Comment);
-public sealed record OfferRulesRequest(bool HrbpApproval, bool? OfferRequired = null);
+public sealed record OfferRulesRequest(bool? HrbpApproval = null, bool? OfferRequired = null);
 public sealed record SendOfferRequest(bool SendLetter, uint? RowVersion);
 public sealed record OfferResponseRequest(bool Accepted, string? Reason, uint? RowVersion);
 public sealed record OfferRequest(
@@ -430,19 +430,19 @@ internal static class RecruitingEndpoints
         g.MapPost("/applications/{id:guid}/offer/send", (Guid id, SendOfferRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new SendOfferCommand(id, body.SendLetter, body.RowVersion), ct))
             .WithName("sendOffer")
-            .WithDescription("Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.")
+            .WithDescription("Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). Уже надісланий можна надіслати листом ще раз. 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.")
             .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
         g.MapPost("/applications/{id:guid}/offer/response", (Guid id, OfferResponseRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new RespondOfferCommand(id, body.Accepted, body.Reason, body.RowVersion), ct))
             .WithName("respondOffer")
-            .WithDescription("Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.")
+            .WithDescription("Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.")
             .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
         g.MapGet("/vacancies/{id:guid}/offer-rules", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetOfferRulesQuery(id), ct))
             .WithName("getOfferRules").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead);
         g.MapPut("/vacancies/{id:guid}/offer-rules", (Guid id, OfferRulesRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new SetOfferRulesCommand(id, body.HrbpApproval, body.OfferRequired), ct))
             .WithName("setOfferRules")
-            .WithDescription("Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).")
+            .WithDescription("Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія). Поле без значення не змінюється.")
             .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.RequisitionApprove);
     }
 

@@ -43,10 +43,10 @@ export class OfferRules implements OnInit {
     this.api.getOfferRules({ id: this.vacancyId() }, quiet()).subscribe({ next: (r) => this.rules.set(r), error: () => this.rules.set(null) });
   }
 
+  /** Лише змінене поле: правило HRBP діє на весь підрозділ, і застаріла сторінка не має його перезаписати. */
   protected set(box: HTMLInputElement, rule: 'hrbpApproval' | 'offerRequired'): void {
-    const r = this.rules()!;
     this.busy.set(true);
-    this.api.setOfferRules({ id: this.vacancyId(), body: { hrbpApproval: r.hrbpApproval, offerRequired: r.offerRequired, [rule]: box.checked } }).subscribe({
+    this.api.setOfferRules({ id: this.vacancyId(), body: { [rule]: box.checked } }).subscribe({
       next: (r) => { this.busy.set(false); this.rules.set(r); this.toast.success(this.i18n.translate('hiring.offer.rules.saved')); },
       error: () => { this.busy.set(false); box.checked = !box.checked; },
     });

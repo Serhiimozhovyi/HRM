@@ -27,13 +27,13 @@ namespace Hrm.Modules.Recruiting.Migrations
                 maxLength: 1000,
                 nullable: true);
 
-            migrationBuilder.AddColumn<bool>(
-                name: "letter_sent",
+            migrationBuilder.AddColumn<int>(
+                name: "letter_number",
                 schema: "recruit",
                 table: "offer",
-                type: "boolean",
+                type: "integer",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: 0);
 
             migrationBuilder.AddColumn<DateTimeOffset>(
                 name: "responded_at",
@@ -83,7 +83,7 @@ namespace Hrm.Modules.Recruiting.Migrations
                 table: "offer");
 
             migrationBuilder.DropColumn(
-                name: "letter_sent",
+                name: "letter_number",
                 schema: "recruit",
                 table: "offer");
 

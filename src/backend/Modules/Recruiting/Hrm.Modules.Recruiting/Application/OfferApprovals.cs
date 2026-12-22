@@ -275,8 +275,8 @@ internal sealed class GetOfferRulesHandler(Visibility visibility, OfferApprovals
     }
 }
 
-/// <summary>HRBP діє на наступні подання: раунди, що вже йдуть, складу кроків не змінюють.</summary>
-public sealed record SetOfferRulesCommand(Guid VacancyId, bool HrbpApproval, bool? OfferRequired = null) : ICommand<OfferRulesDto>;
+/// <summary>Поле без значення не змінюється. HRBP діє на наступні подання: раунди, що вже йдуть, складу кроків не змінюють.</summary>
+public sealed record SetOfferRulesCommand(Guid VacancyId, bool? HrbpApproval = null, bool? OfferRequired = null) : ICommand<OfferRulesDto>;
 
 internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility visibility, OfferApprovals approvals) : ICommandHandler<SetOfferRulesCommand, OfferRulesDto>
 {
@@ -287,16 +287,22 @@ internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility vi
         if (command.OfferRequired is { } required) vacancy.SetOfferRequired(required);
         // Збігається з успадкованим — власного правила немає: інакше зняте й знову поставлене «ні» мовчки перекривало б пізніше рішення вищого підрозділу.
         var inherited = (await approvals.Rule(vacancy.DepartmentId, ct, inheritedOnly: true))?.HrbpApproval == true;
-        var own = command.HrbpApproval != inherited;
-        if (!own) { if (rule is not null) db.OfferRules.Remove(rule); }
-        else if (rule is null) db.OfferRules.Add(new OfferDepartmentRule(vacancy.DepartmentId, command.HrbpApproval));
-        else rule.Set(command.HrbpApproval);
+        var own = rule is not null;
+        var hrbp = rule?.HrbpApproval ?? inherited;
+        if (command.HrbpApproval is { } value)
+        {
+            own = value != inherited;
+            hrbp = value;
+            if (!own) { if (rule is not null) db.OfferRules.Remove(rule); }
+            else if (rule is null) db.OfferRules.Add(new OfferDepartmentRule(vacancy.DepartmentId, value));
+            else rule.Set(value);
+        }
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
             throw new AppException("concurrent_update", "Правило змінено паралельно. Оновіть сторінку й повторіть дію.", 409);
         }
-        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, command.HrbpApproval, !own, vacancy.OfferRequired, true);
+        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, hrbp, !own, vacancy.OfferRequired, true);
     }
 }
 

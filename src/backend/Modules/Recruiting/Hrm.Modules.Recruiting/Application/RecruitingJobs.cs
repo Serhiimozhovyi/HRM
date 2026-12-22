@@ -78,7 +78,8 @@ internal sealed class RecruitingJobs(RecruitingDbContext db, ISettings settings,
     public async Task<int> ExpireOffers(CancellationToken ct = default)
     {
         var today = KyivCalendar.DateOf(time.GetUtcNow());
-        var ids = await db.Offers.AsNoTracking().Where(o => o.Status == OfferStatuses.Sent && o.RespondBy < today).OrderBy(o => o.RespondBy).Select(o => o.Id).ToListAsync(ct);
+        var ids = await db.Offers.AsNoTracking().Where(o => o.Status == OfferStatuses.Sent && o.RespondBy < today
+            && db.Applications.Any(a => a.Id == o.ApplicationId && a.Status == ApplicationStatus.Active)).OrderBy(o => o.RespondBy).Select(o => o.Id).ToListAsync(ct);
         var total = 0;
         foreach (var id in ids)
         {

@@ -42,6 +42,9 @@ public interface IExternalEmailQueue
         string templateCode, string toEmail, IReadOnlyDictionary<string, string> model, string dedupeKey, bool containsSecret = false,
         CancellationToken ct = default);
 
+    /// <summary>Стан листа зовнішньому одержувачу за ключем: <c>queued</c>, <c>sent</c>, <c>failed</c>; <c>null</c> — у черзі такого немає.</summary>
+    Task<string?> Status(string dedupeKey, CancellationToken ct = default);
+
     /// <summary>Видаляє з черги листи зовнішнім одержувачам за ключами дедуплікації (ретенція модуля-джерела). Повертає кількість.</summary>
     Task<int> Forget(IReadOnlyCollection<string> dedupeKeys, CancellationToken ct = default);
 }

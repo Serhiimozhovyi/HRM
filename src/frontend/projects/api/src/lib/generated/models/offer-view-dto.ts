@@ -12,6 +12,7 @@ export interface OfferViewDto {
   current: (null | OfferDto);
   defaultPositionName: string;
   departmentName: string;
+  letterStatus: (string | null);
   salaryVisible: boolean;
   steps: Array<OfferStepDto>;
   versions: Array<OfferDto>;

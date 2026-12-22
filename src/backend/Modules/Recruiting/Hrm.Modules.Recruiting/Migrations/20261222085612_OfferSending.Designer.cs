@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hrm.Modules.Recruiting.Migrations
 {
     [DbContext(typeof(RecruitingDbContext))]
-    [Migration("20261222084335_OfferSending")]
+    [Migration("20261222085612_OfferSending")]
     partial class OfferSending
     {
         /// <inheritdoc />
@@ -931,9 +931,9 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
 
-                    b.Property<bool>("LetterSent")
-                        .HasColumnType("boolean")
-                        .HasColumnName("letter_sent");
+                    b.Property<int>("LetterNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("letter_number");
 
                     b.Property<string>("PositionName")
                         .IsRequired()

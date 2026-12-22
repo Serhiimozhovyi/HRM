@@ -43,7 +43,7 @@ internal sealed class OfferLetterDirectory(RecruitingDbContext db) : IOfferLette
                          join a in db.Applications.AsNoTracking() on o.ApplicationId equals a.Id
                          join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                          join c in db.Candidates.AsNoTracking() on a.CandidateId equals c.Id
-                         where o.Id == offerId && o.Status == OfferStatuses.Sent && o.LetterSent && a.Status == ApplicationStatus.Active
+                         where o.Id == offerId && o.Status == OfferStatuses.Sent && o.LetterNumber > 0 && a.Status == ApplicationStatus.Active
                          select new { Offer = o, v.DepartmentName, c.FullName, c.Email }).FirstOrDefaultAsync(ct);
         return row?.Email is { Length: > 0 } email
             ? new OfferLetter(email, OfferLetterModel.For(row.Offer, row.FullName, row.DepartmentName, withSalary: true))

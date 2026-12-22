@@ -2804,7 +2804,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.",
+        "description": "Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). Уже надісланий можна надіслати листом ще раз. 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.",
         "operationId": "sendOffer",
         "parameters": [
           {
@@ -2846,7 +2846,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.",
+        "description": "Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.",
         "operationId": "respondOffer",
         "parameters": [
           {
@@ -2917,7 +2917,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).",
+        "description": "Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія). Поле без значення не змінюється.",
         "operationId": "setOfferRules",
         "parameters": [
           {
@@ -36358,7 +36358,7 @@
           "submittedAt",
           "decidedAt",
           "sentAt",
-          "letterSent",
+          "letterNumber",
           "respondedAt",
           "declineReason",
           "rowVersion"
@@ -36484,8 +36484,13 @@
             ],
             "format": "date-time"
           },
-          "letterSent": {
-            "type": "boolean"
+          "letterNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "respondedAt": {
             "type": [
@@ -36681,13 +36686,13 @@
         }
       },
       "OfferRulesRequest": {
-        "required": [
-          "hrbpApproval"
-        ],
         "type": "object",
         "properties": {
           "hrbpApproval": {
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "offerRequired": {
             "type": [
@@ -36760,7 +36765,8 @@
           "canCancel",
           "salaryVisible",
           "defaultPositionName",
-          "departmentName"
+          "departmentName",
+          "letterStatus"
         ],
         "type": "object",
         "properties": {
@@ -36809,6 +36815,12 @@
           },
           "departmentName": {
             "type": "string"
+          },
+          "letterStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

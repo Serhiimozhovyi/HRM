@@ -47,9 +47,9 @@ public sealed record OfferDecided(Guid OfferId, Guid ApplicationId, Guid Departm
 [IntegrationEvent("recruiting.offer-cancelled")]
 public sealed record OfferCancelled(Guid OfferId, Guid ApplicationId, Guid DepartmentId) : IIntegrationEvent;
 
-/// <summary>Умови передано кандидату; <see cref="Letter"/> — поставити лист. Умови лист бере через <see cref="IOfferLetterDirectory"/>, у події їх немає.</summary>
+/// <summary>Умови передано кандидату; <see cref="LetterNumber"/> — порядковий номер листа (0 — без листа). Умови лист бере через <see cref="IOfferLetterDirectory"/>, у події їх немає.</summary>
 [IntegrationEvent("recruiting.offer-sent")]
-public sealed record OfferSent(Guid OfferId, Guid ApplicationId, Guid DepartmentId, bool Letter) : IIntegrationEvent;
+public sealed record OfferSent(Guid OfferId, Guid ApplicationId, Guid DepartmentId, int LetterNumber) : IIntegrationEvent;
 
 /// <summary>Відповідь кандидата: <see cref="Response"/> — <c>accepted</c>, <c>declined</c> або <c>expired</c> (без відповіді у строк). Причини відмови в події немає.</summary>
 [IntegrationEvent("recruiting.offer-responded")]
@@ -59,6 +59,9 @@ public sealed record OfferResponded(Guid OfferId, Guid ApplicationId, Guid Depar
 public sealed record OfferLetter(string Email, IReadOnlyDictionary<string, string> Model)
 {
     public const string Template = "recruiting.offer.candidate";
+
+    /// <summary>Ключ листа в черзі email; за ним же видно, чи дійшов лист.</summary>
+    public static string Key(Guid offerId, int number) => $"{Template}:{offerId}:{number}";
 }
 
 /// <summary>Єдине місце, де сума окладу виходить з Recruiting (Q-302): сервер підставляє її в лист кандидату.</summary>
