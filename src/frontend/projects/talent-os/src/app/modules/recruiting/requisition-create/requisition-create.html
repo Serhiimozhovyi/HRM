@@ -1,6 +1,17 @@
-<ui-page-header [title]="'requisitions.form.title' | transloco" [crumbs]="'requisitions.title' | transloco" />
+<ui-page-header [title]="(id() ? 'requisitions.form.editTitle' : 'requisitions.form.title') | transloco" [crumbs]="'requisitions.title' | transloco" />
 
 <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (editing(); as r) {
+    @if (r.returnedAt && r.decisionComment) {
+      <p class="returned" role="note" data-test="returned-note"><b>{{ 'requisitions.detail.returnReason' | transloco }}:</b> {{ r.decisionComment }}</p>
+    }
+    <section class="snapshot">
+      <dl>
+        <dt>{{ 'requisitions.form.position' | transloco }}</dt><dd>{{ r.positionName }}</dd>
+        <dt>{{ 'requisitions.form.department' | transloco }}</dt><dd>{{ r.departmentName }}</dd>
+      </dl>
+    </section>
+  } @else if (!id()) {
   <ui-form-field #dep [label]="'requisitions.form.department' | transloco" [required]="true" [error]="err('departmentId')">
     <select [id]="dep.controlId" formControlName="departmentId" [attr.aria-invalid]="!!err('departmentId')">
       <option value="">{{ 'requisitions.form.departmentPlaceholder' | transloco }}</option>
@@ -33,53 +44,25 @@
     </section>
   }
 
+  }
+
+  @if (templates().length > 0) {
+    <ui-form-field #tp [label]="'requisitions.form.template' | transloco" [hint]="'requisitions.form.templateHint' | transloco">
+      <select #tpl [id]="tp.controlId" (change)="applyTemplate(tpl.value)" data-test="template">
+        <option value="">{{ 'requisitions.form.templateNone' | transloco }}</option>
+        @for (t of templates(); track t.id) { <option [value]="t.id">{{ t.name }}</option> }
+      </select>
+    </ui-form-field>
+  }
+
   <ui-form-field #hc [label]="'requisitions.form.headcount' | transloco" [required]="true" [error]="err('headcount')">
     <input [id]="hc.controlId" type="number" min="1" max="100" formControlName="headcount" />
   </ui-form-field>
 
-  <ui-form-field #vt [label]="'requisitions.form.vacancyType' | transloco" [required]="true">
-    <select [id]="vt.controlId" formControlName="vacancyType" data-test="vacancy-type">
-      @for (t of vacancyTypes; track t) {
-        <option [value]="t">{{ 'requisitions.vacancyType.' + t | transloco }}</option>
-      }
-    </select>
-  </ui-form-field>
-
-  @if (needsReturnDate()) {
-    <ui-form-field #rd [label]="'requisitions.form.expectedReturnDate' | transloco" [required]="true"
-      [hint]="'requisitions.form.expectedReturnDateHint' | transloco" [error]="returnDateErr()">
-      <ui-date-input [inputId]="rd.controlId" formControlName="expectedReturnDate" data-test="return-date" />
-    </ui-form-field>
-  }
-
-  <label class="check">
-    <input type="checkbox" formControlName="reservationNeeded" data-test="reservation" />
-    {{ 'requisitions.form.reservationNeeded' | transloco }}
-  </label>
-
-  <ui-form-field #ds [label]="'requisitions.form.description' | transloco" [required]="true" [error]="err('description')">
-    <textarea [id]="ds.controlId" formControlName="description" rows="3" data-test="description"></textarea>
-  </ui-form-field>
-
-  <ui-form-field #rs [label]="'requisitions.form.responsibilities' | transloco" [hint]="'requisitions.form.linesHint' | transloco">
-    <textarea [id]="rs.controlId" formControlName="responsibilities" rows="4" data-test="responsibilities"></textarea>
-  </ui-form-field>
-
-  <ui-form-field #rq [label]="'requisitions.form.requirements' | transloco" [required]="true"
-    [hint]="'requisitions.form.linesHint' | transloco" [error]="err('requirements')">
-    <textarea [id]="rq.controlId" formControlName="requirements" rows="4" data-test="requirements"></textarea>
-  </ui-form-field>
-
-  <ui-form-field #cn [label]="'requisitions.form.conditions' | transloco">
-    <textarea [id]="cn.controlId" formControlName="conditions" rows="3" data-test="conditions"></textarea>
-  </ui-form-field>
-
-  <ui-form-field #cmt [label]="'requisitions.form.comment' | transloco">
-    <textarea [id]="cmt.controlId" formControlName="comment" rows="3"></textarea>
-  </ui-form-field>
+  <app-requisition-content [form]="content" />
 
   <div class="actions">
-    <button uiButton type="submit" variant="primary" [disabled]="saving()">{{ 'requisitions.form.submit' | transloco }}</button>
-    <a uiButton variant="ghost" routerLink="/recruiting/requisitions">{{ 'app.cancel' | transloco }}</a>
+    <button uiButton type="submit" variant="primary" [disabled]="saving()">{{ (id() ? 'app.save' : 'requisitions.form.submit') | transloco }}</button>
+    <a uiButton variant="ghost" [routerLink]="id() ? ['/recruiting/requisitions', id()] : ['/recruiting/requisitions']">{{ 'app.cancel' | transloco }}</a>
   </div>
 </form>

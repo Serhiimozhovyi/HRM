@@ -9,3 +9,6 @@ dd { margin: 0; }
 .hint { margin: 0; font-size: 12px; }
 .error { margin: 0; color: var(--ui-bad); font-size: 13px; }
 h3 { margin: 0 0 8px; font-size: 14px; }
+.versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.versions li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+p { white-space: pre-line; }

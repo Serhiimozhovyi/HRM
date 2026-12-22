@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, OnInit, inject, input } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { UiButton, UiDateInput, UiFormField } from 'ui';
@@ -154,13 +155,19 @@ export const returnDateMissing = (form: ContentForm): boolean =>
     .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
     .item .check { padding-bottom: 8px; }
   `,
-  // Без OnPush-сигналів: стан тримають елементи форми, які власник заповнює з шаблону чи збереженої заявки.
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class RequisitionContentForm {
+export class RequisitionContentForm implements OnInit {
   readonly form = input.required<ContentForm>();
   readonly template = input(false);
   private readonly i18n = inject(TranslocoService);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** Форму змінює й власник (шаблон, збережена заявка, «позначити все торкнутим»): перемальовуємо за подіями самої форми. */
+  ngOnInit(): void {
+    this.form().events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.cdr.markForCheck());
+  }
 
   protected readonly vacancyTypes = VACANCY_TYPES;
   protected readonly areas = [

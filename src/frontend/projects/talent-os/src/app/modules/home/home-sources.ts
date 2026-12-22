@@ -104,7 +104,7 @@ export class HomeSources {
         { key: 'all', count: (p) => p.total },
         { key: 'overdue', local: (r) => !!r.overdue, count: (p) => p.overdueTotal },
         { key: 'finalists', local: (r) => r.kind === 'recruiting.manager-decision' },
-        { key: 'requisitions', local: (r) => r.kind === 'recruiting.requisition-approval' },
+        { key: 'requisitions', local: (r) => !!r.kind?.startsWith('recruiting.requisition-') },
         { key: 'offers', local: (r) => r.kind === OFFER_KIND },
         { key: 'hrRequests', local: (r) => !!r.kind && (r.kind.startsWith('hr-requests.') || r.kind.startsWith('processes.')) },
       ],

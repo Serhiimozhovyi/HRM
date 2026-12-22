@@ -19,7 +19,7 @@ import { OfferBlock } from './offer-block';
 import { HttpErrorResponse } from '@angular/common/http';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
-const SECTIONS = ['description', 'responsibilities', 'requirements', 'conditions'] as const;
+const SECTIONS = ['description', 'responsibilities', 'requirements', 'competencies', 'corporateCompetencies', 'conditions', 'jobInstruction'] as const;
 
 export interface RequirementSection { key: string; lines: string[]; }
 

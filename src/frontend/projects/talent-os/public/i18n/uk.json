@@ -419,6 +419,8 @@
     "markRead": "Позначити прочитаним"
   },
   "requisitions": {
+    "versions": {"title": "Версії", "number": "Версія {{ n }}", "changed": "Змінено", "other": "інші поля"},
+    "templates": {"title": "Шаблони заявок", "subtitle": "Готовий зміст і додаткові поля для нових заявок", "create": "Новий шаблон", "editTitle": "Зміна шаблону", "name": "Назва шаблону", "active": "Доступний для нових заявок", "inactive": "Вимкнено", "saved": "Шаблон збережено", "empty": "Шаблонів ще немає", "emptyText": "Створіть перший, щоб керівники не заповнювали заявку з нуля."},
     "all": "Усі",
     "salaryNotSet": "Не задано",
     "advert": {
@@ -459,6 +461,23 @@
       "rejected": "Відхилено"
     },
     "form": {
+      "editTitle": "Зміна заявки на підбір",
+      "saved": "Зміни збережено новою версією",
+      "tooLong": "Текст задовгий",
+      "template": "Шаблон",
+      "templateNone": "Без шаблону",
+      "templateHint": "Шаблон замінить введений зміст заявки",
+      "jobInstruction": "Посадова інструкція",
+      "competencies": "Компетенції",
+      "corporateCompetencies": "Корпоративні компетенції",
+      "custom": "Додаткові поля",
+      "customHint": "Те, чого немає у формі: графік роботи, інструменти, житло тощо",
+      "customTemplateHint": "З'являться в кожній заявці, створеній із шаблону",
+      "customLabel": "Назва поля",
+      "customValue": "Значення",
+      "customRequired": "Обов'язкове",
+      "customAdd": "Додати поле",
+      "customRemove": "Прибрати",
       "title": "Нова заявка на підбір",
       "department": "Підрозділ",
       "departmentPlaceholder": "Оберіть підрозділ",
@@ -488,6 +507,13 @@
       "linesHint": "Кожен пункт з нового рядка"
     },
     "detail": {
+      "edit": "Змінити",
+      "return": "Повернути на доопрацювання",
+      "returnReason": "Що доопрацювати",
+      "returnReasonLabel": "Що доопрацювати",
+      "returnConfirm": "Повернути автору",
+      "returned": "Заявку повернуто автору",
+      "empty": "Не заповнено",
       "title": "Заявка на підбір",
       "created": "Створено",
       "rejectReason": "Причина відхилення",
@@ -2045,6 +2071,9 @@
     "requirements": "Вимоги вакансії",
     "noRequirements": "Вимоги не вказано",
     "sections": {
+      "jobInstruction": "Посадова інструкція",
+      "competencies": "Компетенції",
+      "corporateCompetencies": "Корпоративні компетенції",
       "description": "Про вакансію",
       "responsibilities": "Обов'язки",
       "requirements": "Вимоги",
@@ -3630,6 +3659,7 @@
       "hrevents": "Кадрові події"
     },
     "kind": {
+      "recruiting.requisition-rework": "Доопрацювання заявки на підбір",
       "recruiting.manager-decision": "Рішення по кандидату",
       "recruiting.requisition-approval": "Погодження заявки на підбір",
       "recruiting.offer-approval": "Погодження оферу",
@@ -3676,6 +3706,7 @@
       "overdue": "прострочено",
       "open": "Відкрити",
       "openKind": {
+        "recruiting.requisition-rework": "Доопрацювати заявку",
         "recruiting.manager-decision": "Прийняти рішення",
         "recruiting.requisition-approval": "Погодити заявку",
         "recruiting.offer-approval": "Погодити офер",

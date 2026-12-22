@@ -5,4 +5,4 @@ dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; 
 dt { color: var(--ui-mute); }
 dd { margin: 0; }
 .actions { display: flex; gap: 8px; }
-.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.returned { margin: 0; border: 1px solid var(--ui-warn); border-radius: var(--ui-r-2); padding: 10px 14px; font-size: 13px; white-space: pre-line; }

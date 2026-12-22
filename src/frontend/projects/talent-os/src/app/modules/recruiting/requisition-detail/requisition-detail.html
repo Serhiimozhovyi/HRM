@@ -1,6 +1,9 @@
 @if (requisition(); as r) {
   <ui-page-header [title]="r.positionName ?? ('requisitions.detail.title' | transloco)" [crumbs]="'requisitions.title' | transloco">
     <app-requisition-status [status]="r.status" />
+    @if (r.canEdit) {
+      <a uiButton [routerLink]="['/recruiting/requisitions', r.id, 'edit']" data-test="edit">{{ 'requisitions.detail.edit' | transloco }}</a>
+    }
     @if (r.status === 'draft') {
       <button *hasPermission="perms.requisitionSubmit" uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()">
         {{ 'requisitions.detail.submit' | transloco }}
@@ -11,21 +14,25 @@
         <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="approve()">
           {{ 'requisitions.detail.approve' | transloco }}
         </button>
-        <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="rejecting.set(true)">
+        <button uiButton type="button" [disabled]="busy()" (click)="ask('return')" data-test="return">
+          {{ 'requisitions.detail.return' | transloco }}
+        </button>
+        <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="ask('reject')">
           {{ 'requisitions.detail.reject' | transloco }}
         </button>
       </ng-container>
     }
   </ui-page-header>
 
-  @if (rejecting()) {
-    <form class="reject" (ngSubmit)="reject()">
-      <ui-form-field #rf [label]="'requisitions.detail.rejectReasonLabel' | transloco">
-        <textarea [id]="rf.controlId" [formControl]="reason" rows="3"></textarea>
+  @if (asking(); as mode) {
+    <form class="reject" (submit)="$event.preventDefault(); decide(mode)" novalidate [attr.data-test]="mode + '-form'">
+      <ui-form-field #rf [label]="'requisitions.detail.' + mode + 'ReasonLabel' | transloco" [required]="true"
+        [error]="reason.touched && !reason.value.trim() ? ('requisitions.form.required' | transloco) : ''">
+        <textarea [id]="rf.controlId" [formControl]="reason" rows="3" maxlength="2000"></textarea>
       </ui-form-field>
       <div class="row">
-        <button uiButton variant="danger" type="submit" [disabled]="busy()">{{ 'requisitions.detail.rejectConfirm' | transloco }}</button>
-        <button uiButton variant="ghost" type="button" (click)="rejecting.set(false)">{{ 'app.cancel' | transloco }}</button>
+        <button uiButton [variant]="mode === 'reject' ? 'danger' : 'primary'" type="submit" [disabled]="busy()">{{ 'requisitions.detail.' + mode + 'Confirm' | transloco }}</button>
+        <button uiButton variant="ghost" type="button" (click)="asking.set(null)">{{ 'app.cancel' | transloco }}</button>
       </div>
     </form>
   }
@@ -33,15 +40,16 @@
   <section class="card">
     <dl>
       <dt>{{ 'requisitions.columns.position' | transloco }}</dt><dd>{{ r.positionName }}</dd>
-      <dt>{{ 'requisitions.columns.department' | transloco }}</dt><dd>{{ r.departmentName }}</dd>
+      <dt>{{ 'requisitions.columns.department' | transloco }}</dt><dd data-test="department-path">{{ r.departmentPath?.length ? r.departmentPath!.join(' / ') : r.departmentName }}</dd>
       <dt>{{ 'requisitions.columns.manager' | transloco }}</dt><dd>{{ r.managerName }}</dd>
       @if (r.salaryVisible) {
         <dt>{{ 'requisitions.columns.salary' | transloco }}</dt>
         <dd class="ui-mono">{{ (r.salary ?? null) !== null ? (r.salary | uah) : ('requisitions.salaryNotSet' | transloco) }}</dd>
       }
+      <dt>{{ 'requisitions.form.headcount' | transloco }}</dt><dd class="ui-mono">{{ r.headcount }}</dd>
       <dt>{{ 'requisitions.detail.created' | transloco }}</dt><dd class="ui-mono">{{ r.createdAt | kyivDate: true }}</dd>
       @if (r.decisionComment) {
-        <dt data-test="decision-comment-label">{{ (r.status === 'rejected' ? 'requisitions.detail.rejectReason' : 'requisitions.detail.approveComment') | transloco }}</dt><dd>{{ r.decisionComment }}</dd>
+        <dt data-test="decision-comment-label">{{ (r.returnedAt ? 'requisitions.detail.returnReason' : r.status === 'rejected' ? 'requisitions.detail.rejectReason' : 'requisitions.detail.approveComment') | transloco }}</dt><dd>{{ r.decisionComment }}</dd>
       }
     </dl>
   </section>
@@ -90,6 +98,24 @@
         <ul>@for (l of s.lines; track $index) { <li>{{ l }}</li> }</ul>
       }
     }
+    @if (custom().length > 0) {
+      <h3>{{ 'requisitions.form.custom' | transloco }}</h3>
+      <dl data-test="custom">
+        @for (c of custom(); track $index) { <dt>{{ c.label }}</dt><dd>{{ c.value || ('requisitions.detail.empty' | transloco) }}</dd> }
+      </dl>
+    }
+  </section>
+  <section class="card" data-test="versions">
+    <h3>{{ 'requisitions.versions.title' | transloco }}</h3>
+    <ol class="versions">
+      @for (v of versions(); track v.number) {
+        <li>
+          <span class="ui-mono">{{ 'requisitions.versions.number' | transloco: { n: v.number } }}</span>
+          <span class="ui-mute">{{ v.createdAt | kyivDate: true }}{{ v.authorName ? ' · ' + v.authorName : '' }}</span>
+          @if (v.changes.length > 0) { <span>{{ 'requisitions.versions.changed' | transloco }}: {{ v.changes.join(', ') }}</span> }
+        </li>
+      }
+    </ol>
   </section>
   <a uiButton variant="ghost" routerLink="/recruiting/requisitions" [queryParams]="back.params('requisitions')">{{ 'app.back' | transloco }}</a>
 }
