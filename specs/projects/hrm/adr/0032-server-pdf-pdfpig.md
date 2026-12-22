@@ -11,7 +11,7 @@ created: 2026-12-22
 updated: 2026-12-22
 ---
 
-# ADR-0031: PDF на сервері — PdfPig
+# ADR-0032: PDF на сервері — PdfPig
 
 Доповнює [ADR-0012](0012-allowed-libraries.md) у частині «PDF — друк з браузера або окремий контейнер Gotenberg». Решта ADR-0012 чинна.
 

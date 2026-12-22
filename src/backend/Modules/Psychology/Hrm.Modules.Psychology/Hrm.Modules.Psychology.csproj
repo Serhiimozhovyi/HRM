@@ -14,7 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
-    <!-- Файли звітів: Excel (MIT) і PDF (Apache-2.0, ADR-0031). -->
+    <!-- Файли звітів: Excel (MIT) і PDF (Apache-2.0, ADR-0032). -->
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="PdfPig" />
   </ItemGroup>
