@@ -38,6 +38,7 @@ internal static class PsychEndpoints
         MapStaff(g);
         MapAssessments(g.MapGroup("/assessments"));
         MapGroups(g.MapGroup("/groups"));
+        MapMaterials(g);
 
         g.MapGet("/stats", (string? period, DateOnly? from, StatsService s, CancellationToken ct) => s.Get(period, from, ct))
             .WithName("getPsychStats")
@@ -176,6 +177,70 @@ internal static class PsychEndpoints
                              "404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.")
             .RequirePermission(perm).RequirePsych(feedback);
     }
+
+    /// <summary>
+    /// Бібліотека матеріалів (БВ-16). Id матеріалу для файлу — у тілі POST, не в шляху: інакше журнал запитів показував би, хто що
+    /// відкрив (як у ADR-0027). Перегляд працівником не пишеться нікуди.
+    /// </summary>
+    private static void MapMaterials(RouteGroupBuilder g)
+    {
+        var feature = PsychologyModule.Materials.Key;
+        const string read = PsychologyPermissions.BookingSelf;
+        g.MapGet("/my/materials", (MaterialService s, CancellationToken ct) => s.Published(ct))
+            .WithName("listMyPsychMaterials").WithDescription("Опубліковані матеріали. Читання не фіксується.")
+            .RequirePermission(read).RequirePsych(feature);
+        g.MapPost("/my/materials/file", async (MaterialFileRequest r, MaterialService s, CancellationToken ct) => File(await s.OpenPublished(r, ct)))
+            .WithName("downloadMyPsychMaterialFile")
+            .WithDescription("Файл опублікованого матеріалу; id — у тілі, щоб не потрапляв у журнали запитів. Читання не фіксується. 404 — не опубліковано або без файлу.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .RequirePermission(read).RequirePsych(feature);
+
+        const string perm = PsychologyPermissions.Workspace;
+        var m = g.MapGroup("/materials");
+        m.MapGet("", (MaterialService s, CancellationToken ct) => s.List(ct))
+            .WithName("listPsychMaterials").RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("", async (MaterialRequest r, MaterialService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/materials/{created.Id}", created);
+            })
+            .WithName("createPsychMaterial").RequirePermission(perm).RequirePsych(feature);
+        m.MapPut("/{id:guid}", (Guid id, MaterialRequest r, MaterialService s, CancellationToken ct) => s.Update(id, r, ct))
+            .WithName("updatePsychMaterial")
+            .WithDescription("Змінити матеріал (version обов'язкова). 409 — змінено іншим або в архіві; 422 material_empty, topic_inactive.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/{id:guid}/publish", (Guid id, MaterialService s, CancellationToken ct) => s.Publish(id, ct))
+            .WithName("publishPsychMaterial").WithDescription("Показати працівникам, зокрема повернути з архіву. 409 — вже опубліковано; 422 material_empty.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/{id:guid}/archive", (Guid id, MaterialService s, CancellationToken ct) => s.Archive(id, ct))
+            .WithName("archivePsychMaterial").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/{id:guid}/file", async (Guid id, IFormFile? file, MaterialService s, CancellationToken ct) =>
+            {
+                if (file is null) throw new AppException("file_required", "Додайте файл.", StatusCodes.Status400BadRequest);
+                await using var stream = file.OpenReadStream();
+                return await s.Upload(id, stream, file.FileName, file.ContentType, ct);
+            })
+            .WithName("uploadPsychMaterialFile")
+            .WithDescription("Додати або замінити файл: pdf, docx, jpg, png з перевіркою антивірусом.")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaterialUploadLimit))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaterialUploadLimit })
+            .Accepts<IFormFile>("multipart/form-data")
+            .DisableAntiforgery()
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapDelete("/{id:guid}/file", (Guid id, MaterialService s, CancellationToken ct) => s.RemoveFile(id, ct))
+            .WithName("deletePsychMaterialFile").RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/file", async (MaterialFileRequest r, MaterialService s, CancellationToken ct) => File(await s.OpenForStaff(r, ct)))
+            .WithName("downloadPsychMaterialFile")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .RequirePermission(perm).RequirePsych(feature);
+    }
+
+    private const long MaterialUploadLimit = 32L * 1024 * 1024;
+
+    private static IResult File(Hrm.Modules.Files.Contracts.FileContent file) => Results.File(file.Content, file.ContentType, file.Name);
 
     private static void MapWorkspace(RouteGroupBuilder g)
     {

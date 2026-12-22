@@ -16,6 +16,7 @@ export const PSYCH_ROUTES: Routes = [
       { path: 'assessments', loadComponent: () => import('./assessment-queue').then((m) => m.AssessmentQueue) },
       { path: 'assessments/:id', loadComponent: () => import('./assessment-card').then((m) => m.AssessmentCard) },
       { path: 'groups', loadComponent: () => import('./psych-groups').then((m) => m.PsychGroups) },
+      { path: 'materials', loadComponent: () => import('./psych-materials').then((m) => m.PsychMaterials) },
       { path: 'reports', data: { profile: 'service' }, loadComponent: () => import('./stats/psych-reports').then((m) => m.PsychReports) },
       { path: 'access-log', loadComponent: () => import('./access-log').then((m) => m.AccessLog) },
       { path: 'profile', loadComponent: () => import('./my-profile').then((m) => m.MyProfile) },

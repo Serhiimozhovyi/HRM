@@ -86,6 +86,10 @@ public sealed class PsychologyModule : ModuleBase
         "psych.groups.waitlist", "—", "Лист очікування на групові заходи",
         "Коли місць немає, працівник записується в лист очікування; звільнене місце пропонується першому в черзі з обмеженим часом на підтвердження (psych.groups.offer-hours), прострочена пропозиція переходить до наступного (ADR-0026). Вимкнено — нових записів у чергу немає (повний захід відповідає 409 group_full), а наявна черга дообслуговується: пропозиції й далі видаються й спливають.");
 
+    public static readonly FeatureDefinition Materials = new(
+        "psych.materials", "—", "Бібліотека матеріалів психологічної підтримки",
+        "Психологи публікують рекомендації, вправи й пам'ятки (текст, посилання, файл), працівники читають їх у розділі «Підтримка». Хто що читав, не фіксується. Файли зберігає спільне сховище файлів (ADR-0033). Вимкнено — ендпоінти й сторінки відповідають 404.");
+
     public static readonly FeatureDefinition Reports = new(
         "psych.reports", "—", "Звіти психологічної служби",
         "Шість звітів служби (консультації, психодіагностика, співбесіди, сеанси БСТ, тренінги й заходи, зведений): головному психологу — уся служба, психологу — власна діяльність, HR (разом з psych.stats) — агрегати підприємств. Без імен клієнтів і кандидатів, малі групи приховано, кожен перегляд — у журналі доступу. Вимкнено — ендпоінти звітів відповідають 404.");
@@ -93,7 +97,7 @@ public sealed class PsychologyModule : ModuleBase
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, StaffReminder, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, StaffReminder, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports, Materials];
 
     public override IReadOnlyList<SettingDefinition> Settings =>
     [
@@ -136,6 +140,9 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<GroupService>();
         services.AddScoped<GroupFeedbackService>();
         services.AddScoped<GroupWaitlist>();
+        services.AddScoped<MaterialService>();
+        // IFileAccessPolicy не реєструємо навмисно: спільний getFile для цих файлів відповідає 404 (він пише, хто завантажив).
+        services.AddSingleton(new Hrm.Modules.Files.Contracts.FileUploadRules(MaterialFileOwner.Module, MaterialFileOwner.Extensions, RequireScan: true));
         // Порт висновку для карти найму (ADR-0024): єдиний вихід даних карток кандидатів зі схеми psych.
         services.AddScoped<Hrm.Modules.Recruiting.Contracts.IPsychAssessmentStatusSource, PsychConclusionSource>();
         services.AddScoped<PsychNotifier>();

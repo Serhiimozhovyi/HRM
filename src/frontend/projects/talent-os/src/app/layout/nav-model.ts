@@ -75,6 +75,8 @@ export class NavModel {
         // Свої анкети оцінки 360 чи відкритий результат: пункт є, лише коли є що показати.
         it(this.assessments.hasOwn(), 'myAssessments', 'star', '/me/assessments'),
         it(this.psych.selfBookingOn() && has(P.psychBookingSelf), 'care', 'heart', '/care'),
+        // Самозапис вимкнено, а бібліотека працює: той самий пункт веде одразу до матеріалів.
+        it(!this.psych.selfBookingOn() && this.psych.materialsOn() && has(P.psychBookingSelf), 'care', 'heart', '/care/materials'),
         it(off && this.offboarding.hasMyExit() && has(P.offboardingMyExit), 'myExit', 'door-open', '/my-exit'),
       ),
       g('recruiting',
