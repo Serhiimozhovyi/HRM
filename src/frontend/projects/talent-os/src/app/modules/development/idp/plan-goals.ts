@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentPlanActionDto, DevelopmentPlanGoalDto, DevelopmentPlanReviewDto } from 'api';
 import { UiBadgeTone, UiButton, UiStatusBadge } from 'ui';
-import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { KyivDatePipe, kyivDate } from '../../../core/format/format.pipes';
 import { today } from '../team/dev-common';
 
 /** Цілі й дії плану: один вигляд для того, хто веде план, і для самого працівника (без кнопок). */
@@ -18,7 +18,7 @@ import { today } from '../team/dev-common';
           @for (a of g.actions; track a.id) {
             <li [class.off]="a.status === 'dropped'" [attr.data-test]="'action-' + a.id">
               <div class="what"><span>{{ name(a) }}</span>
-                <span class="mute">{{ 'devTeam.kind.' + a.kind | transloco }}@if (a.dueOn) {, {{ 'devTeam.until' | transloco }} {{ a.dueOn | kyivDate }} }@if (a.doneOn) {, {{ 'devTeam.item.doneOn' | transloco }} {{ a.doneOn | kyivDate }} }</span>
+                <span class="mute">{{ meta(a) }}</span>
                 @if (a.blocked) { <span class="warn" data-test="blocked">{{ (manage() ? 'devTeam.plan.blocked' : 'devTeam.mine.blocked') | transloco }}</span> }
               </div>
               <ui-status-badge [tone]="tone(a)">{{ (late(a) ? 'devTeam.item.late' : 'devTeam.item.' + a.status) | transloco }}</ui-status-badge>
@@ -39,7 +39,7 @@ import { today } from '../team/dev-common';
         <h2>{{ 'devTeam.plan.reviews' | transloco }}</h2>
         <ul>
           @for (r of reviews(); track r.id) {
-            <li><div class="what"><span class="mute">{{ r.reviewedOn | kyivDate }}@if (r.byUserName) {, {{ r.byUserName }} }, {{ 'devTeam.progress' | transloco: { done: r.doneActions, total: r.totalActions } }}</span>
+            <li><div class="what"><span class="mute">{{ [day(r.reviewedOn), r.byUserName].filter(present).join(', ') }}, {{ 'devTeam.progress' | transloco: { done: r.doneActions, total: r.totalActions } }}</span>
               <span class="text">{{ r.comment }}</span></div>
               @if (r.closing) { <ui-status-badge>{{ 'devTeam.plan.closing' | transloco }}</ui-status-badge> }</li>
           }
@@ -70,9 +70,16 @@ export class PlanGoals {
   readonly completed = output<string>();
   readonly reopened = output<string>();
   protected readonly shown = computed(() => [...this.goals()].sort((a, b) => Number(a.status === 'dropped') - Number(b.status === 'dropped')));
+  protected readonly day = (d: string) => kyivDate(d);
+  protected readonly present = Boolean;
+  private readonly i18n = inject(TranslocoService);
   private readonly today = today();
 
   protected name(a: DevelopmentPlanActionDto): string { return [a.courseTitle ?? a.programTitle, a.title].filter(Boolean).join('. ') || '—'; }
+  protected meta(a: DevelopmentPlanActionDto): string {
+    const t = (key: string) => this.i18n.translate(`devTeam.${key}`);
+    return [t(`kind.${a.kind}`), a.dueOn && `${t('until')} ${kyivDate(a.dueOn)}`, a.doneOn && `${t('item.doneOn')} ${kyivDate(a.doneOn)}`].filter(Boolean).join(', ');
+  }
   protected learning(a: DevelopmentPlanActionDto): boolean { return a.kind === 'course' || a.kind === 'program'; }
   protected late(a: DevelopmentPlanActionDto): boolean { return a.status === 'open' && !!a.dueOn && a.dueOn < this.today; }
   protected tone(a: DevelopmentPlanActionDto): UiBadgeTone { return a.status === 'done' ? 'ok' : this.late(a) ? 'bad' : 'neutral'; }

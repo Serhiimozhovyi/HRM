@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, ReserveNominationDto } from 'api';
 import { Observable } from 'rxjs';
 import { UiButton, UiDateInput, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiStatusBadge, UiToastService } from 'ui';
+import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
@@ -23,7 +24,7 @@ import { READINESS, READINESS_TONES } from './nominate-drawer';
           @if (p === 'failed') { <button uiButton type="button" (click)="load()">{{ 'devTeam.retry' | transloco }}</button> }</ui-empty-state>
       } @else if (data(); as n) {
         <dl class="facts" data-test="nomination-facts">
-          <dt>{{ 'devTeam.key.one' | transloco }}</dt><dd>@if (n.canManage && linkPosition()) { <a [routerLink]="['/development/reserve/key-positions', n.keyPositionId]">{{ n.positionName }}</a> } @else { {{ n.positionName }} }, {{ n.keyPositionDepartmentName }}</dd>
+          <dt>{{ 'devTeam.key.one' | transloco }}</dt><dd>@if (n.canManage && linkPosition()) { <a [routerLink]="['/development/reserve/key-positions', n.keyPositionId]">{{ n.positionName }}, {{ n.keyPositionDepartmentName }}</a> } @else { {{ n.positionName }}, {{ n.keyPositionDepartmentName }} }</dd>
           <dt>{{ 'devTeam.nomination.readiness' | transloco }}</dt><dd><ui-status-badge [tone]="tones[n.readiness] ?? 'neutral'">{{ 'devTeam.readiness.' + n.readiness | transloco }}</ui-status-badge></dd>
           @if (n.status === 'active') { <dt>{{ 'devTeam.nomination.next' | transloco }}</dt><dd [class.bad]="n.reviewOverdue">{{ n.nextReviewOn | kyivDate }}</dd> }
           @else { <dt>{{ 'devTeam.nomination.closed' | transloco }}</dt><dd>{{ n.closedAt | kyivDate }}@if (n.closedReason) {, {{ 'devTeam.nomination.reason.' + n.closedReason | transloco }} }</dd> }
@@ -42,15 +43,13 @@ import { READINESS, READINESS_TONES } from './nominate-drawer';
           </ul>
         }
       } @else { <p class="hint">{{ 'app.loading' | transloco }}</p> }
-      @if (data(); as n) {
-        @if (n.canManage && n.status === 'active' && !problem()) {
-          <div uiDrawerActions class="row" *hasPermission="perms.learningReserveManage">
+      @if (editable(); as n) {
+          <div uiDrawerActions class="row">
             <button uiButton variant="primary" type="button" (click)="start('review', n)" data-test="do-review">{{ 'devTeam.nomination.review' | transloco }}</button>
             <button uiButton type="button" (click)="start('mentor', n)" data-test="do-mentor">{{ 'devTeam.nomination.setMentor' | transloco }}</button>
             @if (!n.idp) { <button *hasPermission="perms.learningIdpManage" uiButton type="button" (click)="planning.set(true)" data-test="do-plan">{{ 'devTeam.plans.create' | transloco }}</button> }
             <button uiButton variant="ghost" type="button" (click)="start('close', n)" data-test="do-close">{{ 'devTeam.nomination.close' | transloco }}</button>
           </div>
-        }
       }
     </ui-drawer>
     @if (data(); as n) {
@@ -106,6 +105,7 @@ export class NominationPanel {
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
   private readonly errors = inject(DevErrors);
+  private readonly manages = inject(AuthService).hasPermission(PERMISSIONS.learningReserveManage);
   protected readonly lookups = inject(DevLookups);
   protected readonly perms = PERMISSIONS;
   protected readonly tones = READINESS_TONES;
@@ -122,6 +122,12 @@ export class NominationPanel {
   protected readonly mentor = signal<PickOption | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+
+  /** Номінація, яку можна змінювати: чинна, і людина веде резерв цієї посади. */
+  protected readonly editable = computed(() => {
+    const n = this.data();
+    return this.manages && !this.problem() && n?.canManage && n.status === 'active' ? n : null;
+  });
 
   constructor() {
     effect(() => { this.nominationId(); untracked(() => { this.data.set(null); this.mode.set(null); this.planning.set(false); this.load(); }); });

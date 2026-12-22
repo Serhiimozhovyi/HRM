@@ -129,6 +129,7 @@ describe('Номінація', () => {
     await t.submit();
     expect(arg(review)).toEqual({ id: 'n1', body: { readiness: 'ready_now', comment: 'Готовий', nextReviewOn: null, version: 6 } });
     expect(t.q('nomination-error')).toBeNull();
+    expect(t.q('do-review')!.closest('footer')).not.toBeNull();
   });
 
   it('керівник не бачить дій і рядка наставника; закриту номінацію не змінити', async () => {

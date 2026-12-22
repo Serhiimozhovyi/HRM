@@ -64,7 +64,7 @@ export class DevLookups {
 
 /** Плитки з числами й прості таблиці сторінок розвитку. */
 export const DEV_STYLES = `
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .tile { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
   .tile small { color: var(--ui-mute); font-size: 12px; }
   .tile b { font-size: 22px; font-weight: 700; }
