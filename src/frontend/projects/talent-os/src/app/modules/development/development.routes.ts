@@ -2,13 +2,22 @@ import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 import { anyPermissionGuard, permissionGuard } from '../../core/auth/guards';
 import { PERMISSIONS } from '../../core/permissions';
+import { AuthService } from '../../core/auth/auth.service';
 
 /** Пряма адреса пункту → черга з відкритою панеллю (`/development?peek=<черга>:<id>`). */
 const peek = (role: string) => ({ params }: { params: Record<string, string> }) =>
   inject(Router).createUrlTree(['/development'], { queryParams: { peek: `${role}:${params['id']}` } });
 
+const QUEUE_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage];
+const queuesGuard = () => {
+  const auth = inject(AuthService);
+  if (QUEUE_PERMISSIONS.some((p) => auth.hasPermission(p))) return true;
+  return inject(Router).parseUrl(auth.hasPermission(PERMISSIONS.learningEventsRead) ? '/development/events' : '/forbidden');
+};
+
 export const DEVELOPMENT_ROUTES: Routes = [
-  { path: '', pathMatch: 'full', loadComponent: () => import('./development-work').then((m) => m.DevelopmentWork) },
+  // Робочі черги — лише ролям навчання; з самим «читанням заходів» (hradmin, рішення 2026-12-14) — одразу на «Заходи».
+  { path: '', pathMatch: 'full', canActivate: [queuesGuard], loadComponent: () => import('./development-work').then((m) => m.DevelopmentWork) },
   { path: 'training-types', canActivate: [permissionGuard(PERMISSIONS.learningCatalogManage)], loadComponent: () => import('./training-types').then((m) => m.TrainingTypes) },
   { path: 'needs', canActivate: [anyPermissionGuard(PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport)], loadComponent: () => import('./needs').then((m) => m.Needs) },
   { path: 'events', canActivate: [permissionGuard(PERMISSIONS.learningEventsRead)], loadComponent: () => import('./events').then((m) => m.TrainingEvents) },

@@ -145,6 +145,10 @@ export type { ApproveRequisition$Params as ApproveRequisition$Params } from './f
 export { approveRequisition as approveRequisition } from './fn/recruiting/approve-requisition';
 export type { RejectRequisition$Params as RejectRequisition$Params } from './fn/recruiting/reject-requisition';
 export { rejectRequisition as rejectRequisition } from './fn/recruiting/reject-requisition';
+export type { GetAdvertSalaryQueue$Params as GetAdvertSalaryQueue$Params } from './fn/recruiting/get-advert-salary-queue';
+export { getAdvertSalaryQueue as getAdvertSalaryQueue } from './fn/recruiting/get-advert-salary-queue';
+export type { SetRequisitionAdvertSalary$Params as SetRequisitionAdvertSalary$Params } from './fn/recruiting/set-requisition-advert-salary';
+export { setRequisitionAdvertSalary as setRequisitionAdvertSalary } from './fn/recruiting/set-requisition-advert-salary';
 export type { ListVacancies$Params as ListVacancies$Params } from './fn/recruiting/list-vacancies';
 export { listVacancies as listVacancies } from './fn/recruiting/list-vacancies';
 export type { ListStages$Params as ListStages$Params } from './fn/recruiting/list-stages';
@@ -209,6 +213,12 @@ export type { ListSecurityChecks$Params as ListSecurityChecks$Params } from './f
 export { listSecurityChecks as listSecurityChecks } from './fn/recruiting/list-security-checks';
 export type { RecordSecurityCheck$Params as RecordSecurityCheck$Params } from './fn/recruiting/record-security-check';
 export { recordSecurityCheck as recordSecurityCheck } from './fn/recruiting/record-security-check';
+export type { GetOffer$Params as GetOffer$Params } from './fn/recruiting/get-offer';
+export { getOffer as getOffer } from './fn/recruiting/get-offer';
+export type { SaveOffer$Params as SaveOffer$Params } from './fn/recruiting/save-offer';
+export { saveOffer as saveOffer } from './fn/recruiting/save-offer';
+export type { CancelOffer$Params as CancelOffer$Params } from './fn/recruiting/cancel-offer';
+export { cancelOffer as cancelOffer } from './fn/recruiting/cancel-offer';
 export type { StartResumeParse$Params as StartResumeParse$Params } from './fn/recruiting/start-resume-parse';
 export { startResumeParse as startResumeParse } from './fn/recruiting/start-resume-parse';
 export type { GetResumeParse$Params as GetResumeParse$Params } from './fn/recruiting/get-resume-parse';

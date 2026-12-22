@@ -18,6 +18,7 @@ import { addPublication } from '../fn/recruiting/add-publication';
 import { AddPublication$Params } from '../fn/recruiting/add-publication';
 import { addScorecard } from '../fn/recruiting/add-scorecard';
 import { AddScorecard$Params } from '../fn/recruiting/add-scorecard';
+import { AdvertSalaryQueueItemDto } from '../models/advert-salary-queue-item-dto';
 import { AiTaskStartedDto } from '../models/ai-task-started-dto';
 import { ApplicationDto } from '../models/application-dto';
 import { applyCandidate } from '../fn/recruiting/apply-candidate';
@@ -30,6 +31,8 @@ import { approveRequisition } from '../fn/recruiting/approve-requisition';
 import { ApproveRequisition$Params } from '../fn/recruiting/approve-requisition';
 import { BoardDto } from '../models/board-dto';
 import { BulkResultDto } from '../models/bulk-result-dto';
+import { cancelOffer } from '../fn/recruiting/cancel-offer';
+import { CancelOffer$Params } from '../fn/recruiting/cancel-offer';
 import { CandidateBulkOperationDto } from '../models/candidate-bulk-operation-dto';
 import { CandidateDto } from '../models/candidate-dto';
 import { CandidateFileDto } from '../models/candidate-file-dto';
@@ -52,6 +55,8 @@ import { DecideShortlist$Params } from '../fn/recruiting/decide-shortlist';
 import { DecisionDto } from '../models/decision-dto';
 import { deleteCandidateView } from '../fn/recruiting/delete-candidate-view';
 import { DeleteCandidateView$Params } from '../fn/recruiting/delete-candidate-view';
+import { getAdvertSalaryQueue } from '../fn/recruiting/get-advert-salary-queue';
+import { GetAdvertSalaryQueue$Params } from '../fn/recruiting/get-advert-salary-queue';
 import { getApplication } from '../fn/recruiting/get-application';
 import { GetApplication$Params } from '../fn/recruiting/get-application';
 import { getCandidate } from '../fn/recruiting/get-candidate';
@@ -62,6 +67,8 @@ import { getCandidateProfile } from '../fn/recruiting/get-candidate-profile';
 import { GetCandidateProfile$Params } from '../fn/recruiting/get-candidate-profile';
 import { getInterviewQuestions } from '../fn/recruiting/get-interview-questions';
 import { GetInterviewQuestions$Params } from '../fn/recruiting/get-interview-questions';
+import { getOffer } from '../fn/recruiting/get-offer';
+import { GetOffer$Params } from '../fn/recruiting/get-offer';
 import { getPublicationText } from '../fn/recruiting/get-publication-text';
 import { GetPublicationText$Params } from '../fn/recruiting/get-publication-text';
 import { getRequisition } from '../fn/recruiting/get-requisition';
@@ -97,6 +104,8 @@ import { mergeCandidates } from '../fn/recruiting/merge-candidates';
 import { MergeCandidates$Params } from '../fn/recruiting/merge-candidates';
 import { moveApplication } from '../fn/recruiting/move-application';
 import { MoveApplication$Params } from '../fn/recruiting/move-application';
+import { OfferDto } from '../models/offer-dto';
+import { OfferViewDto } from '../models/offer-view-dto';
 import { PageOfCandidateListItemDto } from '../models/page-of-candidate-list-item-dto';
 import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
 import { previewLetter } from '../fn/recruiting/preview-letter';
@@ -118,12 +127,16 @@ import { RequisitionDto } from '../models/requisition-dto';
 import { ResumeParseDto } from '../models/resume-parse-dto';
 import { runCandidateBulkAction } from '../fn/recruiting/run-candidate-bulk-action';
 import { RunCandidateBulkAction$Params } from '../fn/recruiting/run-candidate-bulk-action';
+import { saveOffer } from '../fn/recruiting/save-offer';
+import { SaveOffer$Params } from '../fn/recruiting/save-offer';
 import { ScorecardDto } from '../models/scorecard-dto';
 import { searchCandidates } from '../fn/recruiting/search-candidates';
 import { SearchCandidates$Params } from '../fn/recruiting/search-candidates';
 import { SecurityCheckDto } from '../models/security-check-dto';
 import { setApplicationShortlist } from '../fn/recruiting/set-application-shortlist';
 import { SetApplicationShortlist$Params } from '../fn/recruiting/set-application-shortlist';
+import { setRequisitionAdvertSalary } from '../fn/recruiting/set-requisition-advert-salary';
+import { SetRequisitionAdvertSalary$Params } from '../fn/recruiting/set-requisition-advert-salary';
 import { ShortlistDto } from '../models/shortlist-dto';
 import { ShortlistMarkDto } from '../models/shortlist-mark-dto';
 import { SourceDto } from '../models/source-dto';
@@ -306,6 +319,68 @@ export class RecruitingService extends BaseService {
    */
   rejectRequisition(params: RejectRequisition$Params, context?: HttpContext): Observable<RequisitionDto> {
     const resp = this.rejectRequisition$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getAdvertSalaryQueue()` */
+  static readonly GetAdvertSalaryQueuePath = '/api/v1/recruiting/requisitions/advert-salary-queue';
+
+  /**
+   * Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getAdvertSalaryQueue()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAdvertSalaryQueue$Response(params?: GetAdvertSalaryQueue$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<AdvertSalaryQueueItemDto>>> {
+    const obs = getAdvertSalaryQueue(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getAdvertSalaryQueue$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getAdvertSalaryQueue(params?: GetAdvertSalaryQueue$Params, context?: HttpContext): Observable<Array<AdvertSalaryQueueItemDto>> {
+    const resp = this.getAdvertSalaryQueue$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<AdvertSalaryQueueItemDto>>): Array<AdvertSalaryQueueItemDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `setRequisitionAdvertSalary()` */
+  static readonly SetRequisitionAdvertSalaryPath = '/api/v1/recruiting/requisitions/{id}/advert-salary';
+
+  /**
+   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setRequisitionAdvertSalary()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setRequisitionAdvertSalary$Response(params: SetRequisitionAdvertSalary$Params, context?: HttpContext): Observable<StrictHttpResponse<RequisitionDto>> {
+    const obs = setRequisitionAdvertSalary(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setRequisitionAdvertSalary$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setRequisitionAdvertSalary(params: SetRequisitionAdvertSalary$Params, context?: HttpContext): Observable<RequisitionDto> {
+    const resp = this.setRequisitionAdvertSalary$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
     );
@@ -1236,6 +1311,91 @@ export class RecruitingService extends BaseService {
     const resp = this.recordSecurityCheck$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<SecurityCheckDto>): SecurityCheckDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getOffer()` */
+  static readonly GetOfferPath = '/api/v1/recruiting/applications/{id}/offer';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getOffer()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOffer$Response(params: GetOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferViewDto>> {
+    const obs = getOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getOffer$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOffer(params: GetOffer$Params, context?: HttpContext): Observable<OfferViewDto> {
+    const resp = this.getOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferViewDto>): OfferViewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `saveOffer()` */
+  static readonly SaveOfferPath = '/api/v1/recruiting/applications/{id}/offer';
+
+  /**
+   * Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `saveOffer()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  saveOffer$Response(params: SaveOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = saveOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `saveOffer$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  saveOffer(params: SaveOffer$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.saveOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelOffer()` */
+  static readonly CancelOfferPath = '/api/v1/recruiting/applications/{id}/offer/cancel';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelOffer()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  cancelOffer$Response(params: CancelOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = cancelOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelOffer$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  cancelOffer(params: CancelOffer$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.cancelOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
     );
   }
 

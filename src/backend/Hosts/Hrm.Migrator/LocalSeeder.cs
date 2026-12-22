@@ -72,8 +72,12 @@ internal static class LocalSeeder
         // Компенсації (ADR-0021): вигадана C&B з областю «все» — діапазони, статистика окладів, список нижче діапазону, алерт окладів.
         new(CnbSubject, "C&B Тестова", [("cnb", ScopeKind.All)]),
         // Погоджувач окладів без права hradmin.hr-event.pay: бачить і погоджує запит на зміну окладу, але суми не бачить (Q-210, підпитання «а»).
-        new(PayApproverSubject, "Погоджувач Тестовий", [(PayApproverRole, ScopeKind.Subtree)])
+        new(PayApproverSubject, "Погоджувач Тестовий", [(PayApproverRole, ScopeKind.Subtree)]),
+        // Другий керівник того самого відділу (стенд: перевірка «рішення лише на власній вакансії»); вигаданий, без даних.
+        new(ManagerBSubject, "Керівник Другий Тестовий", [("hiring_manager", ScopeKind.Subtree)])
     ];
+
+    private const string ManagerBSubject = "50505050-5050-4050-8050-505050505050";
 
     private const string PayApproverRole = "pay_approver";
     private const string PayApproverSubject = "40404040-4040-4040-8040-404040404040";
@@ -94,13 +98,14 @@ internal static class LocalSeeder
     private const string PsychologistSubject = "99999999-9999-4999-8999-999999999999";
     private const string PsychLeadSubject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
-    public static async Task Run(IServiceProvider services, CancellationToken ct = default)
+    /// <param name="importSample">false — без зразка оргструктури, як на тестовому стенді (тести сіду стенду проходять той самий шлях).</param>
+    public static async Task Run(IServiceProvider services, CancellationToken ct = default, bool importSample = true)
     {
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         await SeedAgent(sp.GetRequiredService<AiDbContext>(), sp.GetRequiredService<IConfiguration>().GetSection("AiTasks:LocalAgent"), sp.GetRequiredService<TimeProvider>(), ct);
         await SeedToggles(sp.GetRequiredService<SettingsDbContext>(), ct);
-        await ImportSample(sp, ct);
+        if (importSample) await ImportSample(sp, ct);
         var sales = await sp.GetRequiredService<OrgDbContext>().Departments.AsNoTracking()
             .Where(d => d.Source == SampleSource && d.ExtRef == SalesDepartment)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
@@ -109,7 +114,7 @@ internal static class LocalSeeder
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), SampleSource, sp.GetRequiredService<TimeProvider>(), ct);
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), PoltavaSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         await SeedAbsences(sp, ct);
-        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, ct);
+        await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()), ct);
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);
         await SeedStand(sp, ct);
@@ -171,10 +176,11 @@ internal static class LocalSeeder
     {
         if (!await sp.GetRequiredService<IFeatureToggles>().IsEnabled(HrEventFeatureKeys.Module, ct)) return;
         var db = sp.GetRequiredService<HrAdminDbContext>();
-        if (await db.HrEvents.AnyAsync(ct)) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        // Охорона за піддеревом: живі події інших підрозділів стенду не заважають демо-відділу.
+        if (await db.HrEvents.AnyAsync(e => subtree.Contains(e.DepartmentId), ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         if (await access.Users.AsNoTracking().Where(u => u.KeycloakId == HrSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct) is not { } hr) return;
-        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
         var employments = await sp.GetRequiredService<IEmploymentFacts>().ListActiveEmployments(subtree, null, null, 3, ct);
         if (employments.Count < 3) return;
         var time = sp.GetRequiredService<TimeProvider>();
@@ -235,7 +241,8 @@ internal static class LocalSeeder
     private static async Task SeedHrRequests(IServiceProvider sp, Guid department, CancellationToken ct)
     {
         var db = sp.GetRequiredService<HrAdminDbContext>();
-        if (await db.Requests.AnyAsync(ct)) return;
+        // Охорона за підрозділом (а не «будь-який запит»): на стенді з живими запитами демо-відділ однаково отримує свої.
+        if (await db.Requests.AnyAsync(r => r.DepartmentId == department && r.TypeCode == HrRequestTypes.HrQuestion, ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
@@ -356,12 +363,13 @@ internal static class LocalSeeder
     /// (вигадане)» призначається людям зразка з дедлайнами +3, +10 і −2 дні (видно всі кроки нагадувань), і створюється один погоджений запит
     /// «навчання» (передано адміністратору навчання). Ідемпотентно: сід лише на порожньому каталозі й без запитів «навчання».
     /// </summary>
-    private static async Task SeedLearning(IServiceProvider sp, Guid department, CancellationToken ct)
+    /// <param name="runJobs">false — стенд (демо-відділ): без глобальних джоб LMS і щоденних нагадувань, які зачепили б призначення реальних тестувальників.</param>
+    private static async Task SeedLearning(IServiceProvider sp, Guid department, CancellationToken ct, bool runJobs = true)
     {
         var db = sp.GetRequiredService<DevelopmentDbContext>();
         var time = sp.GetRequiredService<TimeProvider>();
         var jobs = sp.GetRequiredService<IDevelopmentJobs>();
-        if (!await db.Courses.AnyAsync(ct)) await jobs.RunLmsPull(ct);
+        if (runJobs && !await db.Courses.AnyAsync(ct)) await jobs.RunLmsPull(ct);
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         var admin = await Id(LearningAdminSubject);
@@ -390,7 +398,7 @@ internal static class LocalSeeder
             batch.Count(i, 0, 0);
             db.Batches.Add(batch);
             await db.SaveChangesAsync(ct);
-            await jobs.RunDaily(ct);
+            if (runJobs) await jobs.RunDaily(ct);
         }
         await SeedTrainingRequest(sp, department, ct);
     }
@@ -457,11 +465,11 @@ internal static class LocalSeeder
         var toggles = sp.GetRequiredService<IFeatureToggles>();
         if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Reserve, ct)) return;
         var db = sp.GetRequiredService<DevelopmentDbContext>();
-        if (await db.KeyPositions.AnyAsync(ct)) return;
+        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
+        if (await db.KeyPositions.AnyAsync(k => subtree.Contains(k.DepartmentId), ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         var admin = await access.Users.AsNoTracking().Where(u => u.KeycloakId == LearningAdminSubject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (admin is null) return;
-        var subtree = await sp.GetRequiredService<IOrgDirectory>().GetSubtree(department, ct);
         var org = sp.GetRequiredService<OrgDbContext>();
         var pairs = await org.StaffingUnits.AsNoTracking().Where(u => subtree.Contains(u.DepartmentId)).Select(u => new { u.PositionId, u.DepartmentId }).Distinct()
             .OrderBy(u => u.DepartmentId).ThenBy(u => u.PositionId).Take(3).ToListAsync(ct);
@@ -593,7 +601,7 @@ internal static class LocalSeeder
     private static async Task SeedTrainingRequest(IServiceProvider sp, Guid department, CancellationToken ct)
     {
         var db = sp.GetRequiredService<HrAdminDbContext>();
-        if (await db.Requests.AnyAsync(r => r.TypeCode == HrRequestTypes.Training, ct)) return;
+        if (await db.Requests.AnyAsync(r => r.TypeCode == HrRequestTypes.Training && r.DepartmentId == department, ct)) return;
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
@@ -650,7 +658,8 @@ internal static class LocalSeeder
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
         var stand = !string.IsNullOrEmpty(sp.GetRequiredService<IConfiguration>()["StandSeed:Vacancies"]);
-        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), !stand, ct);
+        // Демо-набір стенду: вигадані вакансії кластера теж (інакше в HRBP, чия область — кластер, «відкритих вакансій немає»). Блок охороняється сам.
+        await PoltavaSeed.SeedWork(sp, manager, hr, await Id(MentorSubject), !stand || StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()), ct);
         // Психодіагностика кандидатів (зріз 2 психології): вигадані вакансії, заявки на «Перевірка психолога» й картки. На стенді — ні.
         if (!stand && await Id(PsychologistSubject) is { } psychologist)
             await PsychCandidatesSeed.Run(sp, manager, hr, await Id(RecruiterSubject), psychologist, ct);
@@ -662,14 +671,35 @@ internal static class LocalSeeder
         var access = sp.GetRequiredService<AccessDbContext>();
         Task<Guid?> Id(string subject) => access.Users.AsNoTracking().Where(u => u.KeycloakId == subject).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         if (await Id(RecruiterSubject) is not { } recruiter || await Id(ManagerSubject) is not { } manager || await Id(HrSubject) is not { } hr) return;
-        if (await StandSeed.Run(sp, sp.GetRequiredService<IConfiguration>(), recruiter, manager, hr, ct) is not { } root) return;
+        // Другий керівник — лише в демо-наборі (StandSeed:Demo), інакше його ні створюємо, ні наділяємо областю.
+        var managerB = StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()) ? await Id(ManagerBSubject) : null;
+        if (await StandSeed.Run(sp, sp.GetRequiredService<IConfiguration>(), recruiter, manager, managerB, hr, ct) is not { } root) return;
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         var grants = new List<(Guid, string)> { (recruiter, "recruiter"), (manager, "hiring_manager") };
+        if (managerB is { } secondManager) grants.Add((secondManager, "hiring_manager"));
         if (await Id(HrbpSubject) is { } hrbp) grants.Add((hrbp, "hrbp"));
         // Ролі з областю «піддерево зразка»: на стенді зразка немає, тож без цього в них порожні права.
         foreach (var (subject, role) in new[] { ("66666666-6666-4666-8666-666666666666", "it_admin"), ("77777777-7777-4777-8777-777777777777", "facilities"), (MilitaryLeadSubject, "military_lead"), (VeteranCoordinatorSubject, "veteran_coordinator") })
             if (await Id(subject) is { } user) grants.Add((user, role));
         await StandSeed.GrantScopes(access, root, grants, ct);
+        // Демо-дані ролей (відділ, заявки двох керівників, черги навчання й ветеранів): лише додає, див. StandDemoSeed. Після видачі областей.
+        if (managerB is { } second
+            && await StandDemoSeed.Run(sp, root, new StandDemoSeed.Actors(recruiter, manager, second, hr, await Id(PsychologistSubject), await Id(VeteranCoordinatorSubject),
+                await Id(VeteranLeadSubject), await Id(LearningAdminSubject), await Id(EmployeeSubject), await Id(CnbSubject), await Id(PayApproverSubject)), ct) is { } demo)
+        {
+            // Розділи, які на Local засіваються на зразку оргструктури (на стенді зразка немає): ті самі блоки на демо-відділі.
+            // Кожен блок має власну охорону (за назвою чи підрозділом) і лише додає.
+            var time = sp.GetRequiredService<TimeProvider>();
+            await SeedOnboarding(sp.GetRequiredService<OnboardingDbContext>(), access, sp.GetRequiredService<OrgDbContext>(), demo, time, ct);
+            await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), access, sp.GetRequiredService<OrgDbContext>(), demo, time, ct);
+            await SeedHrRequests(sp, demo, ct);
+            await SeedLearning(sp, demo, ct, runJobs: false);
+            if (await Id(LearningAdminSubject) is { } learningAdmin) await StandDemoSeed.SeedTrainingEvent(sp, demo, learningAdmin, ct);
+            await SeedReserve(sp, demo, ct);
+            await SeedHrEvents(sp, demo, ct);
+        }
+        // Шапка кабінету показує дату імпорту за джерелами підрозділів: демо-джерело теж має запис про імпорт (лише коли демо-відділ є).
+        if (managerB is not null) await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), StandDemoSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
     }
 
     /// <summary>Психолог і головний психолог (роль видає лише Psychology через Access Contracts) і кілька вільних слотів; без клієнтів і змісту.</summary>
@@ -717,6 +747,8 @@ internal static class LocalSeeder
         OnboardingDbContext db, AccessDbContext access, OrgDbContext org, Guid department, TimeProvider time, CancellationToken ct)
     {
         if (await db.Templates.AnyAsync(t => t.Name == AgronomistTemplate, ct)) return;
+        // Справи вже є (шаблон підрозділу створено іншим сідом) — нічого не робимо.
+        if (await db.Cases.AnyAsync(c => c.NewcomerName == "Іваненко Тест Вигаданий" && c.DepartmentId == department, ct)) return;
         var departmentName = await org.Departments.AsNoTracking().Where(d => d.Id == department).Select(d => d.Name).FirstAsync(ct);
         var manager = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "22222222-2222-4222-8222-222222222222").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
         var mentor = await access.Users.AsNoTracking().Where(u => u.KeycloakId == "55555555-5555-4555-8555-555555555555").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
@@ -725,8 +757,12 @@ internal static class LocalSeeder
             .Select(u => (DateTimeOffset?)u.CreatedAt).FirstOrDefaultAsync(ct);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
 
-        var template = new ChecklistTemplate(AgronomistTemplate, null, null, department, false);
-        db.Templates.Add(template);
+        // Активний шаблон підрозділу без посади може бути лише один (ix_checklist_template_process_position_id_department_id): на стенді його вже
+        // створює демо-сід (StandDemoSeed), тож беремо наявний і пунктів у нього не додаємо; задачі справ будуються з переліку нижче.
+        var existingTemplate = await db.Templates.FirstOrDefaultAsync(t => t.Active && t.Process == TemplateProcesses.Onboarding && t.PositionId == null
+                                                                           && t.DepartmentId == department, ct);
+        var template = existingTemplate ?? new ChecklistTemplate(AgronomistTemplate, null, null, department, false);
+        if (existingTemplate is null) db.Templates.Add(template);
         (string Phase, string Category, string Title, string Kind, string? Role, int? Offset, bool Approval, int? Step)[] items =
         [
             (Phases.Preboarding, Categories.HrDocument, "Внести фізособу й наказ у 1С (вручну)", AssigneeKinds.Role, "hr_admin", -3, false, 4),
@@ -737,7 +773,7 @@ internal static class LocalSeeder
             (Phases.FirstDay, Categories.Meeting, "Знайомство з командою й виїзд на поле", AssigneeKinds.Mentor, null, 0, false, null),
             (Phases.Probation, Categories.Other, "План задач на випробувальний термін: 3–5 цілей", AssigneeKinds.Manager, null, 3, false, null)
         ];
-        for (var i = 0; i < items.Length; i++)
+        for (var i = 0; i < items.Length && existingTemplate is null; i++)
         {
             var it = items[i];
             db.Items.Add(new ChecklistItem(template.Id, it.Phase, it.Category, it.Title, null, it.Kind, it.Role, it.Offset, it.Approval, i + 1, it.Step));
@@ -839,7 +875,7 @@ internal static class LocalSeeder
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, Guid? poltavaRoot, CancellationToken ct)
+    private static async Task SeedUsers(AccessDbContext db, Guid? salesRoot, Guid? poltavaRoot, bool demo, CancellationToken ct)
     {
         // Local-роль «Погоджувач окладів»: рішення по запитах про оклад (decide-pay) і читання запитів, без hradmin.hr-event.pay. Лише демо-дані, у прод не потрапляє.
         await db.Database.ExecuteSqlRawAsync(
@@ -852,6 +888,7 @@ on conflict do nothing", ct);
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
         foreach (var seed in Users)
         {
+            if (seed.Subject == ManagerBSubject && !demo) continue;
             var user = await db.Users.FirstOrDefaultAsync(u => u.KeycloakId == seed.Subject, ct);
             if (user is null)
             {

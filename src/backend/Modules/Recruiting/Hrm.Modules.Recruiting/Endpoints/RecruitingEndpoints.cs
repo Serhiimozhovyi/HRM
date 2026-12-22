@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hrm.Modules.AiTasks.Contracts;
+using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Application;
 using Hrm.Modules.Recruiting.Application.Ai;
 using Hrm.Modules.Recruiting.Domain;
@@ -25,7 +26,11 @@ public sealed record ScorecardRequest(string? Stage, Dictionary<string, int>? Sc
 public sealed record CommentRequest(string Text);
 public sealed record ApplicationDecisionRequest(string Decision, string? Comment);
 public sealed record SecurityCheckRequest(string Conclusion, string? Comment);
+public sealed record OfferRequest(
+    string? PositionName, DateOnly? StartDate, decimal? SalaryAmount, string? SalaryCurrency, int? ProbationMonths,
+    string? Conditions, DateOnly? RespondBy, uint? RowVersion, bool? ClearSalary = null);
 public sealed record AcceptPsychConclusionResponsibilityRequest(Guid AssessmentId, int Revision);
+public sealed record AdvertSalaryRequest(decimal? Min, decimal? Max, string? Note);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 public sealed record ResumeParseRequest(Guid FileId);
 public sealed record ApplyResumeParseRequest(IReadOnlyList<ItemDecisionDto>? Fields, IReadOnlyList<ItemDecisionDto>? Profile);
@@ -90,6 +95,28 @@ internal static class RecruitingEndpoints
             .WithName("rejectRequisition")
             .RequireFeature(feature)
             .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapGet("/requisitions/advert-salary-queue", (IDispatcher d, CancellationToken ct) => d.Query(new AdvertSalaryQueueQuery(), ct))
+            .WithName("getAdvertSalaryQueue")
+            .WithDescription(
+                "Черга «Заявки без вилки в моїй області» (Q-282, рішення Сергія 2026-12-14): подані й погоджені заявки без мінімуму й максимуму вилки " +
+                "в підрозділах org.salary.read, де користувач може змінити вилку (C&B і HR-адміністратор — увесь підрозділ, керівник найму — свої). " +
+                "Лише посада, підрозділ і дата; без кандидатів, опису, автора й окладу. Без org.salary.read — 403.")
+            .RequireFeature(feature)
+            .RequirePermission(OrgPermissionCodes.SalaryRead);
+
+        g.MapPut("/requisitions/{id:guid}/advert-salary", (Guid id, AdvertSalaryRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SetAdvertSalaryCommand(id, body.Min, body.Max, body.Note), ct))
+            .WithName("setRequisitionAdvertSalary")
+            .WithDescription(
+                "Вилка окладу для оголошення (Q-282): мінімум, максимум (обидва необов'язкові, мінімум ≤ максимуму) і примітка до 200 символів. " +
+                "PUT повністю замінює значення: поле, якого немає в тілі або яке null, очищується. " +
+                "Змінюють C&B і HR-адміністратор (org.salary.read на підрозділ заявки) та керівник найму лише своєї заявки (автор або керівник " +
+                "штатної одиниці); інший керівник — 403 not_vacancy_manager, без org.salary.read — 403. Вилку бачать усі читачі " +
+                "заявки й вакансії, вона потрапляє в текст публікації; точний оклад лишається закритим. 409 requisition_invalid_status — заявку відхилено.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(OrgPermissionCodes.SalaryRead);
 
         g.MapGet("/vacancies", (IDispatcher d, CancellationToken ct) => d.Query(new ListVacanciesQuery(), ct))
             .WithName("listVacancies")
@@ -361,6 +388,25 @@ internal static class RecruitingEndpoints
         g.MapGet("/applications/{id:guid}/security-check", (Guid id, IDispatcher d, CancellationToken ct) =>
                 d.Query(new ListSecurityChecksQuery(id), ct))
             .WithName("listSecurityChecks").RequireFeature(feature).RequirePermission(RecruitingPermissions.SecurityCheckWrite);
+
+        MapOffer(g);
+    }
+
+    /// <summary>Офер за заявкою кандидата (TDD offer-approval, PR 1): перегляд, чернетка, скасування. Погодження — PR 2.</summary>
+    private static void MapOffer(RouteGroupBuilder g)
+    {
+        var offer = RecruitingModule.OfferFeature.Key;
+        var candidates = RecruitingModule.CandidatesFeature.Key;
+        g.MapGet("/applications/{id:guid}/offer", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetOfferQuery(id), ct))
+            .WithName("getOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead);
+        g.MapPut("/applications/{id:guid}/offer", (Guid id, OfferRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SaveOfferCommand(id, body.PositionName, body.StartDate, body.SalaryAmount, body.SalaryCurrency,
+                    body.ProbationMonths, body.Conditions, body.RespondBy, body.RowVersion, body.ClearSalary ?? false), ct))
+            .WithName("saveOffer")
+            .WithDescription("Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
+        g.MapPost("/applications/{id:guid}/offer/cancel", (Guid id, IDispatcher d, CancellationToken ct) =>
+                d.Send(new CancelOfferCommand(id), ct))
+            .WithName("cancelOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
     }
 
     /// <summary>

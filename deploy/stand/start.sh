@@ -7,9 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 DC="docker compose"
-PY="docker run --rm -v $PWD/../..:/w -w /w/deploy/stand python:3.12-alpine python stand.py"
+PY="docker run --rm -e STAND_DEMO=${STAND_DEMO:-} -v $PWD/../..:/w -w /w/deploy/stand python:3.12-alpine python stand.py"
 
-stop_agent() { [[ -f .secrets/agent.pid ]] && kill "$(cat .secrets/agent.pid)" 2>/dev/null; rm -f .secrets/agent.pid; }
+stop_agent() { if [[ -f .secrets/agent.pid ]]; then kill "$(cat .secrets/agent.pid)" 2>/dev/null || true; fi; rm -f .secrets/agent.pid; }
 if [[ "${1:-}" == "--stop" ]]; then stop_agent; $DC --profile tunnel down; exit 0; fi
 [[ "${1:-}" == "--local" ]] || DC="docker compose --profile tunnel"
 docker info >/dev/null 2>&1 || { echo "Docker не запущено: відкрийте Docker Desktop і повторіть."; exit 1; }

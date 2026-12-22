@@ -35,14 +35,14 @@ internal static class StandSeed
         string? Education, string? Updated, string? Source = null, string? Email = null, List<string>? Phones = null, string? Conclusion = null);
 
     /// <summary>Оргструктура компанії й вакансії; повертає корінь (область ролей рекрутера, керівника й HRBP на стенді).</summary>
-    public static async Task<Guid?> Run(IServiceProvider sp, IConfiguration config, Guid recruiter, Guid manager, Guid hr, CancellationToken ct)
+    public static async Task<Guid?> Run(IServiceProvider sp, IConfiguration config, Guid recruiter, Guid manager, Guid? managerB, Guid hr, CancellationToken ct)
     {
         var vacanciesPath = config["StandSeed:Vacancies"];
         if (string.IsNullOrEmpty(vacanciesPath) || !File.Exists(vacanciesPath)) return null;
         var file = JsonSerializer.Deserialize<VacancyFile>(await File.ReadAllTextAsync(vacanciesPath, ct), Json)!;
         var org = sp.GetRequiredService<OrgDbContext>();
         var root = await SeedOrg(org, file, ct);
-        await SeedVacancies(sp.GetRequiredService<RecruitingDbContext>(), org, file, manager, hr, ct);
+        await SeedVacancies(sp.GetRequiredService<RecruitingDbContext>(), org, file, [manager, managerB ?? manager, recruiter], hr, ct);
         await SeedCandidates(sp.GetRequiredService<RecruitingDbContext>(), config["StandSeed:Candidates"], recruiter, sp.GetRequiredService<TimeProvider>(), ct);
         await EnqueueAi(sp, recruiter, hr, ct);
         return root;
@@ -96,7 +96,7 @@ internal static class StandSeed
         return root.Id;
     }
 
-    private static async Task SeedVacancies(RecruitingDbContext db, OrgDbContext org, VacancyFile file, Guid manager, Guid hr, CancellationToken ct)
+    private static async Task SeedVacancies(RecruitingDbContext db, OrgDbContext org, VacancyFile file, Guid[] authors, Guid hr, CancellationToken ct)
     {
         var units = await (from u in org.StaffingUnits.AsNoTracking()
                            join p in org.Positions.AsNoTracking() on u.PositionId equals p.Id
@@ -107,8 +107,11 @@ internal static class StandSeed
         if (await db.Requisitions.AnyAsync(r => deptIds.Contains(r.DepartmentId), ct)) return;
         var opened = new DateTimeOffset(file.PublishedOn.ToDateTime(new TimeOnly(9, 0)), Kyiv.GetUtcOffset(file.PublishedOn.ToDateTime(TimeOnly.MinValue))).ToUniversalTime();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var n = 0;
         foreach (var v in file.Vacancies)
         {
+            // Автори заявок розподілені між двома керівниками й рекрутером (кадровик погоджує, тож не автор). Лише для щойно створених заявок: наявні блок пропускає вище.
+            var author = authors[n++ % authors.Length];
             var u = units.First(x => x.PositionExt == $"P-{v.Code}");
             var info = new StaffingUnitInfo(u.Id, u.DepartmentId, u.Department, u.Position, null, u.Rate, null, null) { PositionId = u.PositionId };
             var fields = new JsonObject
@@ -117,7 +120,7 @@ internal static class StandSeed
                 ["responsibilities"] = v.Responsibilities,
                 ["requirements"] = v.Requirements,
                 ["conditions"] = v.Conditions,
-                ["vacancyType"] = "new",
+                ["vacancyType"] = "permanent",
                 ["direction"] = v.Direction,
                 ["business"] = v.Business,
                 ["level"] = v.Level,
@@ -126,9 +129,9 @@ internal static class StandSeed
             var r = Requisition.Create(info, v.Headcount, fields.ToJsonString());
             db.Requisitions.Add(r);
             await db.SaveChangesAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"update recruit.requisition set created_by = {manager} where id = {r.Id}", ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"update recruit.requisition set created_by = {author} where id = {r.Id}", ct);
             await db.Entry(r).ReloadAsync(ct);
-            r.Submit(manager, opened.AddDays(-3));
+            r.Submit(author, opened.AddDays(-3));
             await db.SaveChangesAsync(ct);
             var vacancy = r.Approve(hr, opened, "Погоджено (тестовий стенд)");
             db.Vacancies.Add(vacancy);

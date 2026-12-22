@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentValidation;
+using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
@@ -13,28 +14,57 @@ namespace Hrm.Modules.Recruiting.Application;
 public sealed record RequisitionDto(
     Guid Id, string Status, Guid StaffingUnitId, Guid DepartmentId, string DepartmentName, string PositionName,
     decimal? Salary, string? ManagerName, int Headcount, JsonElement Fields, DateTimeOffset CreatedAt,
-    DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionComment, bool SalaryVisible)
+    DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionComment, bool SalaryVisible,
+    decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote, bool CanEditAdvertSalary)
 {
     /// <summary>Оклад — лише з <c>org.salary.read</c> на підрозділ заявки (як у штатному розкладі Org); інакше <c>null</c> і <c>SalaryVisible = false</c>.</summary>
-    public static RequisitionDto From(Requisition r, DepartmentScope salaryScope)
+    public static RequisitionDto From(Requisition r, RequisitionAccess access)
     {
-        var visible = salaryScope.Allows(r.DepartmentId);
+        var visible = access.Salary.Allows(r.DepartmentId);
         return new(
             r.Id, r.Status.ToString().ToLowerInvariant(), r.StaffingUnitId, r.DepartmentId, r.DepartmentName, r.PositionName,
             visible ? r.Salary : null, r.ManagerName, r.Headcount, JsonDocument.Parse(r.FieldsJson).RootElement.Clone(), r.CreatedAt,
-            r.SubmittedAt, r.DecidedAt, r.DecisionComment, visible);
+            r.SubmittedAt, r.DecidedAt, r.DecisionComment, visible,
+            r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote, access.CanEditAdvert(r) && r.Status != RequisitionStatus.Rejected);
     }
 }
 
-/// <summary>Оклад вакансії — за тим самим правилом, що й у заявці (<c>org.salary.read</c> на підрозділ).</summary>
+/// <summary>
+/// Оклад вакансії — за тим самим правилом, що й у заявці (<c>org.salary.read</c> на підрозділ).
+/// Вилка для оголошення (Q-282) — із заявки, видима всім читачам вакансії.
+/// </summary>
 public sealed record VacancyDto(
     Guid Id, Guid RequisitionId, Guid DepartmentId, string DepartmentName, string Title, decimal? Salary,
-    int Openings, string Status, DateTimeOffset OpenedAt, bool SalaryVisible);
+    int Openings, string Status, DateTimeOffset OpenedAt, bool SalaryVisible,
+    decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote);
 
 internal static class SalaryScope
 {
     public static Task<DepartmentScope> Load(IDataScope scope, CancellationToken ct) =>
         scope.DepartmentIds(OrgPermissionCodes.SalaryRead, ct);
+}
+
+/// <summary>
+/// Що користувач може з окладом заявки: бачити точний оклад (<c>org.salary.read</c> на підрозділ) і змінювати вилку для оголошення (Q-282).
+/// Вилку на весь підрозділ змінюють C&amp;B (<c>comp.salary.read</c>) і HR-адміністратор (<c>recruiting.requisition.approve</c>);
+/// решта власників <c>org.salary.read</c> (керівник найму) — лише свої заявки: автор або керівник штатної одиниці,
+/// як у <see cref="Visibility.RunsOrManagesVacancy"/>.
+/// </summary>
+public sealed record RequisitionAccess(DepartmentScope Salary, DepartmentScope CnbScope, DepartmentScope ApproveScope, Guid? Me, Guid? Person)
+{
+    public static async Task<RequisitionAccess> Load(IDataScope scope, ICurrentUser user, CancellationToken ct) => new(
+        await SalaryScope.Load(scope, ct),
+        await scope.DepartmentIds(CompensationPermissionCodes.SalaryRead, ct),
+        await scope.DepartmentIds(RecruitingPermissions.RequisitionApprove, ct),
+        user.UserId, user.EmployeeId);
+
+    public bool EditsWholeDepartment(Requisition r) =>
+        Salary.Allows(r.DepartmentId) && (CnbScope.Allows(r.DepartmentId) || ApproveScope.Allows(r.DepartmentId));
+
+    public bool ManagesOwn(Requisition r) =>
+        (Me is { } me && r.CreatedBy == me) || (Person is { } person && r.ManagerPersonId == person);
+
+    public bool CanEditAdvert(Requisition r) => Salary.Allows(r.DepartmentId) && (EditsWholeDepartment(r) || ManagesOwn(r));
 }
 
 public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
@@ -72,7 +102,7 @@ internal sealed class CreateRequisitionValidator : AbstractValidator<CreateRequi
     }
 }
 
-internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirectory org, IDataScope scope)
+internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirectory org, IDataScope scope, ICurrentUser user)
     : ICommandHandler<CreateRequisitionCommand, RequisitionDto>
 {
     public async Task<RequisitionDto> Handle(CreateRequisitionCommand command, CancellationToken ct)
@@ -86,7 +116,7 @@ internal sealed class CreateRequisitionHandler(RecruitingDbContext db, IOrgDirec
         var requisition = Requisition.Create(unit, command.Headcount, fields);
         db.Requisitions.Add(requisition);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -100,7 +130,7 @@ internal sealed class SubmitRequisitionHandler(RecruitingDbContext db, IDataScop
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionSubmit, command.Id, ct);
         requisition.Submit(user.UserId, time.GetUtcNow());
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -115,7 +145,7 @@ internal sealed class ApproveRequisitionHandler(RecruitingDbContext db, IDataSco
         var vacancy = requisition.Approve(user.UserId, time.GetUtcNow(), command.Comment);
         db.Vacancies.Add(vacancy);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -142,7 +172,7 @@ internal sealed class RejectRequisitionHandler(RecruitingDbContext db, IDataScop
         var requisition = await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionApprove, command.Id, ct);
         requisition.Reject(user.UserId, time.GetUtcNow(), command.Comment);
         await db.SaveChangesAsync(ct);
-        return RequisitionDto.From(requisition, await SalaryScope.Load(scope, ct));
+        return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct));
     }
 }
 
@@ -153,7 +183,7 @@ internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope s
 {
     public async Task<RequisitionDto> Handle(GetRequisitionQuery query, CancellationToken ct) =>
         RequisitionDto.From(await ScopeFilter.LoadVisible(db, scope, user, RecruitingPermissions.RequisitionRead, query.Id, ct),
-            await SalaryScope.Load(scope, ct));
+            await RequisitionAccess.Load(scope, user, ct));
 }
 
 /// <summary>Keyset-пагінація за Id (UUIDv7 сортується за часом створення), нові першими.</summary>
@@ -177,8 +207,8 @@ internal sealed class ListRequisitionsHandler(RecruitingDbContext db, IDataScope
         if (query.Cursor is not null && Guid.TryParse(query.Cursor, out var after)) q = q.Where(r => r.Id.CompareTo(after) < 0);
 
         var rows = await q.OrderByDescending(r => r.Id).Take(limit + 1).ToListAsync(ct);
-        var salaryScope = await SalaryScope.Load(scope, ct);
-        var items = rows.Take(limit).Select(r => RequisitionDto.From(r, salaryScope)).ToList();
+        var access = await RequisitionAccess.Load(scope, user, ct);
+        var items = rows.Take(limit).Select(r => RequisitionDto.From(r, access)).ToList();
         return new Page<RequisitionDto>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
     }
 }
@@ -198,12 +228,103 @@ internal sealed class ListVacanciesHandler(RecruitingDbContext db, IDataScope sc
             q = q.Where(v => ids.Contains(v.DepartmentId));
         }
         var rows = await q.OrderByDescending(v => v.Id).Take(200).ToListAsync(ct);
+        var requisitionIds = rows.Select(v => v.RequisitionId).Distinct().ToList();
+        var adverts = await db.Requisitions.AsNoTracking().Where(r => requisitionIds.Contains(r.Id))
+            .Select(r => new { r.Id, r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote }).ToDictionaryAsync(r => r.Id, ct);
         var salaryScope = await SalaryScope.Load(scope, ct);
         return rows.Select(v =>
         {
             var visible = salaryScope.Allows(v.DepartmentId);
+            var advert = adverts.GetValueOrDefault(v.RequisitionId);
             return new VacancyDto(v.Id, v.RequisitionId, v.DepartmentId, v.DepartmentName, v.Title,
-                visible ? v.Salary : null, v.Openings, v.Status, v.OpenedAt, visible);
+                visible ? v.Salary : null, v.Openings, v.Status, v.OpenedAt, visible,
+                advert?.AdvertSalaryMin, advert?.AdvertSalaryMax, advert?.AdvertSalaryNote);
         }).ToList();
+    }
+}
+
+/// <summary>
+/// Вилка окладу для оголошення (Q-282, рішення Сергія 2026-12-14). Змінює лише власник <c>org.salary.read</c> на підрозділ заявки
+/// (за матрицею — C&amp;B, керівник найму й HR-адміністратор); рекрутер, HRBP і СБ отримують 403 на ендпоінті, хоча вилку бачать.
+/// Точний оклад при цьому лишається закритим (Q-281).
+/// </summary>
+public sealed record SetAdvertSalaryCommand(Guid Id, decimal? Min, decimal? Max, string? Note) : ICommand<RequisitionDto>;
+
+internal sealed class SetAdvertSalaryValidator : AbstractValidator<SetAdvertSalaryCommand>
+{
+    public const decimal MaxAmount = 9_999_999_999m;
+
+    public SetAdvertSalaryValidator()
+    {
+        RuleFor(x => x.Min).InclusiveBetween(0, MaxAmount).When(x => x.Min is not null)
+            .WithMessage("Мінімум вилки — невід'ємна сума.");
+        RuleFor(x => x.Max).InclusiveBetween(0, MaxAmount).When(x => x.Max is not null)
+            .WithMessage("Максимум вилки — невід'ємна сума.");
+        RuleFor(x => x.Max).GreaterThanOrEqualTo(x => x.Min!.Value).When(x => x.Min is not null && x.Max is not null)
+            .WithMessage("Мінімум вилки не може перевищувати максимум.");
+        RuleFor(x => x.Note).MaximumLength(200).WithMessage("Примітка до вилки — до 200 символів.");
+    }
+}
+
+internal sealed class SetAdvertSalaryHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+    : ICommandHandler<SetAdvertSalaryCommand, RequisitionDto>
+{
+    public async Task<RequisitionDto> Handle(SetAdvertSalaryCommand command, CancellationToken ct)
+    {
+        var requisition = await db.Requisitions.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        var access = await RequisitionAccess.Load(scope, user, ct);
+        // Без org.salary.read на підрозділ заявки вона для цієї дії не існує: 404, як і для чужого підрозділу.
+        if (requisition is null || !access.Salary.Allows(requisition.DepartmentId))
+            throw new NotFoundException("requisition_not_found", "Заявку не знайдено.");
+        // Керівник найму — лише своя заявка (Q-282/Q-283).
+        if (!access.CanEditAdvert(requisition)) throw Visibility.NotVacancyManager();
+        requisition.SetAdvertSalary(command.Min, command.Max, command.Note);
+        await db.SaveChangesAsync(ct);
+        return RequisitionDto.From(requisition, access);
+    }
+}
+
+/// <summary>
+/// Рядок черги C&amp;B «Заявки без вилки в моїй області» (Q-282, доповнення — рішення Сергія 2026-12-14).
+/// Навмисно мінімальний: посада, підрозділ, дата — без кандидатів, опису, автора й окладу.
+/// </summary>
+public sealed record AdvertSalaryQueueItemDto(Guid Id, string PositionName, string DepartmentName, DateTimeOffset Date);
+
+/// <summary>
+/// Черга заявок без вилки для оголошення: подані (<c>Submitted</c>) і погоджені (<c>Approved</c>), у яких не задано ні мінімуму, ні максимуму.
+/// Чернетки ще не передані в роботу, відхилені вилку не приймають. Область — підрозділи <c>org.salary.read</c>, і лише заявки, де
+/// користувач може змінити вилку (<see cref="RequisitionAccess.CanEditAdvert"/>): C&amp;B і HR-адміністратор — увесь підрозділ,
+/// керівник найму — свої заявки. Дата — подання (для старих записів без неї — створення); найстаріші першими, до 200 рядків.
+/// </summary>
+public sealed record AdvertSalaryQueueQuery : IQuery<IReadOnlyList<AdvertSalaryQueueItemDto>>;
+
+internal sealed class AdvertSalaryQueueHandler(RecruitingDbContext db, IDataScope scope, ICurrentUser user)
+    : IQueryHandler<AdvertSalaryQueueQuery, IReadOnlyList<AdvertSalaryQueueItemDto>>
+{
+    public async Task<IReadOnlyList<AdvertSalaryQueueItemDto>> Handle(AdvertSalaryQueueQuery query, CancellationToken ct)
+    {
+        var access = await RequisitionAccess.Load(scope, user, ct);
+        if (!access.Salary.Unrestricted && access.Salary.DepartmentIds.Count == 0) return [];
+        var q = db.Requisitions.AsNoTracking()
+            .Where(r => (r.Status == RequisitionStatus.Submitted || r.Status == RequisitionStatus.Approved)
+                && r.AdvertSalaryMin == null && r.AdvertSalaryMax == null);
+        if (!access.Salary.Unrestricted)
+        {
+            var ids = access.Salary.DepartmentIds.ToList();
+            q = q.Where(r => ids.Contains(r.DepartmentId));
+        }
+        // «Лише свої» для керівника найму — у SQL (як RequisitionAccess.ManagesOwn), щоб ліміт діяв уже після фільтра.
+        if (!access.CnbScope.Unrestricted && !access.ApproveScope.Unrestricted)
+        {
+            var whole = access.CnbScope.DepartmentIds.Concat(access.ApproveScope.DepartmentIds).Distinct().ToList();
+            var me = access.Me;
+            var person = access.Person;
+            q = q.Where(r => whole.Contains(r.DepartmentId)
+                || (me != null && r.CreatedBy == me) || (person != null && r.ManagerPersonId == person));
+        }
+        // Увесь предикат — у SQL; ліміт після фільтра. Найстаріші (за датою подання, інакше створення) першими.
+        return await q.OrderBy(r => r.SubmittedAt ?? r.CreatedAt).ThenBy(r => r.Id).Take(200)
+            .Select(r => new AdvertSalaryQueueItemDto(r.Id, r.PositionName, r.DepartmentName, r.SubmittedAt ?? r.CreatedAt))
+            .ToListAsync(ct);
     }
 }

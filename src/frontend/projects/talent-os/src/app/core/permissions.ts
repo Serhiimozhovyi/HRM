@@ -14,6 +14,8 @@ export const PERMISSIONS = {
   applicationMove: 'recruiting.application.move',
   scorecardWrite: 'recruiting.scorecard.write',
   decisionWrite: 'recruiting.decision.write',
+  offerRead: 'recruiting.offer.read',
+  offerWrite: 'recruiting.offer.write',
   publicationWrite: 'recruiting.publication.write',
   questionnaireSend: 'portal.questionnaire.send',
   questionnaireStatus: 'portal.questionnaire.status',
@@ -95,6 +97,8 @@ export const PERMISSIONS = {
   hrMetricAlertHandle: 'reports.alert.handle',
   hrMetricAlertPay: 'reports.alert.pay',
   salaryRead: 'comp.salary.read',
+  /** Точний оклад у штатному розкладі; також черга «Заявки без вилки» (Q-282). */
+  orgSalaryRead: 'org.salary.read',
   processRunManage: 'processes.run.manage',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',

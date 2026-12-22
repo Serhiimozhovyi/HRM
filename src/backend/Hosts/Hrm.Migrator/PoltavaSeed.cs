@@ -126,17 +126,20 @@ internal static class PoltavaSeed
         // Усе або нічого: напіврозсіяні заявки зробили б сід неідемпотентним.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
-        async Task<StaffingUnitInfo> Info(Department d, string position)
+        async Task<StaffingUnitInfo?> Info(Department d, string position)
         {
             var row = await (from u in org.StaffingUnits.AsNoTracking()
                              join p in org.Positions.AsNoTracking() on u.PositionId equals p.Id
                              where u.DepartmentId == d.Id && p.Name == position
-                             select new { u.Id, u.Rate, PositionId = p.Id }).FirstAsync(ct);
+                             select new { u.Id, u.Rate, PositionId = p.Id }).FirstOrDefaultAsync(ct);
+            // Штатної одиниці немає (кластер змінено вручну) — не валимо мігратор: заявку не створюємо.
+            if (row is null) return null;
             return new StaffingUnitInfo(row.Id, d.Id, d.Name, position, null, row.Rate, null, null) { PositionId = row.PositionId };
         }
-        async Task<Requisition> Requisition(Department d, string position, int headcount)
+        async Task<Requisition?> Requisition(Department d, string position, int headcount)
         {
-            var r = Hrm.Modules.Recruiting.Domain.Requisition.Create(await Info(d, position), headcount, "{\"reason\":\"Розширення команди (вигадано)\"}");
+            if (await Info(d, position) is not { } info) return null;
+            var r = Hrm.Modules.Recruiting.Domain.Requisition.Create(info, headcount, "{\"reason\":\"Розширення команди (вигадано)\"}");
             db.Requisitions.Add(r);
             await db.SaveChangesAsync(ct);
             // Автора штампує інтерсептор за поточним користувачем (у мігратора його немає): ставимо керівника напряму.
@@ -154,8 +157,9 @@ internal static class PoltavaSeed
             return v;
         }
 
-        var v1 = await Open(await Requisition(center, "Агроном", 1), 75);
-        var v2 = await Open(await Requisition(east, "Водій-експедитор", 2), 20);
+        if (await Requisition(center, "Агроном", 1) is not { } r1 || await Requisition(east, "Водій-експедитор", 2) is not { } r2) return;
+        var v1 = await Open(r1, 75);
+        var v2 = await Open(r2, 20);
         await Requisition(east, "Менеджер з продажу", 1);   // лишається на погодженні: вхідна дія кадровика
 
         // Кандидат (вигаданий, без контактів) на співбесіді керівника: рішення очікується від «Керівника Тестового».

@@ -357,6 +357,9 @@ public sealed class RetireTestUsersAttribute : Xunit.v3.BeforeAfterTestAttribute
 {
     public override void After(System.Reflection.MethodInfo methodUnderTest, Xunit.v3.IXunitTest test)
     {
+        // Лише після тестів колекції «hrm»: вони йдуть по черзі, тож черга містить користувачів саме цього тесту. Тести поза колекцією
+        // (напр. StandSeed — власна БД) йдуть паралельно з нею, і їхнє завершення забирало б ролі в користувачів тесту «hrm», що ще триває (403).
+        if (test.TestCase.TestCollection.CollectionDefinition != typeof(HrmCollection)) return;
         if (HrmFixture.Current is { } fx) fx.RetireCreatedUsers().GetAwaiter().GetResult();
     }
 }

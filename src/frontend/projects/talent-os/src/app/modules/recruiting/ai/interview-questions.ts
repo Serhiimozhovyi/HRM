@@ -81,7 +81,7 @@ const c = (x: Partial<CriterionItem>): DraftCriterion => ({ key: x.key ?? '', na
           }
           @for (x of data()!.suggestion!.criteria ?? []; track x.key) {
             <div class="s-item" [class.done]="decisionOf('criterion', x.key!)" data-test="s-criterion">
-              <div><strong>{{ x.name }}</strong> <span class="ui-mono ui-mute">{{ x.key }}</span></div>
+              <div><strong data-test="c-label">{{ x.name || x.key }}</strong></div>
               <p>{{ x.description }}</p>
               @if (canWrite) { <ng-container *ngTemplateOutlet="acts; context: { kind: 'criterion', key: x.key, item: x }" /> }
             </div>
@@ -122,7 +122,7 @@ const c = (x: Partial<CriterionItem>): DraftCriterion => ({ key: x.key ?? '', na
             </div>
             <input [value]="x.description" (input)="patchC($index, { description: val($event) })" [placeholder]="'ai.questions.description' | transloco" />
           } @else {
-            <div><strong>{{ x.name }}</strong> <span class="ui-mono ui-mute">{{ x.key }}</span></div><p>{{ x.description }}</p>
+            <div><strong data-test="c-label">{{ x.name || x.key }}</strong></div><p>{{ x.description }}</p>
           }
         </div>
       } @empty { <p class="ui-mute">{{ 'ai.questions.noCriteria' | transloco }}</p> }
