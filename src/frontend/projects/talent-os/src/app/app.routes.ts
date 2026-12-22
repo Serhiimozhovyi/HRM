@@ -37,6 +37,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/recruiting/candidates/candidates.routes').then((m) => m.CANDIDATE_ROUTES),
       },
       {
+        path: 'recruiting/analytics',
+        canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
+        loadComponent: () => import('./modules/recruiting/analytics/recruiting-analytics-page').then((m) => m.RecruitingAnalyticsPage),
+      },
+      {
         path: 'recruiting/interviews',
         canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
         loadComponent: () => import('./modules/recruiting/interviews/interviews-page').then((m) => m.InterviewsPage),

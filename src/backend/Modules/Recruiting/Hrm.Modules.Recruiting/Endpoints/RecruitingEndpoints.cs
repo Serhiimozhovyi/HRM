@@ -243,6 +243,14 @@ internal static class RecruitingEndpoints
         g.MapGet("/stages", (IDispatcher d, CancellationToken ct) => d.Query(new ListStagesQuery(), ct))
             .WithName("listStages").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
+        g.MapGet("/analytics", (DateOnly? from, DateOnly? to, Guid? departmentId, Guid? vacancyId, Guid? recruiterId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new RecruitingAnalyticsQuery(from, to, departmentId, vacancyId, recruiterId), ct))
+            .WithName("getRecruitingAnalytics")
+            .WithDescription("Аналітика підбору за період (Київ, включно; без дат — останні 90 днів): підсумок, воронка з конверсією й тривалістю етапів, джерела, " +
+                             "активність рекрутерів, вакансії з рішеннями керівника. Лише видимі користувачу найми, без ПІБ кандидатів.")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
         g.MapGet("/sources", (IDispatcher d, CancellationToken ct) => d.Query(new ListSourcesQuery(), ct))
             .WithName("listSources").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 

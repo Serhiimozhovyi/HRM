@@ -107,6 +107,7 @@ export class NavModel {
         it(has(P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview), 'veterans', 'medal', '/veterans'),
       ),
       g('analytics',
+        it(has(P.candidateRead), 'recruitingAnalytics', 'chart', '/recruiting/analytics'),
         // HR-метрики (R-MET): кожен показник має свій дозвіл, тож пункт — за будь-яким із них.
         it(has(P.hrMetricsRead, P.hrMetricsExits, P.hrMetricsAbsence, P.hrMetricsMilitary), 'hrMetrics', 'chart', '/reports/hr-metrics'),
         // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).

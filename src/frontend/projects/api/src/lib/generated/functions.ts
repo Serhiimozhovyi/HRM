@@ -175,6 +175,8 @@ export type { ListVacancies$Params as ListVacancies$Params } from './fn/recruiti
 export { listVacancies as listVacancies } from './fn/recruiting/list-vacancies';
 export type { ListStages$Params as ListStages$Params } from './fn/recruiting/list-stages';
 export { listStages as listStages } from './fn/recruiting/list-stages';
+export type { GetRecruitingAnalytics$Params as GetRecruitingAnalytics$Params } from './fn/recruiting/get-recruiting-analytics';
+export { getRecruitingAnalytics as getRecruitingAnalytics } from './fn/recruiting/get-recruiting-analytics';
 export type { ListSources$Params as ListSources$Params } from './fn/recruiting/list-sources';
 export { listSources as listSources } from './fn/recruiting/list-sources';
 export type { ListCandidates$Params as ListCandidates$Params } from './fn/recruiting/list-candidates';

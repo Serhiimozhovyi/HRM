@@ -87,6 +87,8 @@ import { getOfferRules } from '../fn/recruiting/get-offer-rules';
 import { GetOfferRules$Params } from '../fn/recruiting/get-offer-rules';
 import { getPublicationText } from '../fn/recruiting/get-publication-text';
 import { GetPublicationText$Params } from '../fn/recruiting/get-publication-text';
+import { getRecruitingAnalytics } from '../fn/recruiting/get-recruiting-analytics';
+import { GetRecruitingAnalytics$Params } from '../fn/recruiting/get-recruiting-analytics';
 import { getRequisition } from '../fn/recruiting/get-requisition';
 import { GetRequisition$Params } from '../fn/recruiting/get-requisition';
 import { getResumeParse } from '../fn/recruiting/get-resume-parse';
@@ -153,6 +155,7 @@ import { PutInterviewQuestions$Params } from '../fn/recruiting/put-interview-que
 import { QuestionSetDto } from '../models/question-set-dto';
 import { recordSecurityCheck } from '../fn/recruiting/record-security-check';
 import { RecordSecurityCheck$Params } from '../fn/recruiting/record-security-check';
+import { RecruitingAnalyticsDto } from '../models/recruiting-analytics-dto';
 import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
@@ -653,6 +656,37 @@ export class RecruitingService extends BaseService {
     const resp = this.listStages$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<StageDto>>): Array<StageDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getRecruitingAnalytics()` */
+  static readonly GetRecruitingAnalyticsPath = '/api/v1/recruiting/analytics';
+
+  /**
+   * Аналітика підбору за період (Київ, включно; без дат — останні 90 днів): підсумок, воронка з конверсією й тривалістю етапів, джерела, активність рекрутерів, вакансії з рішеннями керівника. Лише видимі користувачу найми, без ПІБ кандидатів.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getRecruitingAnalytics()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getRecruitingAnalytics$Response(params?: GetRecruitingAnalytics$Params, context?: HttpContext): Observable<StrictHttpResponse<RecruitingAnalyticsDto>> {
+    const obs = getRecruitingAnalytics(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Аналітика підбору за період (Київ, включно; без дат — останні 90 днів): підсумок, воронка з конверсією й тривалістю етапів, джерела, активність рекрутерів, вакансії з рішеннями керівника. Лише видимі користувачу найми, без ПІБ кандидатів.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getRecruitingAnalytics$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getRecruitingAnalytics(params?: GetRecruitingAnalytics$Params, context?: HttpContext): Observable<RecruitingAnalyticsDto> {
+    const resp = this.getRecruitingAnalytics$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RecruitingAnalyticsDto>): RecruitingAnalyticsDto => r.body)
     );
   }
 
