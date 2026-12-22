@@ -25,13 +25,13 @@ let nextId = 0;
   `,
   styles: `
     :host { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
-    .backdrop { position: absolute; inset: 0; background: rgba(24, 24, 27, 0.4); }
+    .backdrop { position: absolute; inset: 0; background: var(--ui-scrim); }
     .panel { position: relative; width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto;
       background: var(--ui-bg); border-radius: var(--ui-r-2); box-shadow: var(--ui-shadow-pop); display: flex; flex-direction: column; }
     header { display: flex; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
     h2 { font-size: 15px; font-weight: 600; flex: 1; }
     .x { border: 0; background: none; cursor: pointer; color: var(--ui-mute); padding: 4px; border-radius: 6px; }
-    .x:hover { background: var(--ui-bg-3); }
+    .x:hover { background: var(--ui-hover); }
     .body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--ui-line); }
   `,

@@ -1,7 +1,8 @@
 // Дизайн-токени Talent OS (з прототипу). Джерело правди — CSS custom properties;
 // SCSS-змінні — лише для медіа-запитів і математики.
 $ui-min-width: 1280px;
-$ui-sidebar-width: 216px;
+$ui-sidebar-width: 232px;
+$ui-sidebar-rail: 56px;
 
 @mixin ui-tokens {
   :root {
@@ -17,6 +18,12 @@ $ui-sidebar-width: 216px;
 
     --ui-acc: #4f46e5;
     --ui-acc-hover: #4338ca;
+    /* Заливка під білим текстом (кнопки, лічильники): у темній темі відрізняється від --ui-acc для тексту. */
+    --ui-acc-solid: #4f46e5;
+    --ui-on-acc: #ffffff;
+    --ui-hover: rgba(0, 0, 0, 0.045);
+    --ui-scrim: rgba(24, 24, 27, 0.4);
+    --ui-scrim-soft: rgba(24, 24, 27, 0.16);
     --ui-acc-2: #eef2ff;
     --ui-acc-3: #c7d2fe;
     --ui-ai: #7c3aed;
@@ -38,5 +45,42 @@ $ui-sidebar-width: 216px;
     --ui-sans: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     --ui-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     --ui-sidebar-w: #{$ui-sidebar-width};
+    --ui-sidebar-rail: #{$ui-sidebar-rail};
+    color-scheme: light;
+  }
+
+  /* Темна тема: ті самі ролі кольорів; контраст тексту від 4.5:1. Вмикається `data-theme="dark"` на <html>. */
+  :root[data-theme='dark'] {
+    --ui-bg: #18181b;
+    --ui-bg-2: #1f1f23;
+    --ui-bg-3: #101012;
+    --ui-line: #2e2e33;
+    --ui-line-2: #46464d;
+    --ui-ink: #f4f4f5;
+    --ui-ink-2: #d4d4d8;
+    --ui-mute: #a1a1aa;
+    --ui-mute-2: #71717a;
+
+    --ui-acc: #a5b4fc;
+    --ui-acc-hover: #4338ca;
+    --ui-acc-solid: #4f46e5;
+    --ui-acc-2: #25254a;
+    --ui-acc-3: #3f3f7a;
+    --ui-ai: #c4b5fd;
+    --ui-ai-2: #2a2147;
+    --ui-ai-3: #4c3a85;
+    --ui-ok: #34d399;
+    --ui-ok-2: #0d2b22;
+    --ui-warn: #fbbf24;
+    --ui-warn-2: #30230a;
+    --ui-bad: #f87171;
+    --ui-bad-2: #361717;
+
+    --ui-hover: rgba(255, 255, 255, 0.07);
+    --ui-scrim: rgba(0, 0, 0, 0.6);
+    --ui-scrim-soft: rgba(0, 0, 0, 0.4);
+    --ui-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --ui-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
   }
 }

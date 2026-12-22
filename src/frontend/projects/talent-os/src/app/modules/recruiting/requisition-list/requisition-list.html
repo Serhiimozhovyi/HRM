@@ -4,6 +4,14 @@
   </a>
 </ui-page-header>
 
+<div class="ui-filters">
+  <div class="ui-seg" role="group" [attr.aria-label]="'requisitions.columns.status' | transloco">
+    @for (s of statuses; track s) {
+      <button type="button" [attr.aria-pressed]="ls.v('status') === s" (click)="setStatus(s)" [attr.data-test]="'status-' + (s || 'all')">{{ (s ? 'requisitions.status.' + s : 'requisitions.all') | transloco }}</button>
+    }
+  </div>
+</div>
+
 <ui-data-table
   [caption]="'requisitions.title' | transloco"
   [columns]="columns()"
@@ -12,8 +20,8 @@
   [loading]="loading()"
   [clickable]="true"
   rowKey="id"
-  [emptyTitle]="'requisitions.empty' | transloco"
-  [emptyDescription]="'requisitions.emptyText' | transloco"
+  [emptyTitle]="(ls.v('status') ? 'app.nothingFound' : 'requisitions.empty') | transloco"
+  [emptyDescription]="(ls.v('status') ? 'app.nothingFoundText' : 'requisitions.emptyText') | transloco"
   [loadMoreLabel]="'requisitions.loadMore' | transloco"
   [loadingLabel]="'app.loading' | transloco"
   (loadMore)="load()"

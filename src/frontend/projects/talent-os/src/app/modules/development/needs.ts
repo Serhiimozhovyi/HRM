@@ -89,9 +89,9 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
   `,
   styles: `
     .bar { display: flex; gap: var(--space-3, 12px); align-items: end; margin-bottom: var(--space-3, 12px); flex-wrap: wrap; }
-    .muted { color: var(--text-muted, #5b6470); }
+    .muted { color: var(--ui-mute); }
     .note { margin: 0 0 var(--space-3, 12px); }
-    .warn { color: var(--danger, #b42318); }
+    .warn { color: var(--ui-bad); }
     .total { margin: var(--space-3, 12px) 0 0; font-weight: 600; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

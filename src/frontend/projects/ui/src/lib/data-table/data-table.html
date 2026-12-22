@@ -7,7 +7,13 @@
       <thead>
         <tr>
           @for (col of columns(); track col.key) {
-            <th scope="col" [style.width]="col.width">{{ col.header }}</th>
+            <th scope="col" [style.width]="col.width" [attr.aria-sort]="ariaSort(col)">
+              @if (col.sortable) {
+                <button type="button" class="sort" [class.on]="sort()?.key === col.key" (click)="toggleSort(col.key)" [attr.data-sort]="col.key">
+                  {{ col.header }}<ui-icon [name]="sort()?.key === col.key && sort()?.desc ? 'chevron-down' : 'chevron-up'" [size]="12" />
+                </button>
+              } @else { {{ col.header }} }
+            </th>
           }
         </tr>
       </thead>

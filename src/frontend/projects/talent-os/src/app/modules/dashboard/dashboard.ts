@@ -35,7 +35,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
   imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome, ManagerTop, RecruitingCompact, CnbAdvertQueue],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
-                    [subtitle]="'dashboard.subtitle' | transloco" />
+                    [subtitle]="today" />
     @for (b of order(); track b) {
       @switch (b) {
         @case ('managerTop') { @if (primary() === 'manager') { <app-manager-top /> } }
@@ -105,6 +105,8 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Dashboard {
+  /** «вівторок, 22 грудня» за Києвом. */
+  protected readonly today = new Intl.DateTimeFormat('uk-UA', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Kyiv' }).format(new Date());
   protected readonly auth = inject(AuthService);
   protected readonly features = inject(OnboardingFeatures);
   protected readonly inbox = inject(ManagerInbox);

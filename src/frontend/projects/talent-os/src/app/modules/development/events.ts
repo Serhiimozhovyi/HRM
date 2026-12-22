@@ -225,25 +225,25 @@ interface Draft {
   styles: `
     .bar { display: flex; gap: var(--space-2, 8px); align-items: center; margin-bottom: var(--space-3, 12px); }
     .cal { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .cal th { text-align: left; font-weight: 600; padding: 4px 6px; color: var(--text-muted, #5b6470); }
-    .cal td { vertical-align: top; height: 96px; border: 1px solid var(--border, #e3e6ea); padding: 4px; }
-    .cal td.out { background: var(--surface-muted, #f6f7f9); }
-    .num { font-size: 12px; color: var(--text-muted, #5b6470); }
-    .chip { display: block; width: 100%; text-align: left; margin-top: 2px; padding: 2px 4px; border: 0; border-radius: 4px; background: var(--accent-soft, #e6f0ff);
+    .cal th { text-align: left; font-weight: 600; padding: 4px 6px; color: var(--ui-mute); }
+    .cal td { vertical-align: top; height: 96px; border: 1px solid var(--ui-line); padding: 4px; }
+    .cal td.out { background: var(--ui-bg-2); }
+    .num { font-size: 12px; color: var(--ui-mute); }
+    .chip { display: block; width: 100%; text-align: left; margin-top: 2px; padding: 2px 4px; border: 0; border-radius: 4px; background: var(--ui-acc-2); color: var(--ui-ink);
       font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chip.cancelled { text-decoration: line-through; color: var(--text-muted, #5b6470); }
+    .chip.cancelled { text-decoration: line-through; color: var(--ui-mute); }
     .history { margin: 0; padding-left: 18px; }
-    .chip.full { background: var(--surface-muted, #eceef1); }
+    .chip.full { background: var(--ui-bg-2); }
     .form { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
     .row { display: flex; gap: var(--space-3, 12px); }
     .actions { display: flex; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
     .hits { list-style: none; margin: 0; padding: 0; }
     .hits button { border: 0; background: none; padding: 4px 0; cursor: pointer; font: inherit; text-align: left; }
-    .tree { display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--border, #e3e6ea); padding: 8px; margin: 0 0 8px; }
+    .tree { display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--ui-line); padding: 8px; margin: 0 0 8px; }
     .facts { display: grid; grid-template-columns: 180px 1fr; gap: 4px 12px; }
     .grid { width: 100%; border-collapse: collapse; }
-    .grid td, .grid th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border, #e3e6ea); }
-    .muted { color: var(--text-muted, #5b6470); }
+    .grid td, .grid th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--ui-line); }
+    .muted { color: var(--ui-mute); }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -1,4 +1,6 @@
+import { CdkDropList } from '@angular/cdk/drag-drop';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { BoardCardDto, BoardColumnDto, ShortlistRankDto, StageDto } from 'api';
 import { provideTestI18n } from '../../../../testing/test-providers';
@@ -64,6 +66,18 @@ describe('Board', () => {
     await f.whenStable();
     (f.nativeElement.querySelector('[data-test="next"]') as HTMLButtonElement).click();
     expect(moves).toEqual([{ card: columns[0].cards[0], stage: 'screening' }]);
+  });
+
+  it('перетягування на інший етап просить перехід, у межах етапу — ні', async () => {
+    const f = render();
+    await f.whenStable();
+    const moves: unknown[] = [];
+    f.componentInstance.move.subscribe((m) => moves.push(m));
+    const lists = f.debugElement.queryAll(By.directive(CdkDropList)).map((d) => d.injector.get(CdkDropList));
+    const item = { data: columns[0].cards[0] };
+    lists[1].dropped.emit({ item, previousContainer: lists[1], container: lists[1] } as never);
+    lists[2].dropped.emit({ item, previousContainer: lists[0], container: lists[2] } as never);
+    expect(moves).toEqual([{ card: item.data, stage: 'offer' }]);
   });
 
   it('без права переміщення кнопок немає', async () => {

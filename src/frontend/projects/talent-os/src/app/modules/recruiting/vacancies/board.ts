@@ -1,7 +1,9 @@
+import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
+import { CdkScrollable } from '@angular/cdk/scrolling';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { BoardCardDto, BoardColumnDto, ShortlistRankDto, StageDto } from 'api';
-import { UiAiBadge, UiButton, UiIcon, UiStatusBadge } from 'ui';
+import { UiAiBadge, UiButton, UiIcon } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { SlaBadge, slaState } from '../sla';
 import { scoreTone, scoreView } from '../ai-score';
@@ -18,9 +20,11 @@ export function cardScore(card: BoardCardDto, ranks: ReadonlyMap<string, Shortli
 
 /** Картки колонки з фільтром (short list, мінімальний бал) і сортуванням за балом (без балу — у кінці). */
 export function visibleCards(cards: readonly BoardCardDto[], ranks: ReadonlyMap<string, ShortlistRankDto>,
-  opts: { onlyShortlist?: boolean; minScore?: number | null; sortByScore?: boolean }): BoardCardDto[] {
+  opts: { onlyShortlist?: boolean; minScore?: number | null; sortByScore?: boolean; text?: string }): BoardCardDto[] {
   let out = cards.filter((c) => !opts.onlyShortlist || c.shortlisted);
   if (opts.minScore !== null && opts.minScore !== undefined) out = out.filter((c) => (cardScore(c, ranks) ?? -1) >= opts.minScore!);
+  const words = (opts.text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) out = out.filter((c) => words.every((w) => c.candidateName.toLowerCase().includes(w)));
   if (opts.sortByScore) out = [...out].sort((a, b) => (cardScore(b, ranks) ?? -1) - (cardScore(a, ranks) ?? -1));
   return out;
 }
@@ -32,86 +36,96 @@ export function nextStage(stages: readonly StageDto[], current: string): StageDt
   return sorted.slice(i + 1).find((s) => s.code !== 'rejected') ?? null;
 }
 
-/** Дошка етапів: колонка на етап, картки кандидатів із позначкою SLA. */
+/** Дошка етапів: колонка на етап, картки кандидатів із позначкою SLA. Перехід — перетягуванням або кнопками картки (з клавіатури). */
 @Component({
   selector: 'app-board',
-  imports: [TranslocoPipe, UiButton, UiAiBadge, UiIcon, UiStatusBadge, SlaBadge, KyivDatePipe],
+  imports: [TranslocoPipe, UiButton, UiAiBadge, UiIcon, SlaBadge, KyivDatePipe, CdkDrag, CdkDropList, CdkDropListGroup, CdkScrollable],
   template: `
-    <div class="kanban">
+    <div class="kanban" cdkDropListGroup cdkScrollable>
       @for (col of columns(); track col.stage.code) {
         <section class="col" [attr.data-stage]="col.stage.code" [attr.aria-label]="col.stage.name">
           <header>
-            {{ col.stage.name }}<span class="cnt">{{ visible(col.cards).length }}</span>
+            <span class="ttl">{{ col.stage.name }}</span><span class="cnt">{{ visible(col.cards).length }}</span>
             @if (col.stage.slaDays) { <span class="sla">SLA {{ col.stage.slaDays }} {{ 'board.daysShort' | transloco }}</span> }
           </header>
+          <div class="list" cdkDropList [cdkDropListData]="col.stage.code" [cdkDropListSortingDisabled]="true" [cdkDropListDisabled]="!canMove()" (cdkDropListDropped)="dropped($event)">
           @for (card of visible(col.cards); track card.applicationId) {
-            <article class="kc" [class.active]="card.applicationId === activeId()" [class.late]="state(card) === 'overdue'" [class.soon]="state(card) === 'soon'" data-test="card">
+            <article class="kc" cdkDrag [cdkDragData]="card" [cdkDragDisabled]="!canMove() || card.status !== 'active'"
+                     [class.active]="card.applicationId === activeId()" [class.late]="state(card) === 'overdue'" [class.soon]="state(card) === 'soon'" data-test="card">
               <div class="top">
-                <a class="nm" [attr.href]="'/recruiting/applications/' + card.applicationId" (click)="onOpen($event, card)"
+                <a class="nm" draggable="false" [attr.href]="'/recruiting/applications/' + card.applicationId" (click)="onOpen($event, card)"
                    [attr.data-app]="card.applicationId" [attr.aria-haspopup]="'dialog'" data-test="card-open">{{ card.candidateName }}</a>
-                @switch (view(card).kind) {
-                  @case ('score') {
-                    <span class="sc ui-mono" [class]="'sc t-' + tone(score(card)!)" [attr.title]="'board.aiScoreTitle' | transloco: { score: score(card) }" data-test="card-score">AI {{ score(card) }}</span>
-                  }
-                  @case ('error') { <span class="na ui-mute" data-test="card-score-error">{{ 'peek.aiUnavailable' | transloco }}</span> }
-                  @default {
-                    @if (ranks().size) { <span class="na ui-mute" data-test="card-score-none">{{ 'peek.notScored' | transloco }}</span> }
-                  }
+                @if (canShortlist() && card.status === 'active') {
+                  <button type="button" class="star" [class.on]="card.shortlisted" [attr.aria-pressed]="!!card.shortlisted" (click)="shortlist.emit({ card, shortlisted: !card.shortlisted })"
+                          [attr.aria-label]="(card.shortlisted ? 'board.shortlistRemove' : 'board.shortlistAdd') | transloco" [attr.title]="(card.shortlisted ? 'board.shortlistRemove' : 'board.shortlistAdd') | transloco" data-test="shortlist-toggle">
+                    <ui-icon name="star" [size]="15" />
+                  </button>
                 }
               </div>
               <div class="meta">
                 <app-sla-badge [slaDueAt]="card.slaDueAt" [isOverdue]="card.isOverdue" [status]="card.status" [now]="now()" />
-                <span class="ui-mute ui-mono">{{ card.stageEnteredAt | kyivDate }}</span>
-              </div>
-              @if (card.shortlisted) {
-                <div class="meta" data-test="shortlisted">
-                  <ui-status-badge tone="accent"><ui-icon name="star" [size]="12" /> {{ 'board.shortlist' | transloco }}</ui-status-badge>
-                  @if (card.shortlistSource === 'ai') { <ui-ai-badge [label]="'board.byAi' | transloco" /> }
-                </div>
-              }
-              @if (canShortlist() && card.status === 'active') {
-                <button uiButton size="sm" variant="ghost" type="button" (click)="shortlist.emit({ card, shortlisted: !card.shortlisted })" data-test="shortlist-toggle">
-                  {{ (card.shortlisted ? 'board.shortlistRemove' : 'board.shortlistAdd') | transloco }}
-                </button>
-              }
-              @if (canMove() && card.status === 'active') {
-                <div class="acts">
-                  @if (next(col.stage.code); as n) {
-                    <button uiButton size="sm" type="button" (click)="move.emit({ card, stage: n.code })" data-test="next">
-                      {{ 'board.next' | transloco }}
-                    </button>
+                @switch (view(card).kind) {
+                  @case ('score') {
+                    <span [class]="'sc ui-mono t-' + tone(score(card)!)" [attr.title]="'board.aiScoreTitle' | transloco: { score: score(card) }" data-test="card-score">AI {{ score(card) }}</span>
                   }
-                  <button uiButton size="sm" variant="ghost" type="button" (click)="move.emit({ card, stage: null })" data-test="to-stage">
-                    {{ 'board.toStage' | transloco }}
-                  </button>
-                </div>
-              }
+                  @case ('error') { <span class="ui-mute" data-test="card-score-error">{{ 'peek.aiUnavailable' | transloco }}</span> }
+                  @default {
+                    @if (ranks().size) { <span class="ui-mute" data-test="card-score-none">{{ 'peek.notScored' | transloco }}</span> }
+                  }
+                }
+                @if (card.shortlisted) {
+                  <span class="short" data-test="shortlisted">{{ 'board.shortlist' | transloco }}@if (card.shortlistSource === 'ai') { <ui-ai-badge [label]="'board.byAi' | transloco" /> }</span>
+                }
+              </div>
+              <div class="acts">
+                <span class="ui-mute since" [attr.title]="'board.since' | transloco">{{ card.stageEnteredAt | kyivDate }}</span>
+                @if (canMove() && card.status === 'active') {
+                  <button uiButton size="sm" variant="ghost" type="button" (click)="move.emit({ card, stage: null })" data-test="to-stage">{{ 'board.toStage' | transloco }}</button>
+                  @if (next(col.stage.code); as n) {
+                    <button uiButton size="sm" type="button" [attr.title]="n.name" (click)="move.emit({ card, stage: n.code })" data-test="next">{{ 'board.next' | transloco }}</button>
+                  }
+                }
+              </div>
             </article>
           }
+          </div>
         </section>
       }
     </div>
   `,
   styles: `
-    .kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
-    .col { min-width: 0; background: var(--ui-bg-2); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-    header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; font-size: 12px; font-weight: 600; min-height: 34px; align-content: flex-start; }
-    .cnt { font: 11px var(--ui-mono); color: var(--ui-mute); }
-    .sla { flex-basis: 100%; font: 11px var(--ui-mono); color: var(--ui-mute); font-weight: 400; }
-    .kc { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--ui-shadow-1); }
-    .kc.late { border-color: var(--ui-bad); background: var(--ui-bad-2); }
-    .kc.soon { border-color: var(--ui-warn); background: var(--ui-warn-2); }
+    .kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(248px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 8px; max-height: calc(100vh - 150px); min-height: 320px; }
+    .col { min-width: 0; min-height: 0; background: var(--ui-bg-2); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); display: flex; flex-direction: column; }
+    header { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 12px 8px; font-size: 13px; font-weight: 600; }
+    .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cnt { font-size: 12px; font-weight: 500; color: var(--ui-mute); }
+    .sla { margin-left: auto; flex: none; font-size: 11px; color: var(--ui-mute); font-weight: 400; }
+    .list { flex: 1; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 10px; border-radius: var(--ui-r-2); }
+    .list.cdk-drop-list-dragging { background: var(--ui-acc-2); }
+    .kc { position: relative; flex: none; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 9px 10px 8px 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--ui-shadow-1); cursor: pointer; }
+    .kc:hover { border-color: var(--ui-line-2); }
+    .kc.late::before, .kc.soon::before { content: ''; position: absolute; inset: 8px auto 8px 0; width: 3px; border-radius: 0 3px 3px 0; background: var(--ui-bad); }
+    .kc.soon::before { background: var(--ui-warn); }
+    .kc.cdk-drag-placeholder { opacity: 0.35; }
+    .kc.cdk-drag-preview { box-shadow: var(--ui-shadow-pop); cursor: grabbing; }
     .top { display: flex; align-items: flex-start; gap: 6px; justify-content: space-between; }
-    .nm { font-size: 13px; font-weight: 500; color: var(--ui-ink); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
-    .sc { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--ui-bg-2); border: 1px solid var(--ui-line); }
-    .na { flex: none; font-size: 11px; }
+    .nm { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ui-ink); text-decoration: none; min-width: 0; overflow-wrap: break-word; }
+    /* посилання розтягнуто на всю картку: клік будь-де відкриває, кнопки лежать вище */
+    .nm::after { content: ''; position: absolute; inset: 0; }
+    .kc button { position: relative; z-index: 1; }
+    .star { flex: none; width: 24px; height: 24px; margin: -3px -4px 0 0; border: 0; border-radius: 6px; background: none; color: var(--ui-mute-2); display: grid; place-items: center; cursor: pointer; }
+    .star:hover { background: var(--ui-hover); color: var(--ui-ink); }
+    .star.on { color: var(--ui-acc); }
+    .sc { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--ui-bg-2); border: 1px solid var(--ui-line); }
     .t-ok { color: var(--ui-ok); border-color: var(--ui-ok); background: var(--ui-ok-2); }
     .t-warn { color: var(--ui-warn); border-color: var(--ui-warn); background: var(--ui-warn-2); }
     .t-bad { color: var(--ui-bad); border-color: var(--ui-bad); background: var(--ui-bad-2); }
+    .short { display: inline-flex; gap: 4px; align-items: center; color: var(--ui-acc); font-weight: 500; }
     .kc.active { outline: 2px solid var(--ui-acc); outline-offset: 1px; }
     .nm:hover { text-decoration: underline; }
     .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; }
-    .acts { display: flex; gap: 4px; }
+    .acts { display: flex; gap: 4px; align-items: center; min-height: 28px; }
+    .since { margin-right: auto; font-size: 12px; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -127,6 +141,8 @@ export class Board {
   readonly ranks = input<ReadonlyMap<string, ShortlistRankDto>>(new Map());
   readonly minScore = input<number | null>(null);
   readonly sortByScore = input(false);
+  /** Пошук за ім'ям кандидата на дошці. */
+  readonly text = input('');
   /** Рейтинг AI вакансії не завантажився (не 404): картки без балу підписані «оцінка недоступна». */
   readonly rankError = input(false);
   /** Картка, відкрита в бічній панелі. */
@@ -139,7 +155,7 @@ export class Board {
   private readonly stageList = computed(() => this.stages());
 
   protected visible(cards: BoardCardDto[]): BoardCardDto[] {
-    return visibleCards(cards, this.ranks(), { onlyShortlist: this.onlyShortlist(), minScore: this.minScore(), sortByScore: this.sortByScore() });
+    return visibleCards(cards, this.ranks(), { onlyShortlist: this.onlyShortlist(), minScore: this.minScore(), sortByScore: this.sortByScore(), text: this.text() });
   }
   protected score(c: BoardCardDto) { return cardScore(c, this.ranks()); }
   protected view(c: BoardCardDto) { return scoreView(this.score(c), this.rankError()); }
@@ -149,6 +165,11 @@ export class Board {
     e.preventDefault();
     this.open.emit(card);
   }
+  /** Перетягнули на інший етап: перехід підтверджує діалог (коментар, лист, причина відмови), до того картка лишається на місці. */
+  protected dropped(e: CdkDragDrop<string, string, BoardCardDto>): void {
+    if (e.previousContainer !== e.container) this.move.emit({ card: e.item.data, stage: e.container.data });
+  }
+
   protected state(c: BoardCardDto) { return slaState(c.slaDueAt, c.isOverdue, c.status, this.now()); }
   protected next(code: string) { return nextStage(this.stageList(), code); }
 }

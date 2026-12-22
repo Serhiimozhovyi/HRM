@@ -13,3 +13,9 @@ tr:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ui-acc); }
 .more-btn { height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--ui-line-2); background: var(--ui-bg); color: var(--ui-ink); font: 500 13px var(--ui-sans); cursor: pointer; }
 .more-btn:hover:not(:disabled) { background: var(--ui-bg-3); }
 .more-btn:disabled { opacity: 0.6; cursor: progress; }
+
+.sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.sort ui-icon { opacity: 0; }
+.sort:hover, .sort.on { color: var(--ui-ink); }
+.sort:hover ui-icon { opacity: 0.5; }
+.sort.on ui-icon { opacity: 1; }

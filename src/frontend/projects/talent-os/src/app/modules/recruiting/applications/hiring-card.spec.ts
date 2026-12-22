@@ -42,6 +42,16 @@ describe('HiringCard — висновок психолога (J-7)', () => {
     expect(el.querySelector('[data-test="psych-block"]')?.textContent).toContain('Висновок психолога');
   });
 
+  it('вкладки: без прав на перевірки й офер їх немає; перемикання не губить введений коментар', () => {
+    const { f, el } = render(null, ['recruiting.scorecard.write']);
+    expect([...el.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-test'))).toEqual(['tab-overview', 'tab-scores']);
+    const text = el.querySelector<HTMLTextAreaElement>('[data-test="comment-text"]')!;
+    text.value = 'чернетка';
+    text.dispatchEvent(new Event('input'));
+    for (const t of ['tab-scores', 'tab-overview']) { el.querySelector<HTMLElement>(`[data-test=${t}]`)!.click(); f.detectChanges(); }
+    expect(el.querySelector<HTMLTextAreaElement>('[data-test="comment-text"]')!.value).toBe('чернетка');
+  });
+
   it('перехід: 422 psych_responsibility_required — діалог лишається з поясненням, карта перечитується', () => {
     const err = new HttpErrorResponse({ status: 422, error: { code: 'psych_responsibility_required' } });
     const { f, el, getApplication } = render({ state: 'final', items: [] }, ['recruiting.application.move', 'recruiting.psych-conclusion.read'],
