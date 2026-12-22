@@ -55,7 +55,10 @@ internal sealed partial class MilitaryViews(
         var query = access.Records(s).Where(r => r.RemovedFromSourceAt == null);
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var hits = (await people.Search(q.Trim(), 200, ct)).Select(h => h.PersonId).ToList();
+            var hits = (await people.Search(q.Trim(), 50, ct)).Select(h => h.PersonId).ToList();
+            // Ліміт пошуку — 50 осіб на всю компанію: для обмеженої області шукаємо ще й у ній, інакше люди з поширеним прізвищем випадають.
+            if (!s.MilitaryRead.Unrestricted)
+                hits = hits.Union((await people.SearchInDepartments(q.Trim(), s.MilitaryRead.DepartmentIds, today, 50, ct)).Select(h => h.PersonId)).ToList();
             query = query.Where(r => hits.Contains(r.PersonId));
         }
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(r => r.RegistrationStatus == status);

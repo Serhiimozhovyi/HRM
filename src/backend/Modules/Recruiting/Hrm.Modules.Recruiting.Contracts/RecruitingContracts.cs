@@ -312,11 +312,13 @@ public sealed record VacancyStageCount(string Code, string Name, int SortOrder, 
 /// <summary>
 /// Відкрита вакансія з воронкою. <see cref="Applications"/> — усього заявок кандидатів (відгуків), <see cref="Finalists"/> —
 /// активні заявки на етапах від «співбесіда з керівником» (крім термінальних), <see cref="SlaOverdue"/> — активні заявки з простроченим SLA.
-/// <see cref="RequisitionCreatedBy"/> — автор заявки на підбір (керівник вакансії).
+/// <see cref="RequisitionCreatedBy"/> — автор заявки на підбір або керівник штатної одиниці
+/// (<see cref="ManagerPersonId"/>, особа Org) — керівники вакансії.
 /// </summary>
 public sealed record VacancyOverview(
     Guid VacancyId, string Title, Guid DepartmentId, string DepartmentName, int Openings, int Hired, DateTimeOffset OpenedAt,
-    Guid? RequisitionCreatedBy, IReadOnlyList<VacancyStageCount> Stages, int Applications, int Finalists, int SlaOverdue);
+    Guid? RequisitionCreatedBy, IReadOnlyList<VacancyStageCount> Stages, int Applications, int Finalists, int SlaOverdue,
+    Guid? ManagerPersonId = null);
 
 /// <summary>Закриті вакансії за період: кількість і середній час закриття (різниця київських календарних дат закриття й відкриття, як вік вакансії) у днях, один знак; null без закритих.</summary>
 public sealed record VacancyStats(int Closed, decimal? AverageClosingDays);
@@ -327,8 +329,8 @@ public sealed record VacancyStats(int Closed, decimal? AverageClosingDays);
 /// </summary>
 public interface IRecruitingOverview
 {
-    /// <summary>Лише відкриті вакансії; <paramref name="requestedBy"/> — лише вакансії за заявками на підбір цього користувача.</summary>
-    Task<IReadOnlyList<VacancyOverview>> ListVacancies(IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, CancellationToken ct = default);
+    /// <summary>Лише відкриті вакансії; <paramref name="requestedBy"/> — лише вакансії за заявками на підбір цього користувача або де керівник штатної одиниці — <paramref name="managerPersonId"/>.</summary>
+    Task<IReadOnlyList<VacancyOverview>> ListVacancies(IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, Guid? managerPersonId = null, CancellationToken ct = default);
 
     /// <summary>Вакансії, закриті в [from, to] (за <c>closed_at</c>).</summary>
     Task<VacancyStats> GetVacancyStats(IReadOnlyCollection<Guid> departmentIds, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);

@@ -46,14 +46,16 @@ internal sealed class RecruitingActionSource(
         var allowed = await scope.DepartmentIds(RecruitingPermissions.DecisionWrite, ct);
         var ids = allowed.DepartmentIds.ToList();
         var now = time.GetUtcNow();
+        var person = user.EmployeeId;
 
-        // Заявка на етапі з notify_manager, вакансія — за моєю заявкою на підбір, мого рішення після входу на етап ще немає.
+        // Заявка на етапі з notify_manager; керівник вакансії — як у Visibility.ManagesVacancy: автор заявки на підбір або керівник штатної одиниці. Мого рішення після входу на етап ще немає.
         var query = from a in db.Applications.AsNoTracking()
                     join s in db.Stages.AsNoTracking() on a.StageCode equals s.Code
                     join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                     join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
                     where a.Status == ApplicationStatus.Active && s.NotifyManager && s.IsActive
-                          && v.Status == VacancyStatus.Open && r.CreatedBy == me
+                          && v.Status == VacancyStatus.Open
+                          && (r.CreatedBy == me || (person != null && r.ManagerPersonId == person))
                           && (allowed.Unrestricted || ids.Contains(a.DepartmentId))
                           && !db.Decisions.Any(d => d.ApplicationId == a.Id && d.CreatedBy == me && d.CreatedAt >= a.StageEnteredAt)
                     orderby a.SlaDueAt == null, a.SlaDueAt, a.Id

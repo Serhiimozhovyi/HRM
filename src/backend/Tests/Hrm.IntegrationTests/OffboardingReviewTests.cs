@@ -111,6 +111,7 @@ public partial class OnboardingTests
             // Тогл вимкнено: кадровику — «вимкніть доступ вручну».
             (await InboxKeys(w.Hr)).ShouldContain($"offboarding.hr-attention:{id}");
             await fx.Exec($"update onboard.exit_task set status = 'done' where case_id = '{id}'");
+            await fx.Exec($"update onboard.exit_case set order_ack_at = now(), settlement_ack_at = now() where id = '{id}'");
             (await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { })).EnsureSuccessStatusCode();
         }
         finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'offboarding.deactivate-account'"); }

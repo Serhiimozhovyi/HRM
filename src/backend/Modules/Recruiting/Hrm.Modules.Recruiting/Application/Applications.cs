@@ -73,7 +73,7 @@ internal sealed class ApplyByContactHandler(
 }
 
 /// <summary>Спільна частина «кандидат на вакансію»: перевірки, перший етап, історія, лист (з урахуванням тоглу).</summary>
-internal sealed class ApplicationStarter(RecruitingDbContext db, IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
+internal sealed class ApplicationStarter(RecruitingDbContext db, IAccessDirectory access, IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
 {
     public async Task<ApplicationDto> Start(Vacancy vacancy, Candidate candidate, bool sendLetter, CancellationToken ct, Guid? bulkOperationId = null)
     {
@@ -93,7 +93,7 @@ internal sealed class ApplicationStarter(RecruitingDbContext db, IFeatureToggles
         var application = JobApplication.Start(candidate.Id, vacancy, user.UserId);
         application.SetBulkOperation(bulkOperationId);
         var transition = application.MoveTo(first, null, now, user.UserId, null, letters, null,
-            await Context.For(db, vacancy, candidate.Email is not null, ct));
+            await Context.For(db, access, vacancy, candidate.Email is not null, ct));
         transition.SetBulkOperation(bulkOperationId);
         db.Applications.Add(application);
         db.Transitions.Add(transition);
@@ -135,11 +135,19 @@ internal static class Concurrency
 
 internal static class Context
 {
-    /// <summary>Керівник, якому йдуть сповіщення, — автор заявки на підбір цієї вакансії.</summary>
-    public static async Task<StageChangeContext> For(RecruitingDbContext db, Vacancy vacancy, bool candidateHasEmail, CancellationToken ct)
+    /// <summary>
+    /// Керівник, якому йдуть сповіщення й справа адаптації: керівник штатної одиниці, якщо його особу прив'язано до чинного облікового запису,
+    /// інакше автор заявки на підбір (Q-283: заявку може створити HRBP або рекрутер замість керівника).
+    /// </summary>
+    public static async Task<StageChangeContext> For(
+        RecruitingDbContext db, IAccessDirectory access, Vacancy vacancy, bool candidateHasEmail, CancellationToken ct)
     {
-        var author = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId).Select(r => r.CreatedBy).FirstOrDefaultAsync(ct);
-        return new StageChangeContext(vacancy.Title, vacancy.DepartmentName, author, candidateHasEmail);
+        var source = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId)
+            .Select(r => new { r.CreatedBy, r.ManagerPersonId }).FirstOrDefaultAsync(ct);
+        var manager = source?.CreatedBy;
+        if (source?.ManagerPersonId is { } person
+            && (await access.FindActiveUsersByEmployees([person], ct)).TryGetValue(person, out var user)) manager = user;
+        return new StageChangeContext(vacancy.Title, vacancy.DepartmentName, manager, candidateHasEmail);
     }
 }
 
@@ -167,7 +175,7 @@ internal sealed record MoveOutcome(JobApplication Application, PipelineStage Tar
 /// Зберігає зміну (історія, події й лист в outbox) однією транзакцією. Перевірки видимості й версії робить викликач.
 /// </summary>
 internal sealed partial class ApplicationMover(
-    RecruitingDbContext db, IFeatureToggles toggles, ICurrentUser user, TimeProvider time, Visibility visibility,
+    RecruitingDbContext db, IAccessDirectory access, IFeatureToggles toggles, ICurrentUser user, TimeProvider time, Visibility visibility,
     IEnumerable<IPsychAssessmentStatusSource> psych)
 {
     public const string VacancyClosedReason = "Вакансію закрито";
@@ -205,7 +213,7 @@ internal sealed partial class ApplicationMover(
             closesVacancy = vacancy.RegisterHire(now);
 
         var transition = application.MoveTo(target, from, now, user.UserId, comment, letters, rejectReason,
-            await Context.For(db, vacancy, candidateHasEmail, ct));
+            await Context.For(db, access, vacancy, candidateHasEmail, ct));
         application.SetBulkOperation(bulkOperationId);
         transition.SetBulkOperation(bulkOperationId);
         db.Transitions.Add(transition);
@@ -218,7 +226,7 @@ internal sealed partial class ApplicationMover(
             // Решта активних заявок знімається тією ж транзакцією: без листів і сповіщень.
             var others = await db.Applications.Where(a => a.VacancyId == vacancy.Id && a.Status == ApplicationStatus.Active && a.Id != application.Id)
                 .ToListAsync(ct);
-            var withdrawContext = await Context.For(db, vacancy, false, ct);
+            var withdrawContext = await Context.For(db, access, vacancy, false, ct);
             foreach (var other in others)
             {
                 var withdrawn = other.Withdraw(now, user.UserId, VacancyClosedReason, withdrawContext);

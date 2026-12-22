@@ -378,6 +378,9 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         if (Status != ExitStatuses.Separated)
             throw new AppException("exit_not_separated", "Закрити можна справу після останнього дня (статус «звільнено»).", 409);
+        // БВ-12: наказ → розрахунок → обхідний лист. Після закриття позначити розрахунок уже не можна.
+        if (OrderAckAt is null) throw new AppException("exit_order_missing", "Спершу позначте, що наказ про звільнення оформлено.", 409);
+        if (SettlementAckAt is null) throw new AppException("exit_settlement_missing", "Спершу позначте, що розрахунок проведено.", 409);
         Status = ExitStatuses.Closed;
         ClosedAt = now;
         Raise(new OffboardingCaseClosed(Id, DepartmentId));

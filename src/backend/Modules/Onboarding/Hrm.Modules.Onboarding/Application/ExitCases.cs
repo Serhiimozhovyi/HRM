@@ -59,19 +59,25 @@ public sealed record SearchExitPeopleQuery(string Query) : IQuery<IReadOnlyList<
 /// Пошук працівника для нової справи: лише особи, у яких є трудові відносини в підрозділах області <c>offboarding.case.manage</c>
 /// (чужий підрозділ не розкриває навіть ПІБ). Org — лише через контракт <see cref="IEmployeeDirectory"/>.
 /// </summary>
-internal sealed class SearchExitPeopleHandler(IEmployeeDirectory employees, IDataScope scope) : IQueryHandler<SearchExitPeopleQuery, IReadOnlyList<ExitPersonHitDto>>
+internal sealed class SearchExitPeopleHandler(IEmployeeDirectory employees, IDataScope scope, TimeProvider time) : IQueryHandler<SearchExitPeopleQuery, IReadOnlyList<ExitPersonHitDto>>
 {
     private const int Limit = 20;
 
     public async Task<IReadOnlyList<ExitPersonHitDto>> Handle(SearchExitPeopleQuery query, CancellationToken ct)
     {
         var allowed = await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct);
-        var hits = await employees.Search(query.Query, allowed.Unrestricted ? Limit : 50, ct);
-        var result = new List<ExitPersonHitDto>();
-        foreach (var h in hits)
+        if (allowed.Unrestricted)
+            return (await employees.Search(query.Query, Limit, ct)).Select(h => new ExitPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+        // Область — у запиті, до ліміту: інакше на поширене прізвище людина з області випадала б за перші збіги по всій компанії.
+        var result = (await employees.SearchInDepartments(query.Query, allowed.DepartmentIds, Kyiv.Today(time), Limit, ct))
+            .Select(h => new ExitPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+        if (result.Count == Limit) return result;
+        // Доповнюємо тими, хто в області лише за сумісництвом або вже завершеними відносинами (основне чинне призначення — не в ній).
+        var found = result.Select(r => r.PersonId).ToHashSet();
+        foreach (var h in await employees.Search(query.Query, 50, ct))
         {
             if (result.Count == Limit) break;
-            if (!allowed.Unrestricted && !(await employees.GetEmployments(h.PersonId, ct)).Any(e => allowed.Allows(e.DepartmentId))) continue;
+            if (found.Contains(h.PersonId) || !(await employees.GetEmployments(h.PersonId, ct)).Any(e => allowed.Allows(e.DepartmentId))) continue;
             result.Add(new ExitPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName));
         }
         return result;
