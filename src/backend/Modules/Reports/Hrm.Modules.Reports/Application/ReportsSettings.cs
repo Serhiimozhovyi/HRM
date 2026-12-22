@@ -45,6 +45,8 @@ public static class ReportsSettingKeys
     public const int DefaultAlertTurnoverDeltaPp = 5;
     public const string AlertTurnoverMinHeadcount = "reports.alert.turnover-min-headcount";
     public const int DefaultAlertTurnoverMinHeadcount = 10;
+    public const string AlertPayrollOverPct = "reports.alert.payroll-over-pct";
+    public const int DefaultAlertPayrollOverPct = 0;
     public const string AlertDepartmentDepth = "reports.alert.department-depth";
     public const int DefaultAlertDepartmentDepth = 2;
     public const string AlertDisabled = "reports.alert.disabled";
@@ -77,7 +79,8 @@ internal sealed class ReportsSettings(ISettings settings, ILogger<ReportsSetting
             await Int(ReportsSettingKeys.AlertEarlyTurnoverPct, ReportsSettingKeys.DefaultAlertEarlyTurnoverPct, 0, 100, ct),
             await Int(ReportsSettingKeys.AlertTurnoverDeltaPp, ReportsSettingKeys.DefaultAlertTurnoverDeltaPp, 0, 1000, ct),
             await Int(ReportsSettingKeys.AlertTurnoverMinHeadcount, ReportsSettingKeys.DefaultAlertTurnoverMinHeadcount, 1, 100000, ct),
-            minGroup);
+            minGroup,
+            await Int(ReportsSettingKeys.AlertPayrollOverPct, ReportsSettingKeys.DefaultAlertPayrollOverPct, 0, 1000, ct));
         return new AlertConfig(thresholds,
             AlertRules.ParseFunctions(await settings.Get(ReportsSettingKeys.CriticalFunctions, "", ct)),
             await Int(ReportsSettingKeys.AlertDepartmentDepth, ReportsSettingKeys.DefaultAlertDepartmentDepth, 1, 20, ct),

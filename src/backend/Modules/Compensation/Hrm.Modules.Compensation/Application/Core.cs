@@ -28,11 +28,15 @@ public static class CompSettingKeys
     public const string RetentionMonths = "comp.salary-retention-months";
     public const int DefaultRetentionMonths = 60;
 
+    /// <summary>Від скількох днів відсутність довга: спільне з HR-метриками Reports налаштування.</summary>
+    public const string LongAbsenceDays = "reports.long-absence-days";
+    public const int DefaultLongAbsenceDays = 30;
+
     /// <summary>Журнал імпортів зберігається 365 днів.</summary>
     public const int ImportRetentionDays = 365;
 }
 
-public sealed record CompConfig(int MinGroup, int CloseDay, int DeleteMaxPercent, int RetentionMonths);
+public sealed record CompConfig(int MinGroup, int CloseDay, int DeleteMaxPercent, int RetentionMonths, int LongAbsenceDays);
 
 internal sealed class CompSettings(ISettings settings, ILogger<CompSettings> log)
 {
@@ -40,7 +44,8 @@ internal sealed class CompSettings(ISettings settings, ILogger<CompSettings> log
         await AnalyticsSettings.ReadMinGroup(settings, ct),
         await AnalyticsSettings.ReadMonthCloseDay(settings, ct),
         await Int(CompSettingKeys.DeleteMaxPercent, CompSettingKeys.DefaultDeleteMaxPercent, 0, 100, ct),
-        await Int(CompSettingKeys.RetentionMonths, CompSettingKeys.DefaultRetentionMonths, 13, 240, ct));
+        await Int(CompSettingKeys.RetentionMonths, CompSettingKeys.DefaultRetentionMonths, 13, 240, ct),
+        await Int(CompSettingKeys.LongAbsenceDays, CompSettingKeys.DefaultLongAbsenceDays, 1, 365, ct));
 
     private async Task<int> Int(string key, int fallback, int min, int max, CancellationToken ct)
     {
@@ -60,6 +65,10 @@ internal static class CompGate
     /// <summary>Діапазони, знімок і API окладів працюють лише з тоглами <c>comp</c> і <c>comp.salary</c>.</summary>
     public static async Task<bool> IsOn(IFeatureToggles toggles, CancellationToken ct) =>
         await toggles.IsEnabled(CompensationFeatureKeys.Module, ct) && await toggles.IsEnabled(CompensationFeatureKeys.Salary, ct);
+
+    /// <summary>Контроль ФОП: тогли <c>comp</c> і <c>comp.payroll</c>.</summary>
+    public static async Task<bool> PayrollIsOn(IFeatureToggles toggles, CancellationToken ct) =>
+        await toggles.IsEnabled(CompensationFeatureKeys.Module, ct) && await toggles.IsEnabled(CompensationFeatureKeys.Payroll, ct);
 }
 
 /// <summary>Підприємства, які користувач бачить на рівні підприємства за дозволом: область «все» (усі) або «підприємство». Піддерево не дає нічого.</summary>

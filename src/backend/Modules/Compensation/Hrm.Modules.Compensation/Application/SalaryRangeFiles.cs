@@ -110,7 +110,7 @@ public static class SalaryRangeFiles
         return ms.ToArray();
     }
 
-    private static string Camel(string column)
+    internal static string Camel(string column)
     {
         var parts = column.Split('_');
         return parts[0] + string.Concat(parts.Skip(1).Select(p => p.Length == 0 ? p : char.ToUpperInvariant(p[0]) + p[1..]));
@@ -136,7 +136,7 @@ public static class SalaryRangeFiles
         return new SalaryRangeBatch(rows, errors);
     }
 
-    private static string Text(IXLCell cell)
+    internal static string Text(IXLCell cell)
     {
         if (cell.IsEmpty()) return "";
         return cell.DataType switch
@@ -147,9 +147,9 @@ public static class SalaryRangeFiles
         };
     }
 
-    private static AppException Bad(string message) => new(BadFile, message, StatusCodes.Status400BadRequest);
+    internal static AppException Bad(string message) => new(BadFile, message, StatusCodes.Status400BadRequest);
 
-    private static void Guard(Stream stream)
+    internal static void Guard(Stream stream)
     {
         try
         {

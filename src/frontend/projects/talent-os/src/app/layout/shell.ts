@@ -17,6 +17,7 @@ import { HrEventsFeatures } from '../modules/hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
 import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboarding-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
+import { PayrollFeatures } from '../modules/payroll/payroll-features';
 import { NotificationBell } from './notification-bell';
 
 @Component({
@@ -51,6 +52,7 @@ export class Shell {
   private readonly hrRequests = inject(HrRequestsFeatures);
   private readonly hrEvents = inject(HrEventsFeatures);
   private readonly control = inject(ControlFeatures);
+  private readonly payroll = inject(PayrollFeatures);
   private readonly assessments = inject(AssessmentFeatures);
   protected readonly psych = inject(PsychFeatures);
   private readonly manager = inject(ManagerScope);
@@ -67,6 +69,7 @@ export class Shell {
     void this.control.load();
     void this.assessments.load();
     void this.psych.load();
+    void this.payroll.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
     // Лічильник «Вхідні» оновлюється при зміні маршруту, без опитування.
     const router = inject(Router);
@@ -152,6 +155,7 @@ export class Shell {
         // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).
         ...([PERMISSIONS.hrMetricAlertRead, PERMISSIONS.hrMetricAlertPay, PERMISSIONS.salaryRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.hrAlerts'), icon: 'bell' as const, link: '/reports/hr-metrics/alerts' }] : []),
+        ...(this.payroll.on() ? slice('chart', 'payroll', '/payroll', PERMISSIONS.payrollRead) : []),
         ...(this.offboarding.moduleOn() ? slice('chart', 'exitAnalytics', '/offboarding/analytics', PERMISSIONS.offboardingAnalyticsRead) : []),
         ...(this.psych.statsOn() ? slice('chart', 'psychStats', '/reports/psych-stats', PERMISSIONS.psychStatsRead) : []),
         ...slice('settings', 'processes', '/admin/processes', PERMISSIONS.processRunManage),

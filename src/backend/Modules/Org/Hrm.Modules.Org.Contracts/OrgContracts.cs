@@ -135,12 +135,12 @@ public interface IEmployeeDirectory
     Task<IReadOnlyList<PersonContact>> GetContacts(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Записи довідника Org джерела за зовнішніми ключами (<see cref="OrgRefKinds"/>: посада чи підприємство; напр. імпорт зарплатних діапазонів Compensation).
+    /// Записи довідника Org джерела за зовнішніми ключами (<see cref="OrgRefKinds"/>: посада, підприємство чи підрозділ; напр. імпорти Compensation).
     /// Відсутні в результаті пропускаються; невідомий вид — порожньо.
     /// </summary>
     Task<IReadOnlyList<OrgExtRef>> FindByExtRef(string source, string kind, IReadOnlyCollection<string> extRefs, CancellationToken ct = default);
 
-    /// <summary>Усі записи довідника Org джерела заданого виду (посади чи підприємства; довідники малі): для заглушок з вигаданими даними.</summary>
+    /// <summary>Усі записи довідника Org джерела заданого виду (посади, підприємства чи підрозділи; довідники малі): для заглушок з вигаданими даними.</summary>
     Task<IReadOnlyList<OrgExtRef>> ListExtRefs(string source, string kind, CancellationToken ct = default);
 }
 
@@ -149,6 +149,9 @@ public static class OrgRefKinds
 {
     public const string Position = "position";
     public const string Enterprise = "enterprise";
+
+    /// <summary>Підрозділ (бюджет і нарахування ФОП, Compensation).</summary>
+    public const string Department = "department";
 }
 
 /// <summary>Запис довідника Org за зовнішнім ключем джерела.</summary>

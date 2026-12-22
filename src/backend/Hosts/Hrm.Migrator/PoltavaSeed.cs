@@ -24,7 +24,7 @@ internal static class PoltavaSeed
     private const string Template = "Агроном (Полтавський кластер)";
     private static readonly TimeZoneInfo Kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
 
-    private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Kyiv).DateTime);
+    internal static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Kyiv).DateTime);
 
     /// <summary>Підрозділи, штат і люди. Повертає корінь кластера (для області ролі «Керівника Тестового»).</summary>
     public static async Task<Guid?> SeedOrg(OrgDbContext db, TimeProvider time, CancellationToken ct)

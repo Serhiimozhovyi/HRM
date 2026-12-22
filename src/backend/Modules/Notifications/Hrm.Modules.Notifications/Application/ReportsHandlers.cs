@@ -42,6 +42,11 @@ internal sealed class HrMetricAlertOpenedHandler(
                     : await access.FindUsersByPermissionForEnterprise(extra, a.EnterpriseId, ct)).Select(u => u.UserId).ToHashSet();
                 users = users.Where(u => holders.Contains(u.UserId)).ToList();
             }
+            foreach (var extra in a.AlsoRequiredForEnterprise)
+            {
+                var holders = (await access.FindUsersByPermissionForEnterprise(extra, a.EnterpriseId, ct)).Select(u => u.UserId).ToHashSet();
+                users = users.Where(u => holders.Contains(u.UserId)).ToList();
+            }
             var code = ReportsTemplateCodes.ForAlert(a.Code);
             var model = Model(a);
             ReportsTemplateCodes.EnsureModel(code, model.Keys);
