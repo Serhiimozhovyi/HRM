@@ -4,5 +4,6 @@
 export interface OfferResponseRequest {
   accepted: boolean;
   reason: (string | null);
+  reasonKind?: (string | null);
   rowVersion: (number | string | null);
 }

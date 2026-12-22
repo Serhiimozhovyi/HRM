@@ -34,6 +34,7 @@ public sealed record BulkSelection(
 /// <summary>
 /// Параметри дії. <c>add_to_vacancy</c>: <c>vacancyId</c>. <c>move_stage</c>: <c>vacancyId</c>, <c>stage</c> (для <c>rejected</c> — <c>rejectReason</c>).
 /// <c>move_to_reserve</c>: <c>reserveMode</c> — <c>close_applications</c> чи <c>keep_applications</c>; режиму за замовчуванням немає (Q-117).
+/// <c>leave_reserve</c>: <c>comment</c> — необов'язкова причина, до 500 символів (Q-120).
 /// </summary>
 public sealed record BulkParams(
     Guid? VacancyId, string? Stage, [property: Sensitive] string? RejectReason, [property: Sensitive] string? Comment, bool? SendLetter,

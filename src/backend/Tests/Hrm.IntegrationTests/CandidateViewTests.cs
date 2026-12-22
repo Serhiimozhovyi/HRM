@@ -18,13 +18,13 @@ public class CandidateViewTests(HrmFixture fx)
     private static async Task<string?> Code(HttpResponseMessage response) => await response.Code();
 
     [Fact]
-    public async Task List_starts_with_five_system_views_with_fixed_ids_and_all_is_the_default()
+    public async Task List_starts_with_six_system_views_with_fixed_ids_and_all_is_the_default()
     {
         var s = await Slice1Scenario.Create(fx);
         var list = (await s.RecruiterEast.Read<JsonNode>(await s.RecruiterEast.Get(Views))).AsArray();
 
-        list.Take(5).Select(v => v!["isSystem"]!.GetValue<bool>()).ShouldAllBe(x => x);
-        foreach (var code in new[] { "all", "mine", "overdue", "new_week", "no_application" })
+        list.Take(6).Select(v => v!["isSystem"]!.GetValue<bool>()).ShouldAllBe(x => x);
+        foreach (var code in new[] { "all", "mine", "overdue", "new_week", "no_application", "reserve" })
         {
             var expected = await fx.Sql<Guid>($"select md5('recruit.saved_view:system:{code}')::uuid as \"Value\"");
             list.Select(v => v!["id"]!.GetValue<Guid>()).ShouldContain(expected, code);
@@ -133,7 +133,7 @@ public class CandidateViewTests(HrmFixture fx)
 
         var list = (await s.RecruiterEast.Read<JsonNode>(await s.RecruiterEast.Get($"{Views}?counts=true"))).AsArray();
         list.Count.ShouldBeGreaterThanOrEqualTo(5);
-        foreach (var view in list.Take(5))
+        foreach (var view in list.Take(6))
         {
             view!["countTimedOut"]!.GetValue<bool>().ShouldBeFalse();
             var count = view["count"]!.GetValue<int>();

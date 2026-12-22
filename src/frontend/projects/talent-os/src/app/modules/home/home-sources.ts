@@ -50,8 +50,8 @@ export function decisionApplicationId(r: HomeRow): string | null {
 
 /** Пункти «Вхідних», де запит чекає рішення чи виконання (не відповіді ініціатора). */
 const DECISION_KINDS = ['processes.approval', 'hr-requests.fulfil', 'hr-requests.unrouted'];
-/** Погодження оферу (C&B, HRBP) стоїть у тій самій черзі рішень; відкривається власним екраном. */
-const OFFER_KIND = 'recruiting.offer-approval';
+/** Офери (погодження C&B і HRBP, оклад від C&B) стоять у тій самій черзі рішень; відкриваються власним екраном. */
+const OFFER_KINDS: readonly string[] = ['recruiting.offer-approval', 'recruiting.offer-salary'];
 
 const REQUEST_LINK = /^\/hr-requests\/([^/?#]+)\/?(?:[?#]|$)/;
 
@@ -105,7 +105,7 @@ export class HomeSources {
         { key: 'overdue', local: (r) => !!r.overdue, count: (p) => p.overdueTotal },
         { key: 'finalists', local: (r) => r.kind === 'recruiting.manager-decision' },
         { key: 'requisitions', local: (r) => !!r.kind?.startsWith('recruiting.requisition-') },
-        { key: 'offers', local: (r) => r.kind === OFFER_KIND },
+        { key: 'offers', local: (r) => !!r.kind && OFFER_KINDS.includes(r.kind) },
         { key: 'hrRequests', local: (r) => !!r.kind && (r.kind.startsWith('hr-requests.') || r.kind.startsWith('processes.')) },
       ],
       load,
@@ -130,7 +130,7 @@ export class HomeSources {
   hrDecisions(): HomeQueueConfig {
     const load = () => this.sharedInbox.read().pipe(
       map((r) => {
-        const rows = r.items.filter((it) => it.kind === OFFER_KIND || DECISION_KINDS.includes(it.kind)).map((it) => inboxRow(it, this.kindLabel)).filter((x) => x.kind === OFFER_KIND || hrRequestId(x) !== null);
+        const rows = r.items.filter((it) => OFFER_KINDS.includes(it.kind) || DECISION_KINDS.includes(it.kind)).map((it) => inboxRow(it, this.kindLabel)).filter((x) => (!!x.kind && OFFER_KINDS.includes(x.kind)) || hrRequestId(x) !== null);
         return { rows, total: rows.length, overdueTotal: rows.filter((x) => x.overdue).length, truncated: r.truncated } as HomePage;
       }));
     return {

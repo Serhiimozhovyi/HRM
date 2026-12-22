@@ -396,6 +396,9 @@ public static class RecruitingFeatureKeys
     /// <summary>Автоматична публікація вакансій на сайтах (ADR-0038).</summary>
     public const string JobBoards = "recruiting.job-boards";
 
+    /// <summary>Позначка «раніше працював у компанії» в картці кандидата (Q-72).</summary>
+    public const string FormerEmployee = "recruiting.former-employee";
+
     /// <summary>Офер кандидату (TDD offer-approval); вимкнено за замовчуванням, Local вмикає LocalSeeder.</summary>
     public const string Offer = "recruiting.offer";
 
@@ -449,4 +452,17 @@ public interface IVacancyFacts
 {
     /// <summary>Вакансії, відкриті хоч один день у [<paramref name="from"/>, <paramref name="to"/>] (дати за Києвом).</summary>
     Task<IReadOnlyList<VacancyFact>> List(DateOnly from, DateOnly to, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Порт до справ звільнення (Q-72), який реалізує Onboarding: пряме ребро Recruiting → Onboarding дало б цикл. Віддає лише id справи, без дати,
+/// причини й рекомендації, і сам перевіряє права поточного користувача: недоступна справа не відрізняється від відсутньої.
+/// </summary>
+public interface IExitCaseLinks
+{
+    /// <summary>Дозвіл, за яким HRBP відрізняється від керівника: він бачить позначку «раніше працював у компанії» і без права рекрутера.</summary>
+    string ReaderPermission { get; }
+
+    /// <summary>Остання нескасована справа осіб, яку поточний користувач може відкрити; <c>null</c> — немає, недоступна або звільнення вимкнено.</summary>
+    Task<Guid?> FindReadable(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
 }

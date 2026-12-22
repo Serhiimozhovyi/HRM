@@ -13,6 +13,7 @@ export interface CandidateRowDto {
   number: (number | string);
   phones: Array<string>;
   primaryApplication: (null | PrimaryApplicationDto);
+  reserveDays?: (number | string | null);
   reserveSince?: (string | null);
   source: string;
 }

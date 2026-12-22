@@ -43,7 +43,10 @@ public sealed record SubmitOfferRequest(uint? RowVersion);
 public sealed record OfferDecisionRequest(Guid StepId, bool Approve, string? Comment);
 public sealed record OfferRulesRequest(bool? HrbpApproval = null, bool? OfferRequired = null);
 public sealed record SendOfferRequest(bool SendLetter, uint? RowVersion);
-public sealed record OfferResponseRequest(bool Accepted, string? Reason, uint? RowVersion);
+public sealed record OfferResponseRequest(bool Accepted, string? Reason, uint? RowVersion, string? ReasonKind = null);
+public sealed record OfferSalaryRequest([property: Sensitive] decimal SalaryAmount, uint? RowVersion);
+public sealed record EnterReserveRequest(string? Mode);
+public sealed record LeaveReserveRequest([property: Sensitive] string? Reason);
 public sealed record OfferRequest(
     string? PositionName, DateOnly? StartDate, decimal? SalaryAmount, string? SalaryCurrency, int? ProbationMonths,
     string? Conditions, DateOnly? RespondBy, uint? RowVersion, bool? ClearSalary = null);
@@ -378,6 +381,16 @@ internal static class RecruitingEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
+        g.MapGet("/analytics/offers", (DateOnly? from, DateOnly? to, Guid? departmentId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new OffersReportQuery(from, to, departmentId), ct))
+            .WithName("getOffersReport")
+            .WithDescription("Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, " +
+                             "за підрозділами. Без сум, ПІБ і тексту причин. Частка, час і причини груп, менших за platform.analytics-min-group, не показуються. " +
+                             "Керівник найму — лише свої вакансії.")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireFeature(feature).RequireFeature(RecruitingModule.OfferFeature.Key)
+            .RequirePermission(RecruitingPermissions.CandidateRead).RequirePermission(RecruitingPermissions.OfferRead);
+
         g.MapGet("/sources", (IDispatcher d, CancellationToken ct) => d.Query(new ListSourcesQuery(), ct))
             .WithName("listSources").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
 
@@ -466,11 +479,11 @@ internal static class RecruitingEndpoints
             .WithDescription(
                 "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage " +
                 "(params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи " +
-                "keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою " +
+                "keep_applications; режиму за замовчуванням немає, Q-117), leave_reserve (params.comment — причина, необов'язкова, до 500 символів; Q-120). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою " +
                 "expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — " +
                 "422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, " +
                 "code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, " +
-                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, " +
+                "application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, not_in_reserve, " +
                 "psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: " +
                 "переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти " +
                 "кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. " +
@@ -497,6 +510,26 @@ internal static class RecruitingEndpoints
             .WithName("updateCandidate")
             .WithDescription("Виправляє ПІБ, контакти й місто. 409 candidate_exists чи candidate_possible_duplicate — такі контакти вже має інша картка; 409 candidate_already_merged.")
             .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapPost("/candidates/{id:guid}/reserve", (Guid id, EnterReserveRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new EnterReserveCommand(id, body.Mode), ct))
+            .WithName("enterReserve")
+            .WithDescription("Вносить кандидата в кадровий резерв. mode: keep_applications або close_applications (потрібне ще recruiting.application.move). Уже в резерві — без змін.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapPost("/candidates/{id:guid}/reserve/leave", (Guid id, LeaveReserveRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new LeaveReserveCommand(id, body.Reason), ct))
+            .WithName("leaveReserve")
+            .WithDescription("Виводить кандидата з резерву (Q-120); причина необов'язкова, до 500 символів, потрапляє в історію резерву картки. Не в резерві — без змін.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
+
+        g.MapGet("/candidates/{id:guid}/former-employee", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetFormerEmployeeQuery(id), ct))
+            .WithName("getFormerEmployee")
+            .WithDescription("Чи працював кандидат у компанії раніше (Q-72): точний збіг email з копією 1С. Без дат, причини звільнення й рекомендації; exitCaseId — лише тому, " +
+                             "хто може відкрити справу. Потрібне recruiting.candidate.write або offboarding.reason.read, інакше 403. Показ — у журналі доступу.")
+            .RequireFeature(feature).RequireFeature(RecruitingModule.FormerEmployeeFeature.Key).RequirePermission(RecruitingPermissions.CandidateRead);
 
         g.MapPost("/candidates/match", (MatchCandidatesRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Query(new MatchCandidatesQuery(body.FullName, body.Email, body.Phones), ct))
@@ -652,6 +685,13 @@ internal static class RecruitingEndpoints
                     body.ProbationMonths, body.Conditions, body.RespondBy, body.RowVersion, body.ClearSalary ?? false), ct))
             .WithName("saveOffer")
             .WithDescription("Зберігає чернетку оферу. salaryAmount = null або поле відсутнє — оклад не змінюється; очистити оклад — лише clearSalary = true. Сума чи clearSalary без org.salary.read на підрозділ вакансії — 403 salary_forbidden.").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
+        g.MapPut("/applications/{id:guid}/offer/salary", (Guid id, OfferSalaryRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SetOfferSalaryCommand(id, body.SalaryAmount, body.RowVersion), ct))
+            .WithName("setOfferSalary")
+            .WithDescription("C&B вносить у чернетку оферу лише оклад (Q-340); інших умов тут немає. Потрібні recruiting.offer.salary й org.salary.read на підрозділ вакансії. " +
+                             "404 offer_not_found — рекрутер ще не створив чернетки; 409 offer_not_draft — офер уже на погодженні чи закритий.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead).RequirePermission(RecruitingPermissions.OfferSalary);
         g.MapPost("/applications/{id:guid}/offer/cancel", (Guid id, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CancelOfferCommand(id), ct))
             .WithName("cancelOffer").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
@@ -664,7 +704,7 @@ internal static class RecruitingEndpoints
         g.MapPost("/applications/{id:guid}/offer/decision", (Guid id, OfferDecisionRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new DecideOfferCommand(id, body.StepId, body.Approve, body.Comment), ct))
             .WithName("decideOffer")
-            .WithDescription("Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_step_closed — крок уже закрито.")
+            .WithDescription("Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_salary_author — ви вносили оклад, а в підрозділі є інший C&B; 409 offer_step_closed — крок уже закрито.")
             .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead);
         g.MapGet("/applications/{id:guid}/offer/letter", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new OfferLetterPreviewQuery(id), ct))
             .WithName("previewOfferLetter")
@@ -676,9 +716,9 @@ internal static class RecruitingEndpoints
             .WithDescription("Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). Уже надісланий можна надіслати листом ще раз. 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.")
             .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
         g.MapPost("/applications/{id:guid}/offer/response", (Guid id, OfferResponseRequest body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new RespondOfferCommand(id, body.Accepted, body.Reason, body.RowVersion), ct))
+                d.Send(new RespondOfferCommand(id, body.Accepted, body.Reason, body.ReasonKind, body.RowVersion), ct))
             .WithName("respondOffer")
-            .WithDescription("Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.")
+            .WithDescription("Відповідь кандидата, яку вносить рекрутер; відмова — з причиною й, для звіту «Офери», її видом (reasonKind: salary, other_offer, counter_offer, conditions, location, other). Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.")
             .RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferWrite);
         g.MapGet("/vacancies/{id:guid}/offer-rules", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetOfferRulesQuery(id), ct))
             .WithName("getOfferRules").RequireFeature(candidates).RequireFeature(offer).RequirePermission(RecruitingPermissions.OfferRead);

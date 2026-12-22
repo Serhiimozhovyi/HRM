@@ -5,6 +5,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import { CandidateApplicationDto, CandidateDto, RecruitingService } from 'api';
 import { UiButton, UiDrawer, UiIcon } from 'ui';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
+import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { ApplicationPeek } from '../applications/application-peek';
 import { SlaBadge } from '../sla';
 
@@ -17,7 +18,7 @@ const silent = () => new HttpContext().set(SILENT_ERRORS, true);
  */
 @Component({
   selector: 'app-candidate-peek',
-  imports: [RouterLink, TranslocoPipe, UiDrawer, UiButton, UiIcon, SlaBadge, ApplicationPeek],
+  imports: [RouterLink, TranslocoPipe, UiDrawer, UiButton, UiIcon, SlaBadge, ApplicationPeek, KyivDatePipe],
   template: `
     @if (target(); as appId) {
       <app-application-peek [applicationId]="appId" [fallbackName]="candidate()?.fullName ?? fallbackName()"
@@ -61,6 +62,7 @@ const silent = () => new HttpContext().set(SILENT_ERRORS, true);
               @if (c.phones.length) { <dt>{{ 'candidates.columns.phones' | transloco }}</dt><dd>{{ c.phones.join(', ') }}</dd> }
               @if (c.city) { <dt>{{ 'peek.city' | transloco }}</dt><dd>{{ c.city }}</dd> }
               <dt>{{ 'candidates.columns.sourceCode' | transloco }}</dt><dd>{{ c.sourceName }}</dd>
+              @if (c.reserveSince) { <dt>{{ 'candidates.reserve.title' | transloco }}</dt><dd data-test="cand-peek-reserve">{{ 'candidates.reserve.since' | transloco: { date: (c.reserveSince | kyivDate), n: +(c.reserveDays ?? 0) } }}</dd> }
             </dl>
           </section>
         } @else {

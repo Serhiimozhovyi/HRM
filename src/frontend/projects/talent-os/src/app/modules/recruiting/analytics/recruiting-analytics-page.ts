@@ -3,12 +3,15 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { RecruitingAnalyticsDto, RecruitingService } from 'api';
-import { UiButton, UiDateInput, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
+import { UiButton, UiDateInput, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiTabs } from 'ui';
+import { AuthService } from '../../../core/auth/auth.service';
 import { CsvCell, saveFile, toCsv } from '../../../core/csv';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 import { listState } from '../../../core/list-state';
+import { PERMISSIONS } from '../../../core/permissions';
 import { num } from '../../manager/manager-common';
 import { addDays, kyivDay } from '../interviews/interview-time';
+import { OffersReport } from './offers-report';
 
 const PRESETS = [30, 90, 365] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -17,11 +20,14 @@ type Num = number | string | null | undefined;
 /** «Аналітика підбору» (БВ-19) і звіт керівнику (БВ-20): воронка, джерела, рекрутери, вакансії за період. Стан — в адресі. */
 @Component({
   selector: 'app-recruiting-analytics-page',
-  imports: [RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiDateInput, UiEmptyState, UiFormField, UiStatusBadge],
+  imports: [RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiDateInput, UiEmptyState, UiFormField, UiStatusBadge, UiTabs, OffersReport],
   template: `
     <ui-page-header [title]="'recAnalytics.title' | transloco" [subtitle]="'recAnalytics.subtitle' | transloco">
-      <button uiButton type="button" [disabled]="!data()" (click)="download()" data-test="csv">{{ 'recAnalytics.csv' | transloco }}</button>
+      @if (tab() === 'overview') { <button uiButton type="button" [disabled]="!data()" (click)="download()" data-test="csv">{{ 'recAnalytics.csv' | transloco }}</button> }
     </ui-page-header>
+    @if (canOffers) {
+      <ui-tabs class="tabs" idPrefix="ra" [tabs]="tabs" [selected]="tab()" [label]="'recAnalytics.title' | transloco" (selectedChange)="state.set({ tab: $event === 'overview' ? '' : $event })" />
+    }
     <div class="filters">
       <div class="ui-seg" role="group" [attr.aria-label]="'recAnalytics.period' | transloco">
         @for (p of presets; track p) {
@@ -40,6 +46,10 @@ type Num = number | string | null | undefined;
       }
     </div>
 
+    <div [attr.role]="canOffers ? 'tabpanel' : null" [id]="'ra-panel-' + tab()" [attr.aria-labelledby]="canOffers ? 'ra-tab-' + tab() : null">
+    @if (tab() === 'offers') {
+      <app-offers-report [from]="from()" [to]="to()" [departmentId]="state.v('departmentId')" />
+    } @else {
     @if (error(); as e) { <div class="card" role="alert" data-test="error"><p>{{ e }}</p><button uiButton size="sm" type="button" (click)="load()">{{ 'home.queue.common.retry' | transloco }}</button></div> }
     @if (data(); as d) {
       <div [class.stale]="loading()">
@@ -102,8 +112,11 @@ type Num = number | string | null | undefined;
         }
       </div>
     } @else if (loading()) { <p class="ui-mute">{{ 'app.loading' | transloco }}</p> }
+    }
+    </div>
   `,
   styles: `
+    .tabs { display: block; margin-bottom: 16px; }
     .filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px; }
     .filters ui-form-field { min-width: 140px; max-width: 240px; }
     .stale { opacity: 0.6; }
@@ -137,6 +150,11 @@ export class RecruitingAnalyticsPage implements OnInit {
   protected readonly recruiterCols = ['applications', 'moves', 'interviews', 'hired', 'activeNow', 'overdueNow'] as const;
   protected readonly vacancyCols = ['ageDays', 'applications', 'activeNow', 'overdueNow', 'approved', 'declined', 'awaitingDecision'] as const;
 
+  /** «Офери» (Q-342) — з правом на офер; стан вкладки — в адресі. */
+  protected readonly canOffers = inject(AuthService).hasPermission(PERMISSIONS.offerRead);
+  protected readonly tabs = (['overview', 'offers'] as const).map((key) => ({ key, label: this.i18n.translate(`recAnalytics.tabs.${key}`) }));
+  protected readonly tab = computed(() => (this.canOffers && this.state.v('tab') === 'offers' ? 'offers' : 'overview'));
+
   protected readonly to = computed(() => (DATE.test(this.state.v('to')) ? this.state.v('to') : this.today));
   protected readonly from = computed(() => (DATE.test(this.state.v('from')) ? this.state.v('from') : addDays(this.to(), -89)));
   protected readonly preset = computed(() => PRESETS.find((p) => this.to() === this.today && this.from() === addDays(this.today, 1 - p)) ?? null);
@@ -152,7 +170,7 @@ export class RecruitingAnalyticsPage implements OnInit {
       { key: 'departmentId', options: d?.departments ?? [] },
       { key: 'vacancyId', options: d?.vacancyOptions ?? [] },
       { key: 'recruiterId', options: d?.recruiterOptions ?? [] },
-    ].filter((s) => s.options.length > 1 || this.state.v(s.key));
+    ].filter((s) => (this.tab() === 'overview' || s.key === 'departmentId') && (s.options.length > 1 || this.state.v(s.key)));
   });
   protected readonly tiles = computed(() => {
     const s = this.data()?.summary;
