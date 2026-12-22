@@ -14,6 +14,7 @@ export * from './lib/empty-state/empty-state';
 export * from './lib/page-header/page-header';
 export * from './lib/switch/switch';
 export * from './lib/data-table/data-table';
+export * from './lib/tabs/tabs';
 export * from './lib/toast/toast';
 export * from './lib/app-shell/app-shell';
 export * from './lib/dialog/dialog';

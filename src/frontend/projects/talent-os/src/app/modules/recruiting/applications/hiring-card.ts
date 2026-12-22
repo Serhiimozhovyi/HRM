@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, OnInit, afterNextRender, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CriterionItem, HiringCardDto, RecruitingService, StageDto } from 'api';
-import { UiBadgeTone, UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiBadgeTone, UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiTab, UiTabs, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
@@ -39,7 +39,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, OnboardingCaseLink, PsychConclusionBlock, OfferBlock,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, UiTabs, OnboardingCaseLink, PsychConclusionBlock, OfferBlock,
   ],
   template: `
     @if (card(); as c) {
@@ -59,141 +59,153 @@ export function requirementSections(fields: unknown): RequirementSection[] {
         }
       </ui-page-header>
 
+      <ui-tabs class="tabs" idPrefix="hc" [tabs]="tabs()" [selected]="tab()" [label]="c.candidate.fullName" (selectedChange)="setTab($event)" />
       <div class="grid">
-        <section class="card">
-          <h2>{{ 'hiring.candidate' | transloco }}</h2>
-          <dl>
-            <dt>{{ 'candidates.form.fullName' | transloco }}</dt>
-            <dd><a [routerLink]="['/recruiting/candidates', c.candidate.id]">{{ c.candidate.fullName }}</a></dd>
-            <dt>{{ 'candidates.form.email' | transloco }}</dt><dd>{{ c.candidate.email }}</dd>
-            <dt>{{ 'candidates.form.phones' | transloco }}</dt><dd class="ui-mono">{{ c.candidate.phones.join(', ') }}</dd>
-            <dt>{{ 'hiring.vacancy' | transloco }}</dt>
-            <dd><a [routerLink]="['/recruiting/vacancies', c.vacancy.id]">{{ c.vacancy.title }}</a>, {{ c.vacancy.departmentName }}</dd>
-            <dt>{{ 'hiring.recruiter' | transloco }}</dt><dd>{{ c.recruiterName }}</dd>
-            @if (c.application.rejectReason) {
-              <dt>{{ 'hiring.rejectReason' | transloco }}</dt><dd>{{ c.application.rejectReason }}</dd>
-            }
-          </dl>
-        </section>
+        <!-- Вкладки сховані, а не знищені: недописана оцінка, коментар чи офер не губляться при перемиканні. -->
+        <div class="main">
+          <div class="pane" role="tabpanel" id="hc-panel-overview" aria-labelledby="hc-tab-overview" [hidden]="tab() !== 'overview'">
+          @if (c.application.status === 'hired') {
+            <app-onboarding-case-link [applicationId]="c.application.id" />
+          }
 
-        <section class="card">
-          <h2>{{ 'hiring.requirements' | transloco }}</h2>
-          @for (s of sections(); track s.key) {
-            <div>
-              <h3>{{ 'hiring.sections.' + s.key | transloco }}</h3>
-              @if (s.lines.length === 1) { <p>{{ s.lines[0] }}</p> } @else {
-                <ul>@for (l of s.lines; track $index) { <li>{{ l }}</li> }</ul>
-              }
-            </div>
-          } @empty { <p class="ui-mute">{{ 'hiring.noRequirements' | transloco }}</p> }
-        </section>
+          <section class="card">
+            <h2>{{ 'hiring.decision' | transloco }}</h2>
+            @for (d of c.decisions; track d.id) {
+              <p data-test="decision">
+                <ui-status-badge [tone]="d.decision === 'approve' ? 'ok' : 'bad'">{{ 'hiring.decisionKind.' + d.decision | transloco }}</ui-status-badge>
+                {{ d.byName }}, <span class="ui-mono">{{ d.at | kyivDate: true }}</span>
+                @if (d.comment) { <br /><span class="ui-mute">{{ d.comment }}</span> }
+              </p>
+            } @empty { <p class="ui-mute">{{ 'hiring.noDecision' | transloco }}</p> }
+            <form *hasPermission="perms.decisionWrite" [formGroup]="decisionForm" class="stack">
+              <ui-form-field #dc [label]="'hiring.decisionComment' | transloco">
+                <textarea [id]="dc.controlId" formControlName="comment" rows="2" data-test="decision-comment"></textarea>
+              </ui-form-field>
+              <div class="row">
+                <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="decide('approve')" data-test="approve">{{ 'hiring.approve' | transloco }}</button>
+                <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="decide('reject')" data-test="reject">{{ 'hiring.reject' | transloco }}</button>
+              </div>
+            </form>
+          </section>
 
-        <section class="card">
-          <h2>{{ 'hiring.timeline' | transloco }}</h2>
-          <ol class="timeline" data-test="timeline">
-            @for (t of c.stages; track t.id) {
-              <li>
-                <span class="ui-mono when">{{ t.at | kyivDate: true }}</span>
-                <span><strong>{{ t.toStageName }}</strong>
-                  @if (t.letterSent) { <span class="chip">{{ 'hiring.letterSent' | transloco }}</span> }
-                  <br /><span class="ui-mute">{{ t.byName }}@if (t.comment) {: {{ t.comment }}}</span></span>
-              </li>
-            }
-          </ol>
-        </section>
-
-        <section class="card">
-          <h2>{{ 'hiring.decision' | transloco }}</h2>
-          @for (d of c.decisions; track d.id) {
-            <p data-test="decision">
-              <ui-status-badge [tone]="d.decision === 'approve' ? 'ok' : 'bad'">{{ 'hiring.decisionKind.' + d.decision | transloco }}</ui-status-badge>
-              {{ d.byName }}, <span class="ui-mono">{{ d.at | kyivDate: true }}</span>
-              @if (d.comment) { <br /><span class="ui-mute">{{ d.comment }}</span> }
-            </p>
-          } @empty { <p class="ui-mute">{{ 'hiring.noDecision' | transloco }}</p> }
-          <form *hasPermission="perms.decisionWrite" [formGroup]="decisionForm" class="stack">
-            <ui-form-field #dc [label]="'hiring.decisionComment' | transloco">
-              <textarea [id]="dc.controlId" formControlName="comment" rows="2" data-test="decision-comment"></textarea>
-            </ui-form-field>
-            <div class="row">
-              <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="decide('approve')" data-test="approve">{{ 'hiring.approve' | transloco }}</button>
-              <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="decide('reject')" data-test="reject">{{ 'hiring.reject' | transloco }}</button>
-            </div>
-          </form>
-        </section>
-
-        @if (c.application.status === 'hired') {
-          <app-onboarding-case-link [applicationId]="c.application.id" />
-        }
-
-        @if (c.psychConclusion; as pc) {
-          <app-psych-conclusion-block class="wide" [applicationId]="c.application.id" [conclusion]="pc"
-                                      (updated)="patchPsych($event)" (stale)="load()" />
-        }
-
-        <app-offer-block *hasPermission="perms.offerRead" class="wide" [applicationId]="c.application.id" />
-
-        <app-questionnaire-card *hasPermission="perms.questionnaireStatus" [applicationId]="c.application.id"
-                                [info]="c.questionnaire" [security]="c.securityConclusion"
-                                [applicationStatus]="c.application.status" (changed)="load()" />
-
-        <section class="card wide">
-          <h2>{{ 'hiring.scorecards' | transloco }}</h2>
-          @for (s of c.scorecards; track s.id) {
-            <article class="sc" data-test="scorecard">
-              <header>
-                <strong>{{ s.authorName }}</strong>
-                <ui-status-badge [tone]="s.recommendation === 'strong_yes' || s.recommendation === 'yes' ? 'ok' : 'bad'">
-                  {{ 'hiring.recommendation.' + s.recommendation | transloco }}
-                </ui-status-badge>
-                <span class="ui-mono ui-mute">{{ s.createdAt | kyivDate: true }}</span>
-              </header>
-              <div class="scores">
-                @for (e of entries(s.scores); track e[0]) {
-                  <span class="chip">{{ criterionLabel(e[0]) }}: <b class="ui-mono">{{ e[1] }}</b></span>
+          <section class="card">
+            <h2>{{ 'hiring.comments' | transloco }}</h2>
+            @for (m of c.comments; track m.id) {
+              <p data-test="comment"><strong>{{ m.authorName }}</strong> <span class="ui-mono ui-mute">{{ m.createdAt | kyivDate: true }}</span><br />{{ m.text }}</p>
+            } @empty { <p class="ui-mute">{{ 'hiring.noComments' | transloco }}</p> }
+            <form *hasPermission="perms.scorecardWrite" [formGroup]="commentForm" class="stack" (ngSubmit)="addComment()" novalidate>
+              <ui-form-field #cc [label]="'hiring.newComment' | transloco">
+                <textarea [id]="cc.controlId" formControlName="text" rows="2" data-test="comment-text"></textarea>
+              </ui-form-field>
+              <div class="row"><button uiButton type="submit" [disabled]="commentForm.invalid || busy()" data-test="comment-add">{{ 'hiring.addComment' | transloco }}</button></div>
+            </form>
+          </section>
+          <section class="card">
+            <h2>{{ 'hiring.requirements' | transloco }}</h2>
+            @for (s of sections(); track s.key) {
+              <div>
+                <h3>{{ 'hiring.sections.' + s.key | transloco }}</h3>
+                @if (s.lines.length === 1) { <p>{{ s.lines[0] }}</p> } @else {
+                  <ul>@for (l of s.lines; track $index) { <li>{{ l }}</li> }</ul>
                 }
               </div>
-              @if (s.comment) { <p>{{ s.comment }}</p> }
-            </article>
-          } @empty { <p class="ui-mute">{{ 'hiring.noScorecards' | transloco }}</p> }
+            } @empty { <p class="ui-mute">{{ 'hiring.noRequirements' | transloco }}</p> }
+          </section>
+          </div>
+          <div class="pane" role="tabpanel" id="hc-panel-scores" aria-labelledby="hc-tab-scores" [hidden]="tab() !== 'scores'">
+          <section class="card">
+            <h2>{{ 'hiring.scorecards' | transloco }}</h2>
+            @for (s of c.scorecards; track s.id) {
+              <article class="sc" data-test="scorecard">
+                <header>
+                  <strong>{{ s.authorName }}</strong>
+                  <ui-status-badge [tone]="s.recommendation === 'strong_yes' || s.recommendation === 'yes' ? 'ok' : 'bad'">
+                    {{ 'hiring.recommendation.' + s.recommendation | transloco }}
+                  </ui-status-badge>
+                  <span class="ui-mono ui-mute">{{ s.createdAt | kyivDate: true }}</span>
+                </header>
+                <div class="scores">
+                  @for (e of entries(s.scores); track e[0]) {
+                    <span class="chip">{{ criterionLabel(e[0]) }}: <b class="ui-mono">{{ e[1] }}</b></span>
+                  }
+                </div>
+                @if (s.comment) { <p>{{ s.comment }}</p> }
+              </article>
+            } @empty { <p class="ui-mute">{{ 'hiring.noScorecards' | transloco }}</p> }
 
-          <form *hasPermission="perms.scorecardWrite" [formGroup]="scoreForm" class="stack" (ngSubmit)="addScorecard()" novalidate>
-            <h3>{{ 'hiring.addScorecard' | transloco }}</h3>
-            <div class="criteria">
-              @for (k of scoreCriteria(); track k.key) {
-                <ui-form-field #cf [label]="k.label">
-                  <select [id]="cf.controlId" [attr.data-test]="'score-' + k.key" (change)="setScore(k.key, $any($event.target).value)">
-                    @for (n of [1, 2, 3, 4, 5]; track n) { <option [value]="n" [selected]="(scoreValues()[k.key] ?? '3') === '' + n">{{ n }}</option> }
-                  </select>
-                </ui-form-field>
-              }
+            <form *hasPermission="perms.scorecardWrite" [formGroup]="scoreForm" class="stack" (ngSubmit)="addScorecard()" novalidate>
+              <h3>{{ 'hiring.addScorecard' | transloco }}</h3>
+              <div class="criteria">
+                @for (k of scoreCriteria(); track k.key) {
+                  <ui-form-field #cf [label]="k.label">
+                    <select [id]="cf.controlId" [attr.data-test]="'score-' + k.key" (change)="setScore(k.key, $any($event.target).value)">
+                      @for (n of [1, 2, 3, 4, 5]; track n) { <option [value]="n" [selected]="(scoreValues()[k.key] ?? '3') === '' + n">{{ n }}</option> }
+                    </select>
+                  </ui-form-field>
+                }
+              </div>
+              <ui-form-field #rc [label]="'hiring.recommendationLabel' | transloco">
+                <select [id]="rc.controlId" formControlName="recommendation" data-test="recommendation">
+                  @for (r of recommendations; track r) { <option [value]="r">{{ 'hiring.recommendation.' + r | transloco }}</option> }
+                </select>
+              </ui-form-field>
+              <ui-form-field #sc [label]="'hiring.comment' | transloco">
+                <textarea [id]="sc.controlId" formControlName="comment" rows="2" data-test="score-comment"></textarea>
+              </ui-form-field>
+              <div class="row"><button uiButton variant="primary" type="submit" [disabled]="busy()" data-test="score-add">{{ 'hiring.saveScorecard' | transloco }}</button></div>
+            </form>
+          </section>
+
+          <app-interview-questions [vacancyId]="c.vacancy.id" [applicationId]="c.application.id" (saved)="loadCriteria()" />
+          </div>
+          @if (hasChecks()) {
+            <div class="pane" role="tabpanel" id="hc-panel-checks" aria-labelledby="hc-tab-checks" [hidden]="tab() !== 'checks'">
+            @if (c.psychConclusion; as pc) {
+              <app-psych-conclusion-block [applicationId]="c.application.id" [conclusion]="pc"
+                                          (updated)="patchPsych($event)" (stale)="load()" />
+            }
+
+            <app-questionnaire-card *hasPermission="perms.questionnaireStatus" [applicationId]="c.application.id"
+                                    [info]="c.questionnaire" [security]="c.securityConclusion"
+                                    [applicationStatus]="c.application.status" (changed)="load()" />
             </div>
-            <ui-form-field #rc [label]="'hiring.recommendationLabel' | transloco">
-              <select [id]="rc.controlId" formControlName="recommendation" data-test="recommendation">
-                @for (r of recommendations; track r) { <option [value]="r">{{ 'hiring.recommendation.' + r | transloco }}</option> }
-              </select>
-            </ui-form-field>
-            <ui-form-field #sc [label]="'hiring.comment' | transloco">
-              <textarea [id]="sc.controlId" formControlName="comment" rows="2" data-test="score-comment"></textarea>
-            </ui-form-field>
-            <div class="row"><button uiButton variant="primary" type="submit" [disabled]="busy()" data-test="score-add">{{ 'hiring.saveScorecard' | transloco }}</button></div>
-          </form>
-        </section>
-
-        <app-interview-questions class="wide" [vacancyId]="c.vacancy.id" [applicationId]="c.application.id" (saved)="loadCriteria()" />
-
-        <section class="card wide">
-          <h2>{{ 'hiring.comments' | transloco }}</h2>
-          @for (m of c.comments; track m.id) {
-            <p data-test="comment"><strong>{{ m.authorName }}</strong> <span class="ui-mono ui-mute">{{ m.createdAt | kyivDate: true }}</span><br />{{ m.text }}</p>
-          } @empty { <p class="ui-mute">{{ 'hiring.noComments' | transloco }}</p> }
-          <form *hasPermission="perms.scorecardWrite" [formGroup]="commentForm" class="stack" (ngSubmit)="addComment()" novalidate>
-            <ui-form-field #cc [label]="'hiring.newComment' | transloco">
-              <textarea [id]="cc.controlId" formControlName="text" rows="2" data-test="comment-text"></textarea>
-            </ui-form-field>
-            <div class="row"><button uiButton type="submit" [disabled]="commentForm.invalid || busy()" data-test="comment-add">{{ 'hiring.addComment' | transloco }}</button></div>
-          </form>
-        </section>
+          }
+          @if (canOffer) {
+            <div class="pane" role="tabpanel" id="hc-panel-offer" aria-labelledby="hc-tab-offer" [hidden]="tab() !== 'offer'">
+            <app-offer-block *hasPermission="perms.offerRead" [applicationId]="c.application.id" />
+            </div>
+          }
+        </div>
+        <aside>
+          <section class="card">
+            <h2>{{ 'hiring.candidate' | transloco }}</h2>
+            <dl>
+              <dt>{{ 'candidates.form.fullName' | transloco }}</dt>
+              <dd><a [routerLink]="['/recruiting/candidates', c.candidate.id]">{{ c.candidate.fullName }}</a></dd>
+              <dt>{{ 'candidates.form.email' | transloco }}</dt><dd>{{ c.candidate.email }}</dd>
+              <dt>{{ 'candidates.form.phones' | transloco }}</dt><dd class="ui-mono">{{ c.candidate.phones.join(', ') }}</dd>
+              <dt>{{ 'hiring.vacancy' | transloco }}</dt>
+              <dd><a [routerLink]="['/recruiting/vacancies', c.vacancy.id]">{{ c.vacancy.title }}</a>, {{ c.vacancy.departmentName }}</dd>
+              <dt>{{ 'hiring.recruiter' | transloco }}</dt><dd>{{ c.recruiterName }}</dd>
+              @if (c.application.rejectReason) {
+                <dt>{{ 'hiring.rejectReason' | transloco }}</dt><dd>{{ c.application.rejectReason }}</dd>
+              }
+            </dl>
+          </section>
+          <section class="card">
+            <h2>{{ 'hiring.timeline' | transloco }}</h2>
+            <ol class="timeline" data-test="timeline">
+              @for (t of c.stages; track t.id) {
+                <li>
+                  <span class="ui-mono when">{{ t.at | kyivDate: true }}</span>
+                  <span><strong>{{ t.toStageName }}</strong>
+                    @if (t.letterSent) { <span class="chip">{{ 'hiring.letterSent' | transloco }}</span> }
+                    <br /><span class="ui-mute">{{ t.byName }}@if (t.comment) {: {{ t.comment }}}</span></span>
+                </li>
+              }
+            </ol>
+          </section>
+        </aside>
       </div>
 
       @if (moving()) {
@@ -204,17 +216,21 @@ export function requirementSections(fields: unknown): RequirementSection[] {
     }
   `,
   styles: `
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-    .wide { grid-column: 1 / -1; }
+    .tabs { display: block; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+    .main { min-width: 0; }
+    .pane, aside { display: flex; flex-direction: column; gap: 16px; }
+    .pane[hidden] { display: none; }
+    aside { min-width: 0; overflow-wrap: anywhere; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
     h2 { font-size: 14px; font-weight: 600; }
     h3 { font-size: 12px; font-weight: 600; color: var(--ui-mute); margin-bottom: 4px; }
-    dl { display: grid; grid-template-columns: 140px 1fr; gap: 8px 12px; margin: 0; }
+    dl { display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; margin: 0; }
     dt { color: var(--ui-mute); } dd { margin: 0; }
     ul, ol { margin: 0; padding-left: 18px; }
     .timeline { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-    .timeline li { display: grid; grid-template-columns: 150px 1fr; gap: 10px; }
-    .when { white-space: nowrap; }
+    .timeline li { display: flex; flex-direction: column; gap: 1px; padding-left: 12px; border-left: 2px solid var(--ui-line-2); }
+    .when { font-size: 12px; color: var(--ui-mute); }
     .chip { font-size: 11px; background: var(--ui-bg-3); border-radius: 999px; padding: 1px 8px; margin-right: 4px; }
     .sc { border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
     .sc header { display: flex; gap: 10px; align-items: center; }
@@ -233,7 +249,22 @@ export class HiringCard implements OnInit {
   private readonly i18n = inject(TranslocoService);
   private readonly auth = inject(AuthService);
 
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
+
   protected readonly perms = PERMISSIONS;
+  protected readonly canOffer = this.auth.hasPermission(PERMISSIONS.offerRead);
+  /** «Перевірки»: висновок психолога (лише якщо сервер його віддав) і анкета з висновком СБ. */
+  protected readonly hasChecks = computed(() => !!this.card()?.psychConclusion || this.auth.hasPermission(PERMISSIONS.questionnaireStatus));
+  private readonly wanted = signal(this.route.snapshot.queryParamMap.get('tab') ?? 'overview');
+  protected readonly tabs = computed<UiTab[]>(() => [
+    { key: 'overview', on: true, count: this.card()?.comments.length },
+    { key: 'scores', on: true, count: this.card()?.scorecards.length },
+    { key: 'checks', on: this.hasChecks(), count: null },
+    { key: 'offer', on: this.canOffer, count: null },
+  ].filter((t) => t.on).map(({ key, count }) => ({ key, count, label: this.i18n.translate(`hiring.tabs.${key}`) })));
+  protected readonly tab = computed(() => (this.tabs().some((t) => t.key === this.wanted()) ? this.wanted() : 'overview'));
   protected readonly criteria = CRITERIA;
   protected readonly recommendations = ['strong_yes', 'yes', 'no', 'strong_no'];
   protected readonly card = signal<HiringCardDto | null>(null);
@@ -264,6 +295,11 @@ export class HiringCard implements OnInit {
     if (this.auth.hasPermission(PERMISSIONS.applicationMove)) {
       this.api.listStages().subscribe((s) => this.stages.set([...s].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))));
     }
+  }
+
+  protected setTab(tab: string): void {
+    this.wanted.set(tab);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: tab === 'overview' ? null : tab }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   protected load(): void {
@@ -339,7 +375,11 @@ export class HiringCard implements OnInit {
    * Це не ознака нової редакції (редакція могла не змінитись), тож «Є нова редакція» тут не показуємо; її показує сам блок на 409/422 прийняття.
    */
   protected onMoveFailed(e: HttpErrorResponse): void {
-    if ((e.error as { code?: string } | null)?.code === 'psych_responsibility_required') { this.load(); this.psychBlock()?.focus(); }
+    if ((e.error as { code?: string } | null)?.code === 'psych_responsibility_required') {
+      this.load();
+      this.setTab('checks');
+      afterNextRender(() => this.psychBlock()?.focus(), { injector: this.injector });
+    }
   }
 
   protected onMoved(): void {
