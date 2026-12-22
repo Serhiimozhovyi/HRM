@@ -34,7 +34,10 @@
 
 Потрібен `cloudflared` (`brew install cloudflared`) з входом у Cloudflare (`cloudflared tunnel login`, один раз).
 Ключ тунелю лежить у `.secrets/tunnel/` (не комітиться). Повернутися до тимчасових адрес: `named-tunnel.sh --off`, потім `start.sh`;
-вимкнути автозапуск: `start.sh --autostart off`.
+вимкнути автозапуск: `start.sh --autostart off`. `--autostart` працює лише на macOS; на Windows запускайте `start.sh` через
+Git Bash із планувальника завдань.
+
+Сторінка входу (назва продукту, українська мова) береться з `deploy/local/keycloak/hrm-local-realm.json`; зміни з'являються після `start.sh`.
 
 ## Дані
 
