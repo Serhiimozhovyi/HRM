@@ -82,7 +82,7 @@ import { ListMemory } from '../../core/list-state';
                 <span>
                   <span class="chip">{{ 'military.changeKind.' + ch.kind | transloco }}</span>
                   @for (f of ch.fields; track f) {
-                    <span class="small"> · <span class="mute">{{ 'military.field.' + f | transloco }}</span>@if (ch.values[f]; as v) { : {{ show(f, v.was) }} → <strong>{{ show(f, v.became) }}</strong> }</span>
+                    <span class="small"> · <span class="mute">{{ 'military.field.' + f | transloco }}</span>@if (ch.values[f]; as v) {{{ ': ' + show(f, v.was) }} → <strong>{{ show(f, v.became) }}</strong> }</span>
                   }
                 </span>
               </li>

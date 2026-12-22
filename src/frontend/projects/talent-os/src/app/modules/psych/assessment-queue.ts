@@ -32,7 +32,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
 
       <section class="card" aria-labelledby="queue-h">
         <div class="row"><h2 id="queue-h" class="grow">{{ 'psych.assessments.queue.title' | transloco }}</h2>
-          <button uiButton size="sm" type="button" (click)="reload()" data-test="queue-refresh">{{ 'psych.assessments.queue.refresh' | transloco }}</button>
+          <button uiButton size="sm" type="button" [disabled]="refreshing()" (click)="refresh()" data-test="queue-refresh">{{ 'psych.assessments.queue.refresh' | transloco }}</button>
         </div>
         @if (queue().length) {
           <div class="scroll"><table class="t" data-test="queue-table">
@@ -177,6 +177,18 @@ export class AssessmentQueue implements OnInit {
       error: (e: HttpErrorResponse) => { if (e.status === 404) this.off.set(true); },
     });
     this.api.listPsychAssessmentQueue().subscribe((q) => { this.queue.set(q); this.loadedOne(); });
+  }
+
+  protected readonly refreshing = signal(false);
+
+  /** Кнопка «Оновити»: окремо підтверджує, що дані перечитано, бо в черзі могло нічого не змінитися. */
+  protected refresh(): void {
+    this.refreshing.set(true);
+    this.api.listPsychAssessmentQueue().subscribe({
+      next: (q) => { this.queue.set(q); this.refreshing.set(false); this.toast.success(this.i18n.translate('psych.assessments.queue.refreshed')); },
+      error: () => this.refreshing.set(false),
+    });
+    this.api.getPsychDashboard().subscribe({ next: (d) => this.counts.set(d.assessments ?? null), error: () => undefined });
   }
 
   private pending = 0;

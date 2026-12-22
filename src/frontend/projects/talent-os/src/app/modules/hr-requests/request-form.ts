@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -61,7 +61,7 @@ import { RequestFields } from './request-fields';
             </div>
           } @else {
             <ui-form-field #sq [label]="'hrRequests.form.searchPerson' | transloco" [error]="missingKeys().includes('subject') ? ('hrRequests.form.subjectRequired' | transloco) : ''">
-              <input [id]="sq.controlId" type="search" autocomplete="off" (input)="query$.next($any($event.target).value)" data-test="subject-search" />
+              <input [id]="sq.controlId" type="search" autocomplete="off" (input)="query$.next($any($event.target).value)" [attr.aria-invalid]="missingKeys().includes('subject') ? 'true' : null" [attr.aria-describedby]="missingKeys().includes('subject') ? sq.controlId + '-error' : null" data-test="subject-search" />
             </ui-form-field>
             @if (hits().length) {
               <ul class="results" data-test="subject-results">
@@ -73,7 +73,7 @@ import { RequestFields } from './request-fields';
             } @else if (asked() && !searching()) { <span class="mute small">{{ 'hrRequests.form.noPeople' | transloco }}</span> }
             @if (!subjectRequired()) {
               <ui-form-field #dp [label]="'hrRequests.form.orDepartment' | transloco" [error]="missingKeys().includes('department') ? ('app.required' | transloco) : ''">
-                <select [id]="dp.controlId" (change)="departmentId.set($any($event.target).value)" data-test="subject-department">
+                <select [id]="dp.controlId" (change)="departmentId.set($any($event.target).value)" [attr.aria-invalid]="missingKeys().includes('department') ? 'true' : null" [attr.aria-describedby]="missingKeys().includes('department') ? dp.controlId + '-error' : null" data-test="subject-department">
                   <option value="">—</option>
                   @for (d of departments(); track d.id) { <option [value]="d.id" [selected]="departmentId() === d.id">{{ d.name }}</option> }
                 </select>
@@ -146,6 +146,8 @@ export class RequestForm implements OnInit {
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly num = num;
   protected readonly types = signal<HrRequestTypeDto[]>([]);
@@ -280,6 +282,8 @@ export class RequestForm implements OnInit {
 
   protected async saveDraft(): Promise<void> {
     if (this.busy()) return;
+    // Чернетка може бути неповною, але без працівника чи підрозділу сервер її не прийме.
+    if (this.showMissing(this.missingSubject())) return;
     this.busy.set(true);
     this.conflict.set(false);
     try {
@@ -303,13 +307,22 @@ export class RequestForm implements OnInit {
     showProblem(this.toast, this.i18n, e);
   }
 
+  private missingSubject(): string[] {
+    if (this.subject()) return [];
+    if (this.subjectRequired()) return ['subject'];
+    return this.departmentId() ? [] : ['department'];
+  }
+
+  /** Позначає незаповнені поля й ставить фокус на перше з них; `true` — є що заповнити. */
+  private showMissing(keys: string[]): boolean {
+    this.missingKeys.set(keys);
+    if (keys.length) afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), { injector: this.injector });
+    return keys.length > 0;
+  }
+
   protected submit(): void {
     if (this.busy()) return;
-    const missing = missingFields(this.chosen()!, this.values());
-    if (!this.subject() && this.subjectRequired()) missing.push('subject');
-    if (!this.subject() && !this.subjectRequired() && !this.departmentId()) missing.push('department');
-    this.missingKeys.set(missing);
-    if (missing.length) return;
+    if (this.showMissing([...this.missingSubject(), ...missingFields(this.chosen()!, this.values())])) return;
     if (this.chosen() === 'dismissal') { this.confirming.set(true); return; }
     void this.send();
   }

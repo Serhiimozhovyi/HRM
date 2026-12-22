@@ -108,6 +108,13 @@ describe('ControlTaskCard', () => {
     expect(mil.stageMilitaryTask).toHaveBeenCalledWith({ id: 't1', body: { stage: 'documents', version: 5 } });
   });
 
+  it('історія показує етап словами, а не кодом', async () => {
+    const card = taskCard({ history: [{ at: '2026-12-22T10:00:00Z', kind: 'staged', code: 'documents', actorUserId: null, actorName: 'Кадровик Вигаданий' }] });
+    const { fixture, el } = setup(card, {}, {}, true);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="task-history"]')!.textContent).toContain('Змінено етап: Документи зібрано');
+  });
+
   it('чужа чи вилучена задача (404): повідомлення без даних', async () => {
     const { fixture, el } = setup(taskCard(), { getHrControlTask: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))) });
     await fixture.whenStable();

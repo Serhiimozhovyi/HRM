@@ -41,6 +41,33 @@ describe('UiDrawer', () => {
     expect(calls).toEqual(['next', 'prev']);
   });
 
+  it('Esc закриває й тоді, коли натиснута кнопка зникла і фокус упав на сторінку', async () => {
+    const f = render();
+    document.body.appendChild(f.nativeElement);
+    await f.whenStable();
+    let closed = 0;
+    f.componentInstance.closed.subscribe(() => closed++);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    press(document.body, 'Escape');
+    expect(closed).toBe(1);
+    expect(document.activeElement).toBe((f.nativeElement as HTMLElement).querySelector('[data-test="drawer"]'));
+  });
+
+  it('клавіша з іншого елемента сторінки панель не закриває', async () => {
+    const f = render();
+    document.body.appendChild(f.nativeElement);
+    const other = document.createElement('input');
+    document.body.appendChild(other);
+    await f.whenStable();
+    let closed = 0;
+    f.componentInstance.closed.subscribe(() => closed++);
+    other.focus();
+    press(other, 'Escape');
+    other.remove();
+    expect(closed).toBe(0);
+  });
+
   it('без позиції стрілок немає', async () => {
     const f = render(null);
     await f.whenStable();
