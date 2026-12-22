@@ -82,10 +82,14 @@ public sealed class PsychologyModule : ModuleBase
         "psych.groups.waitlist", "—", "Лист очікування на групові заходи",
         "Коли місць немає, працівник записується в лист очікування; звільнене місце пропонується першому в черзі з обмеженим часом на підтвердження (psych.groups.offer-hours), прострочена пропозиція переходить до наступного (ADR-0026). Вимкнено — нових записів у чергу немає (повний захід відповідає 409 group_full), а наявна черга дообслуговується: пропозиції й далі видаються й спливають.");
 
+    public static readonly FeatureDefinition Reports = new(
+        "psych.reports", "—", "Звіти психологічної служби",
+        "Шість звітів служби (консультації, психодіагностика, співбесіди, сеанси БСТ, тренінги й заходи, зведений): головному психологу — уся служба, психологу — власна діяльність, HR (разом з psych.stats) — агрегати підприємств. Без імен клієнтів і кандидатів, малі групи приховано, кожен перегляд — у журналі доступу. Вимкнено — ендпоінти звітів відповідають 404.");
+
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -118,6 +122,7 @@ public sealed class PsychologyModule : ModuleBase
         services.AddScoped<ConsultationService>();
         services.AddScoped<StaffService>();
         services.AddScoped<StatsService>();
+        services.AddScoped<ReportsService>();
         services.AddScoped<AssessmentService>();
         services.AddScoped<GroupService>();
         services.AddScoped<GroupFeedbackService>();

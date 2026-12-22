@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { PsychologyService, StatCell, StatsDto } from 'api';
 import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
@@ -14,9 +15,10 @@ import { GROUP_KINDS } from '../psych-groups';
  */
 @Component({
   selector: 'app-psych-stats',
-  imports: [TranslocoPipe, UiPageHeader, UiFormField, UiEmptyState, KyivDatePipe, PsychUnavailable],
+  imports: [RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiEmptyState, KyivDatePipe, PsychUnavailable],
   template: `
     <ui-page-header [title]="'psych.stats.title' | transloco" [subtitle]="'psych.stats.subtitle' | transloco" />
+    <p class="small"><a routerLink="/reports/psych-reports" data-test="to-reports">{{ 'psych.reports.link' | transloco }}</a></p>
     @if (unavailable()) {
       <app-psych-unavailable />
     } @else if (off()) {

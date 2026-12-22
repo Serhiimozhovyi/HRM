@@ -161,11 +161,17 @@ public static class AnalyticsSettings
 public sealed class SmallCellSuppression<TRow>(string period, DateOnly start, int min, Func<TRow, Guid> subject, Func<TRow, DateOnly> date)
 {
     /// <summary>Група рядків (усе підприємство чи одна клітинка) прихована: суб'єктів менше за поріг або підперіод виводиться відніманням.</summary>
-    public bool Hidden(IReadOnlyCollection<TRow> rows)
+    public bool Hidden(IReadOnlyCollection<TRow> rows) => Hidden(rows, (Func<string, DateOnly, bool>?)null);
+
+    /// <summary>
+    /// Те саме, коли відомо, що ховає відповідь за підперіод: <paramref name="subHidden"/>(<c>month</c> чи <c>quarter</c>, початок) — чи прихована ця
+    /// сама клітинка там з будь-якої причини (зокрема додатково, щоб не вивести сусідню). Без нього прихованими вважаються лише малі підперіоди.
+    /// </summary>
+    public bool Hidden(IReadOnlyCollection<TRow> rows, Func<string, DateOnly, bool>? subHidden)
     {
         if (rows.Count == 0) return false;
         if (Small(rows)) return true;
-        return LeaksSubPeriod(rows);
+        return LeaksSubPeriod(rows, subHidden);
     }
 
     /// <summary>
@@ -183,22 +189,42 @@ public sealed class SmallCellSuppression<TRow>(string period, DateOnly start, in
     /// для однієї прихованої клітинки не потрібне.
     /// </summary>
     public Dictionary<string, SuppressedCell> Cells(
-        IReadOnlyCollection<TRow> rows, Func<TRow, string> key, IReadOnlyCollection<TRow>? complement = null, IReadOnlySet<string>? undisclosed = null)
+        IReadOnlyCollection<TRow> rows, Func<TRow, string> key, IReadOnlyCollection<TRow>? complement = null, IReadOnlySet<string>? undisclosed = null,
+        Func<string, DateOnly, string, bool>? subHidden = null)
     {
         var groups = rows.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList());
         var outside = complement?.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList()) ?? [];
         bool Undisclosed(string k) => undisclosed?.Contains(k) == true;
-        var hidden = groups.Where(g => !Undisclosed(g.Key) && (Hidden(g.Value) || (outside.TryGetValue(g.Key, out var o) && Hidden(o))))
+        var hidden = groups.Where(g => !Undisclosed(g.Key) && (Hidden(g.Value, subHidden is null ? null : (sub, from) => subHidden(sub, from, g.Key)) || (outside.TryGetValue(g.Key, out var o) && Hidden(o))))
             .Select(g => g.Key).ToHashSet();
         var concealed = hidden.Count + groups.Keys.Count(Undisclosed);
         var candidates = groups.Where(g => !hidden.Contains(g.Key) && !Undisclosed(g.Key)).ToList();
-        if (hidden.Count == 1 && concealed == 1 && candidates.Count > 0)
+        // З відомою відповіддю за підперіоди (subHidden) приховані разом теж не мають бути малою групою: «усі − видимі» відкриває їхню суму.
+        while (candidates.Count > 0 && (hidden.Count == 1 && concealed == 1
+                                        || subHidden is not null && hidden.Count > 0 && Hidden(groups.Where(g => hidden.Contains(g.Key)).SelectMany(g => g.Value).ToList())))
         {
-            var next = candidates.OrderBy(g => g.Value.Select(subject).Distinct().Count()).ThenBy(g => g.Value.Count).First();
+            // Клітинка, яку складають видимі підперіоди, нічого не прикриває: краща та, що десь прихована.
+            var next = candidates.OrderBy(g => subHidden is not null && Composable(g.Value, (sub, from) => subHidden(sub, from, g.Key))).ThenBy(g => g.Value.Select(subject).Distinct().Count()).ThenBy(g => g.Value.Count).First();
             hidden.Add(next.Key);
+            candidates.Remove(next);
+            concealed++;
         }
         return groups.Where(g => !Undisclosed(g.Key))
             .ToDictionary(g => g.Key, g => hidden.Contains(g.Key) ? new SuppressedCell(null, true) : new SuppressedCell(g.Value.Count, false));
+    }
+
+    /// <summary>Чи складається група з видимих підперіодів цілком (тоді приховати її лише в цьому періоді — не приховати нічого).</summary>
+    public bool Composable(IReadOnlyCollection<TRow> rows, Func<string, DateOnly, bool> subHidden)
+    {
+        if (period == "month") return false;
+        bool Visible(string sub, DateOnly from)
+        {
+            var to = SmallCellSuppression.Period(sub, from).To;
+            var part = rows.Where(r => date(r) >= from && date(r) < to).ToList();
+            return part.Count == 0 || (!Small(part) && !subHidden(sub, from));
+        }
+        bool Months(DateOnly quarter) => Enumerable.Range(0, 3).All(i => Visible("month", quarter.AddMonths(i)));
+        return period == "quarter" ? Months(start) : Enumerable.Range(0, 4).Select(i => start.AddMonths(i * 3)).All(q => Visible("quarter", q) || Months(q));
     }
 
     private bool Small(IEnumerable<TRow> rows) => SmallCellSuppression.Suppressed(rows.Select(subject).Distinct().Count(), min);
@@ -206,18 +232,18 @@ public sealed class SmallCellSuppression<TRow>(string period, DateOnly start, in
     /// <summary>
     /// Підперіоди показаного періоду: місяці (у кварталі й році) і квартали (у році). Прихований непорожній підперіод X «витікає»,
     /// якщо решту періоду можна скласти з видимих підперіодів (тоді X = період − решта). Перевіряються кожен прихований
-    /// підперіод окремо й об'єднання всіх прихованих місяців.
+    /// підперіод окремо, об'єднання всіх прихованих місяців і об'єднання прихованих місяців поза видимими кварталами.
     /// </summary>
-    private bool LeaksSubPeriod(IReadOnlyCollection<TRow> rows)
+    private bool LeaksSubPeriod(IReadOnlyCollection<TRow> rows, Func<string, DateOnly, bool>? subHidden)
     {
         if (period == "month") return false;
         var monthCount = period == "quarter" ? 3 : 12;
         var months = Enumerable.Range(0, monthCount).Select(i => start.AddMonths(i)).ToList();
         var byMonth = months.ToDictionary(m => m, m => rows.Where(r => date(r) >= m && date(r) < m.AddMonths(1)).ToList());
-        bool MonthVisible(DateOnly m) => byMonth[m].Count == 0 || !Small(byMonth[m]);
+        bool MonthVisible(DateOnly m) => byMonth[m].Count == 0 || (!Small(byMonth[m]) && subHidden?.Invoke("month", m) != true);
         var quarters = period == "year" ? Enumerable.Range(0, 4).Select(i => start.AddMonths(i * 3)).ToList() : [];
         List<TRow> QuarterRows(DateOnly q) => Enumerable.Range(0, 3).SelectMany(i => byMonth[q.AddMonths(i)]).ToList();
-        bool QuarterVisible(DateOnly q) => QuarterRows(q) is var qr && (qr.Count == 0 || !Small(qr));
+        bool QuarterVisible(DateOnly q) => QuarterRows(q) is var qr && (qr.Count == 0 || (!Small(qr) && subHidden?.Invoke("quarter", q) != true));
 
         // Чи можна скласти множину місяців із видимих частин: видимий квартал цілком або видимі місяці.
         bool Tileable(HashSet<DateOnly> rest)
@@ -231,16 +257,21 @@ public sealed class SmallCellSuppression<TRow>(string period, DateOnly start, in
             return left.All(MonthVisible);
         }
 
-        var hiddenMonths = months.Where(m => byMonth[m].Count > 0 && Small(byMonth[m])).ToList();
+        var hiddenMonths = months.Where(m => !MonthVisible(m)).ToList();
         var candidates = hiddenMonths.Select(m => new HashSet<DateOnly> { m }).ToList();
         candidates.AddRange(quarters.Where(q => QuarterRows(q).Count > 0 && !QuarterVisible(q))
             .Select(q => Enumerable.Range(0, 3).Select(i => q.AddMonths(i)).ToHashSet()));
-        if (hiddenMonths.Count > 1) candidates.Add(hiddenMonths.ToHashSet());
+        // Окремий прихований підперіод не можна відкривати ніколи, а об'єднання прихованих місяців — лише коли воно саме мале.
+        var union = hiddenMonths.Count > 1 ? hiddenMonths.ToHashSet() : null;
+        if (union is not null) candidates.Add(union);
+        // Видимий квартал віднімається цілком разом зі своїми прихованими місяцями: тоді лишаються приховані місяці інших кварталів.
+        var outside = hiddenMonths.Where(m => !quarters.Any(q => m >= q && m < q.AddMonths(3) && QuarterVisible(q))).ToHashSet();
+        if (outside.Count > 1 && outside.Count < hiddenMonths.Count) candidates.Add(outside);
 
         foreach (var x in candidates)
         {
             var xRows = x.SelectMany(m => byMonth[m]).ToList();
-            if (xRows.Count == 0 || !Small(xRows)) continue;
+            if (xRows.Count == 0 || ((ReferenceEquals(x, union) || ReferenceEquals(x, outside)) && !Small(xRows))) continue;
             if (Tileable(months.Where(m => !x.Contains(m)).ToHashSet())) return true;
         }
         return false;

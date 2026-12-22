@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { PsychologyService } from 'api';
 import { of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
@@ -19,7 +20,7 @@ const stats = {
 describe('PsychStats', () => {
   async function setup(result: unknown) {
     const get = vi.fn(() => result);
-    TestBed.configureTestingModule({ providers: [provideTestI18n(), provideFakeAuth(['psych.stats.read']), { provide: PsychologyService, useValue: { getPsychStats: get } }] });
+    TestBed.configureTestingModule({ providers: [provideTestI18n(), provideRouter([]), provideFakeAuth(['psych.stats.read']), { provide: PsychologyService, useValue: { getPsychStats: get } }] });
     const fixture = TestBed.createComponent(PsychStats);
     await fixture.whenStable();
     return { get, fixture, el: fixture.nativeElement as HTMLElement };

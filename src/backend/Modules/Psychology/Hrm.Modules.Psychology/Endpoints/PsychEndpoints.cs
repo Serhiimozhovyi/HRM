@@ -43,7 +43,43 @@ internal static class PsychEndpoints
             .WithName("getPsychStats")
             .RequirePermission(PsychologyPermissions.StatsRead)
             .RequirePsych(PsychologyModule.Stats.Key);
+
+        // Звіти (БВ-12, БВ-19): два шляхи — два права; профіль визначає сервер, а не клієнт.
+        g.MapGet("/reports/{code}", (string code, string? period, DateOnly? from, DateOnly? to, bool? mine, ReportsService s, CancellationToken ct) =>
+                s.ForService(code, period, from, to, mine == true, ct))
+            .WithName("getPsychServiceReport")
+            .WithDescription("Звіт служби: головному психологу — уся служба (малі групи приховано) або власна діяльність (mine=true), психологу — лише власна. " +
+                             "code: consultations, diagnostics, interviews, bst, trainings, activity. period: month, quarter, year; для власної діяльності ще week і custom (from, to). " +
+                             "Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.Workspace)
+            .RequirePsych(PsychologyModule.Reports.Key);
+        g.MapGet("/stats/reports/{code}", (string code, string? period, DateOnly? from, ReportsService s, CancellationToken ct) => s.ForHr(code, period, from, ct))
+            .WithName("getPsychHrReport")
+            .WithDescription("Звіт для HR і керівництва: агрегати підприємств області (підрозділи — лише в консультаціях) з порогом малих груп; без психологів, вакансій і етапів ветерана. " +
+                             "Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.StatsRead)
+            .RequirePsych(PsychologyModule.Stats.Key, PsychologyModule.Reports.Key);
+
+        // Експорт (БВ-20): ті самі права й той самий агрегат, що й перегляд.
+        const string exported = "Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. " +
+                                "Понад psych.reports.export-per-hour за годину — 429 report_export_limit.";
+        g.MapPost("/reports/{code}/export", async (string code, ReportExportRequest r, ReportsService s, CancellationToken ct) => File(await s.ExportForService(code, r, ct)))
+            .WithName("exportPsychServiceReport").WithDescription("Експорт звіту служби. " + exported)
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status429TooManyRequests).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.Workspace)
+            .RequirePsych(PsychologyModule.Reports.Key);
+        g.MapPost("/stats/reports/{code}/export", async (string code, ReportExportRequest r, ReportsService s, CancellationToken ct) => File(await s.ExportForHr(code, r, ct)))
+            .WithName("exportPsychHrReport").WithDescription("Експорт звіту для HR. " + exported)
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status429TooManyRequests).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.StatsRead)
+            .RequirePsych(PsychologyModule.Stats.Key, PsychologyModule.Reports.Key);
     }
+
+    private static IResult File(ReportFile file) => Results.File(file.Content, file.ContentType, file.Name);
 
     private static void MapSelf(RouteGroupBuilder g)
     {
