@@ -38054,6 +38054,7 @@
           "responsibilityAt",
           "responsibilityRevision",
           "responsibilityCurrent",
+          "responsibilityRequired",
           "adaptationNotes"
         ],
         "type": "object",
@@ -38121,6 +38122,9 @@
             "format": "int32"
           },
           "responsibilityCurrent": {
+            "type": "boolean"
+          },
+          "responsibilityRequired": {
             "type": "boolean"
           },
           "adaptationNotes": {

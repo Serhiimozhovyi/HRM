@@ -163,4 +163,17 @@ describe('AssessmentCard (F-607, F-609)', () => {
     TestBed.resetTestingModule();
     expect(render(card({ isMine: false })).el.querySelector('[data-test="add-procedure"]')).toBeNull();
   });
+
+  it('конфлікт версій: картка перечитується, введений текст лишається, повтор іде зі свіжою версією', () => {
+    const err = new HttpErrorResponse({ status: 409, error: { code: 'concurrency' } });
+    const get = vi.fn().mockReturnValueOnce(of(card())).mockReturnValue(of(card({ version: 12 })));
+    const { f, el, svc, click } = render(card(), ['psych.workspace'], { getPsychAssessment: get, updatePsychAssessment: vi.fn(() => throwError(() => err)) });
+    const ta = () => el.querySelector('[data-test="draft-comment"]') as HTMLTextAreaElement;
+    ta().value = 'Вигаданий текст'; ta().dispatchEvent(new Event('input')); f.detectChanges();
+    click('save-draft');
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(ta().value).toBe('Вигаданий текст');
+    click('save-draft');
+    expect(svc.updatePsychAssessment).toHaveBeenLastCalledWith({ id: 'x1', body: expect.objectContaining({ version: 12 }) });
+  });
 });

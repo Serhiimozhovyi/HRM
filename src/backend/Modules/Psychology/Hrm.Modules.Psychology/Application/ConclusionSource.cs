@@ -130,7 +130,7 @@ internal sealed class PsychConclusionSource(
         var card = await db.Assessments.FirstOrDefaultAsync(a => a.Id == assessmentId, ct);
         // Чернетка, ручна картка, картка іншої заявки й відсутня — той самий 404.
         if (card is null || !card.IsFinal || card.ApplicationHash != hash) throw PsychErrors.NotFound();
-        if (card.Conclusion != AssessmentConclusions.Conditional)
+        if (!card.NeedsResponsibility)
         {
             await ShownInError(card.Id, ct);
             throw new AppException(PsychConclusionErrors.NotConditional, "Висновок не «умовно рекомендовано»: прийняття відповідальності не потрібне.");
@@ -179,8 +179,8 @@ internal sealed class PsychConclusionSource(
         return await db.Assessments.AsNoTracking().Where(a => a.ApplicationHash == hash && a.Status == AssessmentStatuses.Final).ToListAsync(ct);
     }
 
-    /// <summary>Блокує перехід: «умовно» без прийнятої відповідальності за поточну редакцію.</summary>
-    private static bool Blocks(Assessment card) => card.Conclusion == AssessmentConclusions.Conditional && !card.ResponsibilityCurrent;
+    /// <summary>Блокує перехід: «умовно» хоч однієї переданої процедури без прийнятої відповідальності за поточну редакцію.</summary>
+    private static bool Blocks(Assessment card) => card.NeedsResponsibility && !card.ResponsibilityCurrent;
 
     /// <summary>Відповідь для карти найму; викликає лише той, хто вже записав журнал у цьому запиті.</summary>
     private async Task<PsychHiringConclusion> Build(IReadOnlyList<Assessment> cards, CancellationToken ct)
@@ -192,7 +192,7 @@ internal sealed class PsychConclusionSource(
             var deciding = c.Deciding();
             return new PsychConclusionInfo(
                 c.Id, c.Conclusion!, deciding.ActivityType, deciding.HeldOn, c.FinalizedAt!.Value, c.Revision, c.AmendedAt,
-                c.ResponsibilityBy, c.ResponsibilityAt, c.ResponsibilityRevision, c.ResponsibilityCurrent, notes ? AdaptationNotes(c) : null);
+                c.ResponsibilityBy, c.ResponsibilityAt, c.ResponsibilityRevision, c.ResponsibilityCurrent, c.NeedsResponsibility, notes ? AdaptationNotes(c) : null);
         }).ToList();
         return new PsychHiringConclusion(PsychConclusionStates.Final, items);
     }

@@ -290,11 +290,17 @@ public sealed class AssessmentService(
     {
         if (card.Procedures.Any(p => p.ActivityType == activity)) throw Exists(card.Id);
         // Явний Add: ключ процедури задано, тож EF інакше вважав би її наявним рядком.
-        db.AssessmentProcedures.Add(card.AddProcedure(activity, me.Id, heldOn, await settings.CandidateConsentVersion(ct), time.GetUtcNow(), consent));
+        var added = card.AddProcedure(activity, me.Id, heldOn, await settings.CandidateConsentVersion(ct), time.GetUtcNow(), consent);
+        db.AssessmentProcedures.Add(added);
         Touch(card);
-        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Assessment, [card.Id]);
+        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Assessment, [added.Id]);
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.AssessmentProcedureIndex)) { throw Exists(card.Id); }
+        // Картку саме видаляють: рядок процедури вже нема до чого прив'язати.
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation })
+        {
+            throw PsychErrors.NotFound();
+        }
         return await ToDto(card, me, ct);
     }
 
@@ -365,10 +371,11 @@ public sealed class AssessmentService(
         var query = db.Assessments.AsNoTracking().AsQueryable();
         if (from is { } f) query = query.Where(a => a.HeldOn >= f);
         if (to is { } t) query = query.Where(a => a.HeldOn <= t);
-        if (status is not null) query = query.Where(a => a.Procedures.Any(p => p.Status == status));
         if (conclusion is not null) query = query.Where(a => a.Conclusion == conclusion);
-        if (activityType is not null) query = query.Where(a => a.Procedures.Any(p => p.ActivityType == activityType));
-        if (staffId is { } s) query = query.Where(a => a.Procedures.Any(p => p.StaffId == s));
+        // Одна процедура має відповідати всім трьом умовам: «чернетки психолога X» не містять карток, де чернетка — колеги.
+        if (status is not null || activityType is not null || staffId is not null)
+            query = query.Where(a => a.Procedures.Any(p =>
+                (status == null || p.Status == status) && (activityType == null || p.ActivityType == activityType) && (staffId == null || p.StaffId == staffId)));
         if (cursor is not null)
         {
             var (heldOn, lastId) = ParseCursor(cursor);
@@ -426,6 +433,9 @@ public sealed class AssessmentService(
         return Candidate(card);
     }
 
+    // Дії над процедурою пишуть у журнал її id (у першої процедури він рівний id картки), дії над карткою — id картки: з журналу видно, чий
+    // текст прочитано чи змінено, а психолог не бачить записів і причин про процедуру колеги (AccessLog).
+
     public async Task<PsychAssessmentCommentDto> ReadComment(Guid id, string? reason, string? procedure, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
@@ -438,7 +448,7 @@ public sealed class AssessmentService(
             if (!me.IsLead) throw PsychErrors.NotFound();
             loggedReason = RequireReason(reason, "Вкажіть причину перегляду");
         }
-        await log.Write(me.Kind, AccessActions.ViewNotes, AccessEntityTypes.Assessment, [id], ct, loggedReason);
+        await log.Write(me.Kind, AccessActions.ViewNotes, AccessEntityTypes.Assessment, [p.Id], ct, loggedReason);
         return new PsychAssessmentCommentDto(
             crypto.UnprotectOrNull(Table, p.Id, "comment", p.CommentProtected),
             crypto.UnprotectOrNull(Table, p.Id, "adaptation_notes", p.AdaptationNotesProtected));
@@ -461,7 +471,7 @@ public sealed class AssessmentService(
         if (card.Procedures.Any(x => x != p && x.ActivityType == activity)) throw Exists(card.Id);
         card.UpdateMeta(p, activity, heldOn, request.ClearConclusion ? null : request.Conclusion ?? p.Conclusion);
         Touch(card);
-        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [p.Id]);
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.AssessmentProcedureIndex)) { throw Exists(id); }
         return await ToDto(card, me, ct);
@@ -477,7 +487,7 @@ public sealed class AssessmentService(
             crypto.ProtectOrNull(Table, p.Id, "comment", request.Comment),
             crypto.ProtectOrNull(Table, p.Id, "adaptation_notes", request.AdaptationNotes));
         Touch(card);
-        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [p.Id]);
         await db.SaveChangesAsync(ct);
         return await ToDto(card, me, ct);
     }
@@ -487,7 +497,7 @@ public sealed class AssessmentService(
         var me = await gate.RequireStaff(ct);
         var (card, p) = await Editable(id, procedure, me, version, ct);
         card.Finalize(p, time.GetUtcNow());
-        log.Add(me.Kind, AccessActions.Finalize, AccessEntityTypes.Assessment, [id]);
+        log.Add(me.Kind, AccessActions.Finalize, AccessEntityTypes.Assessment, [p.Id]);
         await db.SaveChangesAsync(ct);
         return await ToDto(card, me, ct);
     }
@@ -508,7 +518,7 @@ public sealed class AssessmentService(
         card.Amend(p, request.Conclusion!,
             request.AdaptationNotes is null ? null : crypto.ProtectOrNull(Table, p.Id, "adaptation_notes", request.AdaptationNotes) ?? "",
             time.GetUtcNow());
-        log.Add(me.Kind, AccessActions.Amend, AccessEntityTypes.Assessment, [id], reason);
+        log.Add(me.Kind, AccessActions.Amend, AccessEntityTypes.Assessment, [p.Id], reason);
         await db.SaveChangesAsync(ct);
         return await ToDto(card, me, ct);
     }
@@ -525,7 +535,7 @@ public sealed class AssessmentService(
             db.AssessmentProcedures.Remove(p);
             Touch(card);
         }
-        log.Add(me.Kind, AccessActions.Delete, AccessEntityTypes.Assessment, [id]);
+        log.Add(me.Kind, AccessActions.Delete, AccessEntityTypes.Assessment, [p.Id]);
         await db.SaveChangesAsync(ct);
     }
 

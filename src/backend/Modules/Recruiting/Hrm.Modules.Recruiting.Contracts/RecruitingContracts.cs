@@ -150,12 +150,13 @@ public interface IPsychCheckDirectory
 /// <summary>
 /// Передана картка кандидата за заявкою: id картки, код найсуворішого висновку її процедур (<see cref="PsychConclusionCodes"/>), вид і дата
 /// процедури, що його визначила, редакція
-/// й прийняття відповідальності. <see cref="AdaptationNotes"/> — рекомендації для адаптації, лише з тоглом <c>psych.assessments.adaptation-notes</c>;
+/// й прийняття відповідальності. <see cref="ResponsibilityRequired"/> — перехід потребує прийняття (одна з процедур «умовно»), навіть коли
+/// висновок суворіший. <see cref="AdaptationNotes"/> — рекомендації для адаптації, лише з тоглом <c>psych.assessments.adaptation-notes</c>;
 /// єдиний вільний текст. Коментаря психолога тут немає ніколи.
 /// </summary>
 public sealed record PsychConclusionInfo(
     Guid AssessmentId, string Conclusion, string ActivityType, DateOnly HeldOn, DateTimeOffset FinalizedAt, int Revision, DateTimeOffset? AmendedAt,
-    Guid? ResponsibilityBy, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent,
+    Guid? ResponsibilityBy, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent, bool ResponsibilityRequired,
     [property: Hrm.Platform.Domain.Sensitive] string? AdaptationNotes)
 {
     // ToString не друкує висновок і рекомендації (логи, винятки).

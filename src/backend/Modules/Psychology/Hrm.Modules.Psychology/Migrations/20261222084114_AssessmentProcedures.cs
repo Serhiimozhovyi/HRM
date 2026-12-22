@@ -82,6 +82,7 @@ update psych.assessment_procedure p set assessment_id = m.keep_id from assessmen
 update psych.assessment k set
   activity_type = x.activity_type, held_on = x.held_on, status = x.status, finalized_at = x.finalized_at, amended_at = x.amended_at,
   revision = x.revision, conclusion = x.conclusion,
+  updated_at = x.changed_at,
   responsibility_by = case when x.accepted then x.responsibility_by end,
   responsibility_at = case when x.accepted then x.responsibility_at end,
   responsibility_revision = case when x.accepted then x.revision end
@@ -94,10 +95,11 @@ from (
     (array_agg(a.conclusion order by (a.status = 'final') desc,
       case a.conclusion when 'not_recommended' then 3 when 'conditional' then 2 when 'recommended' then 1 else 0 end desc))[1] as conclusion,
     bool_or(a.status = 'final' and a.conclusion = 'conditional')
-      and not bool_or(a.status = 'final' and a.conclusion = 'not_recommended')
       and bool_and(a.status <> 'final' or a.conclusion <> 'conditional' or coalesce(a.responsibility_revision = a.revision, false)) as accepted,
-    (array_agg(a.responsibility_by order by a.responsibility_at desc nulls last))[1] as responsibility_by,
-    max(a.responsibility_at) as responsibility_at
+    (array_agg(a.responsibility_by order by a.responsibility_at desc) filter (where a.status = 'final' and a.conclusion = 'conditional'
+      and a.responsibility_revision = a.revision))[1] as responsibility_by,
+    max(a.responsibility_at) filter (where a.status = 'final' and a.conclusion = 'conditional' and a.responsibility_revision = a.revision) as responsibility_at,
+    max(coalesce(a.updated_at, a.created_at)) as changed_at
   from assessment_merge m join psych.assessment a on a.id = m.id group by m.keep_id) x
 where k.id = x.keep_id;
 

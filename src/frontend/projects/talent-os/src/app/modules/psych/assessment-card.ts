@@ -32,9 +32,8 @@ import { PSYCH_STYLES, kyivToday, num, quiet } from './psych-common';
         }
       </div>
       @if (a.procedures.length > 1) { <p class="ui-mute small" data-test="strictest-note">{{ 'psych.assessments.card.strictest' | transloco }}</p> }
-      <!-- Після конфлікту версій блоки створюються наново зі свіжими даними. -->
-      @for (key of keys(); track key) {
-        <app-assessment-procedure [card]="a" [activityType]="activityOf(key)" (updated)="update($event)" (stale)="reload()" />
+      @for (p of a.procedures; track p.activityType) {
+        <app-assessment-procedure [card]="a" [activityType]="p.activityType" (updated)="update($event)" (stale)="reload()" />
       }
       @if (missing(); as m) {
         <div class="row">
@@ -79,8 +78,6 @@ export class AssessmentCard implements OnInit {
   private readonly lead = inject(AuthService).hasPermission(PERMISSIONS.psychStaffManage);
 
   protected readonly a = signal<PsychAssessmentDto | null>(null);
-  private readonly generation = signal(0);
-  protected readonly keys = computed(() => (this.a()?.procedures ?? []).map((p) => `${this.generation()}:${p.activityType}`));
   protected readonly adding = signal(false);
   protected readonly busy = signal(false);
   /** Вид процедури, якої в картці немає й яку може додати автор чи головний. */
@@ -93,7 +90,6 @@ export class AssessmentCard implements OnInit {
   protected readonly n = num;
   protected readonly code = assessmentCode;
   protected tone(c: string | null | undefined) { return CONCLUSION_TONE[c ?? ''] ?? 'neutral'; }
-  protected activityOf(key: string): string { return key.slice(key.indexOf(':') + 1); }
 
   protected readonly addForm = new FormGroup({
     heldOn: new FormControl(kyivToday(), { nonNullable: true }),
@@ -102,8 +98,9 @@ export class AssessmentCard implements OnInit {
 
   ngOnInit(): void { this.reload(); }
 
+  /** Після конфлікту версій: свіжа картка й версія; блоки процедур живуть далі, тож введений, але не збережений текст лишається. */
   protected reload(): void {
-    this.api.getPsychAssessment({ id: this.id() }).subscribe((a) => { this.generation.update((g) => g + 1); this.a.set(a); });
+    this.api.getPsychAssessment({ id: this.id() }).subscribe((a) => this.a.set(a));
   }
 
   protected update(a: PsychAssessmentDto): void { this.a.set(a); }

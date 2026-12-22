@@ -256,7 +256,15 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
         await Ok(await p.Client.Post($"{B}/{card}/finalize", new { procedure = "interview", version = V(current) }));
         await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
         await Fails(await Accept(s.Manager, a, card, 1), HttpStatusCode.Conflict, "psych_conclusion_changed");
-        await Ok(await Accept(s.Manager, a, card, 2));
+        // «Не рекомендовано» другої процедури — висновок картки, але вимоги прийняти відповідальність за «умовно» не знімає (Q-327).
+        await Ok(await p.Client.Post($"{B}/{card}/amend",
+            new { conclusion = "not_recommended", reason = "Уточнення після повторної бесіди", procedure = "interview", version = V(await Ok(await p.Client.Get($"{B}/{card}"))) }));
+        item = (await Conclusion(s.RecruiterEast, a))!["items"]!.AsArray().Single()!;
+        item["conclusion"]!.GetValue<string>().ShouldBe("not_recommended");
+        item["activityType"]!.GetValue<string>().ShouldBe("interview");
+        item["responsibilityRequired"]!.GetValue<bool>().ShouldBeTrue();
+        await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
+        await Ok(await Accept(s.Manager, a, card, 3));
         (await Ok(await Move(s.RecruiterEast, a, "offer")))["stage"]!.GetValue<string>().ShouldBe("offer");
     }
 

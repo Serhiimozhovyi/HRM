@@ -129,7 +129,7 @@ public class PsychConclusionPortRules
         strings.ShouldBe(["ActivityType", "AdaptationNotes", "Conclusion"]);
         typeof(PsychConclusionInfo).GetProperty(nameof(PsychConclusionInfo.AdaptationNotes))!.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull();
         typeof(PsychHiringConclusion).GetProperties().Where(p => p.PropertyType == typeof(string)).Select(p => p.Name).ShouldBe(["State"]);
-        new PsychConclusionInfo(Guid.Empty, "conditional", "diagnostics", default, default, 1, null, null, null, null, false, "ТЕКСТ-РЕКОМЕНДАЦІЙ")
+        new PsychConclusionInfo(Guid.Empty, "conditional", "diagnostics", default, default, 1, null, null, null, null, false, true, "ТЕКСТ-РЕКОМЕНДАЦІЙ")
             .ToString().ShouldNotContain("ТЕКСТ-РЕКОМЕНДАЦІЙ");
     }
 

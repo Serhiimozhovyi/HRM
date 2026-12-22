@@ -109,6 +109,7 @@ public sealed class Assessment : Entity
         procedure.EnsureDraft();
         if (_procedures.Count == 1) throw new InvalidOperationException("Остання процедура видаляється разом із карткою.");
         _procedures.Remove(procedure);
+        (ConsentVersion, ConsentAt, ConsentSource) = (_procedures[0].ConsentVersion, _procedures[0].ConsentAt, _procedures[0].ConsentSource);
         Recompute();
     }
 
@@ -141,16 +142,22 @@ public sealed class Assessment : Entity
 
     /// <summary>
     /// Прийняття відповідальності керівника за «умовно рекомендовано» поточної редакції (порт Recruiting). Викликач уже перевірив, що картка
-    /// передана, «умовно» і <paramref name="revision"/> — поточна; тут — лише захист інваріанта.
+    /// передана, має «умовно» і <paramref name="revision"/> — поточна; тут — лише захист інваріанта.
     /// </summary>
     public void AcceptResponsibility(Guid userId, int revision, DateTimeOffset now)
     {
-        if (!IsFinal || Conclusion != AssessmentConclusions.Conditional || revision != Revision)
+        if (!NeedsResponsibility || revision != Revision)
             throw new InvalidOperationException("Відповідальність приймається лише за поточну редакцію переданого висновку «умовно».");
         ResponsibilityBy = userId;
         ResponsibilityAt = now;
         ResponsibilityRevision = revision;
     }
+
+    /// <summary>
+    /// Перехід потребує прийнятої відповідальності: «умовно» має хоч одна передана процедура. Суворіший висновок другої процедури цієї вимоги
+    /// не знімає (Q-327), інакше «не рекомендовано» відкривало б заблокований офер.
+    /// </summary>
+    public bool NeedsResponsibility => _procedures.Any(p => p.IsFinal && p.Conclusion == AssessmentConclusions.Conditional);
 
     /// <summary>Відповідальність прийнято саме за поточну редакцію.</summary>
     public bool ResponsibilityCurrent => ResponsibilityRevision is { } r && r == Revision && IsFinal;

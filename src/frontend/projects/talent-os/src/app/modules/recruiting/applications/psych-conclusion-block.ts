@@ -35,7 +35,7 @@ const TONE: Record<string, UiBadgeTone> = { recommended: 'ok', conditional: 'war
                 <span class="chip">{{ 'hiring.psych.revision' | transloco: { n: +it.revision } }}</span>
                 @if (it.amendedAt) { <span class="chip" data-test="psych-amended">{{ 'hiring.psych.amended' | transloco: { at: (it.amendedAt | kyivDate) } }}</span> }
               </header>
-              @if (it.conclusion === 'conditional') {
+              @if (it.responsibilityRequired) {
                 @if (it.responsibilityCurrent) {
                   <p data-test="psych-responsibility">{{ 'hiring.psych.responsibility' | transloco: { name: it.responsibilityByName ?? '—', at: (it.responsibilityAt | kyivDate: true) } }}</p>
                 } @else {

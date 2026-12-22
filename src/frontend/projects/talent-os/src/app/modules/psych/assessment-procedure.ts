@@ -217,7 +217,7 @@ export class AssessmentProcedure implements OnInit {
     this.busy.set(true);
     this.persist(a).subscribe({
       next: (u) => { this.busy.set(false); this.updated.emit(u); this.toast.success(this.i18n.translate('psych.assessments.card.saved')); },
-      error: () => this.busy.set(false),
+      error: () => { this.busy.set(false); this.stale.emit(); },
     });
   }
 

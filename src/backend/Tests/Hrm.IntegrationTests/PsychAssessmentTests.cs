@@ -150,7 +150,8 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         interview["id"]!.GetValue<Guid>().ShouldBe(draftId);
         interview["procedures"]!.AsArray().Select(x => x!["activityType"]!.GetValue<string>()).ShouldBe(["diagnostics", "interview"]);
         (await LogRows("create", draftId, p.User.Id)).ShouldBe(1);
-        (await LogRows("create", draftId, other.User.Id)).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int from psych.access_log l join psych.assessment_procedure p on p.id = any(l.entity_ids) where l.action = 'create' and l.user_id = '{other.User.Id}' and p.assessment_id = '{draftId}' and p.activity_type = 'interview'"))
+            .ShouldBe(1);
     }
 
     // ---- F-701: черга психслужби без ПІБ кандидата й рекрутера ----
@@ -480,6 +481,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         await Ok(await first.Client.Put($"{B}/{id}/comment", new { comment = CommentText, version = V(card) }));
 
         // Чужу картку не розширити напряму (404), лише через заявку з черги.
+        const string amendReason = "Вигадана причина зміни діагностики";
         var body = new { activityType = "interview", heldOn = Yesterday, consent = new { source = "psychologist_oral" }, version = V(card) };
         await Fails(await second.Client.Post($"{B}/{id}/procedures", body), HttpStatusCode.NotFound, "not_found");
         card = await CreateOk(second.Client, applicants[0].Application, "interview");
@@ -514,8 +516,44 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         card = await Ok(await first.Client.Get($"{B}/{id}"));
         card["procedures"]!.AsArray().Count.ShouldBe(1);
         card["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+        await Ok(await first.Client.Post($"{B}/{id}/amend", new { conclusion = "recommended", reason = amendReason, version = V(card) }));
         // Після видалення своєї процедури психолог знову не бачить ПІБ кандидата.
         (await Ok(await second.Client.Get($"{B}/{id}")))["candidate"].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_access_log_names_the_procedure_and_hides_the_colleagues_reasons()
+    {
+        var (_, applicants) = await AtPsychCheck(1);
+        var first = await _psych.NewPsychologist();
+        var second = await _psych.NewPsychologist();
+        var lead = await _psych.Lead();
+        var card = await CreateOk(first.Client, applicants[0].Application);
+        var id = card["id"]!.GetValue<Guid>();
+        card = await Ok(await first.Client.Put($"{B}/{id}/comment", new { comment = CommentText, version = V(card) }));
+        card = await CreateOk(second.Client, applicants[0].Application, "interview");
+        await Ok(await second.Client.Put($"{B}/{id}/comment", new { comment = NotesText, procedure = "interview", version = V(card) }));
+        const string aboutFirst = "Вигадана причина про діагностику", aboutSecond = "Вигадана причина про співбесіду";
+        await Ok(await lead.Post($"{B}/{id}/comment/read", new { procedure = "diagnostics", reason = aboutFirst }));
+        await Ok(await lead.Post($"{B}/{id}/comment/read", new { procedure = "interview", reason = aboutSecond }));
+
+        async Task<List<string?>> Reasons(ApiClient client) =>
+            (await Ok(await client.Get($"{PsychHarness.Base}/access-log?entityId={id}&entityType=assessment"))).AsArray()
+                .Where(x => x!["action"]!.GetValue<string>() == "view_notes").Select(x => x!["reason"]?.GetValue<string>()).ToList();
+        (await Reasons(lead)).ShouldBe([aboutFirst, aboutSecond], ignoreOrder: true);
+        (await Reasons(first.Client)).ShouldBe([aboutFirst]);
+        (await Reasons(second.Client)).ShouldBe([aboutSecond]);
+        // Дії над самою карткою (перегляд) видно обом.
+        await Ok(await lead.Get($"{B}/{id}"));
+        foreach (var client in new[] { first.Client, second.Client })
+            (await Ok(await client.Get($"{PsychHarness.Base}/access-log?entityId={id}&entityType=assessment"))).AsArray()
+                .ShouldContain(x => x!["action"]!.GetValue<string>() == "view");
+        // Чернетка другого психолога не з'являється в переліку «чернетки першого» й навпаки після передачі.
+        var procedures = (await Ok(await first.Client.Get($"{B}/{id}")))["procedures"]!.AsArray();
+        card = await Ok(await first.Client.Get($"{B}/{id}"));
+        card = await Ok(await first.Client.Put($"{B}/{id}", new { conclusion = "recommended", procedure = "diagnostics", version = V(card) }));
+        await Ok(await first.Client.Post($"{B}/{id}/finalize", new { procedure = "diagnostics", version = V(card) }));
+        (await Ok(await first.Client.Get($"{B}?status=draft&staffId={procedures[0]!["staffId"]!.GetValue<Guid>()}")))["items"]!.AsArray().Count.ShouldBe(0);
     }
 
     [Fact]
@@ -765,7 +803,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
     [Fact]
     public async Task Retention_purges_old_cards_and_abandoned_drafts_and_warns_the_lead_in_advance()
     {
-        var (_, applicants) = await AtPsychCheck(4);
+        var (_, applicants) = await AtPsychCheck(5);
         var p = await _psych.NewPsychologist();
         var lead = await _psych.Lead();
         async Task<Guid> Final(Guid application)
@@ -780,11 +818,13 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var warning = await Final(applicants[1].Application);
         var abandoned = (await CreateOk(p.Client, applicants[2].Application))["id"]!.GetValue<Guid>();
         var freshDraft = (await CreateOk(p.Client, applicants[3].Application))["id"]!.GetValue<Guid>();
+        // Дві покинуті чернетки за один прогін: друга не лишається після першої.
+        var abandonedToo = (await CreateOk(p.Client, applicants[4].Application))["id"]!.GetValue<Guid>();
         // Дати за Києвом, як рахує джоба (current_date БД — за UTC і біля опівночі дає інший день).
         await fx.Exec($"""
             update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(-1):yyyy-MM-dd}' where id = '{old}';
             update psych.assessment set held_on = '{KyivToday.AddYears(-3).AddDays(10):yyyy-MM-dd}' where id = '{warning}';
-            update psych.assessment set created_at = now() - interval '120 days', updated_at = now() - interval '91 days' where id = '{abandoned}';
+            update psych.assessment_procedure set created_at = now() - interval '120 days', updated_at = now() - interval '91 days' where id in ('{abandoned}', '{abandonedToo}');
             """);
 
         var pending = (await Ok(await lead.Get($"{PsychHarness.Base}/retention/pending"))).AsArray();
@@ -796,7 +836,7 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         var result = await _psych.Jobs(j => j.RunRetention(CancellationToken.None));
         result.Assessments.ShouldBeGreaterThanOrEqualTo(1);
         result.AssessmentDrafts.ShouldBeGreaterThanOrEqualTo(1);
-        foreach (var (id, exists) in new[] { (old, 0), (abandoned, 0), (warning, 1), (freshDraft, 1) })
+        foreach (var (id, exists) in new[] { (old, 0), (abandoned, 0), (abandonedToo, 0), (warning, 1), (freshDraft, 1) })
             (await fx.Sql<int>($"select count(*)::int from psych.assessment where id = '{id}'")).ShouldBe(exists, id.ToString());
         (await fx.Sql<int>($"select count(*)::int from psych.access_log where action = 'purge' and entity_type = 'assessment' and '{old}' = any(entity_ids) and '{abandoned}' = any(entity_ids)"))
             .ShouldBe(1);
