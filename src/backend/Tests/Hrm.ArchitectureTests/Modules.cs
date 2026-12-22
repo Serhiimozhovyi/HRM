@@ -8,6 +8,7 @@ using Hrm.Modules.CandidatePortal;
 using Hrm.Modules.CandidatePortal.Contracts;
 using Hrm.Modules.Compensation;
 using Hrm.Modules.Development;
+using Hrm.Modules.Engagement;
 using Hrm.Modules.Files;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.HrAdmin;
@@ -53,6 +54,7 @@ internal static class Modules
         new("Veterans", typeof(VeteransModule).Assembly, typeof(Hrm.Modules.Veterans.Contracts.AssemblyMarker).Assembly),
         new("HrAdmin", typeof(HrAdminModule).Assembly, typeof(Hrm.Modules.HrAdmin.Contracts.AssemblyMarker).Assembly),
         new("Compensation", typeof(CompensationModule).Assembly, typeof(Hrm.Modules.Compensation.Contracts.AssemblyMarker).Assembly),
+        new("Engagement", typeof(EngagementModule).Assembly, typeof(Hrm.Modules.Engagement.Contracts.AssemblyMarker).Assembly),
         new("Reports", typeof(ReportsModule).Assembly, typeof(Hrm.Modules.Reports.Contracts.AssemblyMarker).Assembly)
     ];
 

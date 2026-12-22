@@ -71,6 +71,20 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.ONBOARDING_ROUTES),
       },
       {
+        // Окремо від справ звільнення: звернення читає лише HR-партнер, кадровик їх не бачить.
+        path: 'offboarding/intents',
+        canActivate: [permissionGuard(PERMISSIONS.offboardingIntentRead)],
+        loadComponent: () => import('./modules/onboarding/offboarding/leave-intents').then((m) => m.LeaveIntents),
+      },
+      // Для кожного працівника: лише автентифікація, вимкнену функцію сторінка пояснює сама.
+      { path: 'me/leave-intent', loadComponent: () => import('./modules/onboarding/offboarding/my-leave-intent').then((m) => m.MyLeaveIntent) },
+      { path: 'me/survey', loadComponent: () => import('./modules/engagement/my-survey').then((m) => m.MySurvey) },
+      {
+        path: 'engagement/surveys',
+        canActivate: [permissionGuard(PERMISSIONS.engagementSurveyManage)],
+        loadComponent: () => import('./modules/engagement/surveys-page').then((m) => m.SurveysPage),
+      },
+      {
         path: 'offboarding',
         canActivate: [permissionGuard(PERMISSIONS.offboardingCaseRead)],
         loadChildren: () => import('./modules/onboarding/offboarding/offboarding.routes').then((m) => m.OFFBOARDING_ROUTES),

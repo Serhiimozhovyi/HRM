@@ -141,6 +141,27 @@ internal static class OffboardingEndpoints
                 d.Send(new SubmitMyExitInterviewCommand(body.Declined ?? false, body.Answers, body.Comment), ct))
             .WithName("submitMyExitInterview").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.MyExit);
 
+        var intents = g.MapGroup("").RequireFeature(module).RequireFeature(feature).RequireFeature(OnboardingModule.LeaveIntentFeature.Key);
+        intents.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(ctx);
+        });
+        intents.MapGet("/my/intent", (LeaveIntents s, CancellationToken ct) => s.Mine(ct))
+            .WithName("getMyLeaveIntent").WithDescription("Моє відкрите звернення й імена HR-партнерів, які його побачать.").RequirePermission("access.me.read");
+        intents.MapPost("/my/intent", (SubmitLeaveIntentRequest body, LeaveIntents s, CancellationToken ct) => s.Submit(body, ct))
+            .WithName("submitLeaveIntent").RequirePermission("access.me.read");
+        intents.MapPost("/my/intent/withdraw", async (LeaveIntents s, CancellationToken ct) => { await s.Withdraw(ct); return TypedResults.NoContent(); })
+            .WithName("withdrawLeaveIntent").WithDescription("Відкликати: текст стирається, HR-партнер звернення більше не бачить.").RequirePermission("access.me.read");
+        intents.MapGet("/intents", (bool? closed, LeaveIntents s, CancellationToken ct) => s.List(closed ?? false, ct))
+            .WithName("listLeaveIntents").RequirePermission(OffboardingPermissions.IntentRead);
+        intents.MapGet("/intents/{id:guid}", (Guid id, LeaveIntents s, CancellationToken ct) => s.Get(id, ct))
+            .WithName("getLeaveIntent").RequirePermission(OffboardingPermissions.IntentRead);
+        intents.MapPost("/intents/{id:guid}/take", (Guid id, LeaveIntents s, CancellationToken ct) => s.Take(id, ct))
+            .WithName("takeLeaveIntent").RequirePermission(OffboardingPermissions.IntentRead);
+        intents.MapPost("/intents/{id:guid}/close", (Guid id, CloseLeaveIntentRequest body, LeaveIntents s, CancellationToken ct) => s.Close(id, body, ct))
+            .WithName("closeLeaveIntent").RequirePermission(OffboardingPermissions.IntentRead);
+
         g.MapGet("/analytics", (string? period, DateOnly? from, Guid? departmentId, IDispatcher d, CancellationToken ct) =>
                 d.Query(new GetExitAnalyticsQuery(period, from, departmentId), ct))
             .WithName("getExitAnalytics").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.AnalyticsRead);

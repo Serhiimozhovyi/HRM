@@ -20,6 +20,7 @@ public static class OnboardingActionKinds
     public const string ExitTask = "offboarding.task";
     public const string ExitManagerForm = "offboarding.manager-form";
     public const string ExitHrAttention = "offboarding.hr-attention";
+    public const string LeaveIntent = "offboarding.intent";
 }
 
 /// <summary>
@@ -28,7 +29,7 @@ public static class OnboardingActionKinds
 /// Новачок власної справи не діє як керівник, кадровик чи погоджувач (як у <see cref="CaseAccess"/>).
 /// </summary>
 internal sealed class OnboardingActionSource(
-    OnboardingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time, HrEventOwnership hrEvents)
+    OnboardingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time, HrEventOwnership hrEvents, LeaveIntents intents)
     : IPendingActionSource
 {
     public const string ModuleName = "Onboarding";
@@ -56,6 +57,7 @@ internal sealed class OnboardingActionSource(
             parts.Add(await ExitTasks(me, today, max, ct));
             if (await toggles.IsEnabled(OnboardingFeatureKeys.ExitInterview, ct)) parts.Add(await ExitManagerForms(me, today, max, ct));
             parts.Add(await ExitHrAttention(me, today, max, ct));
+            if (await toggles.IsEnabled(OnboardingFeatureKeys.LeaveIntent, ct)) parts.Add(await NewLeaveIntents(max, ct));
         }
         return PendingActionOrder.Merge(parts, max);
     }
@@ -152,6 +154,17 @@ internal sealed class OnboardingActionSource(
                 : x.OrderAckAt is null && !owned ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим";
             return Make(OnboardingActionKinds.ExitHrAttention, x.Id, title, x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}");
         }), total, overdue);
+    }
+
+    /// <summary>Нове конфіденційне звернення HRBP: без імені й підрозділу, вони лише на сторінці звернень під журналом доступу (ADR-0041).</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> NewLeaveIntents(int max, CancellationToken ct)
+    {
+        if (!user.Has(OffboardingPermissions.IntentRead)) return None;
+        var query = (await intents.Visible(ct)).AsNoTracking().Where(i => i.Status == LeaveIntentStatuses.New);
+        var total = await query.CountAsync(ct);
+        var rows = await query.OrderBy(i => i.SubmittedAt).Take(max).Select(i => i.Id).ToListAsync(ct);
+        return (rows.Select(id => new PendingAction($"{OnboardingActionKinds.LeaveIntent}:{id}", ModuleName, OnboardingActionKinds.LeaveIntent,
+            "Конфіденційне звернення працівника", "Потрібна особиста розмова", null, null, false, $"/offboarding/intents?id={id}")), total, 0);
     }
 
     private static readonly (IEnumerable<PendingAction> Items, int Total, int Overdue) None = ([], 0, 0);

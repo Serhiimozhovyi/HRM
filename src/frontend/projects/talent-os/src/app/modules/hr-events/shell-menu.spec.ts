@@ -18,7 +18,7 @@ import { HrEventsFeatures } from './hr-events-features';
 describe('Меню: «Кадрові події»', () => {
   function setup(perms: string[], on = true, assessments = { on: false, own: false }) {
     TestBed.resetTestingModule();
-    const flag = (v: boolean) => ({ moduleOn: () => v, cabinetOn: () => v, hasMentees: () => false, hasMyExit: () => false, load: () => Promise.resolve() });
+    const flag = (v: boolean) => ({ moduleOn: () => v, cabinetOn: () => v, hasMentees: () => false, hasMyExit: () => false, intentOn: () => false, load: () => Promise.resolve() });
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),

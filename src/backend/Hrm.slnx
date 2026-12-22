@@ -60,6 +60,10 @@
     <Project Path="Modules/Compensation/Hrm.Modules.Compensation/Hrm.Modules.Compensation.csproj" />
     <Project Path="Modules/Compensation/Hrm.Modules.Compensation.Contracts/Hrm.Modules.Compensation.Contracts.csproj" />
   </Folder>
+  <Folder Name="/Modules/Engagement/">
+    <Project Path="Modules/Engagement/Hrm.Modules.Engagement/Hrm.Modules.Engagement.csproj" />
+    <Project Path="Modules/Engagement/Hrm.Modules.Engagement.Contracts/Hrm.Modules.Engagement.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Modules/Reports/">
     <Project Path="Modules/Reports/Hrm.Modules.Reports/Hrm.Modules.Reports.csproj" />
     <Project Path="Modules/Reports/Hrm.Modules.Reports.Contracts/Hrm.Modules.Reports.Contracts.csproj" />

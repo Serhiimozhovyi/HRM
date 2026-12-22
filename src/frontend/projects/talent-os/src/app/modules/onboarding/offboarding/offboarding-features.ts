@@ -21,6 +21,8 @@ export class OffboardingFeatures {
   private readonly processOn = signal<boolean | null>(null);
   /** У працівника є справа звільнення («Мій вихід» має що показати). */
   readonly hasMyExit = signal(false);
+  /** Канал «Конфіденційно до HR» увімкнено. */
+  readonly intentOn = signal(false);
   readonly loaded = signal(false);
 
   readonly moduleOn = computed(() => this.processOn() !== false);
@@ -52,6 +54,10 @@ export class OffboardingFeatures {
         this.processOn.set(true);
       } catch { this.hasMyExit.set(false); }
     }
+    try {
+      await firstValueFrom(this.api.getMyLeaveIntent({}, this.quiet()));
+      this.intentOn.set(true);
+    } catch { this.intentOn.set(false); }
     this.loaded.set(true);
   }
 }

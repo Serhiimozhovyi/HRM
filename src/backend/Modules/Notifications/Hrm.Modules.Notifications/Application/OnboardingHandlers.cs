@@ -69,7 +69,7 @@ internal sealed class OnboardingNotifier(
             var staged = db.ChangeTracker.Entries<InboxItem>().Any(e => e.State == EntityState.Added && e.Entity.UserId == user.UserId && e.Entity.DedupeKey == dedupe);
             if (inApp is not null && !staged && !await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
                 db.InboxItems.Add(new InboxItem(user.UserId, Scribe.Render(inApp.Subject, model), Scribe.Render(inApp.Body, model),
-                    model.GetValueOrDefault("link"), dedupe));
+                    model.GetValueOrDefault("link"), dedupe, EngagementTemplateCodes.Private.Contains(code) ? code : null));
             if (email && mail is not null && !string.IsNullOrWhiteSpace(user.Email)
                 && !db.ChangeTracker.Entries<EmailOutboxItem>().Any(e => e.State == EntityState.Added && e.Entity.ToEmail == user.Email && e.Entity.DedupeKey == dedupe)
                 && !await db.EmailOutbox.AnyAsync(e => e.ToEmail == user.Email && e.DedupeKey == dedupe, ct))

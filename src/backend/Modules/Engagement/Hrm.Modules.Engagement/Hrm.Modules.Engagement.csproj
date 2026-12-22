@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+    <ProjectReference Include="../Hrm.Modules.Engagement.Contracts/Hrm.Modules.Engagement.Contracts.csproj" />
+    <!-- ADR-0040: місця роботи, дерево підрозділів, ПІБ відповідальних (Org); активні облікові записи (Access). Сповіщення — лише через події. -->
+    <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+    <ProjectReference Include="../../Access/Hrm.Modules.Access.Contracts/Hrm.Modules.Access.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

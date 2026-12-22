@@ -129,6 +129,13 @@ export const PERMISSIONS = {
   /** Точний оклад у штатному розкладі; також черга «Заявки без вилки» (Q-282). */
   orgSalaryRead: 'org.salary.read',
   processRunManage: 'processes.run.manage',
+  engagementSurveyManage: 'engagement.survey.manage',
+  engagementResultRead: 'engagement.result.read',
+  engagementPlanManage: 'engagement.plan.manage',
+  engagementKpiManage: 'engagement.kpi.manage',
+  engagementAgendaOwn: 'engagement.agenda.own',
+  /** Конфіденційні звернення «думаю про звільнення»: лише HR-партнер. */
+  offboardingIntentRead: 'offboarding.intent.read',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
   settingsWrite: 'settings.setting.write',

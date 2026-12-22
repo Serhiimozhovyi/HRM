@@ -22,7 +22,7 @@ public class ModuleGraphRules
         // Notifications → HrAdmin: підписка на події запитів керівника до HR й IHrRequestNoticeDirectory.
         // Notifications → Compensation (ADR-0034): лише подія compensation.reward-sent.
         // Notifications → Reports (PR 2 HR-метрик): події reports.alert-* і IMetricAlertDirectory (тексти без ПІБ і сум, дозвіл адресатів).
-        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports", "Compensation"],
+        ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports", "Compensation", "Engagement"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
         // → Processes (ADR-0016): кроки погодження оферу (IProcessEngine, IManualApprovals).
         ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit", "Processes"],
@@ -65,7 +65,10 @@ public class ModuleGraphRules
         ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin", "Compensation"],
         // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу), AiTasks (аналіз місячного
         // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилаються Reports (сигнали) HR Admin (перевірка нового окладу, ADR-0035), Development (порт навчання) і Notifications (подія), ADR-0034.
-        ["Compensation"] = ["Org", "Audit", "AiTasks"]
+        ["Compensation"] = ["Org", "Audit", "AiTasks"],
+        // Engagement (ADR-0040) → Org (підрозділи, місця роботи, посади), Access (скільки учасників опитування мають обліковий запис). Сповіщення — лише подіями;
+        // посилається на нього тільки Notifications (події й ISurveyAudience).
+        ["Engagement"] = ["Org", "Access"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>

@@ -5,6 +5,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader } from 'ui';
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
+import { EngagementFeatures } from '../engagement/engagement-common';
 import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager-common';
 
 /**
@@ -63,6 +64,9 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
           @if (scope.sections().people) { <a routerLink="/manager/people" routerLinkActive="on" data-test="tab-people">{{ 'manager.tabs.people' | transloco }}</a> }
           @if (scope.sections().vacancies) { <a routerLink="/manager/vacancies" routerLinkActive="on" data-test="tab-vacancies">{{ 'manager.tabs.vacancies' | transloco }}</a> }
           @if (scope.sections().newcomers) { <a routerLink="/manager/newcomers" routerLinkActive="on" data-test="tab-newcomers">{{ 'manager.tabs.newcomers' | transloco }}</a> }
+          @if (engagement.kpiOn()) { <a routerLink="/manager/kpi" routerLinkActive="on" data-test="tab-kpi">{{ 'manager.tabs.kpi' | transloco }}</a> }
+          @if (engagement.enpsOn()) { <a *hasPermission="perms.engagementResultRead" routerLink="/manager/engagement" routerLinkActive="on" data-test="tab-engagement">{{ 'manager.tabs.engagement' | transloco }}</a> }
+          @if (engagement.agendaOn()) { <a routerLink="/manager/agenda" routerLinkActive="on" data-test="tab-agenda">{{ 'manager.tabs.agenda' | transloco }}</a> }
         </nav>
         <router-outlet />
       }
@@ -70,8 +74,8 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
   `,
   styles: `${MANAGER_STYLES}
     .meta { margin: -8px 0 12px; font-size: 12px; color: var(--ui-mute); }
-    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ui-line); margin: 0 0 16px; }
-    .tabs a { text-decoration: none; padding: 8px 12px; font-size: 13px; font-weight: 500; color: var(--ui-ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 1px solid var(--ui-line); margin: 0 0 16px; }
+    .tabs a { text-decoration: none; padding: 8px 10px; font-size: 13px; font-weight: 500; color: var(--ui-ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .tabs a.on { color: var(--ui-ink); border-bottom-color: var(--ui-acc); }
     .tabs .cnt { margin-left: 6px; font: 11px var(--ui-mono); color: var(--ui-mute); }
   `,
@@ -80,6 +84,7 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
 export class ManagerLayout implements OnInit {
   protected readonly scope = inject(ManagerScope);
   protected readonly inbox = inject(ManagerInbox);
+  protected readonly engagement = inject(EngagementFeatures);
   protected readonly perms = PERMISSIONS;
   protected readonly today = kyivToday();
 
@@ -93,6 +98,8 @@ export class ManagerLayout implements OnInit {
   ngOnInit(): void {
     void this.scope.load();
     void this.inbox.refresh();
+    void this.engagement.load();
+    void this.engagement.loadManager();
   }
 
   protected retry(): void {
