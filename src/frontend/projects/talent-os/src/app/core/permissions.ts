@@ -50,6 +50,7 @@ export const PERMISSIONS = {
   onboardingProbationAck: 'onboarding.probation.ack',
   onboardingTemplateRead: 'onboarding.template.read',
   onboardingTemplateManage: 'onboarding.template.manage',
+  onboardingTemplatePropose: 'onboarding.template.propose',
   onboardingMyPlan: 'onboarding.my-plan',
   onboardingCheckpointRespond: 'onboarding.checkpoint.respond',
   offboardingCaseRead: 'offboarding.case.read',

@@ -34,6 +34,9 @@ public sealed record MeetingRequest(DateTimeOffset HeldAt, string? Comment);
 public sealed record SubmitResponseRequest(string FormCode, JsonElement Answers, string? Comment, bool? OnPaper);
 public sealed record ProbationDecisionRequest(string Decision, DateOnly? NewEndDate, int? Readiness, string? Comment);
 public sealed record AckRequest(Guid? FileId);
+public sealed record CreateTemplateProposalRequest(Guid DepartmentId, Guid? PositionId, string? Comment, IReadOnlyList<TemplateItemInput>? Items);
+public sealed record DecideTemplateProposalRequest(string? Comment);
+
 public sealed record SaveTemplateRequest(string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput>? Items, string? Process = null);
 
 internal static class OnboardingEndpoints
@@ -248,6 +251,34 @@ internal static class OnboardingEndpoints
 
         g.MapPost("/templates/{id:guid}/archive", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new ArchiveTemplateCommand(id), ct))
             .WithName("archiveOnboardingTemplate").RequireFeature(module).RequirePermission(OnboardingPermissions.TemplateManage);
+
+        // ---- Пропозиції керівника до шаблонів (БВ-3, Q-370) ----
+        var proposals = OnboardingModule.TemplateProposalsFeature.Key;
+        g.MapGet("/template-proposals/base", (Guid departmentId, Guid? positionId, IDispatcher d, CancellationToken ct) => d.Query(new GetProposalBaseQuery(departmentId, positionId), ct))
+            .WithName("getTemplateProposalBase").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplatePropose);
+
+        g.MapGet("/template-proposals", (string? status, IDispatcher d, CancellationToken ct) => d.Query(new ListTemplateProposalsQuery(status), ct))
+            .WithName("listTemplateProposals").RequireFeature(module).RequireFeature(proposals)
+            .RequireAnyPermission(OnboardingPermissions.TemplatePropose, OnboardingPermissions.TemplateManage);
+
+        g.MapPost("/template-proposals", (CreateTemplateProposalRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new CreateTemplateProposalCommand(body.DepartmentId, body.PositionId, body.Comment ?? "", body.Items ?? []), ct))
+            .WithName("createTemplateProposal").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplatePropose);
+
+        g.MapGet("/template-proposals/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetTemplateProposalQuery(id), ct))
+            .WithName("getTemplateProposal").RequireFeature(module).RequireFeature(proposals)
+            .RequireAnyPermission(OnboardingPermissions.TemplatePropose, OnboardingPermissions.TemplateManage);
+
+        g.MapPost("/template-proposals/{id:guid}/accept", (Guid id, DecideTemplateProposalRequest? body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new DecideTemplateProposalCommand(id, true, body?.Comment), ct))
+            .WithName("acceptTemplateProposal").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplateManage);
+
+        g.MapPost("/template-proposals/{id:guid}/reject", (Guid id, DecideTemplateProposalRequest? body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new DecideTemplateProposalCommand(id, false, body?.Comment), ct))
+            .WithName("rejectTemplateProposal").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplateManage);
+
+        g.MapPost("/template-proposals/{id:guid}/withdraw", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new WithdrawTemplateProposalCommand(id), ct))
+            .WithName("withdrawTemplateProposal").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplatePropose);
 
         g.MapGet("/access-matrix", (IDispatcher d, CancellationToken ct) => d.Query(new GetAccessMatrixQuery(), ct))
             .WithName("getOnboardingAccessMatrix").RequireFeature(module).RequirePermission(OnboardingPermissions.TemplateRead);

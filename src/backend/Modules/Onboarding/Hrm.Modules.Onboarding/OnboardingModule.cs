@@ -26,6 +26,8 @@ public static class OnboardingPermissions
     public const string ProbationAck = "onboarding.probation.ack";
     public const string TemplateRead = "onboarding.template.read";
     public const string TemplateManage = "onboarding.template.manage";
+    /// <summary>Керівник пропонує зміни до шаблону свого підрозділу (Q-370); затверджує той, хто має <see cref="TemplateManage"/>.</summary>
+    public const string TemplatePropose = "onboarding.template.propose";
     public const string MyPlan = "onboarding.my-plan";
     public const string CheckpointRespond = "onboarding.checkpoint.respond";
 }
@@ -107,6 +109,10 @@ public sealed class OnboardingModule : ModuleBase
         OnboardingFeatureKeys.OrgReconcile, "—", "Звірка дати звільнення з Org",
         "Вмикає знімок дати закінчення трудових відносин з Org у справі звільнення й вхідну дію кадровику, коли дата розходиться з останнім днем. HRM в Org нічого не пише. Вимкнено — звірки немає.");
 
+    public static readonly FeatureDefinition TemplateProposalsFeature = new(
+        "onboarding.template-proposals", "Q-370", "Пропозиції керівників до шаблонів адаптації",
+        "Керівник пропонує зміни до плану адаптації для посад свого підрозділу, кадровик затверджує або відхиляє. Вимкнено — пропозицій немає, шаблони змінює лише кадровик.");
+
     public static readonly FeatureDefinition LeaveIntentFeature = new(
         OnboardingFeatureKeys.LeaveIntent, "БВ-8", "Звернення «маю намір звільнитися»",
         "Працівник може конфіденційно повідомити HR-партнера свого підрозділу, що думає про звільнення. Керівник і кадровик звернення не бачать. Вимкнено — форми й списку немає, подані звернення зберігаються у свій строк.");
@@ -117,7 +123,7 @@ public sealed class OnboardingModule : ModuleBase
 
     public override IReadOnlyList<FeatureDefinition> Features =>
         [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, AutomationExclusionFeature, WorkplaceReminderFeature, RetentionFeature,
-         OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature, LeaveIntentFeature];
+         OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature, LeaveIntentFeature, TemplateProposalsFeature];
 
     /// <summary>
     /// Налаштування звільнення й нагадувань, які адміністратор змінює через <c>POST /settings/batch</c>; межі — жорсткі. Політика кадрів
@@ -151,6 +157,7 @@ public sealed class OnboardingModule : ModuleBase
         new(OnboardingPermissions.ProbationAck, "Позначка кадровика «наказ оформлено»"),
         new(OnboardingPermissions.TemplateRead, "Перегляд шаблонів адаптації й матриці доступів"),
         new(OnboardingPermissions.TemplateManage, "Керування шаблонами адаптації"),
+        new(OnboardingPermissions.TemplatePropose, "Пропозиції змін до шаблону адаптації свого підрозділу"),
         new(OnboardingPermissions.MyPlan, "«Мій план» новачка й «Мої підопічні» наставника"),
         new(OnboardingPermissions.CheckpointRespond, "Анкети й зустрічі контрольних точок (респондент, наставник, керівник, кадровик для паперу)"),
         new(OffboardingPermissions.CaseRead, "Перегляд справ звільнення (без коду причини й відповідей анкет)"),
@@ -174,6 +181,7 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<WelcomeSender>();
         services.AddScoped<CaseViews>();
         services.AddScoped<TemplateScope>();
+        services.AddScoped<TemplateProposals>();
         services.AddScoped<ExecutorScopes>();
         services.AddScoped<TaskAccess>();
         services.AddScoped<TaskMapper>();
@@ -197,6 +205,7 @@ public sealed class OnboardingModule : ModuleBase
         // Порт Recruiting (Q-72): посилання на справу звільнення колишнього працівника; Recruiting про Onboarding не знає.
         services.AddScoped<IExitCaseLinks, ExitCaseLinks>();
         services.AddScoped<IAutomationExclusions, AutomationExclusions>();
+        services.AddScoped<IMentorAssignments, MentorAssignments>();
         services.AddScoped<IPendingActionSource, OnboardingActionSource>();
         // Порт HR Admin: hr-requests-sync перевіряє, чи стало погоджене звільнення справою (HR Admin про Onboarding не знає).
         services.AddScoped<Hrm.Modules.HrAdmin.Contracts.IDismissalCaseLookup, Hrm.Modules.Onboarding.Application.DismissalCaseLookup>();

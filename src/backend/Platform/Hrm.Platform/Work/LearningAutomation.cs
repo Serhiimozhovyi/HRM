@@ -10,6 +10,18 @@ public interface IAutomationExclusions
     Task<bool> IsExcluded(Guid personId, CancellationToken ct = default);
 }
 
+/// <summary>Наставник новачка: справа адаптації й обліковий запис наставника.</summary>
+public sealed record MentorAssignment(Guid CaseId, Guid MentorUserId);
+
+/// <summary>
+/// Хто зараз наставник новачка (Розвиток БВ-4, Q-179). Платформний порт за тим самим правилом: Onboarding віддає лише id, Development вирішує, чи є правило навчання.
+/// Наставників кадрового резерву тут немає: вони закриті (Q-178).
+/// </summary>
+public interface IMentorAssignments
+{
+    Task<IReadOnlyList<MentorAssignment>> Active(CancellationToken ct = default);
+}
+
 public static class AutomationExclusionsExtensions
 {
     /// <summary>Модуля-власника в цьому хості може не бути: тоді нікого не виключено.</summary>

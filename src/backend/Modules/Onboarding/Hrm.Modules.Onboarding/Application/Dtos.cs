@@ -123,5 +123,9 @@ public sealed record ReferenceCheckpointDto(int Day, string Title, string? Meeti
 public sealed record ReferenceDto(
     IReadOnlyList<string> Phases, IReadOnlyList<string> Categories, IReadOnlyList<string> AssigneeKinds, IReadOnlyList<string> AssigneeRoles,
     IReadOnlyList<string> Decisions, IReadOnlyList<ReferenceCheckpointDto> Checkpoints, int ProbationDays, int ProbationMaxDays,
-    bool ProbationEnabled, bool CabinetEnabled, bool WelcomeAutoSend);
+    bool ProbationEnabled, bool CabinetEnabled, bool WelcomeAutoSend)
+{
+    /// <summary>Керівник може пропонувати зміни до шаблонів (Q-370).</summary>
+    public bool TemplateProposals { get; init; }
+}
 

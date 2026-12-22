@@ -1040,7 +1040,7 @@ export class VeteransService extends BaseService {
   static readonly ApproveVeteranPostPath = '/api/v1/veterans/posts/{id}/approve';
 
   /**
-   * Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone; заглушка бота в Local/Testing — одразу done), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).
+   * Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone) або ботом, якщо його підключено (queued, done після надсилання, failed — повторити чи позначити вручну), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `approveVeteranPost()` instead.
@@ -1053,7 +1053,7 @@ export class VeteransService extends BaseService {
   }
 
   /**
-   * Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone; заглушка бота в Local/Testing — одразу done), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).
+   * Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone) або ботом, якщо його підключено (queued, done після надсилання, failed — повторити чи позначити вручну), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `approveVeteranPost$Response()` instead.
@@ -1133,7 +1133,7 @@ export class VeteransService extends BaseService {
   static readonly MarkVeteranPublicationDonePath = '/api/v1/veterans/publications/{id}/done';
 
   /**
-   * Ручну публікацію в Telegram виконано: externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).
+   * Публікацію в Telegram виконала людина (ручна, що очікує, або невдала публікація бота): externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `markVeteranPublicationDone()` instead.
@@ -1146,7 +1146,7 @@ export class VeteransService extends BaseService {
   }
 
   /**
-   * Ручну публікацію в Telegram виконано: externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).
+   * Публікацію в Telegram виконала людина (ручна, що очікує, або невдала публікація бота): externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `markVeteranPublicationDone$Response()` instead.
@@ -1164,7 +1164,7 @@ export class VeteransService extends BaseService {
   static readonly RetryVeteranPublicationPath = '/api/v1/veterans/publications/{id}/retry';
 
   /**
-   * Повтор розсилки, що не вдалася (email, inapp): знову в чергу; адресати визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).
+   * Повтор розсилки чи публікації бота, що не вдалася: знову в чергу; адресати розсилки визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `retryVeteranPublication()` instead.
@@ -1177,7 +1177,7 @@ export class VeteransService extends BaseService {
   }
 
   /**
-   * Повтор розсилки, що не вдалася (email, inapp): знову в чергу; адресати визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).
+   * Повтор розсилки чи публікації бота, що не вдалася: знову в чергу; адресати розсилки визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `retryVeteranPublication$Response()` instead.

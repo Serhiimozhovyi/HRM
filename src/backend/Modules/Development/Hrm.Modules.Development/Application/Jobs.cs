@@ -190,13 +190,13 @@ internal sealed class DevelopmentJobs(
         var tree = new SubtreeCache();
         var done = 0;
         var after = Guid.Empty;
-        var hire = LearningTriggers.Hire;
+        var guarded = LearningTriggers.Guarded.ToList();
         while (true)
         {
             var ids = await db.TriggerEvents.AsNoTracking().Where(e => e.ProcessedAt == null && e.Id.CompareTo(after) > 0)
                 .Join(db.TriggerRuns, e => e.RunId, r => r.Id, (e, r) => new { e.Id, e.Trigger, r.Status, r.FinishedAt })
                 .Where(x => x.FinishedAt != null && (x.Status == TriggerRunStatuses.Finished || x.Status == TriggerRunStatuses.Confirmed
-                                                     || (x.Trigger == hire && x.Status != TriggerRunStatuses.Running)))
+                                                     || (!guarded.Contains(x.Trigger) && x.Status != TriggerRunStatuses.Running)))
                 .OrderBy(x => x.Id).Select(x => x.Id).Take(Batch).ToListAsync(ct);
             foreach (var id in ids)
             {

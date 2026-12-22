@@ -35,6 +35,15 @@ internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory ac
         return result;
     }
 
+    /// <summary>Особа за обліковим записом; без зв'язку з працівником рядка немає.</summary>
+    public async Task<Dictionary<Guid, Guid>> Persons(IEnumerable<Guid> userIds, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, Guid>();
+        foreach (var chunk in userIds.Distinct().Chunk(1000))
+            foreach (var (user, person) in await access.GetEmployeeIds(chunk, ct)) result[user] = person;
+        return result;
+    }
+
     /// <summary>Пошук за ПІБ в області за тим самим основним місцем, за яким людину потім записують: сумісника з чужого підрозділу в результаті немає.</summary>
     public async Task<IReadOnlyList<LearningEventPersonHitDto>> Search(string? q, IReadOnlyCollection<Guid>? departmentIds, CancellationToken ct)
     {

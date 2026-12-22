@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { permissionGuard } from '../../core/auth/guards';
+import { anyPermissionGuard, permissionGuard } from '../../core/auth/guards';
 import { PERMISSIONS } from '../../core/permissions';
 
 /** Справи новачків (`/onboarding`): список, ручне створення, картка. */
@@ -26,6 +26,18 @@ export const ONBOARDING_ROUTES: Routes = [
         loadComponent: () => import('./templates/template-edit').then((m) => m.TemplateEdit),
       },
       { path: ':id', loadComponent: () => import('./templates/template-edit').then((m) => m.TemplateEdit) },
+    ],
+  },
+  {
+    // Керівник бачить свої пропозиції, кадровик — пропозиції своєї області; решту відсікає бекенд.
+    path: 'template-proposals', canActivate: [anyPermissionGuard(PERMISSIONS.onboardingTemplatePropose, PERMISSIONS.onboardingTemplateManage)],
+    children: [
+      { path: '', pathMatch: 'full', loadComponent: () => import('./templates/proposal-list').then((m) => m.ProposalList) },
+      {
+        path: 'new', canActivate: [permissionGuard(PERMISSIONS.onboardingTemplatePropose)],
+        loadComponent: () => import('./templates/proposal-create').then((m) => m.ProposalCreate),
+      },
+      { path: ':id', loadComponent: () => import('./templates/proposal-page').then((m) => m.ProposalPage) },
     ],
   },
   {

@@ -7,6 +7,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { PERMISSIONS } from '../../../core/permissions';
 import { ONBOARDING_STYLES } from '../common';
+import { OnboardingFeatures } from '../onboarding-features';
 import { ReasonDialog } from '../dialogs/reason-dialog';
 import { OffboardingFeatures } from '../offboarding/offboarding-features';
 
@@ -17,6 +18,7 @@ import { OffboardingFeatures } from '../offboarding/offboarding-features';
   template: `
     <ui-page-header [title]="(flow() === 'offboarding' ? 'offboarding.templates.title' : 'onboarding.templates.title') | transloco" [subtitle]="(flow() === 'offboarding' ? 'offboarding.templates.subtitle' : 'onboarding.templates.subtitle') | transloco">
       <a uiButton routerLink="/onboarding/access-matrix" data-test="to-matrix">{{ 'onboarding.nav.matrix' | transloco }}</a>
+      @if (features.proposalsOn() && flow() === 'onboarding') { <a *hasPermission="perms.onboardingTemplateManage" uiButton routerLink="/onboarding/template-proposals" data-test="to-proposals">{{ 'onboarding.proposals.title' | transloco }}</a> }
       @if (canSwitch()) {
         <div class="seg" role="group" [attr.aria-label]="'onboarding.templates.process' | transloco">
           <button type="button" [attr.aria-pressed]="flow() === 'onboarding'" (click)="setProcess('onboarding')" data-test="process-onboarding">{{ 'onboarding.templates.processOnboarding' | transloco }}</button>
@@ -60,6 +62,7 @@ export class TemplateList implements OnInit {
   readonly process = input<string | undefined>(undefined);
   private readonly auth = inject(AuthService);
   private readonly offboarding = inject(OffboardingFeatures);
+  protected readonly features = inject(OnboardingFeatures);
   protected readonly flow = signal('onboarding');
   protected readonly canSwitch = computed(() => this.offboarding.moduleOn() && this.auth.hasPermission(PERMISSIONS.offboardingCaseRead));
   private readonly api = inject(OnboardingService);
@@ -79,6 +82,7 @@ export class TemplateList implements OnInit {
 
   ngOnInit(): void {
     void this.offboarding.load();
+    void this.features.load();
     if (this.process() === 'offboarding' && this.canSwitch()) this.flow.set('offboarding');
     this.load();
   }

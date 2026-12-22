@@ -44,6 +44,6 @@ export function reference(over: Partial<ReferenceDto> = {}): ReferenceDto {
   return {
     phases: ['preboarding', 'first_day', 'probation'], categories: ['account', 'access', 'equipment', 'workplace', 'hr_document', 'meeting', 'learning', 'other'],
     assigneeKinds: ['role', 'manager', 'mentor', 'newcomer'], assigneeRoles: ['hr_admin', 'it_admin', 'facilities'], decisions: ['passed', 'extended', 'terminated_early'],
-    checkpoints: [], probationDays: 90, probationMaxDays: 180, probationEnabled: true, cabinetEnabled: true, welcomeAutoSend: false, ...over,
+    checkpoints: [], probationDays: 90, probationMaxDays: 180, probationEnabled: true, cabinetEnabled: true, welcomeAutoSend: false, templateProposals: false, ...over,
   } as ReferenceDto;
 }

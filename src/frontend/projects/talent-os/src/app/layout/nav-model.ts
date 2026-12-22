@@ -109,6 +109,7 @@ export class NavModel {
         it(this.offboarding.intentOn() && has(P.offboardingIntentRead), 'leaveIntents', 'shield', '/offboarding/intents'),
         it(onb && has(P.onboardingTaskExecute), 'onboardingTasks', 'list-checks', '/onboarding/tasks'),
         it(onb && has(P.onboardingCaseManage), 'caseControl', 'clipboard-check', '/onboarding/control'),
+        it(this.onboarding.proposalsOn() && has(P.onboardingTemplatePropose), 'templateProposals', 'layout-template', '/onboarding/template-proposals'),
         // Кадрові події: пункт лише з правом читання журналу й увімкненим тоглом.
         it(this.hrEvents.moduleOn() && has(P.hrEventRead), 'events', 'file-clock', '/hr-events'),
         it(this.control.moduleOn() && has(...CONTROL_PERMISSIONS), 'hrControl', 'timer', '/hr-control'),

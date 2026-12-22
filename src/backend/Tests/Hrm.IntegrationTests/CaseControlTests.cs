@@ -191,6 +191,26 @@ public partial class OnboardingTests
     }
 
     [Fact]
+    public async Task Exit_with_a_paper_original_closes_only_after_the_archive_ack()
+    {
+        await using var w = await NewExitWorld();
+        var card = await CreateExit(w, await NewExitLeaver(w), 1);
+        var id = card["id"]!.GetValue<Guid>();
+        await ExitJob(KyivAt(Today().AddDays(2), 0, 15));
+        var document = ExitTaskOf(card, "asset_return")["id"]!.GetValue<Guid>();
+        await DocumentTask(document);
+        await fx.Exec($"update onboard.exit_task set status = 'done', done_by = '{w.ManagerUser.Id}', done_at = now() where case_id = '{id}'");
+        await fx.Exec($"update onboard.exit_case set order_ack_at = now(), settlement_ack_at = now(), last_day = '{Today().AddDays(-1):yyyy-MM-dd}' where id = '{id}'");
+        (await w.Hr.Post($"/api/v1/onboarding/tasks/{document}/paper-original", new { })).EnsureSuccessStatusCode();
+
+        var refused = await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { });
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Code()).ShouldBe("exit_archive_missing");
+        (await w.Hr.Post($"{ExitApi}/cases/{id}/archive-ack", new { reference = "ОС-16" })).EnsureSuccessStatusCode();
+        (await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { })).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task Control_respects_scope_permissions_the_toggle_and_carries_no_sensitive_fields()
     {
         await using var w = await NewExitWorld();

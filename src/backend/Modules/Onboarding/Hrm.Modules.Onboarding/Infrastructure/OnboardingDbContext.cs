@@ -23,6 +23,7 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
     public DbSet<ExitTask> ExitTasks => Set<ExitTask>();
     public DbSet<ExitInterview> ExitInterviews => Set<ExitInterview>();
     public DbSet<ExitCaseEvent> ExitEvents => Set<ExitCaseEvent>();
+    public DbSet<TemplateProposal> TemplateProposals => Set<TemplateProposal>();
     public DbSet<LeaveIntent> LeaveIntents => Set<LeaveIntent>();
     public DbSet<ReasonDefinition> Reasons => Set<ReasonDefinition>();
 
@@ -225,6 +226,18 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.HasOne<OnboardingCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             // Діюче виключення на справу — одне.
             b.HasIndex(x => x.CaseId).IsUnique().HasFilter("resumed_at is null").HasDatabaseName("ux_automation_exclusion_active");
+        });
+        modelBuilder.Entity<TemplateProposal>(b =>
+        {
+            b.ToTable("template_proposal");
+            b.Property(x => x.PositionName).HasMaxLength(300);
+            b.Property(x => x.ItemsJson).HasColumnName("items").HasColumnType("jsonb");
+            b.Property(x => x.Comment).HasMaxLength(1000);
+            b.Property(x => x.DecisionComment).HasMaxLength(1000);
+            b.Property(x => x.Status).HasMaxLength(16);
+            // Нерозглянута пропозиція на посаду й підрозділ — одна.
+            b.HasIndex(x => new { x.DepartmentId, x.PositionId }).IsUnique().AreNullsDistinct(false).HasFilter("status = 'pending'").HasDatabaseName("ux_template_proposal_pending");
+            b.HasIndex(x => x.ProposedBy);
         });
         modelBuilder.Entity<LeaveIntent>(b =>
         {

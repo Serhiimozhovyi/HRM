@@ -339,7 +339,7 @@ public sealed class ExitCase : Entity, ITaskCase
 
     /// <summary>
     /// Документи справи передано в особову справу: після останнього дня (зокрема в уже закритій справі) і лише коли жодного документа не бракує.
-    /// Закриття справи від цієї позначки не залежить.
+    /// Без цієї позначки не закрити лише справу з паперовими оригіналами (Q-326).
     /// </summary>
     public void AckArchive(Guid by, DateTimeOffset now, string? reference, int missingDocuments)
     {
