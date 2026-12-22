@@ -116,6 +116,7 @@ public sealed class ClientService(
     {
         var name = request.FullName?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 300) throw PsychErrors.Invalid("Вкажіть ПІБ (до 300 символів).");
+        if (new[] { request.Enterprise, request.Department, request.Position }.Any(v => v?.Length > 300)) throw PsychErrors.Invalid("Підприємство, підрозділ і посада — до 300 символів.");
         var category = request.Category ?? ClientCategories.Employee;
         if (category is not (ClientCategories.Employee or ClientCategories.Veteran)) throw PsychErrors.Invalid("Категорія: employee або veteran.");
         var client = new Client(null, null, request.EnterpriseId, category, consentVersion, time.GetUtcNow(), ConsentSources.Psychologist);

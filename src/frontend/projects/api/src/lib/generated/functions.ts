@@ -379,6 +379,14 @@ export type { DeactivatePsychStaff$Params as DeactivatePsychStaff$Params } from 
 export { deactivatePsychStaff as deactivatePsychStaff } from './fn/psychology/deactivate-psych-staff';
 export type { GetPsychStats$Params as GetPsychStats$Params } from './fn/psychology/get-psych-stats';
 export { getPsychStats as getPsychStats } from './fn/psychology/get-psych-stats';
+export type { GetPsychServiceReport$Params as GetPsychServiceReport$Params } from './fn/psychology/get-psych-service-report';
+export { getPsychServiceReport as getPsychServiceReport } from './fn/psychology/get-psych-service-report';
+export type { GetPsychHrReport$Params as GetPsychHrReport$Params } from './fn/psychology/get-psych-hr-report';
+export { getPsychHrReport as getPsychHrReport } from './fn/psychology/get-psych-hr-report';
+export type { ExportPsychServiceReport$Params as ExportPsychServiceReport$Params } from './fn/psychology/export-psych-service-report';
+export { exportPsychServiceReport as exportPsychServiceReport } from './fn/psychology/export-psych-service-report';
+export type { ExportPsychHrReport$Params as ExportPsychHrReport$Params } from './fn/psychology/export-psych-hr-report';
+export { exportPsychHrReport as exportPsychHrReport } from './fn/psychology/export-psych-hr-report';
 export type { ListPsychAssessmentQueue$Params as ListPsychAssessmentQueue$Params } from './fn/psychology/list-psych-assessment-queue';
 export { listPsychAssessmentQueue as listPsychAssessmentQueue } from './fn/psychology/list-psych-assessment-queue';
 export type { ListPsychAssessments$Params as ListPsychAssessments$Params } from './fn/psychology/list-psych-assessments';
