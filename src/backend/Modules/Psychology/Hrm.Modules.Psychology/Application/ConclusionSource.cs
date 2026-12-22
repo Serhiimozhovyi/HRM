@@ -12,7 +12,7 @@ namespace Hrm.Modules.Psychology.Application;
 
 /// <summary>
 /// Реалізація порту висновку для карти найму (ADR-0024, TDD «Психологія, зріз 2», PR 2): єдиний вихід даних карток кандидатів зі схеми <c>psych</c>.
-/// Назовні — лише передані картки заявки (за <c>application_hash</c>): код висновку, вид, дати, редакція, прийняття відповідальності й, за тоглом
+/// Назовні — лише передана картка заявки (за <c>application_hash</c>): код найсуворішого висновку переданих процедур, вид, дати, редакція, прийняття відповідальності й, за тоглом
 /// <c>psych.assessments.adaptation-notes</c>, рекомендації. Кожна відповідь, що залежить від висновку, пише рядок <c>psych.access_log</c>
 /// (<c>staff_kind = recruiting</c>, id користувача й IP) до віддачі даних; збій журналу — <c>unavailable</c>. Тогли <c>psych</c> і
 /// <c>psych.assessments</c> порт не вимикають. Без <c>ConnectionStrings:HrmPsych</c> (модуль не розгорнуто) — <c>null</c>.
@@ -130,7 +130,7 @@ internal sealed class PsychConclusionSource(
         var card = await db.Assessments.FirstOrDefaultAsync(a => a.Id == assessmentId, ct);
         // Чернетка, ручна картка, картка іншої заявки й відсутня — той самий 404.
         if (card is null || !card.IsFinal || card.ApplicationHash != hash) throw PsychErrors.NotFound();
-        if (card.Conclusion != AssessmentConclusions.Conditional)
+        if (!card.NeedsResponsibility)
         {
             await ShownInError(card.Id, ct);
             throw new AppException(PsychConclusionErrors.NotConditional, "Висновок не «умовно рекомендовано»: прийняття відповідальності не потрібне.");
@@ -141,16 +141,14 @@ internal sealed class PsychConclusionSource(
             throw Changed(card.Revision);
         }
 
-        var others = await db.Assessments.AsNoTracking()
-            .Where(a => a.ApplicationHash == hash && a.Status == AssessmentStatuses.Final && a.Id != card.Id).ToListAsync(ct);
-        var cards = others.Append(card).ToList();
+        var cards = new List<Assessment> { card };
         // Повтор з тією самою парою (картка, редакція) нічого не змінює: лише показ (view_status), без нового рядка прийняття.
         if (card.ResponsibilityRevision != revision)
         {
             card.AcceptResponsibility(userId, revision, time.GetUtcNow());
             log.Add(PsychAccessLogger.RecruitingKind, AccessActions.AcceptResponsibility, AccessEntityTypes.Assessment, [card.Id]);
         }
-        // Відповідь містить усі передані картки заявки: показ пишеться в журнал тією самою транзакцією, до відповіді.
+        // Відповідь містить висновок картки: показ пишеться в журнал тією самою транзакцією, до відповіді.
         log.Add(PsychAccessLogger.RecruitingKind, AccessActions.ViewStatus, AccessEntityTypes.Assessment, cards.Select(c => c.Id));
         await db.SaveChangesAsync(ct);
         try
@@ -181,20 +179,30 @@ internal sealed class PsychConclusionSource(
         return await db.Assessments.AsNoTracking().Where(a => a.ApplicationHash == hash && a.Status == AssessmentStatuses.Final).ToListAsync(ct);
     }
 
-    /// <summary>Блокує перехід: «умовно» без прийнятої відповідальності за поточну редакцію.</summary>
-    private static bool Blocks(Assessment card) => card.Conclusion == AssessmentConclusions.Conditional && !card.ResponsibilityCurrent;
+    /// <summary>Блокує перехід: «умовно» хоч однієї переданої процедури без прийнятої відповідальності за поточну редакцію.</summary>
+    private static bool Blocks(Assessment card) => card.NeedsResponsibility && !card.ResponsibilityCurrent;
 
-    /// <summary>Відповідь для карти найму; викликає лише той, хто вже записав журнал у цьому запиті. Від пізнішої картки.</summary>
-    private async Task<PsychHiringConclusion> Build(IEnumerable<Assessment> cards, CancellationToken ct)
+    /// <summary>Відповідь для карти найму; викликає лише той, хто вже записав журнал у цьому запиті.</summary>
+    private async Task<PsychHiringConclusion> Build(IReadOnlyList<Assessment> cards, CancellationToken ct)
     {
         var notes = await toggles.IsEnabled(PsychologyModule.AdaptationNotes.Key, ct);
-        var items = cards.OrderByDescending(c => c.HeldOn).ThenByDescending(c => c.FinalizedAt).ThenByDescending(c => c.Id)
-            .Select(c => new PsychConclusionInfo(
-                c.Id, c.Conclusion!, c.ActivityType, c.HeldOn, c.FinalizedAt!.Value, c.Revision, c.AmendedAt,
-                c.ResponsibilityBy, c.ResponsibilityAt, c.ResponsibilityRevision, c.ResponsibilityCurrent,
-                notes ? crypto.UnprotectOrNull(Table, c.Id, "adaptation_notes", c.AdaptationNotesProtected) : null))
-            .ToList();
+        var items = cards.Select(c =>
+        {
+            // Вид і дата — процедури, що визначила висновок картки (Q-313): інакше суворіший висновок підписувався б чужою процедурою.
+            var deciding = c.Deciding();
+            return new PsychConclusionInfo(
+                c.Id, c.Conclusion!, deciding.ActivityType, deciding.HeldOn, c.FinalizedAt!.Value, c.Revision, c.AmendedAt,
+                c.ResponsibilityBy, c.ResponsibilityAt, c.ResponsibilityRevision, c.ResponsibilityCurrent, c.NeedsResponsibility, notes ? AdaptationNotes(c) : null);
+        }).ToList();
         return new PsychHiringConclusion(PsychConclusionStates.Final, items);
+    }
+
+    /// <summary>Рекомендації переданих процедур картки, від ранішої; чернетки не виходять.</summary>
+    private string? AdaptationNotes(Assessment card)
+    {
+        var texts = card.Procedures.Where(p => p.IsFinal).OrderBy(p => p.HeldOn).ThenBy(p => p.ActivityType, StringComparer.Ordinal)
+            .Select(p => crypto.UnprotectOrNull(Table, p.Id, "adaptation_notes", p.AdaptationNotesProtected)).Where(t => !string.IsNullOrEmpty(t)).ToList();
+        return texts.Count == 0 ? null : string.Join("\n\n", texts);
     }
 
     /// <summary>Збій інфраструктури (БД, журнал доступу, ключі): порт відповідає <c>unavailable</c>, а не 500.</summary>

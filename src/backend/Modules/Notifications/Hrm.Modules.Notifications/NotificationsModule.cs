@@ -40,6 +40,7 @@ public sealed class NotificationsModule : ModuleBase
         services.AddScoped<OnboardingNotifier>();
         services.AddScoped<OffboardingNotifier>();
         services.AddScoped<HrRequestNotifier>();
+        services.AddScoped<OfferNotifier>();
         services.AddScoped<HrControlNotifier>();
         services.AddScoped<HrEventNotifier>();
         services.AddScoped<DevelopmentNotifier>();

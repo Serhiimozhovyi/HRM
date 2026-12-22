@@ -122,6 +122,9 @@ public sealed class Vacancy : Entity
     /// <summary>Найвищий поріг «вакансія відкрита N днів», про який уже повідомили.</summary>
     public int AgeNotifiedDays { get; private set; }
 
+    /// <summary>Етап «Прийнятий» лише з прийнятим офером (Q-303); для вакансій з усним офером HR вимикає.</summary>
+    public bool OfferRequired { get; private set; } = true;
+
     private Vacancy() { }
 
     internal Vacancy(Requisition requisition, DateTimeOffset now)
@@ -134,6 +137,8 @@ public sealed class Vacancy : Entity
         Openings = requisition.Headcount;
         OpenedAt = now;
     }
+
+    public void SetOfferRequired(bool required) => OfferRequired = required;
 
     public bool IsOpen => Status == VacancyStatus.Open;
 

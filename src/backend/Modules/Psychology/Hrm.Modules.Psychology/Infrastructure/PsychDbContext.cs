@@ -57,6 +57,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<ConsultationTopic> ConsultationTopics => Set<ConsultationTopic>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
+    public DbSet<AssessmentProcedure> AssessmentProcedures => Set<AssessmentProcedure>();
     public DbSet<GroupEvent> GroupEvents => Set<GroupEvent>();
     public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
     public DbSet<GroupFeedbackToken> GroupFeedbackTokens => Set<GroupFeedbackToken>();
@@ -69,7 +70,8 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
 
     public const string ClientCodeSequence = "client_code";
     public const string AssessmentCodeSequence = "assessment_code";
-    public const string AssessmentApplicationIndex = "ux_assessment_application_activity";
+    public const string AssessmentApplicationIndex = "ux_assessment_application";
+    public const string AssessmentProcedureIndex = "ux_assessment_procedure_activity";
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -168,20 +170,34 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.Property(x => x.IdentityProtected).HasColumnType("text");
             b.Property(x => x.CandidateNameProtected).HasColumnType("text");
             b.Property(x => x.SnapshotProtected).HasColumnType("text");
-            b.Property(x => x.CommentProtected).HasColumnType("text");
-            b.Property(x => x.AdaptationNotesProtected).HasColumnType("text");
             b.Property(x => x.ActivityType).HasMaxLength(16);
             b.Property(x => x.ConsentSource).HasMaxLength(32);
             b.Property(x => x.Conclusion).HasMaxLength(32);
             b.Property(x => x.Status).HasMaxLength(16);
             b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
-            // Щонайбільше одна картка кожного виду на заявку (діагностика й співбесіда): гонку двох створень вирішує БД.
-            b.HasIndex(x => new { x.ApplicationHash, x.ActivityType }).IsUnique().HasFilter("application_hash is not null")
-                .HasDatabaseName(AssessmentApplicationIndex);
+            // Одна картка на заявку (Q-313): гонку двох створень вирішує БД.
+            b.HasIndex(x => x.ApplicationHash).IsUnique().HasFilter("application_hash is not null").HasDatabaseName(AssessmentApplicationIndex);
+            b.HasMany(x => x.Procedures).WithOne().HasForeignKey(p => p.AssessmentId).OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(x => x.Procedures).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
             b.HasIndex(x => x.CandidateHash);
             b.HasIndex(x => x.HeldOn);
             b.HasIndex(x => new { x.StaffId, x.Status });
             b.HasIndex(x => new { x.EnterpriseId, x.HeldOn });
+        });
+        modelBuilder.Entity<AssessmentProcedure>(b =>
+        {
+            b.ToTable("assessment_procedure");
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.ActivityType).HasMaxLength(16);
+            b.Property(x => x.ConsentSource).HasMaxLength(32);
+            b.Property(x => x.Conclusion).HasMaxLength(32);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.CommentProtected).HasColumnType("text");
+            b.Property(x => x.AdaptationNotesProtected).HasColumnType("text");
+            b.HasOne<Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.AssessmentId, x.ActivityType }).IsUnique().HasDatabaseName(AssessmentProcedureIndex);
+            b.HasIndex(x => new { x.StaffId, x.Status });
+            b.HasIndex(x => x.HeldOn);
         });
         // Групові заходи (TDD «Психологія, зріз 3», ADR-0026): учасники — клієнти служби, відкриті лише статуси й дати.
         modelBuilder.Entity<GroupEvent>(b =>

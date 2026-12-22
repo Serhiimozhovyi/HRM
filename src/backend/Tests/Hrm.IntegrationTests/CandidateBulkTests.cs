@@ -57,6 +57,25 @@ public class CandidateBulkTests(HrmFixture fx) : IAsyncLifetime
     // ---- add_to_vacancy ----
 
     [Fact]
+    public async Task Bulk_hire_is_blocked_without_an_accepted_offer()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy();
+        var ids = await Candidates(s, 1);
+        await s.Apply(s.RecruiterEast, vacancy, ids[0], sendLetter: false);
+        await fx.Exec("update settings.feature_toggle set enabled = true where key = 'recruiting.offer'");
+        try
+        {
+            var result = await Json(await Bulk(s.RecruiterEast, new
+            {
+                action = "move_stage", selection = new { ids }, @params = new { vacancyId = vacancy, stage = "hired", sendLetter = false }
+            }));
+            Item(result, ids[0])["code"]!.GetValue<string>().ShouldBe("offer_not_accepted");
+        }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = false where key = 'recruiting.offer'"); }
+    }
+
+    [Fact]
     public async Task Add_to_vacancy_reports_every_candidate_and_one_failure_does_not_stop_the_rest()
     {
         var s = await Slice1Scenario.Create(fx);

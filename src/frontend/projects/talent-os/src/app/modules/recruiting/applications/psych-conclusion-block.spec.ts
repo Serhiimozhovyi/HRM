@@ -8,7 +8,7 @@ import { PsychConclusionBlock } from './psych-conclusion-block';
 const item = (id: string, conclusion: string, o: Record<string, unknown> = {}) => ({
   assessmentId: id, conclusion, activityType: 'diagnostics', heldOn: '2026-12-10', finalizedAt: '2026-12-10T10:00:00Z', revision: 1,
   amendedAt: null, responsibilityBy: null, responsibilityByName: null, responsibilityAt: null, responsibilityRevision: null,
-  responsibilityCurrent: false, adaptationNotes: null, ...o,
+  responsibilityCurrent: false, responsibilityRequired: conclusion === 'conditional', adaptationNotes: null, ...o,
 });
 
 function render(pc: PsychConclusionDto, perms = ['recruiting.psych-conclusion.read', 'recruiting.decision.write'], accept = vi.fn(() => of(pc))) {

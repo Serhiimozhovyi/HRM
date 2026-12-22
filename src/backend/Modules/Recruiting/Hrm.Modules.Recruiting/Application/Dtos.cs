@@ -108,7 +108,7 @@ public sealed record HiringCardDto(
 /// </summary>
 public sealed record PsychConclusionItemDto(
     Guid AssessmentId, string Conclusion, string ActivityType, DateOnly HeldOn, DateTimeOffset FinalizedAt, int Revision, DateTimeOffset? AmendedAt,
-    Guid? ResponsibilityBy, string? ResponsibilityByName, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent,
+    Guid? ResponsibilityBy, string? ResponsibilityByName, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent, bool ResponsibilityRequired,
     [property: Hrm.Platform.Domain.Sensitive] string? AdaptationNotes)
 {
     // ToString не друкує висновок і рекомендації (логи, винятки).
@@ -120,8 +120,8 @@ public sealed record PsychConclusionItemDto(
 }
 
 /// <summary>
-/// Висновок психолога в карті найму: <c>state</c> — <c>none</c> (переданих карток немає), <c>final</c> (<c>items</c> — усі передані картки заявки, від
-/// пізнішої) чи <c>unavailable</c> (Psychology недоступна або не записався журнал доступу; <c>items</c> порожній).
+/// Висновок психолога в карті найму: <c>state</c> — <c>none</c> (переданих карток немає), <c>final</c> (<c>items</c> — передана картка заявки,
+/// щонайбільше одна) чи <c>unavailable</c> (Psychology недоступна або не записався журнал доступу; <c>items</c> порожній).
 /// </summary>
 public sealed record PsychConclusionDto(string State, IReadOnlyList<PsychConclusionItemDto> Items)
 {
@@ -134,7 +134,7 @@ public sealed record PsychConclusionDto(string State, IReadOnlyList<PsychConclus
         return new PsychConclusionDto(conclusion.State, conclusion.Items.Select(i => new PsychConclusionItemDto(
             i.AssessmentId, i.Conclusion, i.ActivityType, i.HeldOn, i.FinalizedAt, i.Revision, i.AmendedAt, i.ResponsibilityBy,
             i.ResponsibilityBy is { } by ? names.GetValueOrDefault(by) : null, i.ResponsibilityAt, i.ResponsibilityRevision, i.ResponsibilityCurrent,
-            i.AdaptationNotes)).ToList());
+            i.ResponsibilityRequired, i.AdaptationNotes)).ToList());
     }
 }
 
