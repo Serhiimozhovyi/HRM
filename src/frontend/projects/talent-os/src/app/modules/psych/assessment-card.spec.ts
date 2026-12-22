@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { PsychAssessmentDto, PsychologyService } from 'api';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { AssessmentCard } from './assessment-card';
 
@@ -194,8 +194,11 @@ describe('AssessmentCard (F-607, F-609)', () => {
     expect(el.querySelector('[data-test="conflict"]')).toBeNull();
   });
 
+  const final = (version: number, p: Partial<Procedure> = {}) =>
+    card({ status: 'final', conclusion: 'conditional', revision: 1, version, procedures: [procedure({ status: 'final', conclusion: 'conditional', revision: 1, ...p })] });
+  const conflict409 = () => vi.fn(() => throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'concurrency' } })));
+
   it('нова редакція: 409 лишає форму відкритою й повторює зі свіжою версією', () => {
-    const final = (version: number) => card({ status: 'final', conclusion: 'conditional', revision: 1, version });
     const err = new HttpErrorResponse({ status: 409, error: { code: 'concurrency' } });
     const { f, el, svc, click } = render(final(7), ['psych.workspace'],
       { getPsychAssessment: vi.fn().mockReturnValueOnce(of(final(7))).mockReturnValue(of(final(12))), amendPsychAssessment: vi.fn(() => throwError(() => err)) });
@@ -205,5 +208,53 @@ describe('AssessmentCard (F-607, F-609)', () => {
     click('amend-confirm');
     click('amend-confirm');
     expect(svc.amendPsychAssessment).toHaveBeenLastCalledWith({ id: 'x1', body: expect.objectContaining({ version: 12, reason: 'Уточнення після співбесіди' }) }, expect.anything());
+  });
+
+  it('нова редакція: висновок тим часом змінив головний — повтор лише після вибору', () => {
+    const { el, svc, click } = render(final(7), ['psych.workspace'], {
+      getPsychAssessment: vi.fn().mockReturnValueOnce(of(final(7))).mockReturnValue(of(final(12, { version: 5, conclusion: 'not_recommended' }))),
+      amendPsychAssessment: conflict409() });
+    click('amend');
+    const r = el.querySelector('[data-test="amend-reason"]') as HTMLTextAreaElement;
+    r.value = 'Уточнення після співбесіди'; r.dispatchEvent(new Event('input'));
+    click('amend-confirm');
+    expect(el.querySelector('[data-test="amend-conflict"]')).not.toBeNull();
+    expect((el.querySelector('[data-test="amend-confirm"]') as HTMLButtonElement).disabled).toBe(true);
+    click('amend-take');
+    click('amend-confirm');
+    expect(svc.amendPsychAssessment).toHaveBeenLastCalledWith({ id: 'x1', body: expect.objectContaining({ version: 12, conclusion: 'not_recommended' }) }, expect.anything());
+  });
+
+  it('чернетку передали в іншому вікні: набраний текст лишається на екрані', () => {
+    const { f, el, click } = render(card(), ['psych.workspace'], {
+      getPsychAssessment: vi.fn().mockReturnValueOnce(of(card())).mockReturnValue(of(final(12, { version: 5 }))), updatePsychAssessment: conflict409() });
+    const ta = el.querySelector('[data-test="draft-comment"]') as HTMLTextAreaElement;
+    ta.value = 'Мій текст'; ta.dispatchEvent(new Event('input')); f.detectChanges();
+    click('save-draft'); f.detectChanges();
+    expect(el.querySelector('[data-test="unsent-comment"]')?.textContent).toContain('Мій текст');
+    click('unsent-drop');
+    expect(el.querySelector('[data-test="unsent"]')).toBeNull();
+  });
+
+  it('власне збереження, поки триває: без хибного конфлікту й зайвого читання коментаря', () => {
+    const second = new Subject<PsychAssessmentDto>();
+    const { f, el, svc, click } = render(card(), ['psych.workspace'], {
+      updatePsychAssessment: vi.fn(() => of(card({ version: 8, procedures: [procedure({ version: 2 })] }))), updatePsychAssessmentComment: vi.fn(() => second) });
+    const reads = svc.readPsychAssessmentComment.mock.calls.length;
+    click('save-draft'); f.detectChanges();
+    expect(el.querySelector('[data-test="conflict"]')).toBeNull();
+    second.next(card({ version: 9, procedures: [procedure({ version: 3, hasComment: true })] })); second.complete(); f.detectChanges();
+    expect(el.querySelector('[data-test="conflict"]')).toBeNull();
+    expect(svc.readPsychAssessmentComment.mock.calls.length).toBe(reads);
+  });
+
+  it('збережене не прочиталося (журнал): форма не блокується назавжди, читання можна повторити', () => {
+    const read = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 }))).mockReturnValue(of({ comment: 'Збережене', adaptationNotes: null }));
+    const { f, el, click } = render(card(), ['psych.workspace'], { readPsychAssessmentComment: read, updatePsychAssessment: conflict409(),
+      getPsychAssessment: vi.fn().mockReturnValueOnce(of(card())).mockReturnValue(of(card({ version: 12, procedures: [procedure({ version: 5, hasComment: true })] }))) });
+    click('save-draft'); f.detectChanges();
+    click('conflict-reload');
+    click('conflict-keep');
+    expect((el.querySelector('[data-test="save-draft"]') as HTMLButtonElement).disabled).toBe(false);
   });
 });
