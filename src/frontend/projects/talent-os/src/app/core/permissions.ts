@@ -110,6 +110,8 @@ export const PERMISSIONS = {
   hrMetricAlertHandle: 'reports.alert.handle',
   hrMetricAlertPay: 'reports.alert.pay',
   salaryRead: 'comp.salary.read',
+  salaryStats: 'comp.salary.stats',
+  compImport: 'comp.import',
   payrollRead: 'comp.payroll.read',
   payrollImport: 'comp.payroll.import',
   payrollReview: 'comp.payroll.review',

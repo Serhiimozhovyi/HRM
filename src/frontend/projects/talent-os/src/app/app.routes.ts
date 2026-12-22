@@ -160,6 +160,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
       },
       {
+        path: 'compensation/salary-ranges',
+        canActivate: [anyPermissionGuard(PERMISSIONS.salaryRead, PERMISSIONS.compImport, PERMISSIONS.salaryStats)],
+        loadComponent: () => import('./modules/compensation/salary-ranges-page').then((m) => m.SalaryRangesPage),
+      },
+      {
         path: 'payroll',
         canActivate: [permissionGuard(PERMISSIONS.payrollRead)],
         loadChildren: () => import('./modules/payroll/payroll.routes').then((m) => m.PAYROLL_ROUTES),

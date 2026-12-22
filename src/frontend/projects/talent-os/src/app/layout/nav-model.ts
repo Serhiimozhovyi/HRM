@@ -113,6 +113,7 @@ export class NavModel {
         // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).
         it(has(P.hrMetricAlertRead, P.hrMetricAlertPay, P.salaryRead), 'hrAlerts', 'alert', '/reports/hr-metrics/alerts'),
         it(this.payroll.on() && has(P.payrollRead), 'payroll', 'wallet', '/payroll'),
+        it(has(P.salaryRead, P.compImport, P.salaryStats), 'salaryRanges', 'wallet', '/compensation/salary-ranges'),
         it(off && has(P.offboardingAnalyticsRead), 'exitAnalytics', 'chart', '/offboarding/analytics'),
         it(this.psych.statsOn() && has(P.psychStatsRead), 'psychStats', 'chart', '/reports/psych-stats'),
       ),
