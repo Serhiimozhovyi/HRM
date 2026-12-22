@@ -51,7 +51,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
     public async Task<ImportReport> Handle(ImportOrgCommand command, CancellationToken ct)
     {
         // Файл — знімок усієї оргструктури: з областю одного підрозділу він переписав би чужі підприємства.
-        if (!(await scope.DepartmentIds(OrgPermissions.Import, ct)).Unrestricted) throw new ForbiddenException();
+        // Без користувача імпортує лише система (підготовка стенду): право людини вже перевірив ендпоінт.
+        if (user.UserId is not null && !(await scope.DepartmentIds(OrgPermissions.Import, ct)).Unrestricted) throw new ForbiddenException();
         XlsxGuard.Check(command.File);
         XLWorkbook workbook;
         try { workbook = new XLWorkbook(command.File); }
