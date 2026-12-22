@@ -15,7 +15,7 @@ namespace Hrm.Modules.Development;
 /// <summary>
 /// Розвиток персоналу (схема <c>develop</c>), зріз 1: каталог курсів, призначення й обов'язкове навчання з дедлайнами й нагадуваннями, факти проходження, порт
 /// openLMS (ADR-0018) з імпортом файлу й заглушкою, навчання команди для керівника, погоджені запити HR на навчання. Зріз 2, PR 1: програми, правила
-/// автопризначення й тригери з звірки знімка місця роботи з Org (ADR-0023). PR 2: кадровий резерв (ключові посади, наступники, перегляди готовності). PR 3: індивідуальні плани розвитку.
+/// автопризначення й тригери з звірки знімка місця роботи з Org (ADR-0023). PR 2: кадровий резерв (ключові посади, наступники, перегляди готовності). PR 3: індивідуальні плани розвитку. Зріз 4: оціночні сесії й оцінка 360 (ADR-0029).
 /// </summary>
 public sealed class DevelopmentModule : ModuleBase
 {
@@ -51,11 +51,15 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Events, "—", "Обов'язкове навчання (ТЗ 8)",
         "Зріз 3: види обов'язкового навчання з періодичністю й охопленням, річна потреба, навчальні групи, статуси, нагадування, факт, інструктажі, щомісячний звіт і дашборд. Потребує development. Вимкнено — ендпоінти 404, джоби нічого не роблять; дані лишаються.");
 
+    public static readonly FeatureDefinition AssessmentFeature = new(
+        DevelopmentFeatureKeys.Assessment, "—", "Оцінка 360",
+        "Зріз 4: моделі компетенцій, оціночні сесії, анкети оцінювачів (анонімні для колег і підлеглих), результати, висновок і показ працівнику. Потребує development. Вимкнено — ендпоінти 404, вхідних і повідомлень немає, збір не завершується автоматично; дані лишаються.");
+
     public override string Name => "Development";
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature, AssessmentFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -77,7 +81,9 @@ public sealed class DevelopmentModule : ModuleBase
         new(DevelopmentPermissionCodes.EventsManage, "Обов'язкове навчання: розрахунок потреби, створення, зміна, перенесення й скасування заходів, запис учасників"),
         new(DevelopmentPermissionCodes.EventsFact, "Обов'язкове навчання: фіксація факту заходу в області учасників"),
         new(DevelopmentPermissionCodes.EventsReport, "Обов'язкове навчання: щомісячний звіт і дашборд в області (кількості, без ПІБ)"),
-        new(DevelopmentPermissionCodes.BriefingRecord, "Місцевий інструктаж: фіксація в своєму підрозділі й піддереві (поіменно; кількістю — лише люди, яких немає в системі)")
+        new(DevelopmentPermissionCodes.BriefingRecord, "Місцевий інструктаж: фіксація в своєму підрозділі й піддереві (поіменно; кількістю — лише люди, яких немає в системі)"),
+        new(DevelopmentPermissionCodes.AssessmentManage, "Оціночні сесії: оцінювані області, оцінювачі, результати з коментарями, висновок, показ працівнику; моделі компетенцій — лише область «все». Власного оцінювання не бачить ніхто"),
+        new(DevelopmentPermissionCodes.AssessmentRead, "Результати завершених оцінювань працівників області й висновок, без коментарів і переліку оцінювачів; без власного результату")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -113,6 +119,13 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<NeedCalculator>();
         services.AddScoped<AnnualNeed>();
         services.AddScoped<TrainingEvents>();
+        services.AddScoped<AssessmentModels>();
+        services.AddScoped<AssessmentScores>();
+        services.AddScoped<AssessmentCloser>();
+        services.AddScoped<AssessmentSessions>();
+        services.AddScoped<AssessmentAnswers>();
+        services.AddScoped<AssessmentTeam>();
+        services.AddScoped<AssessmentLatest>();
         services.AddScoped<TrainingEventWorker>();
         services.AddScoped<MyTrainingEvents>();
         services.AddScoped<TrainingFacts>();
