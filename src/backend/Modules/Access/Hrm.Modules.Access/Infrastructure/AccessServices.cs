@@ -110,12 +110,18 @@ internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org, IEm
             .Select(u => new UserRef(u.Id, u.Name, u.Email)).ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyDictionary<Guid, Guid>> FindUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<Guid, Guid>> FindUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default) =>
+        ByEmployees(db.Users.AsNoTracking(), employeeIds, ct);
+
+    public Task<IReadOnlyDictionary<Guid, Guid>> FindActiveUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default) =>
+        ByEmployees(db.Users.AsNoTracking().Where(u => u.IsActive), employeeIds, ct);
+
+    private static async Task<IReadOnlyDictionary<Guid, Guid>> ByEmployees(IQueryable<AccessUser> users, IReadOnlyCollection<Guid> employeeIds, CancellationToken ct)
     {
         var result = new Dictionary<Guid, Guid>();
         foreach (var chunk in employeeIds.Distinct().Chunk(1000))
         {
-            var rows = await db.Users.AsNoTracking().Where(u => u.EmployeeId != null && chunk.Contains(u.EmployeeId.Value))
+            var rows = await users.Where(u => u.EmployeeId != null && chunk.Contains(u.EmployeeId.Value))
                 .Select(u => new { EmployeeId = u.EmployeeId!.Value, u.Id, u.CreatedAt }).ToListAsync(ct);
             foreach (var g in rows.GroupBy(r => r.EmployeeId)) result[g.Key] = g.OrderBy(r => r.CreatedAt).First().Id;
         }

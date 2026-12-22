@@ -23,6 +23,8 @@ export interface QField {
   items?: QField[] | null;
   /** Поле розділу загального доступу, яке бачить лише служба безпеки (відомості про судимість). */
   securityOnly?: boolean;
+  /** Поле входить до «Особового листка» кадровика (проєкція; бекенд віддає лише такі поля). */
+  personalSheet?: boolean;
 }
 
 export interface QDocumentKind { code: string; label: string; required?: boolean; requiredWhen?: QRequiredWhen | null; }

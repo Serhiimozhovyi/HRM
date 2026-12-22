@@ -85,6 +85,61 @@ public static class QuestionnaireData
         return changed ? stored : null;
     }
 
+    /// <summary>Ключ кореня даних із версіями текстів розділу V на момент підпису (не розділ шаблону: у відповіді не потрапляє).</summary>
+    public const string ConsentMetaKey = "consent_meta";
+
+    /// <summary>
+    /// Фіксує разом із підписом версії текстів (ознайомлення, повідомлення про наслідки) і час підпису (БВ-Q-7, БВ-Q-9).
+    /// Для шаблонів без цих текстів (v1, v2) — лише версія шаблону й час.
+    /// </summary>
+    public static void StampConsent(JsonObject stored, int templateVersion, DateTimeOffset signedAt)
+    {
+        var meta = new JsonObject { ["template_version"] = templateVersion, ["signed_at"] = signedAt };
+        if (templateVersion >= 3)
+        {
+            meta["notice_version"] = ConsentTexts.NoticeVersion;
+            meta["ack_personal_data_version"] = ConsentTexts.AckPersonalDataVersion;
+            meta["ack_internal_rules_version"] = ConsentTexts.AckInternalRulesVersion;
+        }
+        stored[ConsentMetaKey] = meta;
+    }
+
+    public static JsonObject? ConsentMeta(JsonObject stored) => stored[ConsentMetaKey] as JsonObject;
+
+    /// <summary>
+    /// «Особовий листок» для кадровика — проєкція розшифрованих даних (без копіювання): лише поля з <c>PersonalSheet</c>,
+    /// без розділів і полів <c>SecurityOnly</c> (склад родини — ні, сімейний стан — так; Q-307). Нова структура, вхід не змінюється.
+    /// </summary>
+    public static JsonObject PersonalSheet(QuestionnaireTemplate template, JsonObject revealed)
+    {
+        var result = new JsonObject();
+        foreach (var section in template.Sections.Where(s => !s.SecurityOnly))
+        {
+            if (revealed[section.Id] is not JsonObject data) continue;
+            var projected = Project(section.Fields.Where(f => !f.SecurityOnly).ToList(), data);
+            if (projected.Count > 0) result[section.Id] = projected;
+        }
+        return result;
+    }
+
+    private static JsonObject Project(IReadOnlyList<TemplateField> fields, JsonObject data)
+    {
+        var result = new JsonObject();
+        foreach (var field in fields.Where(f => f.PersonalSheet && !f.SecurityOnly))
+        {
+            if (data[field.Key] is not { } value) continue;
+            if (field.Type == FieldType.List && value is JsonArray array)
+            {
+                var items = new JsonArray();
+                foreach (var item in array.OfType<JsonObject>()) items.Add(Project(field.Items ?? [], item));
+                result[field.Key] = items;
+            }
+            else if (field.Type != FieldType.List)
+                result[field.Key] = value.DeepClone();
+        }
+        return result;
+    }
+
     /// <summary>Контекст шифрування поля: анкета й шлях без індексу запису списку (<c>family.family.tax_id</c>).</summary>
     public static string FieldContext(Guid questionnaireId, string path) => $"portal.questionnaire:{questionnaireId:N}:{path}";
 
