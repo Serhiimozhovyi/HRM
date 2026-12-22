@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { NgTemplateOutlet } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DevelopmentService, LearningAssignmentDto, LearningMineDto } from 'api';
 import { UiButton, UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
@@ -24,9 +25,11 @@ export function safeUrl(v: string | null | undefined): string | null {
  */
 @Component({
   selector: 'app-my-learning',
-  imports: [TranslocoPipe, NgTemplateOutlet, KyivDatePipe, UiButton, UiPageHeader, UiEmptyState, UiStatusBadge],
+  imports: [TranslocoPipe, RouterLink, NgTemplateOutlet, KyivDatePipe, UiButton, UiPageHeader, UiEmptyState, UiStatusBadge],
   template: `
-    <ui-page-header [title]="'development.mine.title' | transloco" [subtitle]="data()?.position ?? ''" />
+    <ui-page-header [title]="'development.mine.title' | transloco" [subtitle]="data()?.position ?? ''">
+      <a routerLink="/me/idp" data-test="mine-plan">{{ 'devTeam.mine.title' | transloco }}</a>
+    </ui-page-header>
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.mine.offTitle' | transloco" [description]="'development.mine.offText' | transloco" data-test="mine-off" />
     } @else if (failed()) {

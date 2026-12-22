@@ -102,6 +102,7 @@ export class NavModel {
         // Ті самі дозволи, що й у guard маршруту /development; із самим читанням заходів пункт веде одразу на «Заходи».
         it(has(P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage, P.learningEventsRead), 'development', 'graduation', this.developmentLink()),
         it(has(P.learningAssignmentManage), 'learningAdmin', 'book-open', '/development/assignments'),
+        it(has(P.learningTeamRead), 'teamLearning', 'book-open', '/development/team'),
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
