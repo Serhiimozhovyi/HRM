@@ -155,7 +155,8 @@ export const routes: Routes = [
       {
         path: 'development',
         canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead,
-          PERMISSIONS.learningTeamRead, PERMISSIONS.learningReserveRead, PERMISSIONS.learningReserveManage)],
+          PERMISSIONS.learningTeamRead, PERMISSIONS.learningReserveRead, PERMISSIONS.learningReserveManage,
+          PERMISSIONS.learningCatalogRead, PERMISSIONS.learningCatalogManage, PERMISSIONS.learningAssignmentManage, PERMISSIONS.learningLmsImport)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),
       },
       {
