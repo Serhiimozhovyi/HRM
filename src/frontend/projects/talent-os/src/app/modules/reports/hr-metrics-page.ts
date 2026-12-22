@@ -50,7 +50,7 @@ export class HrMetricsPage implements OnInit {
   protected readonly months = Array.from({ length: MONTHS_BACK }, (_, i) => addMonths(this.current, -i));
   protected readonly fmtMonth = alertMonth;
 
-  protected readonly view = signal<'loading' | 'ready' | 'off' | 'notFound' | 'error'>('loading');
+  protected readonly view = signal<'loading' | 'ready' | 'off' | 'notFound' | 'noScope' | 'error'>('loading');
   protected readonly catalog = signal<HrMetricCatalogDto | null>(null);
   protected readonly head = signal<Head | null>(null);
   /** Значення «разом» за показником; показника без значень тут немає. */
@@ -152,7 +152,8 @@ export class HrMetricsPage implements OnInit {
       if (at !== this.seq) return;
       // Відмова: числа попередньої області не лишаються на екрані.
       this.totals.set({}); this.head.set(null); this.detail.set(null); this.points.set([]);
-      this.view.set(this.status(e) === 404 ? 'notFound' : 'error');
+      // 404 без фільтрів: сама роль не охоплює жодного підприємства, скидати нічого.
+      this.view.set(this.status(e) !== 404 ? 'error' : p.departmentId || p.enterpriseId ? 'notFound' : 'noScope');
     }
   }
 

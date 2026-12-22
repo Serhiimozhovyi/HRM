@@ -124,6 +124,12 @@ describe('HrMetricsPage', () => {
     expect(q('group-staff')).toBeNull();
   });
 
+  it('військовий дозвіл лише на підрозділ: пояснення без кнопки скидання фільтрів', async () => {
+    const { q } = await setup({ getHrMetricValues: fail(404, 'hr_metric_enterprise_not_found') }, ['reports.metrics.military']);
+    expect(q('metrics-no-scope')?.textContent).toContain('на все підприємство');
+    expect(q('metrics-not-found')).toBeNull();
+  });
+
   it('вимкнений розділ, чужий підрозділ і збій — різні стани без чисел', async () => {
     const off = await setup({ getHrMetricCatalog: fail(404) });
     expect(off.q('metrics-off')).not.toBeNull();

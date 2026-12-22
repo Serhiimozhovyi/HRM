@@ -44,6 +44,9 @@
       <ui-empty-state icon="info" [title]="'reports.hrMetrics.notFound' | transloco" data-test="metrics-not-found" />
       <p class="center"><button uiButton size="sm" type="button" (click)="clearFilters()">{{ 'reports.hrMetrics.clear' | transloco }}</button></p>
     }
+    @case ('noScope') {
+      <ui-empty-state icon="info" [title]="'reports.hrMetrics.noScope' | transloco" [description]="'reports.hrMetrics.noScopeHint' | transloco" data-test="metrics-no-scope" />
+    }
     @case ('error') {
       <div class="card" role="alert" data-test="metrics-error"><p>{{ 'reports.hrMetrics.error' | transloco }}</p>
         <button uiButton size="sm" type="button" (click)="catalog() ? load() : start()">{{ 'home.queue.common.retry' | transloco }}</button></div>
