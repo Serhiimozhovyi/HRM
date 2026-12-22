@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, sign
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { MilitaryChangeDto, MilitaryService, MilitarySummaryDto } from 'api';
-import { UiButton, UiEmptyState, UiFormField } from 'ui';
+import { UiButton, UiEmptyState, UiFormField, UiDateInput } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { CONTROL_STYLES, num, quiet } from '../hr-control/control-common';
 import { CHANGE_KINDS, changeValue, kyivDay } from './military-common';
@@ -13,7 +13,7 @@ const PAGE_SIZE = 25;
 /** Журнал змін військового обліку («Зміни за тиждень»): за замовчуванням останні 7 днів; значення «було / стало» бачать лише військові ролі. */
 @Component({
   selector: 'app-military-changes',
-  imports: [RouterLink, TranslocoPipe, KyivDatePipe, UiButton, UiEmptyState, UiFormField],
+  imports: [UiDateInput, RouterLink, TranslocoPipe, KyivDatePipe, UiButton, UiEmptyState, UiFormField],
   template: `
     <h2 class="h">{{ 'military.changes.title' | transloco }}</h2>
     @if (summary(); as s) {
@@ -23,10 +23,10 @@ const PAGE_SIZE = 25;
     }
     <div class="filters">
       <ui-form-field #f [label]="'military.changes.from' | transloco">
-        <input [id]="f.controlId" type="date" [value]="from" (change)="setRange('from', $any($event.target).value)" data-test="changes-from" />
+        <ui-date-input [inputId]="f.controlId" [value]="from" (valueChange)="setRange('from', $event)" data-test="changes-from" />
       </ui-form-field>
       <ui-form-field #t [label]="'military.changes.to' | transloco">
-        <input [id]="t.controlId" type="date" [value]="to" (change)="setRange('to', $any($event.target).value)" data-test="changes-to" />
+        <ui-date-input [inputId]="t.controlId" [value]="to" (valueChange)="setRange('to', $event)" data-test="changes-to" />
       </ui-form-field>
       <ui-form-field #k [label]="'military.changes.kind' | transloco">
         <select [id]="k.controlId" (change)="setKind($any($event.target).value)" data-test="changes-kind">

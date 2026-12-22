@@ -89,7 +89,7 @@ describe('F-108: розвиток і навчання', () => {
     $(el, '[data-test="hq-row"][data-key="r1"]')!.click();
     await stable();
     select(el, '[data-test="learn-course"]', 'course1');
-    input(el, '[data-test="learn-due"]', '2027-01-31');
+    input(el, '[data-test="learn-due"] input', '2027-01-31', 'input');
     await stable();
     $(el, '[data-test="learn-assign"]')!.click();
     await stable();
@@ -110,14 +110,14 @@ describe('F-108: розвиток і навчання', () => {
     $(el, '[data-test="hq-row"]')!.click();
     await stable();
     select(el, '[data-test="learn-course"]', 'course1');
-    input(el, '[data-test="learn-due"]', '2027-01-31');
+    input(el, '[data-test="learn-due"] input', '2027-01-31', 'input');
     await stable();
     $(el, '[data-test="learn-assign"]')!.click();
     await stable();
     $(el, '[data-test="learn-assign-confirm"]')!.click();
     await stable();
     expect(el.querySelector<HTMLSelectElement>('[data-test="learn-course"]')!.value).toBe('course1');
-    expect(el.querySelector<HTMLInputElement>('[data-test="learn-due"]')!.value).toBe('2027-01-31');
+    expect(el.querySelector<HTMLInputElement>('[data-test="learn-due"] input')!.value).toBe('31.01.2027');
     expect(rows(el)).toEqual(['r1']);
   });
 
@@ -166,7 +166,7 @@ describe('F-108: розвиток і навчання', () => {
     $(el, '[data-test="hq-row"][data-key="i1"]')!.click();
     await stable();
     input(el, '[data-test="learn-review-comment"]', 'Дві дії виконано вчасно', 'input');
-    input(el, '[data-test="learn-review-next"]', '2027-03-01');
+    input(el, '[data-test="learn-review-next"] input', '2027-03-01', 'input');
     await stable();
     $(el, '[data-test="learn-review-save"]')!.click();
     await stable();

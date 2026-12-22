@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRend
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrEventBatchItemResultDto, HrEventItemDto, HrEventsService } from 'api';
 import { firstValueFrom } from 'rxjs';
-import { UiButton, UiDrawer, UiFormField } from 'ui';
+import { UiButton, UiDrawer, UiFormField, UiDateInput } from 'ui';
 import { ManagerInbox } from '../manager/manager-common';
 import { EVENT_STYLES, errorText, fileNameFrom, kyivToday, newKey, quiet, readProblem } from './hr-events-common';
 
@@ -18,7 +18,7 @@ interface RowResult { status: 'ok' | 'error'; code: string | null }
  */
 @Component({
   selector: 'app-event-batch',
-  imports: [TranslocoPipe, UiDrawer, UiButton, UiFormField],
+  imports: [UiDateInput, TranslocoPipe, UiDrawer, UiButton, UiFormField],
   template: `
     <ui-drawer [title]="'hrEvents.batch.title' | transloco" [subtitle]="'hrEvents.batch.subtitle' | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()" data-test="batch-panel">
       @if (summary(); as s) {
@@ -40,8 +40,8 @@ interface RowResult { status: 'ok' | 'error'; code: string | null }
         </ui-form-field>
         @if (code() === 'onec') {
           <ui-form-field #d [label]="'hrEvents.batch.date' | transloco" [required]="true" [error]="dateError() ? ('hrEvents.errors.reference_date_required' | transloco) : ''">
-            <input [id]="d.controlId" type="date" [value]="date()" [disabled]="!!results()" (input)="date.set($any($event.target).value); dateError.set(false)"
-                   [attr.aria-invalid]="dateError() ? 'true' : null" [attr.aria-describedby]="dateError() ? d.controlId + '-error' : null" data-test="batch-date" />
+            <ui-date-input [inputId]="d.controlId" [value]="date()" [disabled]="!!results()" (valueChange)="date.set($event); dateError.set(false)"
+                   [invalid]="dateError()" [describedBy]="dateError() ? d.controlId + '-error' : null" data-test="batch-date" />
           </ui-form-field>
         }
       </div>

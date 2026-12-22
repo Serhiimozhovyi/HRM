@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DepartmentDto, HrRequestPersonDto, HrRequestsService } from 'api';
 import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
-import { UiFormField, UiIcon } from 'ui';
+import { UiFormField, UiIcon, UiDateInput } from 'ui';
 import { HR_STYLES, OPTION_KEYS, REQUEST_FIELDS } from './hr-requests-common';
 
 /**
@@ -12,7 +12,7 @@ import { HR_STYLES, OPTION_KEYS, REQUEST_FIELDS } from './hr-requests-common';
  */
 @Component({
   selector: 'app-request-fields',
-  imports: [TranslocoPipe, UiFormField, UiIcon],
+  imports: [UiDateInput, TranslocoPipe, UiFormField, UiIcon],
   template: `
     @for (f of defs(); track f.key) {
       <ui-form-field #ff [label]="'hrRequests.fields.' + f.key | transloco" [required]="!!f.required"
@@ -31,7 +31,7 @@ import { HR_STYLES, OPTION_KEYS, REQUEST_FIELDS } from './hr-requests-common';
             <input [id]="ff.controlId" type="number" min="0" max="100" step="0.01" inputmode="decimal" [value]="str(f.key)" (input)="setNumber(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
           }
           @case ('date') {
-            <input [id]="ff.controlId" type="date" [value]="str(f.key)" (input)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
+            <ui-date-input [inputId]="ff.controlId" [value]="str(f.key)" (valueChange)="set(f.key, $event)" [attr.data-test]="'field-' + f.key" [invalid]="missing().includes(f.key)" [describedBy]="missing().includes(f.key) ? ff.controlId + '-error' : null" />
           }
           @case ('select') {
             <select [id]="ff.controlId" (change)="set(f.key, $any($event.target).value)" [attr.data-test]="'field-' + f.key" [attr.aria-invalid]="missing().includes(f.key) ? 'true' : null" [attr.aria-describedby]="missing().includes(f.key) ? ff.controlId + '-error' : null">

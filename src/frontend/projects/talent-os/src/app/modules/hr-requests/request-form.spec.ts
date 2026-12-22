@@ -54,7 +54,7 @@ describe('RequestForm', () => {
     await fixture.whenStable();
     (el.querySelector('[data-test="subject-option"]') as HTMLButtonElement).click();
     set(el, '[data-test="field-newSalary"]', '12345.5');
-    set(el, '[data-test="field-effectiveDate"]', '2026-12-15');
+    set(el, '[data-test="field-effectiveDate"] input', '2026-12-15');
     set(el, '[data-test="field-justification"]', 'Вигадане обґрунтування');
     (el.querySelector('[data-test="form-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -70,7 +70,7 @@ describe('RequestForm', () => {
     await fixture.whenStable();
     expect(el.querySelector('[data-test="dismissal-warning"]')).not.toBeNull();
     expect(el.querySelector('[data-test="subject-chosen"]')?.textContent).toContain('Працівник Вигаданий'); // працівник з кабінету підставлено
-    set(el, '[data-test="field-lastDay"]', '2026-12-30');
+    set(el, '[data-test="field-lastDay"] input', '2026-12-30');
     set(el, '[data-test="field-initiative"]', 'employee', 'change');
     (el.querySelector('[data-test="form-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();

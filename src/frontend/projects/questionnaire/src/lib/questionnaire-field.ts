@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
 import { AbstractControl, FormArray, FormControl, ReactiveFormsModule } from '@angular/forms';
-import { UiButton, UiFormField, UiIcon } from 'ui';
+import { UiButton, UiDateInput, UiFormField, UiIcon } from 'ui';
 import { emptyItem, isFieldRequired, isFieldVisible } from './form-builder';
 import { DEFAULT_LABELS, QField, QuestionnaireLabels } from './model';
 
@@ -11,7 +11,7 @@ import { DEFAULT_LABELS, QField, QuestionnaireLabels } from './model';
  */
 @Component({
   selector: 'ui-questionnaire-field',
-  imports: [ReactiveFormsModule, UiFormField, UiButton, UiIcon], // рекурсія (список → записи → поля): компонент посилається на власний селектор
+  imports: [ReactiveFormsModule, UiFormField, UiDateInput, UiButton, UiIcon], // рекурсія (список → записи → поля): компонент посилається на власний селектор
   template: `
     @if (visible()) {
       @switch (field().type) {
@@ -65,6 +65,9 @@ import { DEFAULT_LABELS, QField, QuestionnaireLabels } from './model';
                   @for (o of field().options ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
                 </select>
               }
+              @case ('date') {
+                <ui-date-input [inputId]="f.controlId" [formControl]="asControl()" [attr.data-test]="path()" [invalid]="!!error()" />
+              }
               @default {
                 <input [id]="f.controlId" [type]="inputType()" [formControl]="asControl()" [attr.maxlength]="maxLength()"
                        [attr.autocomplete]="autocomplete()" [attr.inputmode]="inputMode()"
@@ -112,7 +115,7 @@ export class UiQuestionnaireField {
     const max = Number(this.field().maxItems ?? 0) || 20;
     return (this.rev(), this.rows().length < max);
   });
-  protected readonly inputType = computed(() => ({ date: 'date', email: 'email', phone: 'tel' } as Record<string, string>)[this.field().type] ?? 'text');
+  protected readonly inputType = computed(() => ({ email: 'email', phone: 'tel' } as Record<string, string>)[this.field().type] ?? 'text');
   protected readonly inputMode = computed(() => (this.field().type === 'phone' ? 'tel' : null));
   protected readonly autocomplete = computed(() => (this.field().type === 'email' ? 'email' : this.field().type === 'phone' ? 'tel' : 'off'));
 
