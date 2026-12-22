@@ -1151,6 +1151,10 @@ export type { ListHrMetricSnapshots$Params as ListHrMetricSnapshots$Params } fro
 export { listHrMetricSnapshots as listHrMetricSnapshots } from './fn/reports/list-hr-metric-snapshots';
 export type { RebuildHrMetricSnapshot$Params as RebuildHrMetricSnapshot$Params } from './fn/reports/rebuild-hr-metric-snapshot';
 export { rebuildHrMetricSnapshot as rebuildHrMetricSnapshot } from './fn/reports/rebuild-hr-metric-snapshot';
+export type { ListMilitaryQuotas$Params as ListMilitaryQuotas$Params } from './fn/reports/list-military-quotas';
+export { listMilitaryQuotas as listMilitaryQuotas } from './fn/reports/list-military-quotas';
+export type { SetMilitaryQuota$Params as SetMilitaryQuota$Params } from './fn/reports/set-military-quota';
+export { setMilitaryQuota as setMilitaryQuota } from './fn/reports/set-military-quota';
 export type { ListHrMetricAlerts$Params as ListHrMetricAlerts$Params } from './fn/reports/list-hr-metric-alerts';
 export { listHrMetricAlerts as listHrMetricAlerts } from './fn/reports/list-hr-metric-alerts';
 export type { GetHrMetricAlert$Params as GetHrMetricAlert$Params } from './fn/reports/get-hr-metric-alert';

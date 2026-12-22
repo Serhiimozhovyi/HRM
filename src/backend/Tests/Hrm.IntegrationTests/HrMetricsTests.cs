@@ -497,7 +497,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         var lead = await fx.CreateUser("military_lead", ScopeKind.Enterprise, t.Root.Id);
         var client = fx.ClientFor(lead);
         var values = await client.GetJson($"{Api}/values?metric=military&cut=enterprise");
-        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["deferred", "demobilized_active", "liable", "mobilized", "quota_left", "quota_used", "reserved", "reserved_ending_60"]);
+        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["deferred", "demobilized_active", "liable", "mobilized", "quota_left", "quota_pct", "quota_used", "reserved", "reserved_ending_60"]);
         (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'reports_military' and user_id = '{lead.Id}' and entity_id = '{t.Root.EnterpriseId}'"))
             .ShouldBeGreaterThanOrEqualTo(1);
         (await client.Get($"{Api}/values?metric=military&departmentId={t.A.Id}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -889,5 +889,40 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         Hidden(hidden, "reserved").ShouldBeTrue();
         (Hidden(hidden, "quota_used"), Hidden(hidden, "quota_left")).ShouldBe((true, true));
         (Num(hidden, "quota_used"), Num(hidden, "quota_left")).ShouldBe((null, null));
+    }
+
+    /// <summary>Своя квота підприємства (Q-323): порожньо — діє спільна; чуже підприємство — 404, без дозволу — 403, вимкнений тогл — 404; зміна — у журналі.</summary>
+    [Fact]
+    public async Task An_enterprise_can_have_its_own_reserve_quota()
+    {
+        var t = await Build();
+        await using var _ = t.Org;
+        await using var foreign = await OrgData.Create(fx);
+        var other = await foreign.Dept("Квоти Чужий");
+        await fx.Exec("insert into reports.military_month (month, enterprise_id, liable, reserved, reserved_ending60, mobilized, demobilized_active) " +
+                      $"values ('{MonthOf(Today()):yyyy-MM-dd}', '{t.Root.EnterpriseId}', 41, 12, 0, 0, 0) " +
+                      "on conflict (month, enterprise_id) do update set liable = excluded.liable, reserved = excluded.reserved");
+        var lead = fx.ClientFor(await fx.CreateUser("military_lead", ScopeKind.Enterprise, t.Root.Id));
+        async Task<JsonNode> Values() => (await lead.GetJson($"{Api}/values?metric=military&cut=enterprise"))["total"]!;
+        (Num(await Values(), "quota_left"), Num(await Values(), "quota_pct")).ShouldBe((8m, 50m));
+
+        var admin = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Enterprise, t.Root.Id));
+        var url = $"{Api}/military-quotas/{t.Root.EnterpriseId}";
+        var list = await admin.GetJson($"{Api}/military-quotas");
+        list["commonPercent"]!.GetValue<int>().ShouldBe(50);
+        list["items"]!.AsArray().ShouldHaveSingleItem()!["percent"].ShouldBeNull();
+        (await admin.Put(url, new { percent = 75 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (Num(await Values(), "quota_left"), Num(await Values(), "quota_pct")).ShouldBe((18m, 75m));
+        (await admin.Put(url, new { percent = 101 })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.Put($"{Api}/military-quotas/{other.EnterpriseId}", new { percent = 60 })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await lead.Put(url, new { percent = 60 })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'reports.military'");
+        try { (await admin.Get($"{Api}/military-quotas")).StatusCode.ShouldBe(HttpStatusCode.NotFound); }
+        finally { await fx.Exec("update settings.feature_toggle set enabled = true where key = 'reports.military'"); }
+
+        (await admin.Put(url, new { percent = (int?)null })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Num(await Values(), "quota_left").ShouldBe(8m);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from audit.change_log where entity_type ilike '%MilitaryQuota%'")).ShouldBeGreaterThanOrEqualTo(2);
     }
 }

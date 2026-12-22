@@ -8,6 +8,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
 import { num, quiet } from '../hr-control/control-common';
+import { MilitaryQuotas } from '../reports/military-quotas';
 import { Attempt } from '../veterans/veterans-desk';
 
 interface Row extends SettingDto { label: string }
@@ -28,7 +29,7 @@ function split(title: string): [string, string] {
  */
 @Component({
   selector: 'app-settings-values',
-  imports: [RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiEmptyState, UiFormField, UiStatusBadge, UiTimeInput],
+  imports: [RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiEmptyState, UiFormField, UiStatusBadge, UiTimeInput, MilitaryQuotas],
   template: `
     <ui-page-header [title]="'settingsValues.title' | transloco" [subtitle]="'settingsValues.subtitle' | transloco">
       <a uiButton variant="ghost" routerLink="/admin/toggles">{{ 'settingsValues.toToggles' | transloco }}</a>
@@ -70,6 +71,7 @@ function split(title: string): [string, string] {
                   @if (errors()[s.key]; as e) { <p class="err" [id]="'set-err-' + s.key" data-test="setting-error">{{ e }}</p> }
                   @if (conflicts().has(s.key)) { <p class="warn" role="alert" data-test="setting-conflict">{{ 'settingsValues.conflictItem' | transloco: { value: shown(s, s.value) } }}</p> }
                   <div class="row">
+                    @if (s.key === 'reports.military-quota-pct') { <button type="button" class="link" (click)="quotas.set(true)" data-test="open-quotas">{{ 'settingsValues.quotas.open' | transloco }}</button> }
                     @if (s.key in draft()) { <button type="button" class="link" [disabled]="saving()" (click)="drop(s.key)" data-test="setting-undo">{{ 'settingsValues.undo' | transloco }}</button> }
                     @if (value(s) !== s.default) { <button type="button" class="link" [disabled]="saving()" (click)="edit(s, s.default)" data-test="setting-default">{{ 'settingsValues.toDefault' | transloco }}</button> }
                     @else { <ui-status-badge tone="neutral">{{ 'settingsValues.isDefault' | transloco }}</ui-status-badge> }
@@ -89,6 +91,7 @@ function split(title: string): [string, string] {
         </div>
       }
     }
+    @if (quotas()) { <app-military-quotas (closed)="quotas.set(false)" /> }
   `,
   styles: `
     p { margin: 0; } .mute { color: var(--ui-mute); font-size: 12px; } .err { color: var(--ui-bad); font-size: 12px; } .warn { color: var(--ui-warn); font-size: 12px; }
@@ -114,6 +117,7 @@ export class SettingsValues implements OnInit {
   protected readonly conflicts = signal<ReadonlySet<string>>(new Set());
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
+  protected readonly quotas = signal(false);
   protected readonly failure = signal('');
   protected readonly error = signal('');
   protected readonly onlyChanged = signal(false);

@@ -24082,6 +24082,89 @@
         }
       }
     },
+    "/api/v1/reports/hr-metrics/military-quotas": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Квоти бронювання за підприємствами області («все» чи «підприємство»): percent — своя, null — діє спільна commonPercent (reports.military-quota-pct). Лічильників обліку немає.",
+        "operationId": "listMilitaryQuotas",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilitaryQuotasDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/military-quotas/{enterpriseId}": {
+      "put": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Задає квоту підприємства: percent 1…100 або null — повернути спільну. Зміна — у журналі змін. Коди: hr_military_quota_invalid (400), hr_metric_enterprise_not_found (404, поза областю).",
+        "operationId": "setMilitaryQuota",
+        "parameters": [
+          {
+            "name": "enterpriseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilitaryQuotaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilitaryQuotaDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/hr-metrics/alerts": {
       "get": {
         "tags": [
@@ -45911,6 +45994,72 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotaDto": {
+        "required": [
+          "enterpriseId",
+          "enterpriseName",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "enterpriseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterpriseName": {
+            "type": "string"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotaRequest": {
+        "required": [
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotasDto": {
+        "required": [
+          "commonPercent",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "commonPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MilitaryQuotaDto"
+            }
           }
         }
       },

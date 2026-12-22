@@ -6,7 +6,7 @@ export type HrMetricUnit = 'pct' | 'int' | 'rate' | 'hours' | 'years' | 'days' |
 
 const UNIT: Record<string, HrMetricUnit> = {
   'staffing_rate.value': 'pct', 'staffing_rate.vacant_share': 'pct', turnover: 'pct', 'turnover.exits': 'int', 'turnover.avg_headcount': 'people',
-  early_turnover: 'pct', 'exit_reasons.known_share': 'pct', 'absence.rate': 'pct', 'military.quota_used': 'pct',
+  early_turnover: 'pct', 'exit_reasons.known_share': 'pct', 'absence.rate': 'pct', 'military.quota_used': 'pct', 'military.quota_pct': 'pct',
   staffing_rate: 'rate', absent_rates: 'rate', fte: 'rate', headcount_avg: 'people', tenure: 'years', overtime: 'hours', 'vacancies.avg_age_days': 'days',
 };
 

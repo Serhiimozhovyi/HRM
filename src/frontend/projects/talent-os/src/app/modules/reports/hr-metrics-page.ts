@@ -264,9 +264,12 @@ export class HrMetricsPage implements OnInit {
   protected sub(t: HrMetricTile): string {
     const v = this.totals()[t.metric] ?? {};
     const c = this.catalog();
-    return this.i18n.translate(`reports.hrMetrics.sub.${t.sub}`, {
+    // Квота вибраних підприємств: одна — показуємо її відсоток, різні — словами.
+    const quota = v['quota_pct'];
+    const key = t.sub === 'quotaLeft' && quota && quota.value === null ? 'quotaLeftOwn' : t.sub;
+    return this.i18n.translate(`reports.hrMetrics.sub.${key}`, {
       ...Object.fromEntries((t.needs ?? []).map((n) => [n, this.text(v[n], t.metric, n)])),
-      early: num(c?.earlyLeaveDays), earlyLong: num(c?.earlyLeaveDaysLong), minPct: num(c?.staffingMinPct), quotaPct: num(c?.militaryQuotaPct),
+      early: num(c?.earlyLeaveDays), earlyLong: num(c?.earlyLeaveDaysLong), minPct: num(c?.staffingMinPct), quotaPct: num(quota?.value ?? c?.militaryQuotaPct),
     });
   }
 

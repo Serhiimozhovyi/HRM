@@ -734,6 +734,8 @@ internal sealed class MetricService(
         if (state is null || !state.Military) return new Computed([], none);
 
         var rows = await db.MilitaryMonths.AsNoTracking().Where(m => m.Month == p.Last).ToDictionaryAsync(m => m.EnterpriseId, ct);
+        var quotas = await db.MilitaryQuotas.AsNoTracking().ToDictionaryAsync(q => q.EnterpriseId, q => q.Percent, ct);
+        IReadOnlySet<string> hiddenLiable = new HashSet<string>();
         string Segment(EnterpriseMonth e) => e.Segment ?? "unknown";
         var values = new Dictionary<string, Dictionary<string, SuppressedValueDto>>(StringComparer.Ordinal);
         var total = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
@@ -747,6 +749,7 @@ internal sealed class MetricService(
             } : 0;
             var counts = visible.ToDictionary(e => e.EnterpriseId, e => (Segment(e), Count(e.EnterpriseId)));
             var hidden = GridSuppression.HideMilitary(ctx.Config.MinGroup, counts);
+            if (comp == "liable") hiddenLiable = hidden;
             void Put(string cell, int value, bool isHidden)
             {
                 if (!values.TryGetValue(cell, out var d)) values[cell] = d = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
@@ -773,7 +776,12 @@ internal sealed class MetricService(
                 : HideNode(GridSuppression.Total, sum, fullTotal);
             total[comp] = unknown ? SuppressedValueDto.None : totalHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(sum, false);
         }
-        foreach (var d in values.Values.Append(total)) AddQuota(d, ctx.Config.MilitaryQuotaPct);
+        void Quota(Dictionary<string, SuppressedValueDto> d, IEnumerable<EnterpriseMonth> covered) =>
+            AddQuota(d, covered.Select(e => (Percent: quotas.TryGetValue(e.EnterpriseId, out var own) ? own : ctx.Config.MilitaryQuotaPct,
+                Liable: rows.GetValueOrDefault(e.EnterpriseId)?.Liable ?? 0, Hidden: hiddenLiable.Contains(e.EnterpriseId.ToString()) || hiddenLiable.Contains("segment:" + Segment(e)))).ToList());
+        var filtered = visible.Where(e => (f.EnterpriseId is null || e.EnterpriseId == f.EnterpriseId) && (f.Segment is null || Segment(e) == f.Segment)).ToList();
+        Quota(total, filtered);
+        foreach (var (key, d) in values) Quota(d, filtered.Where(e => (cut == "enterprise" ? e.EnterpriseId.ToString() : Segment(e)) == key));
         var names = enterprises.ToDictionary(e => e.EnterpriseId.ToString(), e => e.Name, StringComparer.Ordinal);
         var cells = values.Select(v => new HrMetricCellDto(v.Key,
                 cut == "enterprise" ? names.GetValueOrDefault(v.Key) ?? v.Key : v.Key == "unknown" ? "Не вказано" : v.Key, v.Value))
@@ -782,13 +790,20 @@ internal sealed class MetricService(
         return new Computed(cells, total);
     }
 
-    /// <summary>Квота бронювання з уже показаних лічильників: прихований лічильник ховає обидві складові (інакше він обчислюється).</summary>
-    private static void AddQuota(Dictionary<string, SuppressedValueDto> d, int quotaPct)
+    /// <summary>
+    /// Квота бронювання з уже показаних лічильників: прихований лічильник ховає обидві складові (інакше він обчислюється). Квоти підприємств клітинки різні —
+    /// вільні місця рахуються за квотою кожного; тоді сума зважена, і за нею та «разом» прихований лічильник підприємства обчислювався б, тож за наявності
+    /// прихованого підприємства вона теж ховається.
+    /// </summary>
+    private static void AddQuota(Dictionary<string, SuppressedValueDto> d, IReadOnlyList<(int Percent, int Liable, bool Hidden)> enterprises)
     {
         var (liable, reserved) = (d["liable"], d["reserved"]);
         var hidden = liable.Suppressed || reserved.Suppressed;
+        var mixed = enterprises.Select(e => e.Percent).Distinct().Count() > 1;
         d["quota_used"] = hidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(MetricFormulas.Percent(reserved.Value ?? 0, liable.Value ?? 0), false);
-        d["quota_left"] = hidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(Math.Floor((liable.Value ?? 0) * quotaPct / 100m) - (reserved.Value ?? 0), false);
+        d["quota_left"] = hidden || (mixed && enterprises.Any(e => e.Hidden)) ? SuppressedValueDto.Hidden
+            : new SuppressedValueDto(Math.Floor(enterprises.Sum(e => (decimal)e.Liable * e.Percent) / 100m) - (reserved.Value ?? 0), false);
+        d["quota_pct"] = mixed || enterprises.Count == 0 ? SuppressedValueDto.None : new SuppressedValueDto(enterprises[0].Percent, false);
     }
 
     // ---------------- Джерела, виміри, журнал побудов ----------------

@@ -18,6 +18,7 @@ public static class HrMetricErrors
     public const string TooManyCells = "hr_metric_too_many_cells";
     public const string DepartmentNotFound = "hr_metric_department_not_found";
     public const string EnterpriseNotFound = "hr_metric_enterprise_not_found";
+    public const string QuotaInvalid = "hr_military_quota_invalid";
     public const string SnapshotMonthInvalid = "hr_snapshot_month_invalid";
     public const string SnapshotRunning = "hr_snapshot_running";
     public const string SnapshotReasonRequired = "hr_snapshot_reason_required";
@@ -34,7 +35,7 @@ internal static class MetricCatalog
     public static readonly IReadOnlyList<string> MilitaryComponents = ["liable", "reserved", "reserved_ending_60", "mobilized", "demobilized_active", "deferred"];
 
     /// <summary>Похідні від лічильників: приховані, якщо приховано військовозобов'язаних або заброньованих (інакше обчислюються одне з одного).</summary>
-    public static readonly IReadOnlyList<string> MilitaryQuotaComponents = ["quota_used", "quota_left"];
+    public static readonly IReadOnlyList<string> MilitaryQuotaComponents = ["quota_used", "quota_left", "quota_pct"];
 
     public static readonly IReadOnlyList<MetricDef> All =
     [
@@ -72,7 +73,7 @@ internal static class MetricCatalog
             ReportsPermissionCodes.MetricsAbsence, ["avg", "sum"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
         new("military", "Військовий облік", "Лічильники підприємства на кінець періоду: військовозобов'язані, заброньовані, бронь закінчується ≤ 60 днів, мобілізовані, " +
                                              "демобілізовані й працюють, з чинною відстрочкою (без підстави). Лише рівень підприємства; 1…(поріг − 1) не показується. quota_used — заброньовані / військовозобов'язані × 100; " +
-                                             "quota_left — вільні місця за квотою (reports.military-quota-pct).",
+                                             "quota_left — вільні місця за квотою: своєю в підприємства або спільною (reports.military-quota-pct); quota_pct — цей відсоток, якщо він один на всю клітинку.",
             ReportsPermissionCodes.MetricsMilitary, [.. MilitaryComponents, .. MilitaryQuotaComponents], ["none", "segment", "enterprise"], ["enterpriseId", "segment"], true, MetricBase.Employment)
     ];
 
